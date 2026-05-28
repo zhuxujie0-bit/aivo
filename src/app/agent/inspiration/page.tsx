@@ -1334,7 +1334,7 @@ export default function InspirationPage() {
 
             if (msg.type === "loading") {
               const isThinking = genPhase === "thinking";
-              const estTotal = msg.isVideo ? 180 : imageQuality === "low" ? 15 : imageQuality === "medium" ? 30 : 60;
+              const estTotal = msg.isVideo ? 240 : imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
               const pct = Math.min(98, Math.round((msg.elapsed / estTotal) * 100));
               const remaining = Math.max(0, estTotal - msg.elapsed);
               const phaseLabel = isThinking

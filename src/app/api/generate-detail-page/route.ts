@@ -3,7 +3,7 @@ import OpenAI from "openai";
 import { fal } from "@fal-ai/client";
 import { DETAIL_PAGE_FORMAT_CHINESE, DETAIL_PAGE_FORMAT_WESTERN } from "@/lib/knowledge-base";
 
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 fal.config({ credentials: process.env.FAL_KEY });

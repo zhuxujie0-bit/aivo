@@ -1,0 +1,22 @@
+# Large media folders — not needed for deployment
+inspiration/
+reference-ads/
+scripts/
+
+# Screenshots and test images in root
+*.png
+*.jpg
+*.mp4
+*.pdf
+*.html
+
+# Research and planning files
+flyelep-research.md
+claude-video-prompt-brief.md
+
+# Claude Code files
+.claude/
+.playwright-mcp/
+
+# Git
+.git/

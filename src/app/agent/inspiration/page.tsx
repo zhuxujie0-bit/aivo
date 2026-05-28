@@ -1,0 +1,2994 @@
+"use client";
+
+import { useState, useRef, useCallback, useEffect } from "react";
+import Link from "next/link";
+import QueuePanel from "@/components/QueuePanel";
+import VersionModal from "@/components/VersionModal";
+import { useWorkflow } from "@/hooks/useWorkflow";
+import {
+  ALL_PLATFORMS,
+  ALL_STYLE_TAGS,
+  ALL_AUDIENCES,
+  ALL_MOODS,
+  DELIVERABLE_SHORT,
+  DELIVERABLE_CONFIGS,
+  PLATFORM_CONFIGS,
+  buildCommercialPrompt,
+  type Engine,
+  type Deliverable,
+  type Platform,
+  type StyleTag,
+  type Audience,
+  type Mood,
+} from "@/lib/workflow";
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+type Message =
+  | { type: "user"; text: string; context: string; ratio: string }
+  | { type: "loading"; elapsed: number; isVideo: boolean }
+  | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean }
+  | { type: "result"; images: string[]; context: string }
+  | { type: "video"; videoUrl: string; context: string }
+  | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
+  | { type: "error"; text: string };
+
+type DropdownId = "type" | "platform" | "audience" | "mood" | "style";
+
+
+const RATIOS = [
+  { label: "智能", key: "智能比例" },
+  { label: "1:1",  key: "1:1"  },
+  { label: "4:3",  key: "4:3"  },
+  { label: "3:4",  key: "3:4"  },
+  { label: "16:9", key: "16:9" },
+  { label: "9:16", key: "9:16" },
+  { label: "21:9", key: "21:9" },
+];
+
+const INTL_PLATFORMS = [
+  { name: "Amazon",    icon: "a",  color: "#FF9900" },
+  { name: "Temu",      icon: "T",  color: "#FF6600" },
+  { name: "Shopee",    icon: "S",  color: "#EE4D2D" },
+  { name: "TikTok",    icon: "♪",  color: "#010101" },
+  { name: "AliExpr…",  icon: "A",  color: "#FF6A00" },
+  { name: "阿里巴…",   icon: "阿", color: "#FF6A00" },
+  { name: "OZON",      icon: "O",  color: "#005BFF" },
+  { name: "Lazada",    icon: "L",  color: "#6B2D8B" },
+  { name: "DHgate",    icon: "D",  color: "#E60026" },
+  { name: "Coupang",   icon: "C",  color: "#E31837" },
+  { name: "11Street",  icon: "11", color: "#E60028" },
+  { name: "Wayfair",   icon: "W",  color: "#7B189F" },
+  { name: "Etsy",      icon: "E",  color: "#F1641E" },
+  { name: "Noon",      icon: "N",  color: "#FEEE00" },
+  { name: "eBay",      icon: "e",  color: "#E53238" },
+];
+
+const DOMESTIC_PLATFORMS = [
+  { name: "淘宝", icon: "淘", color: "#FF5000" },
+  { name: "京东", icon: "J",  color: "#CC0000" },
+  { name: "拼多多", icon: "拼", color: "#E02E24" },
+  { name: "1688", icon: "1",  color: "#FF6A00" },
+  { name: "小红书", icon: "小", color: "#FF2442" },
+  { name: "抖音", icon: "♪",  color: "#010101" },
+];
+
+const POST_ACTIONS = [
+  { label: "AI抠图",  cost: 5  },
+  { label: "裁剪",    cost: null },
+  { label: "局部重绘", cost: 10 },
+  { label: "无损放大", cost: 10 },
+  { label: "AI超清",  cost: 5  },
+];
+
+const RESOLUTION_MAP: Record<string, string> = {
+  "480P": "480p", "720P": "720p", "1080P": "1080p",
+};
+
+// ── Dropdown pill ─────────────────────────────────────────────────────────────
+
+interface DropOption {
+  value: string;
+  label: string;
+  sub?: string;
+  badge?: string;
+  dot?: string;
+}
+
+function DropdownPill({
+  label,
+  selectedValue,
+  selectedLabel,
+  options,
+  onChange,
+  isOpen,
+  onToggle,
+  alignRight,
+}: {
+  label: string;
+  selectedValue: string | null;
+  selectedLabel?: string | null;
+  options: DropOption[];
+  onChange: (v: string | null) => void;
+  isOpen: boolean;
+  onToggle: () => void;
+  alignRight?: boolean;
+}) {
+  const hasValue = selectedValue !== null;
+  const displayLabel = selectedLabel ?? selectedValue ?? label;
+
+  return (
+    <div style={{ position: "relative", zIndex: isOpen ? 310 : 1, flexShrink: 0 }}>
+      {/* Trigger pill */}
+      <button
+        onClick={(e) => { e.stopPropagation(); onToggle(); }}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          padding: "4px 9px",
+          borderRadius: 999,
+          fontSize: 12,
+          fontFamily: "'Noto Sans SC', sans-serif",
+          cursor: "pointer",
+          border: hasValue || isOpen
+            ? "1px solid rgba(107,78,255,0.55)"
+            : "1px solid rgba(255,255,255,0.1)",
+          background: hasValue || isOpen
+            ? "rgba(107,78,255,0.14)"
+            : "rgba(255,255,255,0.04)",
+          color: hasValue || isOpen ? "#c4b5ff" : "rgba(255,255,255,0.42)",
+          transition: "all 0.12s ease",
+        }}
+      >
+        {hasValue && (
+          <span
+            style={{
+              width: 5,
+              height: 5,
+              borderRadius: "50%",
+              background: "#9B6BFF",
+              flexShrink: 0,
+            }}
+          />
+        )}
+        <span>{displayLabel}</span>
+        <svg
+          width="8"
+          height="8"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          viewBox="0 0 24 24"
+          style={{
+            transform: isOpen ? "rotate(180deg)" : "none",
+            transition: "transform 0.14s ease",
+          }}
+        >
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+
+      {/* Popover */}
+      {isOpen && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: "absolute",
+            bottom: "calc(100% + 7px)",
+            ...(alignRight ? { right: 0 } : { left: 0 }),
+            minWidth: 168,
+            maxHeight: 240,
+            overflowY: "auto",
+            background: "#181826",
+            border: "1px solid rgba(255,255,255,0.1)",
+            borderRadius: 10,
+            boxShadow: "0 -12px 40px rgba(0,0,0,0.7), 0 0 0 1px rgba(107,78,255,0.1)",
+            zIndex: 310,
+          }}
+        >
+          {/* Clear row */}
+          {hasValue && (
+            <button
+              onClick={() => { onChange(null); onToggle(); }}
+              style={{
+                width: "100%",
+                padding: "7px 12px",
+                background: "transparent",
+                border: "none",
+                borderBottom: "1px solid rgba(255,255,255,0.06)",
+                color: "rgba(255,255,255,0.28)",
+                fontSize: 11,
+                cursor: "pointer",
+                textAlign: "left",
+                fontFamily: "'Noto Sans SC', sans-serif",
+              }}
+            >
+              ✕ 清除选择
+            </button>
+          )}
+
+          {options.map((opt, i) => {
+            const active = selectedValue === opt.value;
+            return (
+              <button
+                key={opt.value}
+                onClick={() => {
+                  onChange(active ? null : opt.value);
+                  onToggle();
+                }}
+                style={{
+                  width: "100%",
+                  padding: "8px 12px",
+                  background: active ? "rgba(107,78,255,0.14)" : "transparent",
+                  border: "none",
+                  borderBottom:
+                    i < options.length - 1
+                      ? "1px solid rgba(255,255,255,0.04)"
+                      : "none",
+                  color: active ? "#c4b5ff" : "rgba(255,255,255,0.72)",
+                  fontSize: 12,
+                  cursor: "pointer",
+                  textAlign: "left",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontFamily: "'Noto Sans SC', sans-serif",
+                }}
+              >
+                {opt.dot && (
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      background: opt.dot,
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
+                <span style={{ flex: 1 }}>
+                  {opt.label}
+                  {opt.sub && (
+                    <span
+                      style={{
+                        display: "block",
+                        fontSize: 10,
+                        color: "rgba(255,255,255,0.28)",
+                        marginTop: 1,
+                      }}
+                    >
+                      {opt.sub}
+                    </span>
+                  )}
+                </span>
+                {opt.badge && (
+                  <span
+                    style={{
+                      fontSize: 10,
+                      color: "rgba(255,255,255,0.28)",
+                      background: "rgba(255,255,255,0.06)",
+                      padding: "1px 5px",
+                      borderRadius: 4,
+                    }}
+                  >
+                    {opt.badge}
+                  </span>
+                )}
+                {active && (
+                  <svg
+                    width="10"
+                    height="10"
+                    fill="none"
+                    stroke="#9B6BFF"
+                    strokeWidth="2.5"
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Page ──────────────────────────────────────────────────────────────────────
+
+export default function InspirationPage() {
+  const wf = useWorkflow();
+  const { orchestration, contextTrail } = wf;
+  const videoType = wf.deliverable === "种草视频" ? "grass" : wf.deliverable === "品牌宣传" ? "brand" : "main";
+
+
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [selectedVideo, setSelectedVideo] = useState<string | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [showParams, setShowParams] = useState(false);
+  const [showKBModal, setShowKBModal] = useState(false);
+  const [kbPlatform, setKbPlatform] = useState("Amazon");
+  const [kbUploading, setKbUploading] = useState(false);
+  const [kbSaving, setKbSaving] = useState(false);
+  const [kbPreview, setKbPreview] = useState<string | null>(null);
+  const [kbImageUrl, setKbImageUrl] = useState<string | null>(null);
+  const [kbAnalysis, setKbAnalysis] = useState<string | null>(null);
+  const [kbEntries, setKbEntries] = useState<Record<string, string[]>>({});
+  const [outputLang, setOutputLang] = useState("中文");
+  const [openDropdown, setOpenDropdown] = useState<DropdownId | null>(null);
+  const [showQueuePanel, setShowQueuePanel] = useState(false);
+  const [showVersionModal, setShowVersionModal] = useState(true);
+  const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
+  const [uploadedPreview, setUploadedPreview] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [genPhase, setGenPhase] = useState<"idle" | "thinking" | "generating">("idle");
+  const [promptDraft, setPromptDraft] = useState("");
+  const [promptTab, setPromptTab] = useState<0 | 1 | 2>(0);
+  const [editedStyle0, setEditedStyle0] = useState("");
+  const [editedStyle1, setEditedStyle1] = useState("");
+  const [customStyle, setCustomStyle] = useState("");
+  const [customBg, setCustomBg] = useState("");
+  const [customHighlight, setCustomHighlight] = useState("");
+  const [customExtra, setCustomExtra] = useState("");
+  const [imageQuality, setImageQuality] = useState<"low" | "medium" | "high">("high");
+  const [ecomType, setEcomType] = useState<"international" | "domestic">("international");
+  const [videoLang, setVideoLang] = useState("中文");
+  const [selectedPlatform, setSelectedPlatform] = useState("Amazon");
+  const [generationMethod, setGenerationMethod] = useState<"full" | "firstlast">("full");
+  const [resolution, setResolution] = useState("720P");
+  const [ctaText, setCtaText] = useState("");
+  const [detailSections, setDetailSections] = useState<Array<{ title: string; url: string }>>([]);
+  const [detailProductName, setDetailProductName] = useState("");
+  const [isDetailGenerating, setIsDetailGenerating] = useState(false);
+  const [showDownloadModal, setShowDownloadModal] = useState(false);
+  const [downloadFormat, setDownloadFormat] = useState<"jpg" | "png" | "webp">("jpg");
+  const [downloadQuality, setDownloadQuality] = useState(90);
+  const [pendingDownload, setPendingDownload] = useState<"single" | "detail" | null>(null);
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const promptRef = useRef<HTMLDivElement>(null);
+  const videoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastUserTextRef = useRef("");
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  // Close dropdown when clicking outside the console
+  useEffect(() => {
+    if (!openDropdown) return;
+    const close = () => setOpenDropdown(null);
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, [openDropdown]);
+
+  const toggleDropdown = (id: DropdownId) =>
+    setOpenDropdown((prev) => (prev === id ? null : id));
+
+  // ── Reactive cost display (40% markup over base) ───────────────────────────
+  const MARKUP = 1.4;
+  const QUALITY_MULT = { low: 0.7, medium: 1.0, high: 1.5 };
+  const baseCost = orchestration.cost;
+  const displayCost = orchestration.isVideoMode
+    ? Math.ceil(baseCost * (1 + (wf.videoDuration - 5) * 0.08) * MARKUP / 5) * 5
+    : Math.ceil(baseCost * wf.numImages * QUALITY_MULT[imageQuality] * MARKUP / 5) * 5;
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2000);
+  };
+
+  const handleExport = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!selectedImage) return;
+    setPendingDownload("single");
+    setShowDownloadModal(true);
+  };
+
+  const uploadFile = useCallback(async (file: File) => {
+    const isImage = file.type.startsWith("image/") || file.name.match(/\.(heic|heif|jpg|jpeg|png|webp|gif|bmp|tiff?)$/i);
+    if (!isImage) {
+      setToast("请上传图片文件");
+      setTimeout(() => setToast(null), 2000);
+      return;
+    }
+    setUploadedPreview(URL.createObjectURL(file));
+    setIsUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      if (!res.ok) {
+        const text = await res.text();
+        console.error("[upload] HTTP error:", res.status, text);
+        setToast(`上传失败 (${res.status})`);
+        setTimeout(() => setToast(null), 2000);
+        setUploadedPreview(null);
+        return;
+      }
+      const data = await res.json();
+      if (data.url) {
+        setUploadedImageUrl(data.url);
+      } else {
+        console.error("[upload] no url:", data);
+        setToast(`上传失败: ${data.error || "未知错误"}`);
+        setTimeout(() => setToast(null), 2000);
+        setUploadedPreview(null);
+      }
+    } catch (err) {
+      console.error("[upload] error:", err);
+      setToast("上传失败，请重试");
+      setTimeout(() => setToast(null), 2000);
+      setUploadedPreview(null);
+    } finally {
+      setIsUploading(false);
+    }
+  }, []);
+
+  const handleFileSelect = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (file) uploadFile(file);
+    },
+    [uploadFile]
+  );
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const file = e.dataTransfer.files?.[0];
+      if (file) uploadFile(file);
+    },
+    [uploadFile]
+  );
+
+  const openFilePicker = useCallback(async () => {
+    if (typeof window !== "undefined" && "showOpenFilePicker" in window) {
+      try {
+        const [handle] = await (window as Window & { showOpenFilePicker: (opts: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker({
+          types: [{ description: "Images", accept: { "image/*": [".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".bmp", ".tiff"] } }],
+          multiple: false,
+        });
+        const file = await handle.getFile();
+        uploadFile(file);
+        return;
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+      }
+    }
+    fileInputRef.current?.click();
+  }, [uploadFile]);
+
+  // ── Phase 1: expand prompt → show 3-option selection card ──────────────────
+  const handleGenerate = async () => {
+    const userText = promptRef.current?.textContent?.trim() ?? "";
+    if (!userText) { showToast("请输入内容后再生成"); return; }
+    if (isGenerating) return;
+
+    lastUserTextRef.current = userText;
+    if (promptRef.current) promptRef.current.textContent = "";
+    setShowParams(false);
+    setOpenDropdown(null);
+
+    const { effectiveRatio, isVideoMode } = orchestration;
+    const context = contextTrail || (isVideoMode ? "视频生成" : "图片生成");
+    const hasImage = !!uploadedImageUrl;
+    const modelKey = isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2";
+
+    const baseBody = {
+      userInput: userText,
+      deliverable: wf.deliverable ?? "",
+      platform: wf.platform ?? "",
+      style: wf.style ?? "",
+      mood: wf.mood ?? "",
+      audience: wf.audience ?? "",
+      outputLanguage: outputLang,
+      imageModel: modelKey,
+      hasReferenceImage: hasImage,
+      imageUrl: uploadedImageUrl ?? undefined,
+      platformContext: orchestration.hiddenPromptTemplate,
+      ratio: orchestration.effectiveRatio,
+      ecomType,
+      videoDuration: isVideoMode ? wf.videoDuration : undefined,
+    };
+
+    // 详情图 uses its own dedicated multi-section flow
+    if (wf.deliverable === "详情图" && !isVideoMode) {
+      lastUserTextRef.current = userText;
+      if (promptRef.current) promptRef.current.textContent = "";
+      setShowParams(false);
+      setOpenDropdown(null);
+      setMessages((prev) => [...prev, { type: "user", text: userText, context: "详情图生成", ratio: effectiveRatio }]);
+      handleGenerateDetailPage(userText);
+      return;
+    }
+
+    setIsGenerating(true);
+    setGenPhase("thinking");
+    setMessages((prev) => [
+      ...prev,
+      { type: "user", text: userText, context, ratio: effectiveRatio },
+      { type: "loading", elapsed: 0, isVideo: isVideoMode },
+    ]);
+
+    try {
+      // 风格二 variant note — same brief, different execution mechanics
+      const style2Note = hasImage
+        ? "生活场景变体：将商品置于真实使用环境中，加入道具、纹理和叙事感。截然不同。"
+        : isVideoMode
+        ? "同样严格遵守以上所有参数。在相同风格/平台/情绪约束内，改变运镜方式、场景环境和叙事节奏，产生第二种视频执行方案。"
+        : "同样严格遵守以上所有平台/风格/情绪/受众参数。在相同约束内，改变构图角度、背景色调、拍摄景别和光线方向，产生第二种视觉执行方案。";
+
+      // Fetch 2 prompt variants sequentially to avoid rate limit spikes
+      const res1 = await fetch("/api/expand-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(baseBody) });
+      const res2 = await fetch("/api/expand-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...baseBody, variantNote: style2Note }) });
+
+      const fallback = buildCommercialPrompt(userText, orchestration.hiddenPromptTemplate);
+      const resolvedLang = outputLang === "中文" ? "Simplified Chinese (中文简体)" : outputLang;
+      const langPrefix = `All text, headlines, and copy visible in this image must be in ${resolvedLang}. `;
+
+      let p1 = fallback;
+      let p2 = fallback;
+      if (res1.ok) { const d = await res1.json(); if (d.expandedPrompt) p1 = langPrefix + d.expandedPrompt; if (d.suggestedCta && isVideoMode) setCtaText((prev) => prev || d.suggestedCta); }
+      if (res2.ok) { const d = await res2.json(); if (d.expandedPrompt) p2 = langPrefix + d.expandedPrompt; }
+
+      setPromptDraft(p1);
+      setEditedStyle0(p1);
+      setEditedStyle1(p2);
+      setPromptTab(0);
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.type !== "loading");
+        return [...without, { type: "prompt-select", prompts: [p1, p2], context, ratio: effectiveRatio, isVideo: isVideoMode }];
+      });
+    } catch (err) {
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.type !== "loading");
+        return [...without, { type: "error", text: String(err) }];
+      });
+    } finally {
+      setIsGenerating(false); setGenPhase("idle");
+    }
+  };
+
+  // ── Phase 2: generate with chosen prompt ────────────────────────────────────
+  const handleGenerateWithPrompt = async (chosenPrompt: string, isVideo: boolean, context: string, _ratioSnapshot: string, expandFirst?: boolean) => {
+    // Always use current effective ratio at generation time, not the snapshot from prompt-select
+    const ratio = orchestration.effectiveRatio;
+    if (isGenerating) return;
+
+    setIsGenerating(true);
+    setGenPhase("thinking");
+    setMessages((prev) => [...prev, { type: "loading", elapsed: 0, isVideo }]);
+
+    // Custom tab: run user's short description through LLM expansion first
+    // so it gets full e-commerce + product context before hitting the image model
+    let finalPrompt = chosenPrompt;
+    if (expandFirst) {
+      const userText = lastUserTextRef.current;
+      const combinedInput = userText
+        ? `${userText}，风格要求：${chosenPrompt}`
+        : chosenPrompt;
+      try {
+        const res = await fetch("/api/expand-prompt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userInput: combinedInput,
+            deliverable: wf.deliverable ?? "",
+            platform: wf.platform ?? "",
+            style: wf.style ?? "",
+            mood: wf.mood ?? "",
+            audience: wf.audience ?? "",
+            outputLanguage: outputLang,
+            imageModel: isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2",
+          }),
+        });
+        if (res.ok) {
+          const d = await res.json();
+          if (d.expandedPrompt) finalPrompt = d.expandedPrompt;
+        }
+      } catch { /* fall back to original custom description */ }
+    }
+
+    setGenPhase("generating");
+
+    const { backendRoute } = orchestration;
+
+    if (isVideo) {
+      let elapsed = 0;
+      videoTimerRef.current = setInterval(() => {
+        elapsed++;
+        setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m)));
+      }, 1000);
+      try {
+        const res = await fetch(backendRoute, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: finalPrompt, imageUrl: uploadedImageUrl, duration: wf.videoDuration, ratio, resolution: RESOLUTION_MAP[resolution] ?? "720p" }),
+        });
+        const data = await res.json();
+        if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+        if (data.videoUrl) {
+          // Apply text overlay if CTA text is set or model is veo3 (auto-subtitle from speech)
+          let finalVideoUrl = data.videoUrl;
+          if (wf.videoModel === "veo3" || wf.videoModel === "seeddance") {
+            setMessages((prev) => prev.map((m) => m.type === "loading" ? { ...m, elapsed: 0 } : m));
+            try {
+              const overlayRes = await fetch("/api/add-overlay", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ videoUrl: data.videoUrl, ctaText: ctaText.trim(), model: wf.videoModel, duration: wf.videoDuration, outputLang, skipSubtitles: false }),
+              });
+              const overlayData = await overlayRes.json();
+              console.log("[overlay]", overlayData);
+              if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
+            } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
+          }
+          setMessages((prev) => {
+            const without = prev.filter((m) => m.type !== "loading");
+            return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
+          });
+          setSelectedVideo(finalVideoUrl); setSelectedImage(null);
+        } else throw new Error(data.error || "No video URL returned");
+      } catch (err) {
+        if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+        setMessages((prev) => {
+          const without = prev.filter((m) => m.type !== "loading");
+          return [...without, { type: "error", text: String(err) }];
+        });
+      } finally {
+        setIsGenerating(false); setGenPhase("idle");
+      }
+      return;
+    }
+
+    // Client-side elapsed timer for image mode
+    let imgElapsed = 0;
+    const imgTimer = setInterval(() => {
+      imgElapsed++;
+      setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed: imgElapsed } : m)));
+    }, 1000);
+
+    try {
+      const res = await fetch("/api/generate-stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: finalPrompt,
+          imageUrl: uploadedImageUrl,
+          ratio,
+          numImages: wf.numImages,
+          imageQuality,
+        }),
+      });
+      if (!res.body) throw new Error("No response body");
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const data = JSON.parse(line.slice(6));
+            if (data.event === "generating") {
+              setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed: data.elapsed } : m)));
+            } else if (data.event === "result") {
+              const imageUrls: string[] = data.imageUrls;
+              setMessages((prev) => {
+                const without = prev.filter((m) => m.type !== "loading");
+                return [...without, { type: "result", images: imageUrls, context }];
+              });
+              if (imageUrls[0]) { setSelectedImage(imageUrls[0]); setSelectedVideo(null); }
+            } else if (data.event === "error") {
+              setMessages((prev) => {
+                const without = prev.filter((m) => m.type !== "loading");
+                return [...without, { type: "error", text: data.message }];
+              });
+            }
+          } catch { /* skip malformed SSE */ }
+        }
+      }
+    } catch (err) {
+      clearInterval(imgTimer);
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.type !== "loading");
+        const msg = String(err);
+        const friendly = msg.includes("content_policy") || msg.includes("safety") || msg.includes("violat")
+          ? "内容不符合生成规范，请修改描述后重试"
+          : msg.includes("timeout") || msg.includes("network")
+          ? "网络超时，请稍后重试"
+          : `生成失败，请重试`;
+        return [...without, { type: "error", text: friendly }];
+      });
+    } finally {
+      clearInterval(imgTimer);
+      setIsGenerating(false); setGenPhase("idle");
+    }
+  };
+
+  // ── Image → Video upgrade ───────────────────────────────────────────────────
+  const handleMakeVideo = async (imageUrlOverride?: string) => {
+    const imageToUse = imageUrlOverride ?? selectedImage;
+    if (!imageToUse || isGenerating) return;
+
+    if (imageUrlOverride) {
+      setSelectedImage(imageUrlOverride);
+      setSelectedVideo(null);
+    }
+
+    const baseText = lastUserTextRef.current || "product";
+    const context = (contextTrail || "创作") + " · 视频";
+    const endpoint = wf.videoModel === "veo3" ? "/api/generate-veo3" : "/api/generate-seeddance";
+
+    setMessages((prev) => [
+      ...prev,
+      { type: "loading", elapsed: 0, isVideo: true },
+    ]);
+    setIsGenerating(true);
+
+    // Expand prompt via LLM using the image-to-video system prompt
+    let videoPrompt = buildCommercialPrompt(`${baseText}, cinematic motion`, orchestration.hiddenPromptTemplate);
+    try {
+      const expRes = await fetch("/api/expand-prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userInput: baseText,
+          deliverable: wf.deliverable ?? "主图视频",
+          platform: wf.platform ?? "",
+          style: wf.style ?? "",
+          mood: wf.mood ?? "",
+          audience: wf.audience ?? "",
+          ecomType,
+          imageModel: wf.videoModel === "veo3" ? "veo3" : "video",
+          hasReferenceImage: true,
+          outputLanguage: outputLang,
+          imageUrl: imageToUse,
+          videoDuration: wf.videoDuration,
+        }),
+      });
+      if (expRes.ok) {
+        const d = await expRes.json();
+        if (d.expandedPrompt) videoPrompt = d.expandedPrompt;
+      }
+    } catch { /* fall back to commercial prompt */ }
+
+    let elapsed = 0;
+    videoTimerRef.current = setInterval(() => {
+      elapsed++;
+      setMessages((prev) =>
+        prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m))
+      );
+    }, 1000);
+
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: videoPrompt,
+          // Prefer the original clean product photo as the video model's reference anchor.
+          // The generated scene image goes to the LLM for prompt expansion (line 757),
+          // but the video model needs the original for stable frame-to-frame product appearance.
+          imageUrl: uploadedImageUrl ?? imageToUse,
+          // SeedDance accepts multiple reference images — pass both so it can anchor
+          // the product from the original AND understand the scene from the generated image.
+          ...(wf.videoModel !== "veo3" && uploadedImageUrl && imageToUse !== uploadedImageUrl
+            ? { imageUrls: [uploadedImageUrl, imageToUse] }
+            : {}),
+          duration: wf.videoDuration,
+          ratio: orchestration.effectiveRatio,
+          resolution: RESOLUTION_MAP[resolution] ?? "720p",
+        }),
+      });
+      const data = await res.json();
+      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+
+      if (data.videoUrl) {
+        let finalVideoUrl = data.videoUrl;
+        if (wf.videoModel === "veo3" || wf.videoModel === "seeddance") {
+          try {
+            const overlayRes = await fetch("/api/add-overlay", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ videoUrl: data.videoUrl, ctaText: ctaText.trim(), model: wf.videoModel, duration: wf.videoDuration, outputLang, skipSubtitles: false }),
+            });
+            const overlayData = await overlayRes.json();
+            console.log("[overlay]", overlayData);
+            if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
+          } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
+        }
+        setMessages((prev) => {
+          const without = prev.filter((m) => m.type !== "loading");
+          return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
+        });
+        setSelectedVideo(finalVideoUrl);
+        setSelectedImage(null);
+      } else {
+        throw new Error(data.error || "No video URL returned");
+      }
+    } catch (err) {
+      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.type !== "loading");
+        return [...without, { type: "error", text: String(err) }];
+      });
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  // ── 详情图 generation ────────────────────────────────────────────────────────
+  const handleGenerateDetailPage = async (productDesc: string) => {
+    setDetailSections([]);
+    setDetailProductName(productDesc);
+    setIsDetailGenerating(true);
+    setIsGenerating(true);
+    setGenPhase("thinking");
+
+    const accumulated: Array<{ title: string; url: string }> = [];
+
+    setMessages((prev) => [
+      ...prev,
+      { type: "loading", elapsed: 0, isVideo: false },
+    ]);
+
+    let elapsed = 0;
+    const timer = setInterval(() => {
+      elapsed++;
+      setMessages((prev) =>
+        prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m))
+      );
+    }, 1000);
+
+    try {
+      const res = await fetch("/api/generate-detail-page", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLang, imageQuality, ecomType }),
+      });
+
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          let data: Record<string, unknown>;
+          try { data = JSON.parse(line.slice(6)); } catch { continue; }
+
+          if (data.event === "error") throw new Error(data.message as string);
+
+          if (data.event === "planning") {
+            setGenPhase("thinking");
+          }
+
+          if (data.event === "plan") {
+            setGenPhase("generating");
+          }
+
+          if (data.event === "section") {
+            const idx = typeof data.index === "number" ? data.index : accumulated.length;
+            accumulated[idx] = { title: data.title as string, url: data.url as string };
+            setDetailSections(accumulated.filter(Boolean) as Array<{ title: string; url: string }>);
+          }
+
+          if (data.event === "done") {
+            clearInterval(timer);
+            setMessages((prev) => {
+              const without = prev.filter((m) => m.type !== "loading");
+              return [
+                ...without,
+                { type: "detail-sections", sections: [...accumulated], productName: productDesc },
+              ];
+            });
+          }
+        }
+      }
+    } catch (err) {
+      clearInterval(timer);
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.type !== "loading");
+        return [...without, { type: "error", text: String(err) }];
+      });
+    } finally {
+      clearInterval(timer);
+      setIsDetailGenerating(false);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
+  const handleDownloadDetailPage = () => {
+    if (!detailSections.length) return;
+    setPendingDownload("detail");
+    setShowDownloadModal(true);
+  };
+
+  const executeDownload = async () => {
+    setShowDownloadModal(false);
+    if (pendingDownload === "single" && selectedImage) {
+      showToast("正在下载...");
+      try {
+        const res = await fetch("/api/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ imageUrl: selectedImage, format: downloadFormat, quality: downloadQuality }),
+        });
+        if (!res.ok) throw new Error("failed");
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `szyqai.${downloadFormat}`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      } catch {
+        window.open(selectedImage, "_blank");
+      }
+    } else if (pendingDownload === "detail" && detailSections.length) {
+      showToast("正在下载...");
+      let downloaded = 0;
+      for (let i = 0; i < detailSections.length; i++) {
+        try {
+          const res = await fetch("/api/download", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ imageUrl: detailSections[i].url, format: downloadFormat, quality: downloadQuality }),
+          });
+          if (!res.ok) throw new Error("failed");
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `detail-${i + 1}-${detailSections[i].title}.${downloadFormat}`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          downloaded++;
+          await new Promise(r => setTimeout(r, 300));
+        } catch { /* skip */ }
+      }
+      if (downloaded < detailSections.length) {
+        showToast(`已下载 ${downloaded}/${detailSections.length} 张，其余请右键保存`);
+      }
+    }
+    setPendingDownload(null);
+  };
+
+  // ── Deliverable options for the Type dropdown (engine-aware) ─────────────────
+  const deliverableOptions: DropOption[] = wf.availableDeliverables.map((d) => ({
+    value: d,
+    label: DELIVERABLE_SHORT[d],
+    sub: DELIVERABLE_CONFIGS[d].description,
+    badge: `${DELIVERABLE_CONFIGS[d].cost}算力`,
+  }));
+
+  const platformOptions: DropOption[] = ALL_PLATFORMS.map((p) => ({
+    value: p,
+    label: p,
+    dot: PLATFORM_CONFIGS[p].color,
+    badge: PLATFORM_CONFIGS[p].ratioDefault,
+  }));
+
+  const audienceOptions: DropOption[] = ALL_AUDIENCES.map((a) => ({
+    value: a,
+    label: a,
+  }));
+
+  const moodOptions: DropOption[] = ALL_MOODS.map((m) => ({ value: m, label: m }));
+
+  const styleOptions: DropOption[] = ALL_STYLE_TAGS.map((s) => ({ value: s, label: s }));
+
+  // ── Render ──────────────────────────────────────────────────────────────────
+  return (
+    <div
+      style={{
+        height: "100vh",
+        background: "#0d0d1a",
+        display: "flex",
+        overflow: "hidden",
+        position: "relative",
+      }}
+    >
+      {showVersionModal && (
+        <VersionModal onClose={() => setShowVersionModal(false)} />
+      )}
+
+      {/* Knowledge Base Modal */}
+      {showKBModal && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center" }}
+          onClick={() => { setShowKBModal(false); setKbPreview(null); setKbImageUrl(null); setKbAnalysis(null); }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ background: "#1a1a2e", borderRadius: 16, padding: 24, width: 480, maxHeight: "80vh", overflowY: "auto", border: "1px solid rgba(255,255,255,0.08)" }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+              <span style={{ color: "#fff", fontWeight: 700, fontSize: 15, fontFamily: "'Noto Sans SC', sans-serif" }}>知识库 — 上传参考广告</span>
+              <button onClick={() => { setShowKBModal(false); setKbPreview(null); setKbImageUrl(null); setKbAnalysis(null); }} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: 18 }}>✕</button>
+            </div>
+
+            {/* Platform selector */}
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>选择平台</div>
+              <select
+                value={kbPlatform}
+                onChange={e => setKbPlatform(e.target.value)}
+                style={{ width: "100%", padding: "8px 10px", background: "#111118", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "#fff", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif" }}
+              >
+                {["Amazon", "TikTok", "TikTok Shop", "小红书", "Instagram", "抖音", "Shopee", "Lazada", "通用"].map(p => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Upload zone */}
+            <div
+              onClick={() => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async (ev) => {
+                const file = (ev.target as HTMLInputElement).files?.[0]; if (!file) return;
+                setKbUploading(true); setKbAnalysis(null);
+                const preview = URL.createObjectURL(file); setKbPreview(preview);
+                const fd = new FormData(); fd.append("file", file);
+                const r = await fetch("/api/upload", { method: "POST", body: fd });
+                const d = await r.json();
+                setKbImageUrl(d.url);
+                setKbUploading(false);
+              }; inp.click(); }}
+              style={{ border: "2px dashed rgba(107,78,255,0.4)", borderRadius: 12, padding: 20, textAlign: "center", cursor: "pointer", marginBottom: 14, background: "rgba(107,78,255,0.04)" }}
+            >
+              {kbPreview ? (
+                <img src={kbPreview} style={{ maxHeight: 160, maxWidth: "100%", borderRadius: 8, objectFit: "contain" }} alt="preview" />
+              ) : (
+                <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                  {kbUploading ? "上传中..." : "点击上传参考广告图片"}
+                </div>
+              )}
+            </div>
+
+            {/* Analyze & Save */}
+            {kbImageUrl && !kbAnalysis && (
+              <button
+                onClick={async () => {
+                  setKbSaving(true);
+                  const r = await fetch("/api/knowledge-base", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ platform: kbPlatform, imageUrl: kbImageUrl }) });
+                  const d = await r.json();
+                  if (d.success) { setKbAnalysis(d.example); const kb = await fetch("/api/knowledge-base").then(r => r.json()); setKbEntries(kb); }
+                  else setKbAnalysis("分析失败：" + d.error);
+                  setKbSaving(false);
+                }}
+                disabled={kbSaving}
+                style={{ width: "100%", padding: "10px 0", background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)", border: "none", borderRadius: 9, color: "#fff", fontSize: 13, fontWeight: 700, cursor: kbSaving ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 14 }}
+              >
+                {kbSaving ? "AI分析中..." : "分析并保存到知识库"}
+              </button>
+            )}
+
+            {kbAnalysis && (
+              <div style={{ background: "rgba(107,78,255,0.1)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 8, padding: 12, marginBottom: 14 }}>
+                <div style={{ fontSize: 10, color: "#9B6BFF", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>已保存 — AI提示词描述</div>
+                <div style={{ fontSize: 12, color: "rgba(255,255,255,0.7)", lineHeight: 1.5 }}>{kbAnalysis}</div>
+              </div>
+            )}
+
+            {/* Existing entries */}
+            {Object.entries(kbEntries).map(([plat, examples]) => (
+              <div key={plat} style={{ marginBottom: 12 }}>
+                <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>{plat} ({examples.length}条)</div>
+                {examples.map((ex, idx) => (
+                  <div key={idx} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6 }}>
+                    <div style={{ flex: 1, fontSize: 11, color: "rgba(255,255,255,0.5)", lineHeight: 1.4, background: "rgba(255,255,255,0.03)", borderRadius: 6, padding: "6px 8px" }}>{ex.slice(0, 100)}{ex.length > 100 ? "..." : ""}</div>
+                    <button onClick={async () => { await fetch("/api/knowledge-base", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ platform: plat, index: idx }) }); const kb = await fetch("/api/knowledge-base").then(r => r.json()); setKbEntries(kb); }} style={{ background: "none", border: "none", color: "rgba(255,100,100,0.6)", cursor: "pointer", fontSize: 13, padding: "2px 4px" }}>✕</button>
+                  </div>
+                ))}
+              </div>
+            ))}
+
+            {Object.keys(kbEntries).length === 0 && !kbAnalysis && (
+              <div style={{ color: "rgba(255,255,255,0.25)", fontSize: 12, textAlign: "center", fontFamily: "'Noto Sans SC', sans-serif" }}>知识库为空 — 上传广告图片开始学习</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Expand strip — only visible when panel is collapsed */}
+      {leftPanelCollapsed && (
+        <button
+          onClick={() => setLeftPanelCollapsed(false)}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: "50%",
+            transform: "translateY(-50%)",
+            zIndex: 50,
+            width: 18,
+            height: 56,
+            background: "#1a1a2e",
+            border: "1px solid rgba(255,255,255,0.1)",
+            borderLeft: "none",
+            borderRadius: "0 8px 8px 0",
+            cursor: "pointer",
+            color: "rgba(255,255,255,0.5)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 12,
+            padding: 0,
+          }}
+        >
+          ›
+        </button>
+      )}
+
+      {/* ════════════════════ LEFT PANEL ════════════════════ */}
+      <div
+        style={{
+          width: leftPanelCollapsed ? 0 : 420,
+          flexShrink: 0,
+          display: "flex",
+          flexDirection: "column",
+          borderRight: "1px solid rgba(255,255,255,0.06)",
+          height: "100vh",
+          overflow: leftPanelCollapsed ? "hidden" : "visible",
+          transition: "width 0.22s ease",
+        }}
+      >
+        {/* Header */}
+        <div
+          style={{
+            padding: "9px 14px",
+            borderBottom: "1px solid rgba(255,255,255,0.06)",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              color: "#fff",
+              fontSize: 13,
+              fontWeight: 600,
+              fontFamily: "'Noto Sans SC', sans-serif",
+              marginRight: 4,
+            }}
+          >
+            新对话
+          </span>
+          {[
+            { label: "历史", d: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></>, onClick: () => showToast("历史记录即将上线") },
+            { label: "收起", d: <path d="M19 9l-7 7-7-7" />, onClick: () => setLeftPanelCollapsed(true) },
+          ].map(({ label, d, onClick }) => (
+            <button
+              key={label}
+              onClick={onClick}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 2,
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                color: "rgba(255,255,255,0.32)",
+                padding: "3px 4px",
+              }}
+            >
+              <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">{d}</svg>
+              <span style={{ fontSize: 9, fontFamily: "'Noto Sans SC', sans-serif" }}>{label}</span>
+            </button>
+          ))}
+          <div style={{ flex: 1 }} />
+          <button
+            onClick={async () => {
+              setShowKBModal(true);
+              const kb = await fetch("/api/knowledge-base").then(r => r.json());
+              setKbEntries(kb);
+            }}
+            style={{
+              padding: "4px 9px", marginRight: 6,
+              background: "#1a1a28",
+              border: "1px solid rgba(107,78,255,0.3)",
+              borderRadius: 999,
+              color: "#9B6BFF",
+              fontSize: 11, cursor: "pointer",
+              fontFamily: "'Noto Sans SC', sans-serif",
+            }}
+          >
+            知识库
+          </button>
+          <div style={{ position: "relative" }}>
+            <button
+              onClick={() => setShowQueuePanel(!showQueuePanel)}
+              style={{
+                padding: "4px 9px",
+                background: "#1a1a28",
+                border: "1px solid rgba(255,255,255,0.08)",
+                borderRadius: 999,
+                color: "rgba(255,255,255,0.7)",
+                fontSize: 11,
+                cursor: "pointer",
+                fontFamily: "'Noto Sans SC', sans-serif",
+              }}
+            >
+              队列任务
+            </button>
+            {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
+          </div>
+          <Link href="/agent/invite" style={{ textDecoration: "none" }}>
+            <button
+              style={{
+                padding: "4px 9px",
+                background: "#1a1a28",
+                border: "1px solid rgba(255,255,255,0.08)",
+                borderRadius: 999,
+                color: "rgba(255,255,255,0.7)",
+                fontSize: 11,
+                cursor: "pointer",
+                fontFamily: "'Noto Sans SC', sans-serif",
+              }}
+            >
+              邀请好友
+            </button>
+          </Link>
+        </div>
+
+        {/* ── Message history ── */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: "auto",
+            padding: "16px 16px",
+          }}
+        >
+          {messages.length === 0 && (
+            <div style={{ paddingTop: 20 }}>
+              <p style={{ color: "rgba(255,255,255,0.85)", fontSize: 17, fontWeight: 700, marginBottom: 4, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                Hi~
+              </p>
+              <p style={{ color: "#6B4EFF", fontSize: 17, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 12 }}>
+                描述你的产品，AI来创作
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 5, marginTop: 12 }}>
+                {["粉色玻璃瓶精华液", "咖啡色皮革手提包", "白色无线降噪耳机"].map((ex) => (
+                  <button
+                    key={ex}
+                    onClick={() => {
+                      if (promptRef.current) {
+                        promptRef.current.textContent = ex;
+                        promptRef.current.focus();
+                      }
+                    }}
+                    style={{
+                      textAlign: "left",
+                      padding: "7px 11px",
+                      background: "rgba(255,255,255,0.03)",
+                      border: "1px solid rgba(255,255,255,0.07)",
+                      borderRadius: 8,
+                      color: "rgba(255,255,255,0.38)",
+                      fontSize: 12,
+                      cursor: "pointer",
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                    }}
+                  >
+                    {ex} ›
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {messages.map((msg, i) => {
+            if (msg.type === "user") {
+              return (
+                <div key={i} style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+                  <div>
+                    <div style={{ textAlign: "right", fontSize: 9, color: "rgba(255,255,255,0.18)", marginBottom: 3, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      {msg.context} · {msg.ratio}
+                    </div>
+                    <div
+                      style={{
+                        background: "rgba(107,78,255,0.8)",
+                        color: "#fff",
+                        padding: "8px 12px",
+                        borderRadius: "16px 2px 16px 16px",
+                        fontSize: 13,
+                        fontWeight: 300,
+                        maxWidth: 268,
+                        lineHeight: 1.5,
+                        fontFamily: "'Noto Sans SC', sans-serif",
+                      }}
+                    >
+                      {msg.text}
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "loading") {
+              const isThinking = genPhase === "thinking";
+              const estTotal = msg.isVideo ? 180 : imageQuality === "low" ? 15 : imageQuality === "medium" ? 30 : 60;
+              const pct = Math.min(98, Math.round((msg.elapsed / estTotal) * 100));
+              const remaining = Math.max(0, estTotal - msg.elapsed);
+              const phaseLabel = isThinking
+                ? "分析优化提示词..."
+                : msg.isVideo ? "视频生成中..." : "AI图片生成中...";
+              const etaLabel = isThinking
+                ? "准备中"
+                : remaining > 0
+                  ? `预计还需 ${remaining}s`
+                  : "即将完成...";
+              return (
+                <div key={i} style={{ marginBottom: 12 }}>
+                  <div
+                    style={{
+                      background: "linear-gradient(145deg, rgba(55,50,75,0.55) 0%, rgba(18,18,28,0.8) 100%)",
+                      borderRadius: 12,
+                      padding: "12px 14px",
+                      maxWidth: 290,
+                      border: "1px solid rgba(107,78,255,0.15)",
+                    }}
+                  >
+                    {/* Top row */}
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                      <div style={{ width: 13, height: 13, border: "2px solid rgba(107,78,255,0.25)", borderTopColor: "#9B6BFF", borderRadius: "50%", animation: "spin 0.8s linear infinite", flexShrink: 0 }} />
+                      <span style={{ flex: 1, fontSize: 12, fontWeight: 600, background: "linear-gradient(90deg, #c971ff, #d9d2ea)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        {phaseLabel}
+                      </span>
+                      <span style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        {msg.elapsed}s
+                      </span>
+                    </div>
+                    {/* Progress bar */}
+                    <div style={{ height: 3, background: "rgba(255,255,255,0.07)", borderRadius: 99, overflow: "hidden", marginBottom: 6 }}>
+                      <div style={{ height: "100%", width: isThinking ? "15%" : `${pct}%`, background: "linear-gradient(90deg, #6B4EFF, #9B6BFF)", borderRadius: 99, transition: "width 1s linear" }} />
+                    </div>
+                    {/* ETA */}
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      <span>{etaLabel}</span>
+                      <span>{isThinking ? "" : `${pct}%`}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "prompt-select") {
+              const isLatest = i === messages.length - 1;
+              const tabLabels = ["风格一", "风格二", "自定义"];
+
+              // Build custom prompt from guided builder fields
+              const builtCustomPrompt = (() => {
+                const parts: string[] = [];
+                if (customStyle) parts.push(customStyle + "风格");
+                if (customBg) parts.push(customBg);
+                if (customHighlight) parts.push("重点展示" + customHighlight);
+                if (customExtra) parts.push(customExtra);
+                return parts.length > 0 ? parts.join("，") : "";
+              })();
+
+              const chosenPrompt = promptTab === 2
+                ? (builtCustomPrompt || promptDraft)
+                : promptTab === 0 ? editedStyle0 : editedStyle1;
+
+              const customIsReady = promptTab === 0 ? !!editedStyle0.trim()
+                : promptTab === 1 ? !!editedStyle1.trim()
+                : !!(builtCustomPrompt || promptDraft.trim());
+
+              const STYLE_CHIPS = ["极简", "高端", "种草", "活泼", "专业", "复古"];
+              const BG_CHIPS = ["白底", "渐变背景", "生活场景", "纯色背景"];
+
+              return (
+                <div key={i} style={{ marginBottom: 12, maxWidth: 300 }}>
+                  <div style={{ fontSize: 9, color: "rgba(255,255,255,0.22)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
+                    AI 准备了 2 种创作风格，选一个或自定义
+                  </div>
+                  <div style={{ background: "#14142a", border: "1px solid rgba(107,78,255,0.18)", borderRadius: 14, overflow: "hidden" }}>
+
+                    {/* Tab strip */}
+                    <div style={{ display: "flex", background: "rgba(255,255,255,0.03)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                      {tabLabels.map((tab, t) => (
+                        <button
+                          key={t}
+                          onClick={() => setPromptTab(t as 0 | 1 | 2)}
+                          style={{
+                            flex: 1, padding: "9px 0",
+                            background: "transparent", border: "none",
+                            borderBottom: promptTab === t ? "2px solid #6B4EFF" : "2px solid transparent",
+                            color: promptTab === t ? "#c4b5ff" : "rgba(255,255,255,0.28)",
+                            fontSize: 11, fontWeight: promptTab === t ? 700 : 400,
+                            cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                            transition: "all 0.12s ease",
+                          }}
+                        >
+                          {tab}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Content */}
+                    <div style={{ padding: "12px 14px" }}>
+                      {promptTab === 2 ? (
+                        /* Custom tab — guided builder */
+                        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                          {/* Style chips */}
+                          <div>
+                            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>画面风格</div>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                              {STYLE_CHIPS.map(s => (
+                                <button key={s} onClick={() => setCustomStyle(customStyle === s ? "" : s)}
+                                  style={{
+                                    padding: "4px 10px", borderRadius: 999, fontSize: 11,
+                                    cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                                    background: customStyle === s ? "rgba(107,78,255,0.28)" : "rgba(255,255,255,0.05)",
+                                    border: customStyle === s ? "1px solid rgba(107,78,255,0.6)" : "1px solid rgba(255,255,255,0.1)",
+                                    color: customStyle === s ? "#c4b5ff" : "rgba(255,255,255,0.55)",
+                                    transition: "all 0.12s",
+                                  }}>{s}</button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Background chips */}
+                          <div>
+                            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>背景环境</div>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                              {BG_CHIPS.map(b => (
+                                <button key={b} onClick={() => setCustomBg(customBg === b ? "" : b)}
+                                  style={{
+                                    padding: "4px 10px", borderRadius: 999, fontSize: 11,
+                                    cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                                    background: customBg === b ? "rgba(107,78,255,0.28)" : "rgba(255,255,255,0.05)",
+                                    border: customBg === b ? "1px solid rgba(107,78,255,0.6)" : "1px solid rgba(255,255,255,0.1)",
+                                    color: customBg === b ? "#c4b5ff" : "rgba(255,255,255,0.55)",
+                                    transition: "all 0.12s",
+                                  }}>{b}</button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Product highlight */}
+                          <div>
+                            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>重点展示什么？</div>
+                            <input
+                              value={customHighlight}
+                              onChange={e => setCustomHighlight(e.target.value)}
+                              placeholder="例：产品细节、颜色、使用场景"
+                              style={{
+                                width: "100%", background: "rgba(255,255,255,0.05)",
+                                border: "1px solid rgba(107,78,255,0.2)", borderRadius: 7,
+                                color: "rgba(255,255,255,0.85)", fontSize: 11,
+                                padding: "7px 10px", fontFamily: "'Noto Sans SC', sans-serif",
+                                outline: "none", boxSizing: "border-box",
+                              }}
+                            />
+                          </div>
+
+                          {/* Optional extra */}
+                          <div>
+                            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>其他要求（可选）</div>
+                            <input
+                              value={customExtra}
+                              onChange={e => setCustomExtra(e.target.value)}
+                              placeholder="例：加上价格标签、适合618大促"
+                              style={{
+                                width: "100%", background: "rgba(255,255,255,0.05)",
+                                border: "1px solid rgba(107,78,255,0.2)", borderRadius: 7,
+                                color: "rgba(255,255,255,0.85)", fontSize: 11,
+                                padding: "7px 10px", fontFamily: "'Noto Sans SC', sans-serif",
+                                outline: "none", boxSizing: "border-box",
+                              }}
+                            />
+                          </div>
+
+                          {/* Preview assembled prompt */}
+                          {builtCustomPrompt && (
+                            <div style={{ padding: "6px 9px", background: "rgba(107,78,255,0.08)", borderRadius: 6, border: "1px solid rgba(107,78,255,0.15)" }}>
+                              <div style={{ fontSize: 9, color: "rgba(255,255,255,0.25)", marginBottom: 2, fontFamily: "'Noto Sans SC', sans-serif" }}>生成描述预览</div>
+                              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.55)", lineHeight: 1.5, fontFamily: "'Noto Sans SC', sans-serif" }}>{builtCustomPrompt}</div>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        /* Style tabs — editable raw prompt */
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                          {/* Tip */}
+                          <div style={{ padding: "7px 10px", background: "rgba(107,78,255,0.07)", borderRadius: 7, border: "1px solid rgba(107,78,255,0.15)" }}>
+                            <div style={{ fontSize: 9, color: "#9b7eff", marginBottom: 3, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>提示词小贴士</div>
+                            <div style={{ fontSize: 9, color: "rgba(255,255,255,0.38)", lineHeight: 1.6, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                              好的电商提示词包含：<span style={{ color: "rgba(255,255,255,0.55)" }}>产品材质/颜色</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>背景环境</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>拍摄角度</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>光线氛围</span>
+                            </div>
+                          </div>
+                          {/* Editable prompt */}
+                          <textarea
+                            value={promptTab === 0 ? editedStyle0 : editedStyle1}
+                            onChange={e => promptTab === 0 ? setEditedStyle0(e.target.value) : setEditedStyle1(e.target.value)}
+                            rows={6}
+                            style={{
+                              width: "100%", boxSizing: "border-box",
+                              background: "rgba(0,0,0,0.25)", border: "1px solid rgba(107,78,255,0.2)",
+                              borderRadius: 8, color: "rgba(255,255,255,0.8)", fontSize: 11,
+                              padding: "9px 10px", fontFamily: "'Noto Sans SC', sans-serif",
+                              lineHeight: 1.7, resize: "vertical", outline: "none",
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Save as example + Generate buttons */}
+                    {isLatest && (
+                      <div style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+                        {/* Save to knowledge base */}
+                        {promptTab !== 2 && chosenPrompt && (
+                          <button
+                            onClick={async () => {
+                              try {
+                                const platform = wf.platform ?? "";
+                                const res = await fetch("/api/knowledge-base", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ platform, promptText: chosenPrompt }),
+                                });
+                                const d = await res.json();
+                                if (d.success) alert(`已保存到知识库（${platform || "通用"}，共${d.total}条）`);
+                                else alert("保存失败：" + d.error);
+                              } catch { alert("保存失败，请重试"); }
+                            }}
+                            style={{
+                              width: "100%", padding: "7px 0",
+                              background: "rgba(255,255,255,0.04)",
+                              border: "1px solid rgba(255,255,255,0.1)",
+                              borderRadius: 9, color: "rgba(255,255,255,0.55)",
+                              fontSize: 12, cursor: "pointer",
+                              fontFamily: "'Noto Sans SC', sans-serif",
+                            }}
+                          >
+                            保存为示例（训练知识库）
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2)}
+                          disabled={isGenerating || !customIsReady}
+                          style={{
+                            width: "100%", padding: "10px 0",
+                            background: isGenerating ? "rgba(107,78,255,0.2)" : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                            border: "none", borderRadius: 9,
+                            color: "#fff", fontSize: 13, fontWeight: 700,
+                            cursor: isGenerating || !customIsReady ? "not-allowed" : "pointer",
+                            fontFamily: "'Noto Sans SC', sans-serif",
+                            boxShadow: isGenerating || !customIsReady ? "none" : "0 2px 16px rgba(107,78,255,0.35)",
+                            transition: "all 0.15s ease",
+                            opacity: !customIsReady ? 0.5 : 1,
+                          }}
+                        >
+                          {isGenerating ? "生成中..." : promptTab === 2 ? "用我的方案生成" : `用${tabLabels[promptTab]}生成`}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "result") {
+              const batchSelectedUrl = msg.images.find((u) => u === selectedImage) ?? msg.images[0];
+              return (
+                <div key={i} style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: 9, color: "rgba(255,255,255,0.18)", marginBottom: 4, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    {msg.context}
+                  </div>
+                  <div
+                    style={{
+                      background: "rgba(255,255,255,0.03)",
+                      borderRadius: "2px 12px 12px 12px",
+                      overflow: "hidden",
+                      maxWidth: 290,
+                      border: "1px solid rgba(255,255,255,0.06)",
+                    }}
+                  >
+                    {msg.images.length === 1 ? (
+                      <img
+                        src={msg.images[0]}
+                        alt="generated"
+                        style={{ width: "100%", display: "block", cursor: "pointer" }}
+                        onClick={() => { setSelectedImage(msg.images[0]); setSelectedVideo(null); }}
+                      />
+                    ) : (
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 2, padding: 2 }}>
+                        {msg.images.map((url, j) => (
+                          <img
+                            key={j}
+                            src={url}
+                            alt={`result ${j + 1}`}
+                            style={{
+                              width: "100%",
+                              aspectRatio: "1",
+                              objectFit: "cover",
+                              display: "block",
+                              cursor: "pointer",
+                              borderRadius: 3,
+                              border: selectedImage === url ? "2px solid #6B4EFF" : "2px solid transparent",
+                            }}
+                            onClick={() => { setSelectedImage(url); setSelectedVideo(null); }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      onClick={() => handleMakeVideo(batchSelectedUrl)}
+                      disabled={isGenerating}
+                      style={{
+                        width: "100%",
+                        padding: "7px 0",
+                        background: isGenerating ? "rgba(107,78,255,0.1)" : "rgba(107,78,255,0.15)",
+                        border: "none",
+                        borderTop: "1px solid rgba(107,78,255,0.2)",
+                        color: isGenerating ? "rgba(196,181,255,0.4)" : "#c4b5ff",
+                        fontSize: 11,
+                        fontWeight: 600,
+                        cursor: isGenerating ? "not-allowed" : "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 5,
+                        fontFamily: "'Noto Sans SC', sans-serif",
+                      }}
+                    >
+                      <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                        <polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" />
+                      </svg>
+                      {isGenerating ? "生成中..." : "直接生成视频"}
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "video") {
+              return (
+                <div key={i} style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: 9, color: "rgba(255,255,255,0.18)", marginBottom: 4, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    {msg.context}
+                  </div>
+                  <div
+                    style={{
+                      background: "rgba(255,255,255,0.03)",
+                      borderRadius: "2px 12px 12px 12px",
+                      overflow: "hidden",
+                      maxWidth: 290,
+                      border: "1px solid rgba(255,255,255,0.06)",
+                      cursor: "pointer",
+                    }}
+                    onClick={() => { setSelectedVideo(msg.videoUrl); setSelectedImage(null); }}
+                  >
+                    <video src={msg.videoUrl} style={{ width: "100%", display: "block" }} controls playsInline />
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "detail-sections") {
+              return (
+                <div key={i} style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: 9, color: "rgba(255,255,255,0.18)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    详情图 · {msg.sections.length} 张
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, maxWidth: 290 }}>
+                    {msg.sections.map((s, si) => (
+                      <div
+                        key={si}
+                        style={{ cursor: "pointer", borderRadius: 4, overflow: "hidden", border: "1px solid rgba(255,255,255,0.06)" }}
+                        onClick={() => {
+                          setDetailSections(msg.sections);
+                          setDetailProductName(msg.productName);
+                          setSelectedImage(null);
+                          setSelectedVideo(null);
+                        }}
+                      >
+                        <img src={s.url} alt={s.title} style={{ width: "100%", display: "block", aspectRatio: "2/3", objectFit: "cover" }} />
+                        <div style={{ fontSize: 9, color: "rgba(255,255,255,0.4)", textAlign: "center", padding: "2px 0", background: "rgba(0,0,0,0.4)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                          {s.title}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "error") {
+              return (
+                <div key={i} style={{ marginBottom: 12 }}>
+                  <div
+                    style={{
+                      background: "rgba(255,60,60,0.06)",
+                      border: "1px solid rgba(255,80,80,0.12)",
+                      borderRadius: "2px 10px 10px 10px",
+                      padding: "10px 12px",
+                      maxWidth: 268,
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                    }}
+                  >
+                    <div style={{ fontSize: 12, color: "rgba(255,120,120,0.9)", fontWeight: 600, marginBottom: 3 }}>生成未成功</div>
+                    <div style={{ fontSize: 11, color: "rgba(255,150,150,0.6)", lineHeight: 1.5 }}>{msg.text}</div>
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })}
+
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* ════════ CREATIVE CONSOLE ════════ */}
+        <div
+          style={{
+            borderTop: "1px solid rgba(255,255,255,0.06)",
+            flexShrink: 0,
+            position: "relative",
+          }}
+        >
+          {/* ── Params panel ── */}
+          {showParams && (
+            <div
+              style={{
+                position: "absolute",
+                bottom: "100%",
+                left: 0,
+                right: 0,
+                background: "#111120",
+                borderTop: "1px solid rgba(255,255,255,0.07)",
+                padding: "14px 16px",
+                zIndex: 200,
+                boxShadow: "0 -12px 40px rgba(0,0,0,0.6)",
+                maxHeight: "72vh",
+                overflowY: "auto",
+              }}
+            >
+              {/* IMAGE MODE: language + model selector + image count */}
+              {!orchestration.isVideoMode && (
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    输出语言
+                  </div>
+                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 14 }}>
+                    {(["中文", "English", "한국어", "日本語", "العربية", "Português"] as const).map((lang) => (
+                      <button
+                        key={lang}
+                        onClick={() => setOutputLang(lang)}
+                        style={{
+                          padding: "5px 10px",
+                          background: outputLang === lang ? "rgba(107,78,255,0.22)" : "rgba(255,255,255,0.04)",
+                          border: `1px solid ${outputLang === lang ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
+                          borderRadius: 8,
+                          color: outputLang === lang ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                          cursor: "pointer",
+                          fontSize: 12,
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                        }}
+                      >
+                        {lang}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+
+              {!orchestration.isVideoMode && (
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    生成张数
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {[1, 2, 3, 4].map((n) => (
+                      <button
+                        key={n}
+                        onClick={() => wf.setNumImages(n)}
+                        style={{
+                          width: 38,
+                          height: 38,
+                          background: wf.numImages === n ? "rgba(107,78,255,0.22)" : "rgba(255,255,255,0.04)",
+                          border: `1px solid ${wf.numImages === n ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
+                          borderRadius: 8,
+                          color: wf.numImages === n ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                          fontSize: 14,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+
+              {/* IMAGE MODE: quality toggle */}
+              {!orchestration.isVideoMode && (
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    画质
+                    <span style={{ marginLeft: 8, fontWeight: 400, color: "rgba(255,255,255,0.25)", fontSize: 10 }}>
+                      {imageQuality === "low" ? "速度优先" : imageQuality === "medium" ? "平衡" : "最佳质量"}
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {([
+                      { value: "low",    label: "快速", desc: "~15s" },
+                      { value: "medium", label: "标准", desc: "~30s" },
+                      { value: "high",   label: "精细", desc: "~60s" },
+                    ] as const).map((q) => (
+                      <button
+                        key={q.value}
+                        onClick={() => setImageQuality(q.value)}
+                        style={{
+                          flex: 1, padding: "6px 0",
+                          background: imageQuality === q.value ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)",
+                          border: `1px solid ${imageQuality === q.value ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
+                          borderRadius: 8,
+                          color: imageQuality === q.value ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                          fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                          display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
+                        }}
+                      >
+                        <span style={{ fontWeight: 600 }}>{q.label}</span>
+                        <span style={{ fontSize: 9, opacity: 0.6 }}>{q.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* VIDEO MODE: full settings panel */}
+              {orchestration.isVideoMode && (
+                <>
+                  {/* 视频类型 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>视频类型</div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      {([
+                        { value: "main",  label: "主图视频" },
+                        { value: "grass", label: "种草视频" },
+                        { value: "brand", label: "品牌宣传" },
+                      ] as const).map((opt) => (
+                        <button key={opt.value} onClick={() => { const m = { main: "主图视频", grass: "种草视频", brand: "品牌宣传" } as const; wf.setDeliverable(m[opt.value]); }} style={{ padding: "5px 12px", background: videoType === opt.value ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)", border: `1px solid ${videoType === opt.value ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`, borderRadius: 8, color: videoType === opt.value ? "#c4b5ff" : "rgba(255,255,255,0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 模型 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>模型</div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      {([
+                        { value: "seeddance", label: "Flyelep Video 2.0 Pro" },
+                        { value: "veo3",      label: "Google Veo 3.1 ✦" },
+                      ] as const).map((v) => (
+                        <button key={v.value} onClick={() => wf.setVideoModel(v.value)} style={{ padding: "5px 14px", background: wf.videoModel === v.value ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)", border: `1px solid ${wf.videoModel === v.value ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`, borderRadius: 8, color: wf.videoModel === v.value ? "#c4b5ff" : "rgba(255,255,255,0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                          {v.label}
+                        </button>
+                      ))}
+                    </div>
+                    {/* Recommend Veo 3 when product image is uploaded and SeedDance is selected */}
+                    {uploadedImageUrl && wf.videoModel === "seeddance" && (
+                      <div
+                        onClick={() => wf.setVideoModel("veo3")}
+                        style={{ marginTop: 8, padding: "7px 10px", background: "rgba(107,78,255,0.12)", border: "1px solid rgba(107,78,255,0.35)", borderRadius: 8, cursor: "pointer", display: "flex", alignItems: "center", gap: 7 }}
+                      >
+                        <span style={{ fontSize: 14 }}>✦</span>
+                        <span style={{ fontSize: 11, color: "#c4b5ff", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.4 }}>
+                          已上传产品图 — 推荐切换至 <strong>Google Veo 3.1</strong>，可精准还原产品外观
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 电商类型 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商类型</div>
+                    <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: 9, padding: 3, gap: 2 }}>
+                      {([
+                        { value: "international", label: "国际电商", icon: "⊕" },
+                        { value: "domestic",      label: "国内电商", icon: "CN" },
+                      ] as const).map((opt) => (
+                        <button
+                          key={opt.value}
+                          onClick={() => {
+                            setEcomType(opt.value);
+                            setSelectedPlatform(opt.value === "international" ? "Amazon" : "淘宝");
+                            wf.setPlatform(opt.value === "international" ? "Amazon" : null);
+                          }}
+                          style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "6px 0", border: ecomType === opt.value ? "1px solid rgba(107,78,255,0.35)" : "1px solid transparent", borderRadius: 7, background: ecomType === opt.value ? "#1c1830" : "transparent", color: ecomType === opt.value ? "#c4b5ff" : "rgba(255,255,255,0.32)", fontSize: 12, fontWeight: ecomType === opt.value ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
+                        >
+                          <span style={{ fontSize: opt.value === "domestic" ? 10 : 13 }}>{opt.icon}</span>
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 语言 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>语言</div>
+                    <div style={{ position: "relative" }}>
+                      <select
+                        value={videoLang}
+                        onChange={(e) => {
+                          setVideoLang(e.target.value);
+                          const langMap: Record<string, string> = { "英文": "English", "中文": "中文", "日文": "日本語", "韩文": "한국어" };
+                          setOutputLang(langMap[e.target.value] ?? "中文");
+                        }}
+                        style={{ width: "100%", padding: "8px 32px 8px 12px", background: "#1a1a2e", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.8)", fontSize: 13, cursor: "pointer", appearance: "none", fontFamily: "'Noto Sans SC', sans-serif" }}
+                      >
+                        {["英文", "中文", "日文", "韩文"].map((l) => <option key={l} value={l}>{l}</option>)}
+                      </select>
+                      <svg width="12" height="12" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="2" viewBox="0 0 24 24" style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
+                        <path d="M6 9l6 6 6-6" />
+                      </svg>
+                    </div>
+                  </div>
+
+                  {/* 电商平台 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商平台</div>
+                    <div style={{ background: "#1a1a2e", borderRadius: 10, border: "1px solid rgba(255,255,255,0.07)", padding: 8 }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4 }}>
+                        {(ecomType === "international" ? INTL_PLATFORMS : DOMESTIC_PLATFORMS).map((p) => (
+                          <button
+                            key={p.name}
+                            onClick={() => {
+                              setSelectedPlatform(p.name);
+                              wf.setPlatform(ALL_PLATFORMS.includes(p.name as Platform) ? p.name as Platform : null);
+                            }}
+                            style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "8px 4px", background: selectedPlatform === p.name ? "rgba(255,255,255,0.1)" : "transparent", border: selectedPlatform === p.name ? "1px solid rgba(255,255,255,0.15)" : "1px solid transparent", borderRadius: 8, cursor: "pointer" }}
+                          >
+                            <div style={{ width: 32, height: 32, borderRadius: 8, background: p.color === "#010101" ? "#111" : p.color + "22", border: `1px solid ${p.color}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, color: p.color }}>
+                              {p.icon}
+                            </div>
+                            <span style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.2, maxWidth: 44, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {p.name}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 视频时长 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      视频时长
+                    </div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      {(wf.videoModel === "veo3" ? [4, 6, 8] : [5, 8, 10, 15]).map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => wf.setVideoDuration(s)}
+                          style={{
+                            flex: 1, padding: "7px 0", borderRadius: 8, fontSize: 12,
+                            cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                            background: wf.videoDuration === s ? "rgba(107,78,255,0.25)" : "rgba(255,255,255,0.05)",
+                            border: wf.videoDuration === s ? "1px solid rgba(107,78,255,0.6)" : "1px solid rgba(255,255,255,0.1)",
+                            color: wf.videoDuration === s ? "#c4b5ff" : "rgba(255,255,255,0.5)",
+                            transition: "all 0.12s",
+                          }}
+                        >
+                          {s} 秒
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 生成方式 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>生成方式</div>
+                    <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: 9, padding: 3, gap: 2 }}>
+                      <button onClick={() => setGenerationMethod("full")} style={{ flex: 1, padding: "6px 0", border: generationMethod === "full" ? "1px solid rgba(107,78,255,0.35)" : "1px solid transparent", borderRadius: 7, background: generationMethod === "full" ? "#1c1830" : "transparent", color: generationMethod === "full" ? "#c4b5ff" : "rgba(255,255,255,0.32)", fontSize: 12, fontWeight: generationMethod === "full" ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        全能参考
+                      </button>
+                      <button disabled style={{ flex: 1, padding: "6px 0", border: "1px solid transparent", borderRadius: 7, background: "transparent", color: "rgba(255,255,255,0.18)", fontSize: 11, cursor: "not-allowed", fontFamily: "'Noto Sans SC', sans-serif", display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
+                        <span>首尾帧</span>
+                        <span style={{ fontSize: 9, color: "rgba(255,255,255,0.22)" }}>即将上线</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 分辨率 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>分辨率</div>
+                    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                      {["480P", "720P", "1080P"].map((r) => (
+                        <button key={r} onClick={() => setResolution(r)} style={{ padding: "5px 11px", background: resolution === r ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)", border: `1px solid ${resolution === r ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`, borderRadius: 7, color: resolution === r ? "#c4b5ff" : "rgba(255,255,255,0.38)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* CTA文字 overlay */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      CTA文字
+                      {wf.videoModel === "veo3" && <span style={{ color: "rgba(255,255,255,0.25)", fontWeight: 400, marginLeft: 6 }}>· Veo 3自动生成字幕</span>}
+                    </div>
+                    <input
+                      type="text"
+                      value={ctaText}
+                      onChange={(e) => setCtaText(e.target.value)}
+                      placeholder={wf.videoModel === "veo3" ? "可选：追加CTA叠加文字" : "AI将自动生成，可编辑（如：立即购买）"}
+                      style={{ width: "100%", padding: "8px 12px", background: "#1a1a2e", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.8)", fontSize: 12, fontFamily: "'Noto Sans SC', sans-serif", boxSizing: "border-box", outline: "none" }}
+                    />
+                  </div>
+                </>
+              )}
+
+              {/* Ratio (both modes) */}
+              <div>
+                <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                  画面比例
+                  {wf.ratio === "智能比例" && (
+                    <span style={{ color: "#9B6BFF", marginLeft: 6, fontWeight: 400 }}>
+                      智能 → {orchestration.effectiveRatio}
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                  {RATIOS.map((r) => {
+                    const active = wf.ratio === r.key;
+                    // Visual shape for each ratio: [width, height] in px
+                    const shapes: Record<string, [number, number]> = {
+                      "智能比例": [12, 12], "1:1": [12, 12], "4:3": [14, 10],
+                      "3:4": [10, 14], "16:9": [16, 9], "9:16": [9, 16], "21:9": [18, 8],
+                    };
+                    const [sw, sh] = shapes[r.key] ?? [12, 12];
+                    return (
+                      <button
+                        key={r.key}
+                        onClick={() => wf.setRatio(r.key)}
+                        style={{
+                          padding: "5px 10px",
+                          background: active ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)",
+                          border: `1px solid ${active ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
+                          borderRadius: 7,
+                          color: active ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                          fontSize: 11,
+                          cursor: "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                          display: "flex", flexDirection: "column", alignItems: "center", gap: 3,
+                        }}
+                      >
+                        <div style={{
+                          width: sw, height: sh,
+                          border: `1.5px solid ${active ? "#9B6BFF" : "rgba(255,255,255,0.3)"}`,
+                          borderRadius: 1,
+                          display: r.key === "智能比例" ? "none" : "block",
+                        }} />
+                        {r.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── Console card ── */}
+          <div style={{ padding: "10px 12px 10px" }} onClick={() => setOpenDropdown(null)}>
+            <div
+              style={{
+                background: "rgb(17,17,27)",
+                borderRadius: 14,
+                border: "1px solid rgba(255,255,255,0.07)",
+                overflow: "visible",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* ── Engine switch (top-level, always visible) ── */}
+              <div style={{ padding: "10px 12px 8px" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    background: "rgba(255,255,255,0.04)",
+                    borderRadius: 9,
+                    padding: 3,
+                    gap: 2,
+                  }}
+                >
+                  {(["图片生成", "视频生成"] as Engine[]).map((e) => {
+                    const active = wf.engine === e;
+                    return (
+                      <button
+                        key={e}
+                        onClick={() => wf.setEngine(e)}
+                        style={{
+                          flex: 1,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 6,
+                          padding: "7px 0",
+                          border: active
+                            ? "1px solid rgba(107,78,255,0.35)"
+                            : "1px solid transparent",
+                          borderRadius: 7,
+                          background: active ? "#1c1830" : "transparent",
+                          color: active ? "#c4b5ff" : "rgba(255,255,255,0.32)",
+                          fontSize: 12,
+                          fontWeight: active ? 600 : 400,
+                          cursor: "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                          transition: "all 0.15s ease",
+                        }}
+                      >
+                        {e === "图片生成" ? (
+                          <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
+                            <rect x="3" y="3" width="18" height="18" rx="2" />
+                            <circle cx="8.5" cy="8.5" r="1.5" />
+                            <path d="M21 15l-5-5L5 21" />
+                          </svg>
+                        ) : (
+                          <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
+                            <polygon points="23 7 16 12 23 17 23 7" />
+                            <rect x="1" y="5" width="15" height="14" rx="2" />
+                          </svg>
+                        )}
+                        {e}
+                        {e === "视频生成" && (
+                          <span style={{ fontSize: 9, background: "#E8132C", color: "#fff", padding: "1px 5px", borderRadius: 4, fontWeight: 700, marginLeft: 2 }}>
+                            New
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Image-to-image mode indicator */}
+              {uploadedImageUrl && !isUploading && (
+                <div style={{ padding: "4px 12px 0", display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(107,78,255,0.2)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
+                    图生图模式
+                  </span>
+                  <span style={{ fontSize: 9, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    已上传参考图，将基于原图生成新效果
+                  </span>
+                </div>
+              )}
+
+              {/* ── Upload + Prompt ── */}
+              <div
+                style={{
+                  padding: "4px 12px 8px",
+                  display: "flex",
+                  gap: 8,
+                  alignItems: "flex-start",
+                  borderTop: uploadedImageUrl ? "none" : "1px solid rgba(255,255,255,0.04)",
+                }}
+              >
+                {/* Upload button */}
+                <div
+                  title={orchestration.uploadLabel}
+                  onClick={openFilePicker}
+                  style={{
+                    width: 36,
+                    height: 50,
+                    flexShrink: 0,
+                    background: "rgba(255,255,255,0.05)",
+                    border: "1px dashed rgba(255,255,255,0.13)",
+                    borderRadius: 8,
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 2,
+                    color: "rgba(255,255,255,0.25)",
+                    overflow: "visible",
+                    position: "relative",
+                  }}
+                >
+                  {uploadedPreview ? (
+                    <>
+                      <img src={uploadedPreview} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      {isUploading ? (
+                        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
+                          <div style={{ width: 10, height: 10, border: "1.5px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
+                        </div>
+                      ) : (
+                        <div
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setUploadedPreview(null);
+                            setUploadedImageUrl(null);
+                            if (fileInputRef.current) fileInputRef.current.value = "";
+                          }}
+                          style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0)", display: "flex", alignItems: "center", justifyContent: "center", opacity: 0, transition: "opacity 0.15s", zIndex: 9999 }}
+                          onMouseEnter={e => (e.currentTarget.style.opacity = "1", e.currentTarget.style.background = "rgba(0,0,0,0.55)")}
+                          onMouseLeave={e => (e.currentTarget.style.opacity = "0", e.currentTarget.style.background = "rgba(0,0,0,0)")}
+                        >
+                          <span style={{ fontSize: 14, color: "#fff", fontWeight: 700, lineHeight: 1 }}>✕</span>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                        <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                      </svg>
+                      <span style={{ fontSize: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>图片</span>
+                    </>
+                  )}
+                </div>
+
+                <div
+                  ref={promptRef}
+                  contentEditable
+                  suppressContentEditableWarning
+                  data-placeholder={
+                    uploadedImageUrl
+                      ? "描述你想要的风格、背景或效果"
+                      : orchestration.isVideoMode
+                      ? "描述视频场景，或将图片拖放到此处"
+                      : "描述产品，或将图片拖放到此处"
+                  }
+                  onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                  onDrop={handleDrop}
+                  style={{
+                    flex: 1,
+                    minHeight: 46,
+                    outline: "none",
+                    color: "#fff",
+                    fontSize: 13,
+                    lineHeight: 1.55,
+                    fontFamily: "'Noto Sans SC', sans-serif",
+                    wordBreak: "break-word",
+                    paddingTop: 2,
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleGenerate();
+                    }
+                  }}
+                />
+              </div>
+
+              {/* ── Dropdown orchestration pills ── */}
+              <div
+                style={{
+                  padding: "6px 12px 8px",
+                  borderTop: "1px solid rgba(255,255,255,0.04)",
+                  display: "flex",
+                  gap: 5,
+                  alignItems: "center",
+                  flexWrap: "nowrap",
+                }}
+              >
+                {/* Type — engine-aware */}
+                <DropdownPill
+                  label="类型"
+                  selectedValue={wf.deliverable}
+                  selectedLabel={wf.deliverable ? DELIVERABLE_SHORT[wf.deliverable] : null}
+                  options={deliverableOptions}
+                  onChange={(v) => wf.setDeliverable(v as Deliverable | null)}
+                  isOpen={openDropdown === "type"}
+                  onToggle={() => toggleDropdown("type")}
+                />
+
+                {/* Platform */}
+                <DropdownPill
+                  label="平台"
+                  selectedValue={wf.platform}
+                  options={platformOptions}
+                  onChange={(v) => wf.setPlatform(v as Platform | null)}
+                  isOpen={openDropdown === "platform"}
+                  onToggle={() => toggleDropdown("platform")}
+                />
+
+                {/* Audience */}
+                <DropdownPill
+                  label="受众"
+                  selectedValue={wf.audience}
+                  options={audienceOptions}
+                  onChange={(v) => wf.setAudience(v as Audience | null)}
+                  isOpen={openDropdown === "audience"}
+                  onToggle={() => toggleDropdown("audience")}
+                />
+
+                {/* Mood */}
+                <DropdownPill
+                  label="情绪"
+                  selectedValue={wf.mood}
+                  options={moodOptions}
+                  onChange={(v) => wf.setMood(v as Mood | null)}
+                  isOpen={openDropdown === "mood"}
+                  onToggle={() => toggleDropdown("mood")}
+                  alignRight
+                />
+
+                {/* Style */}
+                <DropdownPill
+                  label="风格"
+                  selectedValue={wf.style}
+                  options={styleOptions}
+                  onChange={(v) => wf.setStyle(v as StyleTag | null)}
+                  isOpen={openDropdown === "style"}
+                  onToggle={() => toggleDropdown("style")}
+                  alignRight
+                />
+              </div>
+
+              {/* ── Action row ── */}
+              <div
+                style={{
+                  padding: "7px 12px 10px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  borderTop: "1px solid rgba(255,255,255,0.05)",
+                }}
+              >
+                {/* Settings toggle */}
+                <button
+                  onClick={() => setShowParams(!showParams)}
+                  disabled={isGenerating}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "4px 9px",
+                    background: showParams ? "rgba(107,78,255,0.14)" : "transparent",
+                    border: `1px solid ${showParams ? "rgba(107,78,255,0.4)" : "rgba(255,255,255,0.08)"}`,
+                    borderRadius: 999,
+                    color: showParams ? "#b49fff" : "rgba(255,255,255,0.3)",
+                    fontSize: 11,
+                    cursor: isGenerating ? "not-allowed" : "pointer",
+                    opacity: isGenerating ? 0.4 : 1,
+                    fontFamily: "'Noto Sans SC', sans-serif",
+                  }}
+                >
+                  <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.07 4.93a10 10 0 010 14.14M4.93 4.93a10 10 0 000 14.14" />
+                  </svg>
+                  {orchestration.isVideoMode ? "视频设置" : "图片设置"}
+                </button>
+
+                {/* Active context trail */}
+                {contextTrail && (
+                  <span
+                    style={{
+                      fontSize: 9,
+                      color: "rgba(107,78,255,0.5)",
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      maxWidth: 90,
+                    }}
+                  >
+                    {contextTrail}
+                  </span>
+                )}
+
+                <div style={{ flex: 1 }} />
+
+                {/* Generate button */}
+                <button
+                  onClick={handleGenerate}
+                  disabled={isGenerating}
+                  style={{
+                    height: 34,
+                    padding: "0 16px",
+                    background: isGenerating
+                      ? "rgba(107,78,255,0.35)"
+                      : orchestration.isVideoMode
+                      ? "linear-gradient(135deg, #4B3EC8, #7B4EFF)"
+                      : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                    border: isGenerating ? "1px solid rgba(107,78,255,0.4)" : "none",
+                    borderRadius: 100,
+                    color: "#fff",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: isGenerating ? "not-allowed" : "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    boxShadow: isGenerating ? "0 0 12px rgba(107,78,255,0.2)" : "0 2px 16px rgba(107,78,255,0.35)",
+                    fontFamily: "'Noto Sans SC', sans-serif",
+                    whiteSpace: "nowrap",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  <div style={{ width: 11, height: 11, border: "1.5px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite", display: isGenerating ? "block" : "none" }} />
+                  {!isGenerating && (orchestration.isVideoMode ? (
+                    <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                      <polygon points="23 7 16 12 23 17 23 7" />
+                      <rect x="1" y="5" width="15" height="14" rx="2" />
+                    </svg>
+                  ) : (
+                    <span style={{ fontSize: 11 }}>✦</span>
+                  ))}
+                  <span>
+                    {genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : "生成"}
+                  </span>
+                  {!isGenerating && (
+                    <span style={{ fontSize: 10, opacity: 0.7, background: "rgba(255,255,255,0.12)", padding: "1px 5px", borderRadius: 999 }}>
+                      {displayCost}算力
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ════════════════════ RIGHT CANVAS ════════════════════ */}
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          position: "relative",
+          overflow: "hidden",
+          background: "rgb(10,10,17)",
+          backgroundImage: "radial-gradient(rgba(255,255,255,0.055) 1px, transparent 1px)",
+          backgroundSize: "22px 22px",
+        }}
+        onClick={() => { setOpenDropdown(null); setShowParams(false); }}
+      >
+        {/* Toast notification */}
+        {toast && (
+          <div
+            style={{
+              position: "absolute",
+              top: 16,
+              left: "50%",
+              transform: "translateX(-50%)",
+              background: "rgba(20,20,34,0.92)",
+              border: "1px solid rgba(255,255,255,0.1)",
+              color: "rgba(255,255,255,0.8)",
+              padding: "6px 16px",
+              borderRadius: 999,
+              fontSize: 12,
+              zIndex: 400,
+              fontFamily: "'Noto Sans SC', sans-serif",
+              pointerEvents: "none",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {toast}
+          </div>
+        )}
+
+        {/* ── Video result ── */}
+        {selectedVideo ? (
+          <>
+            <div style={{ position: "relative", maxWidth: "58%", maxHeight: "72vh" }}>
+              <video
+                src={selectedVideo}
+                style={{
+                  maxWidth: "100%",
+                  maxHeight: "72vh",
+                  display: "block",
+                  borderRadius: 10,
+                  boxShadow: "0 8px 56px rgba(0,0,0,0.7)",
+                  border: "1.5px solid rgba(107,78,255,0.4)",
+                }}
+                controls
+                autoPlay
+                playsInline
+              />
+            </div>
+            <button
+              onClick={(e) => { e.stopPropagation(); setSelectedVideo(null); }}
+              style={{
+                position: "absolute",
+                top: 16,
+                right: 16,
+                background: "rgba(0,0,0,0.5)",
+                border: "1px solid rgba(255,255,255,0.1)",
+                borderRadius: 8,
+                color: "rgba(255,255,255,0.6)",
+                fontSize: 11,
+                padding: "4px 10px",
+                cursor: "pointer",
+                fontFamily: "'Noto Sans SC', sans-serif",
+              }}
+            >
+              关闭
+            </button>
+          </>
+        ) : detailSections.length > 0 ? (
+          <>
+            {/* ── Detail page sections — vertical scroll ── */}
+            <div
+              style={{
+                position: "absolute", inset: 0, overflowY: "auto",
+                display: "flex", flexDirection: "column", alignItems: "center",
+                padding: "52px 24px 24px",
+                gap: 0,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {detailSections.map((s, si) => (
+                <div key={si} style={{ width: "100%", maxWidth: 420, position: "relative" }}>
+                  <img
+                    src={s.url}
+                    alt={s.title}
+                    style={{ width: "100%", display: "block" }}
+                  />
+                  {isDetailGenerating && si === detailSections.length - 1 && (
+                    <div style={{
+                      position: "absolute", bottom: 0, left: 0, right: 0,
+                      background: "linear-gradient(to top, rgba(0,0,0,0.7) 0%, transparent 100%)",
+                      padding: "24px 12px 8px",
+                      textAlign: "center", fontSize: 11,
+                      color: "rgba(255,255,255,0.5)",
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                    }}>
+                      生成中...
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* ── Top-right toolbar ── */}
+            <div
+              style={{ position: "absolute", top: 12, right: 12, display: "flex", gap: 8, zIndex: 10 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {!isDetailGenerating && (
+                <button
+                  onClick={handleDownloadDetailPage}
+                  style={{
+                    height: 32, padding: "0 12px",
+                    background: "rgba(255,255,255,0.07)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    borderRadius: 8, color: "rgba(255,255,255,0.7)",
+                    fontSize: 12, cursor: "pointer",
+                    display: "flex", alignItems: "center", gap: 5,
+                    fontFamily: "'Noto Sans SC', sans-serif",
+                  }}
+                >
+                  <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
+                  </svg>
+                  下载全部
+                </button>
+              )}
+              <button
+                onClick={(e) => { e.stopPropagation(); setDetailSections([]); setDetailProductName(""); }}
+                style={{
+                  height: 32, padding: "0 12px",
+                  background: "rgba(0,0,0,0.4)",
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  borderRadius: 8, color: "rgba(255,255,255,0.5)",
+                  fontSize: 12, cursor: "pointer",
+                  fontFamily: "'Noto Sans SC', sans-serif",
+                }}
+              >
+                关闭
+              </button>
+            </div>
+
+            {/* ── Top-left: product name ── */}
+            {detailProductName && (
+              <div
+                style={{
+                  position: "absolute", top: 16, left: 16,
+                  fontSize: 11, color: "rgba(255,255,255,0.3)",
+                  fontFamily: "'Noto Sans SC', sans-serif",
+                  pointerEvents: "none",
+                  maxWidth: "50%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                }}
+              >
+                {detailProductName} · 详情图
+              </div>
+            )}
+          </>
+        ) : selectedImage ? (
+          <>
+            {/* ── Image result — centered canvas card ── */}
+            <div style={{ position: "relative", maxWidth: "58%", maxHeight: "64vh" }}>
+              <img
+                src={selectedImage}
+                alt="generated"
+                style={{
+                  maxWidth: "100%",
+                  maxHeight: "64vh",
+                  objectFit: "contain",
+                  display: "block",
+                  borderRadius: 8,
+                  boxShadow: "0 12px 64px rgba(0,0,0,0.8)",
+                }}
+              />
+              <div style={{ position: "absolute", inset: 0, border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, pointerEvents: "none" }} />
+            </div>
+
+            {/* ── Top-right: 导出图片 + 制作视频 ── */}
+            <div
+              style={{ position: "absolute", top: 16, right: 16, display: "flex", gap: 8, alignItems: "center" }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                onClick={handleExport}
+                style={{
+                  height: 34, padding: "0 14px",
+                  background: "rgba(255,255,255,0.07)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  borderRadius: 8, color: "rgba(255,255,255,0.7)",
+                  fontSize: 12, cursor: "pointer",
+                  display: "flex", alignItems: "center", gap: 6,
+                  fontFamily: "'Noto Sans SC', sans-serif",
+                }}
+              >
+                <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
+                </svg>
+                导出图片
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); handleMakeVideo(); }}
+                disabled={isGenerating}
+                style={{
+                  height: 34, padding: "0 14px",
+                  background: isGenerating ? "rgba(107,78,255,0.18)" : "linear-gradient(135deg, #6B4EFF 0%, #EE1D52 100%)",
+                  border: "none", borderRadius: 8,
+                  color: "#fff", fontSize: 12, fontWeight: 700,
+                  cursor: isGenerating ? "not-allowed" : "pointer",
+                  display: "flex", alignItems: "center", gap: 6,
+                  boxShadow: isGenerating ? "none" : "0 2px 16px rgba(107,78,255,0.4)",
+                  fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap",
+                }}
+              >
+                <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" />
+                </svg>
+                {isGenerating ? "生成中..." : "制作视频"}
+              </button>
+            </div>
+
+            {/* ── Right side: post-gen actions ── */}
+            <div
+              style={{
+                position: "absolute", right: 16, top: "50%", transform: "translateY(-50%)",
+                background: "rgba(14,14,22,0.92)", borderRadius: 10,
+                border: "1px solid rgba(255,255,255,0.07)",
+                overflow: "hidden", width: 128,
+                boxShadow: "0 4px 24px rgba(0,0,0,0.5)",
+                backdropFilter: "blur(8px)",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {POST_ACTIONS.map((a, i) => (
+                <button
+                  key={a.label}
+                  onClick={(e) => { e.stopPropagation(); showToast(`${a.label} 即将上线`); }}
+                  style={{
+                    width: "100%", padding: "9px 12px",
+                    background: "transparent", border: "none",
+                    borderBottom: i < POST_ACTIONS.length - 1 ? "1px solid rgba(255,255,255,0.04)" : "none",
+                    color: "rgba(255,255,255,0.6)", fontSize: 12, cursor: "pointer",
+                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                    fontFamily: "'Noto Sans SC', sans-serif",
+                  }}
+                >
+                  <span>{a.label}</span>
+                  {a.cost !== null && (
+                    <span style={{ fontSize: 10, color: "rgba(255,255,255,0.22)" }}>{a.cost}算力</span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {/* ── Bottom center: editor toolbar (matches Flyelep exactly) ── */}
+            <div
+              style={{
+                position: "absolute", bottom: 20, left: "50%", transform: "translateX(-50%)",
+                background: "rgba(16,16,26,0.96)", borderRadius: 14,
+                border: "1px solid rgba(255,255,255,0.08)",
+                padding: "0 10px", height: 52,
+                display: "flex", gap: 1, alignItems: "center",
+                boxShadow: "0 4px 24px rgba(0,0,0,0.5)",
+                backdropFilter: "blur(12px)",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Select (pointer) */}
+              {[
+                { tip: "选择", active: true,  icon: <><path d="M5 3.5L20 12l-7.5 1.2L8 21z" /></> },
+                { tip: "平移", active: false, icon: <><path d="M9 4a1 1 0 012 0v1m0 0a1 1 0 012 0v1m0 0a1 1 0 012 0v2m0 2v3l2 2a3 3 0 010 6H9a5 5 0 01-5-5V9a1 1 0 012 0V7a1 1 0 012 0V5a1 1 0 012 0z" /></> },
+                { tip: "裁剪", active: false, icon: <><path d="M6 2v4M2 6h4M18 2v4M22 6h-4M6 22v-4M2 18h4M18 22v-4M22 18h-4" /><rect x="7" y="7" width="10" height="10" rx="1" /></> },
+                { tip: "文字", active: false, icon: <><path d="M4 7V4h16v3M9 20h6M12 4v16" /></> },
+              ].map(({ tip, active, icon }, idx) => (
+                <button
+                  key={idx}
+                  title={tip}
+                  onClick={(e) => { e.stopPropagation(); showToast("编辑工具即将上线"); }}
+                  style={{
+                    width: 34, height: 34,
+                    background: active ? "rgba(107,78,255,0.2)" : "transparent",
+                    border: active ? "1px solid rgba(107,78,255,0.4)" : "1px solid transparent",
+                    borderRadius: 8, cursor: "pointer",
+                    color: active ? "#b8a8ff" : "rgba(255,255,255,0.45)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    transition: "all 0.12s",
+                  }}
+                >
+                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">{icon}</svg>
+                </button>
+              ))}
+
+              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.08)", margin: "0 4px" }} />
+
+              {/* Undo / Redo */}
+              {[
+                { tip: "撤销", icon: <path d="M3 7v6h6M3.5 13A9 9 0 1021 12" /> },
+                { tip: "重做", icon: <path d="M21 7v6h-6M20.5 13A9 9 0 103 12" /> },
+              ].map(({ tip, icon }, idx) => (
+                <button
+                  key={idx}
+                  title={tip}
+                  onClick={(e) => { e.stopPropagation(); showToast("编辑工具即将上线"); }}
+                  style={{
+                    width: 34, height: 34,
+                    background: "transparent", border: "1px solid transparent",
+                    borderRadius: 8, cursor: "pointer",
+                    color: "rgba(255,255,255,0.4)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    transition: "all 0.12s",
+                  }}
+                >
+                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">{icon}</svg>
+                </button>
+              ))}
+            </div>
+
+            {/* ── Bottom right: 图层 | 全选 (matches Flyelep) ── */}
+            <div
+              style={{ position: "absolute", bottom: 20, right: 16, display: "flex", gap: 1 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {["图层", "全选"].map((label, i) => (
+                <button
+                  key={label}
+                  onClick={(e) => { e.stopPropagation(); showToast(`${label} 即将上线`); }}
+                  style={{
+                    padding: "7px 14px",
+                    background: "rgba(16,16,26,0.96)", backdropFilter: "blur(12px)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    borderRadius: i === 0 ? "8px 0 0 8px" : "0 8px 8px 0",
+                    color: "rgba(255,255,255,0.55)", fontSize: 12, cursor: "pointer",
+                    fontFamily: "'Noto Sans SC', sans-serif",
+                    borderRight: i === 0 ? "none" : "1px solid rgba(255,255,255,0.08)",
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          /* ── Empty state ── */
+          <div style={{ textAlign: "center", maxWidth: 300 }} onClick={(e) => e.stopPropagation()}>
+            <div
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: 14,
+                background: "rgba(107,78,255,0.07)",
+                border: "1px solid rgba(107,78,255,0.13)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                margin: "0 auto 14px",
+              }}
+            >
+              {orchestration.isVideoMode ? (
+                <svg width="22" height="22" fill="none" stroke="rgba(107,78,255,0.45)" strokeWidth="1.5" viewBox="0 0 24 24">
+                  <polygon points="23 7 16 12 23 17 23 7" />
+                  <rect x="1" y="5" width="15" height="14" rx="2" />
+                </svg>
+              ) : (
+                <svg width="22" height="22" fill="none" stroke="rgba(107,78,255,0.45)" strokeWidth="1.5" viewBox="0 0 24 24">
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <path d="M21 15l-5-5L5 21" />
+                </svg>
+              )}
+            </div>
+            <p
+              style={{
+                color: "rgba(255,255,255,0.18)",
+                fontSize: 13,
+                fontFamily: "'Noto Sans SC', sans-serif",
+                lineHeight: 1.65,
+              }}
+            >
+              {orchestration.isVideoMode
+                ? "输入场景描述，生成商业视频"
+                : "输入产品描述，AI自动生成商业图片"}
+            </p>
+            {/* Orchestration preview when toggles are configured */}
+            {contextTrail && (
+              <div
+                style={{
+                  marginTop: 14,
+                  padding: "8px 12px",
+                  background: "rgba(107,78,255,0.06)",
+                  border: "1px solid rgba(107,78,255,0.11)",
+                  borderRadius: 9,
+                  fontSize: 10,
+                  color: "rgba(107,78,255,0.55)",
+                  fontFamily: "'Noto Sans SC', sans-serif",
+                  textAlign: "left",
+                  lineHeight: 1.6,
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: 3 }}>创作方向已配置</div>
+                <div>{contextTrail}</div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* ── Download settings modal ── */}
+      {showDownloadModal && (
+        <div
+          style={{
+            position: "fixed", inset: 0, zIndex: 999,
+            background: "rgba(0,0,0,0.65)", backdropFilter: "blur(4px)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+          }}
+          onClick={() => setShowDownloadModal(false)}
+        >
+          <div
+            style={{
+              background: "#1a1a2e", border: "1px solid rgba(255,255,255,0.1)",
+              borderRadius: 16, padding: "28px 28px 24px", width: 320,
+              boxShadow: "0 24px 80px rgba(0,0,0,0.8)",
+              fontFamily: "'Noto Sans SC', sans-serif",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: 15, fontWeight: 600, color: "#fff", marginBottom: 20 }}>下载设置</div>
+
+            <div style={{ marginBottom: 20 }}>
+              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>文件格式</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                {(["jpg", "png", "webp"] as const).map(fmt => (
+                  <button
+                    key={fmt}
+                    onClick={() => setDownloadFormat(fmt)}
+                    style={{
+                      flex: 1, height: 36, borderRadius: 8, cursor: "pointer",
+                      fontSize: 12, fontWeight: 500,
+                      border: downloadFormat === fmt ? "1.5px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)",
+                      background: downloadFormat === fmt ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.04)",
+                      color: downloadFormat === fmt ? "#c4b5ff" : "rgba(255,255,255,0.55)",
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    {fmt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ marginBottom: 24 }}>
+              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>图片质量</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                {[{ label: "高质量", q: 90 }, { label: "标准", q: 75 }, { label: "压缩", q: 60 }].map(({ label, q }) => (
+                  <button
+                    key={q}
+                    onClick={() => setDownloadQuality(q)}
+                    style={{
+                      flex: 1, height: 36, borderRadius: 8, cursor: "pointer",
+                      fontSize: 12, fontWeight: 500,
+                      border: downloadQuality === q ? "1.5px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)",
+                      background: downloadQuality === q ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.04)",
+                      color: downloadQuality === q ? "#c4b5ff" : "rgba(255,255,255,0.55)",
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                onClick={() => setShowDownloadModal(false)}
+                style={{
+                  flex: 1, height: 38, borderRadius: 8, cursor: "pointer",
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  background: "rgba(255,255,255,0.04)",
+                  color: "rgba(255,255,255,0.5)", fontSize: 13,
+                  fontFamily: "'Noto Sans SC', sans-serif",
+                }}
+              >
+                取消
+              </button>
+              <button
+                onClick={executeDownload}
+                style={{
+                  flex: 2, height: 38, borderRadius: 8, cursor: "pointer",
+                  border: "none",
+                  background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                  color: "#fff", fontSize: 13, fontWeight: 600,
+                  fontFamily: "'Noto Sans SC', sans-serif",
+                }}
+              >
+                {pendingDownload === "detail" ? `下载全部 (${detailSections.length}张)` : "下载"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {/* Hidden file input — fallback for browsers without showOpenFilePicker (Safari) */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*,.heic,.heif"
+        onChange={handleFileSelect}
+        style={{ position: "fixed", top: -200, left: -200, width: 1, height: 1, opacity: 0 }}
+      />
+
+      <style>{`
+        @keyframes spin { to { transform: rotate(360deg); } }
+        [data-placeholder]:empty::before {
+          content: attr(data-placeholder);
+          color: rgba(255,255,255,0.18);
+          font-size: 13px;
+          pointer-events: none;
+          line-height: 1.55;
+        }
+        ::-webkit-scrollbar { width: 0; height: 0; }
+      `}</style>
+    </div>
+  );
+}

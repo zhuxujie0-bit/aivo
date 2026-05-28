@@ -1,0 +1,284 @@
+"use client";
+
+import { useState, useRef, useCallback, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+
+const FONT = { fontFamily: "'Noto Sans SC', sans-serif" };
+const CARD = { background: "#111118", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 12 };
+
+function UpscaleContent() {
+  const searchParams = useSearchParams();
+  const isEnhance = searchParams.get("mode") === "enhance";
+
+  const [preview, setPreview] = useState<string | null>(null);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fileMeta, setFileMeta] = useState<{ name: string; size: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFile = useCallback(async (file: File) => {
+    setError(null);
+    setResult(null);
+    setFileMeta({ name: file.name, size: `${(file.size / 1024 / 1024).toFixed(1)} MB` });
+    setPreview(URL.createObjectURL(file));
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (data.url) setImageUrl(data.url);
+      else setError("上传失败");
+    } catch { setError("上传失败"); }
+    setUploading(false);
+  }, []);
+
+  const openFilePicker = useCallback(async () => {
+    if (typeof window !== "undefined" && "showOpenFilePicker" in window) {
+      try {
+        const [handle] = await (window as Window & { showOpenFilePicker: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker({
+          types: [{ description: "Images", accept: { "image/*": [".jpg", ".jpeg", ".png", ".webp", ".heic"] } }],
+          multiple: false,
+        });
+        handleFile(await handle.getFile());
+        return;
+      } catch (err) { if ((err as Error).name === "AbortError") return; }
+    }
+    fileInputRef.current?.click();
+  }, [handleFile]);
+
+  const handleGenerate = async () => {
+    if (!imageUrl || loading) return;
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    try {
+      const res = await fetch("/api/ai-tool/upscale", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl }),
+      });
+      const data = await res.json();
+      if (data.url) setResult(data.url);
+      else setError(data.error || "处理失败");
+    } catch (e) { setError(String(e)); }
+    setLoading(false);
+  };
+
+  const handleDownload = async () => {
+    if (!result) return;
+    const res = await fetch("/api/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageUrl: result, format: "png", quality: 100 }),
+    });
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = isEnhance ? "enhanced.png" : "upscaled-4x.png";
+    a.click();
+  };
+
+  const title = isEnhance ? "AI 超清" : "无损放大";
+  const headerDesc = isEnhance ? "智能提升画质，让模糊变清晰" : "4× 无损放大，保持原图清晰度";
+  const btnLabel = loading ? "处理中..." : isEnhance ? "开始超清处理" : "开始放大";
+  const emptyTitle = isEnhance ? "上传图片后开始超清处理" : "上传图片后开始放大";
+  const emptyDesc = isEnhance ? "AI 智能增强画质细节，去除噪点和模糊" : "输出分辨率自动提升 4 倍";
+
+  return (
+    <div style={{ minHeight: "100vh", background: "#0d0d1a", ...FONT }}>
+      {/* Header */}
+      <div style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
+        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: "rgba(255,255,255,0.45)", textDecoration: "none", fontSize: 13 }}>
+          <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
+          全部工具
+        </Link>
+        <span style={{ color: "rgba(255,255,255,0.15)" }}>·</span>
+        <span style={{ fontSize: 14, fontWeight: 700, color: "#fff" }}>{title}</span>
+        <span style={{ fontSize: 12, color: "rgba(255,255,255,0.35)", marginLeft: 4 }}>{headerDesc}</span>
+      </div>
+
+      {/* Body — fixed height grid, left sidebar + right canvas */}
+      <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", height: "calc(100vh - 57px)" }}>
+
+        {/* ── Left sidebar ── */}
+        <div style={{ borderRight: "1px solid rgba(255,255,255,0.06)", padding: 20, display: "flex", flexDirection: "column", gap: 14, overflowY: "auto" }}>
+
+          {/* Upload zone — fixed 240px, never stretches */}
+          <div
+            onClick={openFilePicker}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) handleFile(f); }}
+            style={{
+              ...CARD,
+              height: 240,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              overflow: "hidden",
+              flexShrink: 0,
+              position: "relative",
+              transition: "border-color 0.15s",
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(107,78,255,0.35)")}
+            onMouseLeave={(e) => (e.currentTarget.style.borderColor = "rgba(255,255,255,0.07)")}
+          >
+            {preview ? (
+              <>
+                <img src={preview} alt="preview" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                {/* Re-upload overlay on hover */}
+                <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", opacity: 0, transition: "opacity 0.15s" }}
+                  onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")}
+                  onMouseLeave={(e) => (e.currentTarget.style.opacity = "0")}
+                >
+                  <span style={{ color: "#fff", fontSize: 12, fontWeight: 600 }}>点击重新上传</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ width: 44, height: 44, borderRadius: "50%", background: "rgba(107,78,255,0.12)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 10 }}>
+                  <svg width="20" height="20" fill="none" stroke="#6B4EFF" strokeWidth="2" viewBox="0 0 24 24">
+                    <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
+                  </svg>
+                </div>
+                <p style={{ fontSize: 13, color: "rgba(255,255,255,0.55)", marginBottom: 4 }}>点击或拖拽上传图片</p>
+                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.22)" }}>JPG · PNG · WebP · HEIC</p>
+              </>
+            )}
+          </div>
+
+          {/* File meta — only when uploaded */}
+          {fileMeta && (
+            <div style={{ ...CARD, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fileMeta.name}</span>
+              <span style={{ fontSize: 11, color: uploading ? "rgba(107,78,255,0.7)" : "rgba(255,255,255,0.5)", flexShrink: 0 }}>
+                {uploading ? "上传中..." : fileMeta.size}
+              </span>
+            </div>
+          )}
+
+          {/* Mode info — different per mode */}
+          <div style={{ ...CARD, padding: "12px 14px" }}>
+            {isEnhance ? (
+              <>
+                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", marginBottom: 8 }}>处理模式</p>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "rgba(107,78,255,0.12)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 8 }}>
+                  <svg width="14" height="14" fill="none" stroke="#c4b5ff" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 2l2 7h7l-5.5 4 2 7L12 16l-5.5 4 2-7L3 9h7z" /></svg>
+                  <div>
+                    <p style={{ fontSize: 12, fontWeight: 600, color: "#c4b5ff" }}>AI 画质增强</p>
+                    <p style={{ fontSize: 10, color: "rgba(196,181,255,0.6)", marginTop: 2 }}>去噪 · 锐化 · 细节还原 · 色彩增强</p>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", marginBottom: 8 }}>放大倍率</p>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "rgba(107,78,255,0.12)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 8 }}>
+                  <svg width="14" height="14" fill="none" stroke="#c4b5ff" strokeWidth="2" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+                  <div>
+                    <p style={{ fontSize: 12, fontWeight: 600, color: "#c4b5ff" }}>4× 无损放大</p>
+                    <p style={{ fontSize: 10, color: "rgba(196,181,255,0.6)", marginTop: 2 }}>AuraSR · 保持边缘清晰 · 无压缩损失</p>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Error */}
+          {error && (
+            <div style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: 8, padding: "8px 12px" }}>
+              {error}
+            </div>
+          )}
+
+          {/* Generate button — always at natural position, not pushed to bottom */}
+          <button
+            onClick={handleGenerate}
+            disabled={!imageUrl || loading || uploading}
+            style={{
+              padding: "13px 0",
+              background: (!imageUrl || loading || uploading) ? "rgba(107,78,255,0.15)" : "#6B4EFF",
+              border: "none",
+              borderRadius: 10,
+              color: (!imageUrl || loading || uploading) ? "rgba(255,255,255,0.3)" : "#fff",
+              fontSize: 14,
+              fontWeight: 700,
+              cursor: (!imageUrl || loading || uploading) ? "not-allowed" : "pointer",
+              transition: "background 0.15s",
+              ...FONT,
+            }}
+          >
+            {btnLabel}
+          </button>
+        </div>
+
+        {/* ── Right canvas ── */}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, position: "relative" }}>
+          {loading ? (
+            <div style={{ textAlign: "center" }}>
+              <div style={{ width: 52, height: 52, border: "3px solid rgba(107,78,255,0.15)", borderTopColor: "#6B4EFF", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 18px" }} />
+              <p style={{ color: "rgba(255,255,255,0.6)", fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{isEnhance ? "AI 正在增强画质..." : "AI 正在放大图片..."}</p>
+              <p style={{ color: "rgba(255,255,255,0.3)", fontSize: 12 }}>通常需要 20–60 秒</p>
+              <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+            </div>
+          ) : result ? (
+            <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+              <img
+                src={result}
+                alt="result"
+                style={{ maxWidth: "100%", maxHeight: "calc(100% - 64px)", objectFit: "contain", borderRadius: 8, boxShadow: "0 8px 48px rgba(0,0,0,0.6)" }}
+              />
+              <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
+                <button
+                  onClick={() => setResult(null)}
+                  style={{ padding: "9px 18px", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 13, cursor: "pointer", ...FONT }}
+                >
+                  重新处理
+                </button>
+                <button
+                  onClick={handleDownload}
+                  style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 22px", background: "#6B4EFF", border: "none", borderRadius: 8, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}
+                >
+                  <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+                  下载高清图
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ textAlign: "center" }}>
+              <div style={{ width: 72, height: 72, borderRadius: "50%", background: "rgba(107,78,255,0.07)", border: "1px solid rgba(107,78,255,0.15)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
+                {isEnhance ? (
+                  <svg width="32" height="32" fill="none" stroke="rgba(107,78,255,0.5)" strokeWidth="1.5" viewBox="0 0 24 24">
+                    <path d="M12 2l2 7h7l-5.5 4 2 7L12 16l-5.5 4 2-7L3 9h7z" />
+                  </svg>
+                ) : (
+                  <svg width="32" height="32" fill="none" stroke="rgba(107,78,255,0.5)" strokeWidth="1.5" viewBox="0 0 24 24">
+                    <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                  </svg>
+                )}
+              </div>
+              <p style={{ fontSize: 15, fontWeight: 600, color: "rgba(255,255,255,0.45)", marginBottom: 6 }}>{emptyTitle}</p>
+              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.2)" }}>{emptyDesc}</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <input ref={fileInputRef} type="file" accept="image/*,.heic,.heif" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }} style={{ position: "fixed", top: -200, left: -200, width: 1, height: 1, opacity: 0 }} />
+    </div>
+  );
+}
+
+export default function UpscalePage() {
+  return (
+    <Suspense>
+      <UpscaleContent />
+    </Suspense>
+  );
+}

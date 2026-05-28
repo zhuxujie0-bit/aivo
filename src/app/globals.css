@@ -1,26 +1,115 @@
-@import "tailwindcss";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+html,
+body {
+  height: 100%;
+  background-color: #0d0d1a;
+  color: #ffffff;
+  font-family: 'Noto Sans SC', 'PingFang SC', -apple-system, sans-serif;
+  overflow-x: hidden;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: #1a1a2e;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #3a3a5c;
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #6B4EFF;
+}
+
+.purple-gradient {
+  background: linear-gradient(135deg, #6B4EFF, #9B6BFF);
+}
+
+.teal-gradient {
+  background: linear-gradient(135deg, #5FDFDF, #3B82F6);
+}
+
+.pill {
+  border-radius: 999px;
+}
+
+.card {
+  border-radius: 12px;
+  background: #1a1a2e;
+}
+
+.glow-purple {
+  box-shadow: 0 0 20px rgba(107, 78, 255, 0.4);
+}
+
+.szyqai-font {
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+/* Masonry grid for gallery */
+.masonry-grid {
+  columns: 5;
+  column-gap: 10px;
+}
+
+.masonry-item {
+  break-inside: avoid;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 1200px) {
+  .masonry-grid {
+    columns: 4;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@media (max-width: 900px) {
+  .masonry-grid {
+    columns: 3;
+  }
+}
+
+/* Slider */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+}
+
+.slider-purple {
+  background: linear-gradient(to right, #6B4EFF 0%, #9B6BFF 50%, #2a2a4a 50%);
+}
+
+.animate-pulse-slow {
+  animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }

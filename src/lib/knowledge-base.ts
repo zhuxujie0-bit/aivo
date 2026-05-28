@@ -1,0 +1,68 @@
+// 详情图 section format templates — injected into the detail page planner LLM
+export const DETAIL_PAGE_FORMAT_CHINESE = `Chinese e-commerce 详情图 — 8 sections in this exact order:
+1. 品牌主图 Hero Banner — full-bleed product hero, brand name large, bold 1-line tagline, deep brand color background
+2. 痛点共鸣 Pain Point Hook — large question headline (e.g. "你的腰，还好吗？"), 3-4 relatable problem icons with short labels, emotional empathy tone
+3. 核心数据 Key Stats — 3-5 oversized bold numbers proving effectiveness (e.g. 50000+用户, 97%好评率, 4.9★), dark high-contrast background
+4. 六大核心优势 Core Advantages — 6-cell icon grid, each cell: icon + bold benefit headline + 1-line explanation, brand color accents
+5. 横向对比 Competitor Comparison — table: column 1 = our product highlighted in brand color, columns 2-3 = "竞品A" "竞品B", rows = 5-6 key features, ✓/✗ symbols
+6. 科学原理 Technology/Process — cross-section diagram or numbered 3-step process, scientific/clinical visuals, annotation callouts with data
+7. 使用场景 Usage Scenarios — 4-panel grid, each panel = different lifestyle setting (office/home/travel/gym), product clearly in use with real people
+8. 品质+购买保障 Guarantee — top half: 3-4 certification badges + trust numbers; bottom half: 4 icons in a row (退款保障/正品保证/极速发货/售后服务); compact specs table at very bottom`;
+
+export const DETAIL_PAGE_FORMAT_WESTERN = `Western e-commerce product detail page — 6 sections in this exact order:
+1. Hero Banner — clean lifestyle hero shot, product dominant, bold English benefit headline, white/neutral or brand color background
+2. Key Benefits — 3 benefit callout boxes with icons and short English headlines, clean whitespace, trust-first aesthetic
+3. Product Features — close-up detail shots with annotation arrows pointing to features, clinical product photography
+4. Lifestyle Usage — real person using the product in aspirational context, generous whitespace, authentic feel
+5. Comparison — clean table: our product vs 2 competitors, checkmarks/Xs per 5-6 features, our column highlighted
+6. Trust & Guarantee — star rating badge, review count, certifications, money-back guarantee, warranty info, concise specs`;
+
+// Curated example prompts per platform — injected into the LLM call to guide style
+// Add more examples by saving prompts from the UI, or edit this file directly
+
+export const PLATFORM_EXAMPLES: Record<string, string[]> = {
+  "Amazon": [
+    "Photorealistic studio shot of supplement gift box on pure white background. Product centered at slight 3/4 angle showing depth. Soft box lighting from upper left, clean drop shadow. Professional Amazon catalog style. Three benefit icons on the right: Lab Tested, Non-GMO, Money-back Guarantee.",
+    "Clean infographic layout. Product hero centered on white background. Bold headline above in dark navy. Feature callout icons arranged vertically on right side with short English labels. Trust-signal badges bottom-right. Clinical clean aesthetic.",
+  ],
+  "TikTok": [
+    "Close-up lifestyle shot of hands unboxing the product on a warm wooden table. Blurred cozy indoor background. Authentic natural light. Vertical 9:16 composition. Space for text overlay at top and bottom thirds.",
+    "Bold overhead flat lay of product surrounded by raw ingredients and props on a dark textured surface. High contrast. Dynamic diagonal composition. Scroll-stopping visual impact.",
+  ],
+  "TikTok Shop": [
+    "Product hero shot on gradient pastel background. Bold price callout badge top-right. Three feature icons below product. High energy conversion-focused layout. Mobile-first vertical framing.",
+    "Split comparison: problem on left in muted tones, product solution on right in vibrant colors. Bold arrow between. Clean sans-serif headline space at top. Impulse-buy visual language.",
+  ],
+  "小红书": [
+    "Soft feminine lifestyle flat lay. Product on cream linen surface surrounded by dried flowers, pastel ceramic props, and green leaves. Warm golden side light. Dreamy soft-focus background. Xiaohongshu blogger aesthetic.",
+    "Young woman holding product with both hands in a bright airy bedroom. White linen bedding, potted plants in background. Natural diffused window light. Fresh minimal influencer style. Warm skin tones.",
+  ],
+  "Instagram": [
+    "Cinematic editorial product shot. Deep moody navy background. Single dramatic spotlight illuminating product from above-right. Long shadow extending left. Luxury premium brand aesthetic. High contrast.",
+    "Minimalist lifestyle flat lay on cream linen texture. Product off-center with complementary props (herbs, stones, small ceramic). Soft diffused natural light. Negative space for caption. Instagram feed-optimized hero.",
+  ],
+  "抖音": [
+    "High-energy vertical product reveal. Deep gradient background with product emerging from light burst at center. Bold Chinese text space at top. Kinetic electric atmosphere. Douyin live-commerce visual energy.",
+    "Before/after vertical split. Left half desaturated showing problem. Right half vibrant showing product result. Bold dividing line center. High contrast. Attention-grabbing transformation visual.",
+  ],
+  "Shopee": [
+    "Bright clean product centered on pure white background. Vivid saturated colors. Rounded 'Best Seller' orange badge top-left. Clear product name text bottom. Professional Shopee main listing image.",
+    "Warm lifestyle shot of product in a modern Southeast Asian home setting. Natural afternoon light. Friendly approachable feel. Clear product visible. Inviting value-forward composition.",
+  ],
+  "Lazada": [
+    "Clean product shot on white background with light blue accent elements. Flash sale countdown timer graphic overlay. Bold discount percentage badge. Clear product name in Chinese and English.",
+    "Lifestyle scene with product in modern apartment. Bright natural lighting. Aspirational but accessible aesthetic. Product clearly visible center frame.",
+  ],
+};
+
+// Platform visual rules — injected alongside examples
+export const PLATFORM_RULES: Record<string, string> = {
+  "Amazon": "Amazon requires: white or neutral background for main image, product fills 85% of frame, no lifestyle props in main image. Secondary images can show infographics, lifestyle, and comparisons. Trust signals (certifications, guarantees) are critical.",
+  "TikTok": "TikTok ads must stop the scroll in under 1 second. Bold opening visual, authentic feel, strong vertical composition. Human element (hands, person) increases engagement. Leave space for text overlay zones.",
+  "TikTok Shop": "TikTok Shop blends commerce with content. Show product clearly but in an engaging way. Price and value must be immediately apparent. Mobile-first 9:16 vertical format always.",
+  "小红书": "小红书 (RED) content is lifestyle-first, product-second. Soft aesthetics, warm tones, relatable human moments. Female-skewing audience. The image should feel like a recommendation from a trusted friend, not an ad.",
+  "Instagram": "Instagram rewards premium visual quality. Clean compositions, consistent color palette, aspirational lifestyle. Product should feel luxurious and desirable. Feed aesthetics matter — images must look good in a grid.",
+  "抖音": "Douyin is high-energy, fast-paced. Bold visuals that communicate value instantly. Live-commerce aesthetic — product should feel exciting and urgent. High contrast, vivid colors, dynamic composition.",
+  "Shopee": "Shopee serves a value-conscious Southeast Asian market. Clear product, obvious pricing signals, promotional energy. Trust and authenticity matter. Bright friendly colors over dark luxury aesthetics.",
+  "Lazada": "Lazada customers respond to clear product presentation and obvious deals. Clean backgrounds, visible pricing signals, product features clearly called out.",
+};

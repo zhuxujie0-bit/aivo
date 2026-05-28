@@ -1,0 +1,72 @@
+'use client'
+import { useState, useMemo } from 'react'
+import {
+  deriveOrchestration,
+  DELIVERABLE_SHORT,
+  IMAGE_DELIVERABLES,
+  VIDEO_DELIVERABLES,
+} from '@/lib/workflow'
+import type { Engine, Deliverable, Platform, StyleTag, Audience, Mood } from '@/lib/workflow'
+
+export function useWorkflow() {
+  // Engine is the top-level switch — everything cascades from it
+  const [engine, setEngineState] = useState<Engine>('图片生成')
+  const [deliverable, setDeliverableState] = useState<Deliverable | null>(null)
+  const [platform, setPlatform] = useState<Platform | null>(null)
+  const [style, setStyle] = useState<StyleTag | null>(null)
+  const [audience, setAudience] = useState<Audience | null>(null)
+  const [mood, setMood] = useState<Mood | null>(null)
+  const [numImages, setNumImages] = useState(1)
+  const [ratio, setRatio] = useState('智能比例')
+  const [videoDuration, setVideoDuration] = useState(5)
+  const [videoModel, setVideoModel] = useState<'seeddance' | 'veo3'>('seeddance')
+
+  // Engine switch clears any deliverable that belongs to the wrong mode
+  const setEngine = (e: Engine) => {
+    setEngineState(e)
+    setDeliverableState(prev => {
+      if (!prev) return null
+      const isVideoDeliverable = VIDEO_DELIVERABLES.includes(prev)
+      if (e === '视频生成' && !isVideoDeliverable) return null
+      if (e === '图片生成' && isVideoDeliverable) return null
+      return prev
+    })
+  }
+
+  // Single-select setters — passing null clears the selection
+  const setDeliverable = (d: Deliverable | null) => setDeliverableState(d)
+
+  // Derived: which deliverables are valid for the current engine
+  const availableDeliverables = engine === '视频生成' ? VIDEO_DELIVERABLES : IMAGE_DELIVERABLES
+
+  // Orchestration config is always computed, never stored
+  const orchestration = useMemo(() => deriveOrchestration({
+    engine, deliverable, platform, style, audience, mood, ratio, videoModel,
+  }), [engine, deliverable, platform, style, audience, mood, ratio, videoModel])
+
+  const contextTrail = [
+    deliverable ? DELIVERABLE_SHORT[deliverable] : null,
+    platform,
+    audience,
+    mood,
+    style,
+  ].filter(Boolean).join(' · ')
+
+  return {
+    engine, deliverable, platform, style, audience, mood,
+    numImages, ratio, videoDuration, videoModel,
+    availableDeliverables,
+    setEngine,
+    setDeliverable,
+    setPlatform,
+    setStyle,
+    setAudience,
+    setMood,
+    setNumImages,
+    setRatio,
+    setVideoDuration,
+    setVideoModel,
+    orchestration,
+    contextTrail,
+  }
+}

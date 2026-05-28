@@ -1,7 +1,7 @@
-# Large media folders — not needed for deployment
-inspiration/
-reference-ads/
-scripts/
+# Large media folders — not needed for deployment (root-level only)
+/inspiration/
+/reference-ads/
+/scripts/
 
 # Screenshots and test images in root
 *.png

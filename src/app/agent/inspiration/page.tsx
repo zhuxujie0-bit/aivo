@@ -518,6 +518,10 @@ export default function InspirationPage() {
       { type: "loading", elapsed: 0, isVideo: isVideoMode },
     ]);
 
+    const fallback = buildCommercialPrompt(userText, orchestration.hiddenPromptTemplate);
+    const resolvedLang = outputLang === "中文" ? "Simplified Chinese (中文简体)" : outputLang;
+    const langPrefix = `All text, headlines, and copy visible in this image must be in ${resolvedLang}. `;
+
     try {
       // 风格二 variant note — same brief, different execution mechanics
       const style2Note = hasImage
@@ -526,13 +530,11 @@ export default function InspirationPage() {
         ? "同样严格遵守以上所有参数。在相同风格/平台/情绪约束内，改变运镜方式、场景环境和叙事节奏，产生第二种视频执行方案。"
         : "同样严格遵守以上所有平台/风格/情绪/受众参数。在相同约束内，改变构图角度、背景色调、拍摄景别和光线方向，产生第二种视觉执行方案。";
 
-      // Fetch 2 prompt variants sequentially to avoid rate limit spikes
-      const res1 = await fetch("/api/expand-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(baseBody) });
-      const res2 = await fetch("/api/expand-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...baseBody, variantNote: style2Note }) });
-
-      const fallback = buildCommercialPrompt(userText, orchestration.hiddenPromptTemplate);
-      const resolvedLang = outputLang === "中文" ? "Simplified Chinese (中文简体)" : outputLang;
-      const langPrefix = `All text, headlines, and copy visible in this image must be in ${resolvedLang}. `;
+      // Fetch 2 prompt variants in parallel
+      const [res1, res2] = await Promise.all([
+        fetch("/api/expand-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(baseBody) }),
+        fetch("/api/expand-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...baseBody, variantNote: style2Note }) }),
+      ]);
 
       let p1 = fallback;
       let p2 = fallback;
@@ -547,10 +549,15 @@ export default function InspirationPage() {
         const without = prev.filter((m) => m.type !== "loading");
         return [...without, { type: "prompt-select", prompts: [p1, p2], context, ratio: effectiveRatio, isVideo: isVideoMode }];
       });
-    } catch (err) {
+    } catch {
+      // Always show prompt selector even if expand-prompt fails — use fallback prompts
+      setPromptDraft(fallback);
+      setEditedStyle0(fallback);
+      setEditedStyle1(fallback);
+      setPromptTab(0);
       setMessages((prev) => {
         const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "error", text: String(err) }];
+        return [...without, { type: "prompt-select", prompts: [fallback, fallback], context, ratio: effectiveRatio, isVideo: isVideoMode }];
       });
     } finally {
       setIsGenerating(false); setGenPhase("idle");

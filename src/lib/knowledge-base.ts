@@ -1,4 +1,4 @@
-// 详情图 section format templates — injected into the detail page planner LLM
+// Knowledge base: platform rules, examples, and detail page format templates
 export const DETAIL_PAGE_FORMAT_CHINESE = `Chinese e-commerce 详情图 — 8 sections in this exact order:
 1. 品牌主图 Hero Banner — full-bleed product hero, brand name large, bold 1-line tagline, deep brand color background
 2. 痛点共鸣 Pain Point Hook — large question headline (e.g. "你的腰，还好吗？"), 3-4 relatable problem icons with short labels, emotional empathy tone

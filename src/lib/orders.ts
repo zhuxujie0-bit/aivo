@@ -1,3 +1,4 @@
+// Order management: create, read, and mark orders as paid
 import { promises as fs } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";

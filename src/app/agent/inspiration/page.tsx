@@ -486,9 +486,9 @@ export default function InspirationPage() {
       userInput: userText,
       deliverable: wf.deliverable ?? "",
       platform: wf.platform ?? "",
-      style: wf.style ?? "",
-      mood: wf.mood ?? "",
-      audience: wf.audience ?? "",
+      style: isVideoMode ? "" : (wf.style ?? ""),
+      mood: isVideoMode ? "" : (wf.mood ?? ""),
+      audience: isVideoMode ? "" : (wf.audience ?? ""),
       outputLanguage: outputLang,
       imageModel: modelKey,
       hasReferenceImage: hasImage,
@@ -2326,37 +2326,37 @@ export default function InspirationPage() {
                   onToggle={() => toggleDropdown("platform")}
                 />
 
-                {/* Audience */}
-                <DropdownPill
-                  label="受众"
-                  selectedValue={wf.audience}
-                  options={audienceOptions}
-                  onChange={(v) => wf.setAudience(v as Audience | null)}
-                  isOpen={openDropdown === "audience"}
-                  onToggle={() => toggleDropdown("audience")}
-                />
-
-                {/* Mood */}
-                <DropdownPill
-                  label="情绪"
-                  selectedValue={wf.mood}
-                  options={moodOptions}
-                  onChange={(v) => wf.setMood(v as Mood | null)}
-                  isOpen={openDropdown === "mood"}
-                  onToggle={() => toggleDropdown("mood")}
-                  alignRight
-                />
-
-                {/* Style */}
-                <DropdownPill
-                  label="风格"
-                  selectedValue={wf.style}
-                  options={styleOptions}
-                  onChange={(v) => wf.setStyle(v as StyleTag | null)}
-                  isOpen={openDropdown === "style"}
-                  onToggle={() => toggleDropdown("style")}
-                  alignRight
-                />
+                {/* Audience / Mood / Style — image mode only */}
+                {!orchestration.isVideoMode && (
+                  <>
+                    <DropdownPill
+                      label="受众"
+                      selectedValue={wf.audience}
+                      options={audienceOptions}
+                      onChange={(v) => wf.setAudience(v as Audience | null)}
+                      isOpen={openDropdown === "audience"}
+                      onToggle={() => toggleDropdown("audience")}
+                    />
+                    <DropdownPill
+                      label="情绪"
+                      selectedValue={wf.mood}
+                      options={moodOptions}
+                      onChange={(v) => wf.setMood(v as Mood | null)}
+                      isOpen={openDropdown === "mood"}
+                      onToggle={() => toggleDropdown("mood")}
+                      alignRight
+                    />
+                    <DropdownPill
+                      label="风格"
+                      selectedValue={wf.style}
+                      options={styleOptions}
+                      onChange={(v) => wf.setStyle(v as StyleTag | null)}
+                      isOpen={openDropdown === "style"}
+                      onToggle={() => toggleDropdown("style")}
+                      alignRight
+                    />
+                  </>
+                )}
               </div>
 
               {/* ── Action row ── */}

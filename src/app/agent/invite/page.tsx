@@ -3,15 +3,36 @@
 import Link from "next/link";
 import { useState } from "react";
 
+const INVITE_URL = "https://www.szyqai.com/#/login?inviteCode=SZYQAI8";
+const QR_URL = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(INVITE_URL)}`;
+const QR_DOWNLOAD_URL = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(INVITE_URL)}`;
+
 export default function InvitePage() {
   const [copied, setCopied] = useState<"link" | "code" | null>(null);
 
   const handleCopy = (type: "link" | "code") => {
-    const text = type === "link" ? "https://www.szyqai.com/#/login?inviteCode=SZYQAI8" : "SZYQAI8";
+    const text = type === "link" ? INVITE_URL : "SZYQAI8";
     navigator.clipboard.writeText(text).catch(() => {});
     setCopied(type);
     setTimeout(() => setCopied(null), 2000);
   };
+
+  async function handleDownloadQR() {
+    try {
+      const res = await fetch(QR_DOWNLOAD_URL);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "invite-qr.png";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      window.open(QR_DOWNLOAD_URL, "_blank");
+    }
+  }
 
   return (
     <div style={{ minHeight: "100vh", background: "#0d0d1a", padding: "0 0 60px" }}>
@@ -150,7 +171,7 @@ export default function InvitePage() {
             <div style={{ display: "flex", gap: 8 }}>
               <input
                 readOnly
-                value="https://www.szyqai.com/#/login?inviteCode=SZYQAI8"
+                value={INVITE_URL}
                 style={{
                   flex: 1,
                   padding: "8px 12px",
@@ -249,18 +270,20 @@ export default function InvitePage() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
+              padding: 6,
             }}
           >
-            <div
-              style={{
-                width: 130,
-                height: 130,
-                background: "repeating-conic-gradient(#000 0% 25%, #fff 0% 50%) 0 0 / 8px 8px",
-                borderRadius: 4,
-              }}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={QR_URL}
+              alt="邀请二维码"
+              width={138}
+              height={138}
+              style={{ display: "block", borderRadius: 2 }}
             />
           </div>
           <button
+            onClick={handleDownloadQR}
             style={{
               width: "100%",
               padding: "10px 0",

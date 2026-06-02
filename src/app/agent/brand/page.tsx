@@ -1,6 +1,69 @@
 "use client";
 
+import { useState } from "react";
+
+function ComingSoonModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.7)",
+        backdropFilter: "blur(8px)",
+        zIndex: 999,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontFamily: "'Noto Sans SC', sans-serif",
+      }}
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div
+        style={{
+          background: "#111118",
+          border: "1px solid rgba(255,255,255,0.1)",
+          borderRadius: 20,
+          padding: "48px 40px",
+          width: 400,
+          textAlign: "center",
+          color: "#fff",
+          position: "relative",
+        }}
+      >
+        <button
+          onClick={onClose}
+          style={{ position: "absolute", top: 16, right: 20, background: "none", border: "none", color: "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: 22 }}
+        >
+          ×
+        </button>
+        <div style={{ fontSize: 48, marginBottom: 16 }}>🔧</div>
+        <h3 style={{ fontSize: 20, fontWeight: 700, marginBottom: 10 }}>功能开发中</h3>
+        <p style={{ fontSize: 14, color: "rgba(255,255,255,0.45)", lineHeight: 1.7, marginBottom: 28 }}>
+          品牌功能正在紧张开发中，敬请期待。
+        </p>
+        <button
+          onClick={onClose}
+          style={{
+            padding: "11px 32px",
+            borderRadius: 999,
+            border: "none",
+            background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+            color: "#fff",
+            fontSize: 14,
+            fontWeight: 700,
+            cursor: "pointer",
+          }}
+        >
+          好的，期待
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function BrandPage() {
+  const [showComingSoon, setShowComingSoon] = useState(false);
+
   return (
     <div
       style={{
@@ -99,6 +162,7 @@ export default function BrandPage() {
           </p>
 
           <button
+            onClick={() => setShowComingSoon(true)}
             style={{
               marginTop: 28,
               padding: "10px 28px",
@@ -196,6 +260,7 @@ export default function BrandPage() {
           </p>
 
           <button
+            onClick={() => setShowComingSoon(true)}
             style={{
               marginTop: 28,
               padding: "10px 28px",
@@ -212,6 +277,8 @@ export default function BrandPage() {
           </button>
         </div>
       </div>
+
+      {showComingSoon && <ComingSoonModal onClose={() => setShowComingSoon(false)} />}
     </div>
   );
 }

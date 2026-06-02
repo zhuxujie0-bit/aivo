@@ -60,38 +60,6 @@ const PLANS = [
 ];
 
 function PaymentModal({ plan, onClose }: { plan: typeof PLANS[0]; onClose: () => void }) {
-  const [method, setMethod] = useState<"wechat" | "alipay">("wechat");
-  const [status, setStatus] = useState<"idle" | "pending" | "success" | "error">("idle");
-  const [orderId, setOrderId] = useState<string | null>(null);
-
-  async function handlePay() {
-    setStatus("pending");
-    try {
-      const res = await fetch("/api/payment/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planId: plan.id, amount: plan.price, method }),
-      });
-      const data = await res.json();
-      if (data.orderId) {
-        setOrderId(data.orderId);
-        // Poll for payment status every 3s
-        const poll = setInterval(async () => {
-          const r = await fetch(`/api/payment/status?orderId=${data.orderId}`);
-          const s = await r.json();
-          if (s.status === "paid") {
-            setStatus("success");
-            clearInterval(poll);
-          }
-        }, 3000);
-      } else {
-        setStatus("error");
-      }
-    } catch {
-      setStatus("error");
-    }
-  }
-
   return (
     <div
       style={{
@@ -112,10 +80,11 @@ function PaymentModal({ plan, onClose }: { plan: typeof PLANS[0]; onClose: () =>
           background: "#111118",
           border: "1px solid rgba(255,255,255,0.1)",
           borderRadius: 20,
-          padding: "40px",
+          padding: "48px 40px",
           width: 440,
           position: "relative",
           color: "#fff",
+          textAlign: "center",
         }}
       >
         <button
@@ -125,116 +94,45 @@ function PaymentModal({ plan, onClose }: { plan: typeof PLANS[0]; onClose: () =>
           ×
         </button>
 
-        {status === "success" ? (
-          <div style={{ textAlign: "center", padding: "20px 0" }}>
-            <div style={{ fontSize: 56, marginBottom: 16 }}>✅</div>
-            <h3 style={{ fontSize: 22, marginBottom: 8 }}>支付成功！</h3>
-            <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 14, marginBottom: 24 }}>
-              {plan.name}已激活，订单号：{orderId}
-            </p>
-            <Link
-              href="/agent/inspiration"
-              style={{
-                display: "inline-block",
-                padding: "12px 32px",
-                background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
-                borderRadius: 10,
-                color: "#fff",
-                fontSize: 15,
-                fontWeight: 700,
-                textDecoration: "none",
-              }}
-            >
-              开始创作 →
-            </Link>
-          </div>
-        ) : (
-          <>
-            <h3 style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>订阅 {plan.name}</h3>
-            <p style={{ color: "rgba(255,255,255,0.4)", fontSize: 13, marginBottom: 24 }}>
-              ¥{plan.price.toLocaleString()} /年 · 买一年享{plan.badge}优惠
-            </p>
+        <div style={{ fontSize: 48, marginBottom: 20 }}>🚧</div>
+        <h3 style={{ fontSize: 22, fontWeight: 700, marginBottom: 10 }}>支付功能即将上线</h3>
+        <p style={{ color: "rgba(255,255,255,0.45)", fontSize: 14, lineHeight: 1.7, marginBottom: 28 }}>
+          {plan.name}（¥{plan.price.toLocaleString()}/年）正在接入支付渠道，<br />
+          请联系客服完成购买。
+        </p>
 
-            <div style={{ display: "flex", gap: 8, marginBottom: 24 }}>
-              {(["wechat", "alipay"] as const).map(m => (
-                <button
-                  key={m}
-                  onClick={() => setMethod(m)}
-                  style={{
-                    flex: 1,
-                    padding: "11px",
-                    borderRadius: 10,
-                    border: `1px solid ${method === m ? "#6B4EFF" : "rgba(255,255,255,0.1)"}`,
-                    background: method === m ? "rgba(107,78,255,0.15)" : "transparent",
-                    color: method === m ? "#fff" : "rgba(255,255,255,0.5)",
-                    fontSize: 14,
-                    fontWeight: method === m ? 600 : 400,
-                    cursor: "pointer",
-                    fontFamily: "'Noto Sans SC', sans-serif",
-                  }}
-                >
-                  {m === "wechat" ? "微信支付" : "支付宝"}
-                </button>
-              ))}
-            </div>
+        <div
+          style={{
+            background: "rgba(107,78,255,0.1)",
+            border: "1px solid rgba(107,78,255,0.25)",
+            borderRadius: 12,
+            padding: "16px 20px",
+            marginBottom: 24,
+            textAlign: "left",
+          }}
+        >
+          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.4)", marginBottom: 6 }}>联系方式</p>
+          <p style={{ fontSize: 14, color: "#fff", marginBottom: 4 }}>微信：szyqai_support</p>
+          <p style={{ fontSize: 14, color: "#fff" }}>邮件：support@szyqai.com</p>
+        </div>
 
-            {status === "idle" ? (
-              <button
-                onClick={handlePay}
-                style={{
-                  width: "100%",
-                  padding: "14px",
-                  borderRadius: 12,
-                  border: "none",
-                  background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
-                  color: "#fff",
-                  fontSize: 15,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  fontFamily: "'Noto Sans SC', sans-serif",
-                }}
-              >
-                立即支付 ¥{plan.price.toLocaleString()}
-              </button>
-            ) : status === "pending" ? (
-              <>
-                {/* QR code placeholder */}
-                <div
-                  style={{
-                    background: "#fff",
-                    borderRadius: 14,
-                    padding: 16,
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    gap: 10,
-                    marginBottom: 16,
-                  }}
-                >
-                  <div
-                    style={{
-                      width: 180,
-                      height: 180,
-                      background: "repeating-conic-gradient(#000 0% 25%, #fff 0% 50%) 0 0 / 9px 9px",
-                      borderRadius: 4,
-                    }}
-                  />
-                  <p style={{ color: "#333", fontSize: 13, margin: 0, textAlign: "center" }}>
-                    使用{method === "wechat" ? "微信" : "支付宝"}扫码支付
-                    <br />
-                    <strong>¥{plan.price.toLocaleString()}</strong>
-                  </p>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "center" }}>
-                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#FFD700" }} />
-                  <span style={{ fontSize: 13, color: "rgba(255,255,255,0.4)" }}>等待扫码支付…</span>
-                </div>
-              </>
-            ) : (
-              <p style={{ color: "#ff6b6b", textAlign: "center" }}>创建订单失败，请重试</p>
-            )}
-          </>
-        )}
+        <button
+          onClick={onClose}
+          style={{
+            width: "100%",
+            padding: "13px",
+            borderRadius: 12,
+            border: "none",
+            background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+            color: "#fff",
+            fontSize: 15,
+            fontWeight: 700,
+            cursor: "pointer",
+            fontFamily: "'Noto Sans SC', sans-serif",
+          }}
+        >
+          我知道了
+        </button>
       </div>
     </div>
   );

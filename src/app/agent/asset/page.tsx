@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 
 export default function AssetPage() {
+  const router = useRouter();
   const [tab, setTab] = useState<"projects" | "favorites">("projects");
   const [favTab, setFavTab] = useState<"project" | "case">("project");
   const [search, setSearch] = useState("");
@@ -102,6 +104,7 @@ export default function AssetPage() {
           >
             {/* New Project Card */}
             <div
+              onClick={() => router.push("/agent/inspiration")}
               style={{
                 height: 200,
                 borderRadius: 12,

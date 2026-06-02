@@ -50,6 +50,12 @@ export default function Sidebar() {
   const router = useRouter();
   const [showQR, setShowQR] = useState(true);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2500);
+  }
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -238,6 +244,7 @@ export default function Sidebar() {
 
         {/* Compute Claim Badge */}
         <div
+          onClick={() => showToast("活动即将上线，敬请期待")}
           style={{
             padding: "4px 8px",
             borderRadius: 999,
@@ -253,24 +260,62 @@ export default function Sidebar() {
         </div>
 
         {/* Feedback */}
-        <span style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", cursor: "pointer" }}>反馈</span>
+        <a
+          href="mailto:support@szyqai.com"
+          style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", cursor: "pointer", textDecoration: "none" }}
+        >
+          反馈
+        </a>
 
         {/* Bell */}
-        <svg width="22" height="22" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="1.8" viewBox="0 0 24 24" style={{ cursor: "pointer" }}>
+        <svg
+          onClick={() => showToast("暂无新通知")}
+          width="22" height="22" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="1.8" viewBox="0 0 24 24" style={{ cursor: "pointer" }}
+        >
           <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" />
           <path d="M13.73 21a2 2 0 01-3.46 0" />
         </svg>
 
         {/* API */}
-        <span style={{ fontSize: 12, color: "rgba(255,255,255,0.6)", fontWeight: "500", cursor: "pointer" }}>API</span>
+        <span
+          onClick={() => showToast("API功能即将开放")}
+          style={{ fontSize: 12, color: "rgba(255,255,255,0.6)", fontWeight: "500", cursor: "pointer" }}
+        >
+          API
+        </span>
 
         {/* Hamburger */}
-        <svg width="20" height="20" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="2" viewBox="0 0 24 24" style={{ cursor: "pointer" }}>
+        <svg
+          onClick={() => showToast("更多功能开发中")}
+          width="20" height="20" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="2" viewBox="0 0 24 24" style={{ cursor: "pointer" }}
+        >
           <line x1="3" y1="6" x2="21" y2="6" />
           <line x1="3" y1="12" x2="21" y2="12" />
           <line x1="3" y1="18" x2="21" y2="18" />
         </svg>
       </div>
+
+      {/* Toast */}
+      {toast && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: 24,
+            left: 100,
+            background: "#1a1a2e",
+            border: "1px solid rgba(107,78,255,0.3)",
+            borderRadius: 10,
+            padding: "10px 16px",
+            fontSize: 13,
+            color: "#fff",
+            zIndex: 300,
+            boxShadow: "0 4px 16px rgba(0,0,0,0.4)",
+            pointerEvents: "none",
+          }}
+        >
+          {toast}
+        </div>
+      )}
 
       {/* Customer Service QR Popup */}
       {showQR && (

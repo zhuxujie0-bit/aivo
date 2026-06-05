@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
+import { LogoMark } from "@/components/Logo";
 
 const DESIGN_OPTIONS = [
   {
@@ -746,7 +747,9 @@ function PosterGenerationContent() {
         >
           {!generated && (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
-              <span style={{ fontSize: 48 }}>🐘</span>
+              <div style={{ opacity: 0.4 }}>
+                <LogoMark size={56} />
+              </div>
               <span style={{ fontSize: 13, color: "rgba(255,255,255,0.2)" }}>选择设计方向后查看效果</span>
             </div>
           )}

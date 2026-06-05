@@ -1,9 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+};
+
 export const metadata: Metadata = {
-  title: "SZYQAI — 超级卖家首选AI设计师",
-  description: "SZYQAI Agent Platform for e-commerce sellers",
+  title: "ENGINTEL — 超级卖家首选AI设计师",
+  description: "ENGINTEL Agent Platform for e-commerce sellers",
 };
 
 export default function RootLayout({
@@ -21,7 +27,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body style={{ background: "#0d0d1a", minHeight: "100vh" }}>
+      <body style={{ background: "#060612", minHeight: "100vh", width: "100%" }}>
         {children}
       </body>
     </html>

@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
     if (mood)           parts.push(`Mood: ${mood}`);
     if (audience)       parts.push(`Target audience: ${audience}`);
     const textLang = outputLanguage === "中文" ? "Simplified Chinese (中文简体)" : (outputLanguage || "Simplified Chinese (中文简体)");
-    parts.push(`In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${textLang}. Write this prompt in English regardless.`);
+    parts.push(`In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${textLang}. Write this prompt in Simplified Chinese (中文简体).`);
     if (imageUrl && !hasReferenceImage) parts.push("(Reference product image uploaded)");
     if (variantNote)    parts.push(`Variant direction: ${variantNote}`);
     if (ratio)          parts.push(`Aspect ratio: ${ratio}`);

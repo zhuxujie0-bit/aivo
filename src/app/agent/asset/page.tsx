@@ -143,7 +143,7 @@ export default function AssetPage() {
           {/* Empty State */}
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 80, gap: 12 }}>
             <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>
-              SZYQAI
+              ENGINTEL
             </span>
             <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无项目~</span>
           </div>
@@ -175,7 +175,7 @@ export default function AssetPage() {
           {/* Empty State */}
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 100, gap: 12 }}>
             <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>
-              SZYQAI
+              ENGINTEL
             </span>
             <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无内容~</span>
           </div>

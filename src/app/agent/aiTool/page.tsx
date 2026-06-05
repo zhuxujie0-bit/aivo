@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 const TOOLS = [
   { label: "AI抠图", sub: "自动识别前景，精准智能抠图", badge: null, grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout" },
@@ -14,9 +15,10 @@ const TOOLS = [
 
 export default function AIToolPage() {
   const [showQueuePanel, setShowQueuePanel] = useState(false);
+  const isMobile = useIsMobile();
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0d0d1a", padding: "32px 32px 48px" }}>
+    <div style={{ minHeight: "100dvh", background: "#0d0d1a", padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}>
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 32 }}>
         <div>
@@ -59,8 +61,8 @@ export default function AIToolPage() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(4, 1fr)",
-          gap: 16,
+          gridTemplateColumns: isMobile ? "repeat(2, 1fr)" : "repeat(4, 1fr)",
+          gap: isMobile ? 12 : 16,
         }}
       >
         {TOOLS.map((tool) => (

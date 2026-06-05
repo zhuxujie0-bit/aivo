@@ -1,5 +1,7 @@
 "use client";
 
+import { LogoMark } from "@/components/Logo";
+
 interface VersionModalProps {
   onClose: () => void;
 }
@@ -31,17 +33,17 @@ export default function VersionModal({ onClose }: VersionModalProps) {
     >
       <div
         style={{
-          width: 560,
+          width: "min(560px, 92vw)",
           background: "#1a1a2e",
           borderRadius: 16,
           border: "1px solid rgba(255,255,255,0.1)",
           display: "flex",
           overflow: "hidden",
-          maxHeight: "85vh",
+          maxHeight: "82dvh",
         }}
       >
         {/* Left Column */}
-        <div style={{ flex: 1, padding: "28px 24px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ flex: 1, padding: "24px 20px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 16 }}>
           <div>
             <h2 style={{ fontSize: 16, fontWeight: "700", color: "#fff", lineHeight: 1.5, marginBottom: 6 }}>
               V2.2.4 版本重磅更新｜超多新功能上线 创作体验全面升级
@@ -84,6 +86,7 @@ export default function VersionModal({ onClose }: VersionModalProps) {
 
         {/* Right Column */}
         <div
+          className="version-modal-right"
           style={{
             width: 220,
             background: "linear-gradient(160deg, #1a0a50, #0d1a3a)",
@@ -109,9 +112,11 @@ export default function VersionModal({ onClose }: VersionModalProps) {
               border: "1px solid rgba(107,78,255,0.3)",
             }}
           >
-            <span style={{ fontSize: 40 }}>🐘</span>
+            <div style={{ filter: "drop-shadow(0 0 16px rgba(107,78,255,0.4))" }}>
+              <LogoMark size={56} />
+            </div>
             <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 18, fontWeight: "900", color: "#fff", fontStyle: "italic" }}>SZYQAI</div>
+              <div style={{ fontSize: 18, fontWeight: 800, color: "#fff", letterSpacing: 2, fontFamily: "'Inter','Noto Sans SC',system-ui,sans-serif" }}>ENGINTEL</div>
               <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginTop: 4 }}>V2.2.4 新版本</div>
             </div>
             <div

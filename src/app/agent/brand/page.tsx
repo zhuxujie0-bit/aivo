@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { LogoMark } from "@/components/Logo";
 
 function ComingSoonModal({ onClose }: { onClose: () => void }) {
   return (
@@ -132,19 +133,14 @@ export default function BrandPage() {
           {/* Mascot */}
           <div
             style={{
-              width: 100,
-              height: 100,
-              background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
-              borderRadius: "50%",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               marginBottom: 24,
-              boxShadow: "0 0 30px rgba(107,78,255,0.5)",
-              fontSize: 50,
+              filter: "drop-shadow(0 0 30px rgba(107,78,255,0.5))",
             }}
           >
-            🐘
+            <LogoMark size={96} />
           </div>
 
           <h2 style={{ fontSize: 22, fontWeight: "700", color: "#fff", marginBottom: 12, textAlign: "center" }}>品牌模型</h2>
@@ -213,18 +209,13 @@ export default function BrandPage() {
           <div style={{ position: "relative", marginBottom: 24 }}>
             <div
               style={{
-                width: 100,
-                height: 100,
-                background: "linear-gradient(135deg, #5FDFDF, #3B82F6)",
-                borderRadius: "50%",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                boxShadow: "0 0 30px rgba(95,223,223,0.4)",
-                fontSize: 50,
+                filter: "drop-shadow(0 0 30px rgba(107,78,255,0.45))",
               }}
             >
-              🐘
+              <LogoMark size={96} />
             </div>
             {/* Floating card elements */}
             {[...Array(3)].map((_, i) => (

@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect } from "react";
+import { loadConversation, saveConversation } from "@/lib/supabase";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import VersionModal from "@/components/VersionModal";
 import { useWorkflow } from "@/hooks/useWorkflow";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import {
   ALL_PLATFORMS,
   ALL_STYLE_TAGS,
@@ -27,7 +29,7 @@ import {
 type Message =
   | { type: "user"; text: string; context: string; ratio: string }
   | { type: "loading"; elapsed: number; isVideo: boolean }
-  | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean }
+  | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean }
   | { type: "result"; images: string[]; context: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
@@ -301,12 +303,19 @@ function DropdownPill({
 export default function InspirationPage() {
   const wf = useWorkflow();
   const { orchestration, contextTrail } = wf;
+  const isMobile = useIsMobile();
   const videoType = wf.deliverable === "种草视频" ? "grass" : wf.deliverable === "品牌宣传" ? "brand" : "main";
 
 
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [selectedVideo, setSelectedVideo] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>(() => {
+    try { return JSON.parse(localStorage.getItem("szyqai_messages") ?? "[]"); } catch { return []; }
+  });
+  const [selectedImage, setSelectedImage] = useState<string | null>(() => {
+    try { return localStorage.getItem("szyqai_selectedImage"); } catch { return null; }
+  });
+  const [selectedVideo, setSelectedVideo] = useState<string | null>(() => {
+    try { return localStorage.getItem("szyqai_selectedVideo"); } catch { return null; }
+  });
   const [isGenerating, setIsGenerating] = useState(false);
   const [showParams, setShowParams] = useState(false);
   const [showKBModal, setShowKBModal] = useState(false);
@@ -349,6 +358,30 @@ export default function InspirationPage() {
   const [downloadFormat, setDownloadFormat] = useState<"jpg" | "png" | "webp">("jpg");
   const [downloadQuality, setDownloadQuality] = useState(90);
   const [pendingDownload, setPendingDownload] = useState<"single" | "detail" | null>(null);
+  const [mobileModalImage, setMobileModalImage] = useState<string | null>(null);
+  const [mobileModalVideo, setMobileModalVideo] = useState<string | null>(null);
+
+  // Load from Supabase on mount (localStorage gives instant first paint, Supabase syncs after)
+  useEffect(() => {
+    loadConversation().then((data) => {
+      if (!data) return;
+      if (data.messages?.length) setMessages(data.messages as Message[]);
+      if (data.selected_image) setSelectedImage(data.selected_image);
+      if (data.selected_video) setSelectedVideo(data.selected_video);
+    });
+  }, []);
+
+  // Debounced save to Supabase + localStorage on every change
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    try { localStorage.setItem("szyqai_messages", JSON.stringify(messages)); } catch {}
+    try { if (selectedImage) localStorage.setItem("szyqai_selectedImage", selectedImage); else localStorage.removeItem("szyqai_selectedImage"); } catch {}
+    try { if (selectedVideo) localStorage.setItem("szyqai_selectedVideo", selectedVideo); else localStorage.removeItem("szyqai_selectedVideo"); } catch {}
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      saveConversation({ messages, selected_image: selectedImage, selected_video: selectedVideo });
+    }, 1500);
+  }, [messages, selectedImage, selectedVideo]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -499,17 +532,6 @@ export default function InspirationPage() {
       videoDuration: isVideoMode ? wf.videoDuration : undefined,
     };
 
-    // 详情图 uses its own dedicated multi-section flow
-    if (wf.deliverable === "详情图" && !isVideoMode) {
-      lastUserTextRef.current = userText;
-      if (promptRef.current) promptRef.current.textContent = "";
-      setShowParams(false);
-      setOpenDropdown(null);
-      setMessages((prev) => [...prev, { type: "user", text: userText, context: "详情图生成", ratio: effectiveRatio }]);
-      handleGenerateDetailPage(userText);
-      return;
-    }
-
     setIsGenerating(true);
     setGenPhase("thinking");
     setMessages((prev) => [
@@ -519,8 +541,6 @@ export default function InspirationPage() {
     ]);
 
     const fallback = buildCommercialPrompt(userText, orchestration.hiddenPromptTemplate);
-    const resolvedLang = outputLang === "中文" ? "Simplified Chinese (中文简体)" : outputLang;
-    const langPrefix = `All text, headlines, and copy visible in this image must be in ${resolvedLang}. `;
 
     try {
       // 风格二 variant note — same brief, different execution mechanics
@@ -538,8 +558,8 @@ export default function InspirationPage() {
 
       let p1 = fallback;
       let p2 = fallback;
-      if (res1.ok) { const d = await res1.json(); if (d.expandedPrompt) p1 = langPrefix + d.expandedPrompt; if (d.suggestedCta && isVideoMode) setCtaText((prev) => prev || d.suggestedCta); }
-      if (res2.ok) { const d = await res2.json(); if (d.expandedPrompt) p2 = langPrefix + d.expandedPrompt; }
+      if (res1.ok) { const d = await res1.json(); if (d.expandedPrompt) p1 = d.expandedPrompt; if (d.suggestedCta && isVideoMode) setCtaText((prev) => prev || d.suggestedCta); }
+      if (res2.ok) { const d = await res2.json(); if (d.expandedPrompt) p2 = d.expandedPrompt; }
 
       setPromptDraft(p1);
       setEditedStyle0(p1);
@@ -547,7 +567,7 @@ export default function InspirationPage() {
       setPromptTab(0);
       setMessages((prev) => {
         const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "prompt-select", prompts: [p1, p2], context, ratio: effectiveRatio, isVideo: isVideoMode }];
+        return [...without, { type: "prompt-select", prompts: [p1, p2], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图" }];
       });
     } catch {
       // Always show prompt selector even if expand-prompt fails — use fallback prompts
@@ -557,7 +577,7 @@ export default function InspirationPage() {
       setPromptTab(0);
       setMessages((prev) => {
         const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "prompt-select", prompts: [fallback, fallback], context, ratio: effectiveRatio, isVideo: isVideoMode }];
+        return [...without, { type: "prompt-select", prompts: [fallback, fallback], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图" }];
       });
     } finally {
       setIsGenerating(false); setGenPhase("idle");
@@ -1015,7 +1035,7 @@ export default function InspirationPage() {
   return (
     <div
       style={{
-        height: "100vh",
+        height: "100dvh",
         background: "#0d0d1a",
         display: "flex",
         overflow: "hidden",
@@ -1124,7 +1144,7 @@ export default function InspirationPage() {
       )}
 
       {/* Expand strip — only visible when panel is collapsed */}
-      {leftPanelCollapsed && (
+      {!isMobile && leftPanelCollapsed && (
         <button
           onClick={() => setLeftPanelCollapsed(false)}
           style={{
@@ -1155,12 +1175,12 @@ export default function InspirationPage() {
       {/* ════════════════════ LEFT PANEL ════════════════════ */}
       <div
         style={{
-          width: leftPanelCollapsed ? 0 : 420,
+          width: isMobile ? "100%" : (leftPanelCollapsed ? 0 : 420),
           flexShrink: 0,
           display: "flex",
           flexDirection: "column",
           borderRight: "1px solid rgba(255,255,255,0.06)",
-          height: "100vh",
+          height: "100dvh",
           overflow: leftPanelCollapsed ? "hidden" : "visible",
           transition: "width 0.22s ease",
         }}
@@ -1189,7 +1209,7 @@ export default function InspirationPage() {
           </span>
           {[
             { label: "历史", d: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></>, onClick: () => showToast("历史记录即将上线") },
-            { label: "收起", d: <path d="M19 9l-7 7-7-7" />, onClick: () => setLeftPanelCollapsed(true) },
+            ...(!isMobile ? [{ label: "收起", d: <path d="M19 9l-7 7-7-7" />, onClick: () => setLeftPanelCollapsed(true) }] : []),
           ].map(({ label, d, onClick }) => (
             <button
               key={label}
@@ -1203,7 +1223,10 @@ export default function InspirationPage() {
                 border: "none",
                 cursor: "pointer",
                 color: "rgba(255,255,255,0.32)",
-                padding: "3px 4px",
+                padding: "8px 10px",
+                minWidth: 44,
+                minHeight: 44,
+                justifyContent: "center",
               }}
             >
               <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">{d}</svg>
@@ -1211,6 +1234,8 @@ export default function InspirationPage() {
             </button>
           ))}
           <div style={{ flex: 1 }} />
+          {!isMobile && (
+            <>
           <button
             onClick={async () => {
               setShowKBModal(true);
@@ -1263,6 +1288,8 @@ export default function InspirationPage() {
               邀请好友
             </button>
           </Link>
+            </>
+          )}
         </div>
 
         {/* ── Message history ── */}
@@ -1582,7 +1609,7 @@ export default function InspirationPage() {
                           </button>
                         )}
                         <button
-                          onClick={() => handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2)}
+                          onClick={() => msg.isDetail ? handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt) : handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2)}
                           disabled={isGenerating || !customIsReady}
                           style={{
                             width: "100%", padding: "10px 0",
@@ -1626,7 +1653,7 @@ export default function InspirationPage() {
                         src={msg.images[0]}
                         alt="generated"
                         style={{ width: "100%", display: "block", cursor: "pointer" }}
-                        onClick={() => { setSelectedImage(msg.images[0]); setSelectedVideo(null); }}
+                        onClick={() => { if (isMobile) { setMobileModalImage(msg.images[0]); } else { setSelectedImage(msg.images[0]); setSelectedVideo(null); } }}
                       />
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 2, padding: 2 }}>
@@ -1644,7 +1671,7 @@ export default function InspirationPage() {
                               borderRadius: 3,
                               border: selectedImage === url ? "2px solid #6B4EFF" : "2px solid transparent",
                             }}
-                            onClick={() => { setSelectedImage(url); setSelectedVideo(null); }}
+                            onClick={() => { if (isMobile) { setMobileModalImage(url); } else { setSelectedImage(url); setSelectedVideo(null); } }}
                           />
                         ))}
                       </div>
@@ -1694,7 +1721,7 @@ export default function InspirationPage() {
                       border: "1px solid rgba(255,255,255,0.06)",
                       cursor: "pointer",
                     }}
-                    onClick={() => { setSelectedVideo(msg.videoUrl); setSelectedImage(null); }}
+                    onClick={() => { if (isMobile) { setMobileModalVideo(msg.videoUrl); } else { setSelectedVideo(msg.videoUrl); setSelectedImage(null); } }}
                   >
                     <video src={msg.videoUrl} style={{ width: "100%", display: "block" }} controls playsInline />
                   </div>
@@ -2296,6 +2323,7 @@ export default function InspirationPage() {
 
               {/* ── Dropdown orchestration pills ── */}
               <div
+                className="pill-row"
                 style={{
                   padding: "6px 12px 8px",
                   borderTop: "1px solid rgba(255,255,255,0.04)",
@@ -2466,7 +2494,7 @@ export default function InspirationPage() {
       </div>
 
       {/* ════════════════════ RIGHT CANVAS ════════════════════ */}
-      <div
+      {!isMobile && <div
         style={{
           flex: 1,
           display: "flex",
@@ -2815,51 +2843,80 @@ export default function InspirationPage() {
             </div>
           </>
         ) : (
-          /* ── Empty state ── */
-          <div style={{ textAlign: "center", maxWidth: 300 }} onClick={(e) => e.stopPropagation()}>
-            <div
-              style={{
-                width: 52,
-                height: 52,
-                borderRadius: 14,
-                background: "rgba(107,78,255,0.07)",
-                border: "1px solid rgba(107,78,255,0.13)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                margin: "0 auto 14px",
-              }}
-            >
-              {orchestration.isVideoMode ? (
-                <svg width="22" height="22" fill="none" stroke="rgba(107,78,255,0.45)" strokeWidth="1.5" viewBox="0 0 24 24">
-                  <polygon points="23 7 16 12 23 17 23 7" />
-                  <rect x="1" y="5" width="15" height="14" rx="2" />
-                </svg>
-              ) : (
-                <svg width="22" height="22" fill="none" stroke="rgba(107,78,255,0.45)" strokeWidth="1.5" viewBox="0 0 24 24">
-                  <rect x="3" y="3" width="18" height="18" rx="2" />
-                  <circle cx="8.5" cy="8.5" r="1.5" />
-                  <path d="M21 15l-5-5L5 21" />
-                </svg>
-              )}
-            </div>
-            <p
-              style={{
-                color: "rgba(255,255,255,0.18)",
-                fontSize: 13,
-                fontFamily: "'Noto Sans SC', sans-serif",
-                lineHeight: 1.65,
-              }}
-            >
-              {orchestration.isVideoMode
-                ? "输入场景描述，生成商业视频"
-                : "输入产品描述，AI自动生成商业图片"}
+          /* ── Empty state — feature cards grid ── */
+          <div style={{ textAlign: "center", maxWidth: 440, padding: "0 16px" }} onClick={(e) => e.stopPropagation()}>
+            <p style={{ color: "rgba(255,255,255,0.18)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 24 }}>
+              {orchestration.isVideoMode ? "输入场景描述，生成商业视频" : "选择一种创作模式开始"}
             </p>
-            {/* Orchestration preview when toggles are configured */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              {[
+                {
+                  icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>,
+                  title: "爆款图片",
+                  sub: "一键生成爆款主图",
+                  color: "#6B4EFF",
+                  onClick: () => { wf.setDeliverable("产品主图"); },
+                },
+                {
+                  icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" /></svg>,
+                  title: "视频生成",
+                  sub: "商业产品视频",
+                  color: "#EE1D52",
+                  onClick: () => { wf.setEngine("视频生成"); wf.setDeliverable("主图视频"); },
+                },
+                {
+                  icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>,
+                  title: "详情图",
+                  sub: "电商详情页设计",
+                  color: "#3B82F6",
+                  onClick: () => { wf.setDeliverable("详情图"); },
+                },
+                {
+                  icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>,
+                  title: "换背景",
+                  sub: "产品一键换背景",
+                  color: "#10B981",
+                  onClick: () => { wf.setDeliverable("白底主图"); },
+                },
+              ].map((card, idx) => (
+                <button
+                  key={idx}
+                  onClick={card.onClick}
+                  style={{
+                    padding: "18px 14px",
+                    background: "rgba(255,255,255,0.03)",
+                    border: "1px solid rgba(255,255,255,0.07)",
+                    borderRadius: 14,
+                    cursor: "pointer",
+                    textAlign: "left",
+                    transition: "background 0.15s, border-color 0.15s",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                  onMouseEnter={(e) => {
+                    (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.06)";
+                    (e.currentTarget as HTMLButtonElement).style.borderColor = `${card.color}40`;
+                  }}
+                  onMouseLeave={(e) => {
+                    (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.03)";
+                    (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(255,255,255,0.07)";
+                  }}
+                >
+                  <div style={{ width: 36, height: 36, borderRadius: 10, background: `${card.color}18`, border: `1px solid ${card.color}30`, display: "flex", alignItems: "center", justifyContent: "center", color: card.color }}>
+                    {card.icon}
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>{card.title}</div>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>{card.sub}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
             {contextTrail && (
               <div
                 style={{
-                  marginTop: 14,
+                  marginTop: 16,
                   padding: "8px 12px",
                   background: "rgba(107,78,255,0.06)",
                   border: "1px solid rgba(107,78,255,0.11)",
@@ -2877,7 +2934,59 @@ export default function InspirationPage() {
             )}
           </div>
         )}
-      </div>
+      </div>}
+
+      {/* ── Mobile image/video fullscreen modal ── */}
+      {isMobile && (mobileModalImage || mobileModalVideo) && (
+        <div
+          style={{
+            position: "fixed", inset: 0, zIndex: 900,
+            background: "rgba(0,0,0,0.92)",
+            display: "flex", flexDirection: "column",
+            alignItems: "center", justifyContent: "center",
+          }}
+          onClick={() => { setMobileModalImage(null); setMobileModalVideo(null); }}
+        >
+          {mobileModalImage ? (
+            <img
+              src={mobileModalImage}
+              alt="generated"
+              style={{
+                maxWidth: "96vw", maxHeight: "80vh",
+                borderRadius: 10,
+                objectFit: "contain",
+                display: "block",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : mobileModalVideo ? (
+            <video
+              src={mobileModalVideo}
+              style={{ maxWidth: "96vw", maxHeight: "80vh", borderRadius: 10, display: "block" }}
+              controls
+              autoPlay
+              playsInline
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : null}
+          <button
+            onClick={() => { setMobileModalImage(null); setMobileModalVideo(null); }}
+            style={{
+              marginTop: 20,
+              padding: "8px 24px",
+              background: "rgba(255,255,255,0.1)",
+              border: "1px solid rgba(255,255,255,0.15)",
+              borderRadius: 999,
+              color: "rgba(255,255,255,0.7)",
+              fontSize: 14,
+              cursor: "pointer",
+              fontFamily: "'Noto Sans SC', sans-serif",
+            }}
+          >
+            关闭
+          </button>
+        </div>
+      )}
 
       {/* ── Download settings modal ── */}
       {showDownloadModal && (

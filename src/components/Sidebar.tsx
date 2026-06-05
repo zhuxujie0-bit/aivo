@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import { LogoMark } from "@/components/Logo";
 
 const navItems = [
   {
@@ -48,6 +50,7 @@ const navItems = [
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const isMobile = useIsMobile();
   const [showQR, setShowQR] = useState(true);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -66,6 +69,66 @@ export default function Sidebar() {
     if (showUserMenu) setShowUserMenu(false);
   }
 
+  if (isMobile) {
+    return (
+      <nav
+        style={{
+          position: "fixed",
+          bottom: 0,
+          left: 0,
+          right: 0,
+          height: 60,
+          background: "#111118",
+          borderTop: "1px solid rgba(255,255,255,0.06)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-around",
+          zIndex: 50,
+        }}
+      >
+        {navItems.map((item) => {
+          const isActive = pathname.startsWith(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 2,
+                color: isActive ? "#ffffff" : "rgba(255,255,255,0.45)",
+                textDecoration: "none",
+                flex: 1,
+                height: "100%",
+              }}
+            >
+              <span style={{ fontWeight: isActive ? "bold" : "normal" }}>{item.icon}</span>
+              <span style={{ fontSize: 10, fontWeight: isActive ? "700" : "400" }}>{item.label}</span>
+            </Link>
+          );
+        })}
+        <Link
+          href="/agent/pricing"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 2,
+            flex: 1,
+            height: "100%",
+            textDecoration: "none",
+          }}
+        >
+          <span style={{ fontSize: 16, color: "#FFD700" }}>✦</span>
+          <span style={{ fontSize: 10, fontWeight: "700", color: "#FFD700" }}>VIP</span>
+        </Link>
+      </nav>
+    );
+  }
+
   return (
     <>
     {showUserMenu && (
@@ -79,7 +142,7 @@ export default function Sidebar() {
         position: "fixed",
         left: 0,
         top: 0,
-        height: "100vh",
+        height: "100dvh",
         width: "85px",
         background: "#111118",
         display: "flex",
@@ -93,18 +156,11 @@ export default function Sidebar() {
       <div style={{ padding: "20px 0 12px", display: "flex", flexDirection: "column", alignItems: "center" }}>
         <div
           style={{
-            width: 48,
-            height: 48,
-            borderRadius: 14,
-            background: "linear-gradient(135deg, #1a0a40, #2d1a7a)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
             position: "relative",
-            boxShadow: "0 0 20px rgba(107,78,255,0.3)",
+            filter: "drop-shadow(0 0 12px rgba(107,78,255,0.35))",
           }}
         >
-          <span style={{ fontSize: 26 }}>🐘</span>
+          <LogoMark size={44} />
           <span
             style={{
               position: "absolute",

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogoMark } from "@/components/Logo";
 
 export default function NotFound() {
   return (
@@ -82,9 +83,9 @@ export default function NotFound() {
         </button>
       </Link>
 
-      {/* Elephant */}
-      <div style={{ marginTop: 40, opacity: 0.3 }}>
-        <span style={{ fontSize: 48 }}>🐘</span>
+      {/* Logo */}
+      <div style={{ marginTop: 40, opacity: 0.35 }}>
+        <LogoMark size={56} />
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { LogoMark } from "@/components/Logo";
 
 interface QueuePanelProps {
   onClose: () => void;
@@ -106,8 +107,10 @@ export default function QueuePanel({ onClose }: QueuePanelProps) {
 
       {/* Empty state */}
       <div style={{ padding: "24px 16px", textAlign: "center" }}>
-        <div style={{ fontSize: 32, marginBottom: 8 }}>🐘</div>
-        <span style={{ fontSize: 12, color: "rgba(255,255,255,0.3)" }}>暂无处理中的任务</span>
+        <div style={{ marginBottom: 8, opacity: 0.4, display: "inline-block" }}>
+          <LogoMark size={36} />
+        </div>
+        <div style={{ fontSize: 12, color: "rgba(255,255,255,0.3)" }}>暂无处理中的任务</div>
       </div>
     </div>
   );

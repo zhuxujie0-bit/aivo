@@ -3,12 +3,12 @@
 /reference-ads/
 /scripts/
 
-# Screenshots and test images in root
-*.png
-*.jpg
-*.mp4
-*.pdf
-*.html
+# Screenshots and test images in PROJECT ROOT ONLY (leading slash anchors to root)
+/*.png
+/*.jpg
+/*.mov
+/*.pdf
+/*.html
 
 # Research and planning files
 flyelep-research.md

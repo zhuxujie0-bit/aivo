@@ -21,9 +21,9 @@ const CONTENT_DEMOS: Record<string, { video?: string; img?: string; tags: string
 };
 
 const GALLERY_IMGS = [
-  "/gallery/ginseng.png",
-  "/gallery/serum-1.png",
-  "/gallery/serum-2.png",
+  "/gallery/ginseng.jpg",
+  "/gallery/serum-1.jpg",
+  "/gallery/serum-2.jpg",
 ];
 
 const AI_TOOLS = ["智能延展","图片翻译","局部重绘","AI 超清","AI 抠图","无损放大","场景替换","商品换色"];
@@ -31,10 +31,10 @@ const AI_TOOLS = ["智能延展","图片翻译","局部重绘","AI 超清","AI �
 const COMING_SOON_TOOLS = new Set(["智能延展","图片翻译","局部重绘"]);
 
 const TOOL_DEMOS: Record<string, string> = {
-  "AI 抠图":  "/tool-demos/cutout.png",
+  "AI 抠图":  "/tool-demos/cutout.jpg",
   "无损放大": "/tool-demos/upscale.jpg",
   "AI 超清":  "/tool-demos/upscale.jpg",
-  "场景替换": "/tool-demos/scene.png",
+  "场景替换": "/tool-demos/scene.jpg",
   "商品换色": "/tool-demos/recolor.jpg",
 };
 
@@ -630,7 +630,7 @@ function HeroSection() {
             {/* Center product card */}
             <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 130, zIndex: 10, background: "rgba(10,8,24,0.95)", border: "1px solid rgba(107,78,255,0.45)", borderRadius: 18, backdropFilter: "blur(20px)", overflow: "hidden", animation: "heroPulse 3s ease-in-out infinite" }}>
               <div style={{ position: "relative", height: 148, overflow: "hidden" }}>
-                <img src={GALLERY_IMGS[0]} alt="product" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                <img src={GALLERY_IMGS[0]} alt="product" fetchPriority="high" decoding="async" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
                 <div style={{ position: "absolute", left: 0, right: 0, height: 2, background: "linear-gradient(90deg,transparent,rgba(107,78,255,0.9),rgba(125,249,255,0.6),transparent)", animation: "heroScanLine 3s linear infinite" }} />
                 <div style={{ position: "absolute", top: 7, right: 7, background: "rgba(107,78,255,0.92)", borderRadius: 5, padding: "2px 7px", fontSize: 10, fontWeight: 800, color: "#fff" }}>AI</div>
               </div>
@@ -968,6 +968,8 @@ function ToolsSection() {
               key={demoSrc}
               src={demoSrc}
               alt={active}
+              loading="lazy"
+              decoding="async"
               style={{ width: "100%", display: "block", maxHeight: 560, objectFit: "contain", background: "#080814" }}
             />
           ) : (
@@ -1041,7 +1043,7 @@ function GallerySection() {
               boxShadow: "0 0 32px rgba(107,78,255,0.08), 0 8px 32px rgba(0,0,0,0.5)",
               background: "#0d0d1a",
             }}>
-              <img src={src} alt={`案例${i+1}`} style={{ width: "100%", display: "block" }} />
+              <img src={src} alt={`案例${i+1}`} loading="lazy" decoding="async" style={{ width: "100%", display: "block" }} />
             </div>
           ))}
         </div>

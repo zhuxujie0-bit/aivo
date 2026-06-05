@@ -31,11 +31,11 @@ const AI_TOOLS = ["智能延展","图片翻译","局部重绘","AI 超清","AI �
 const COMING_SOON_TOOLS = new Set(["智能延展","图片翻译","局部重绘"]);
 
 const TOOL_DEMOS: Record<string, string> = {
-  "AI 抠图":  "https://v3b.fal.media/files/b/0a9d106b/-hIl4yVN_EseRAqnKo-bD_NYTFW0Do.png",
-  "无损放大": "https://v3b.fal.media/files/b/0a9d106c/_mCnMp9R7DfWHHlQqonyp_ef8d10c59de0408791b5fd8111665e10.png",
-  "AI 超清":  "https://v3b.fal.media/files/b/0a9d106c/_mCnMp9R7DfWHHlQqonyp_ef8d10c59de0408791b5fd8111665e10.png",
-  "场景替换": "https://v3b.fal.media/files/b/0a9d1071/Q6UCkUiALqY-lqXTEac_x_ca7bab8c6d594af88d44c3f4378dee52.png",
-  "商品换色": "https://v3b.fal.media/files/b/0a9d106d/Cu58oMuxISiUCXN4Ptvx0_Z9lrS0UU.jpg",
+  "AI 抠图":  "/tool-demos/cutout.png",
+  "无损放大": "/tool-demos/upscale.jpg",
+  "AI 超清":  "/tool-demos/upscale.jpg",
+  "场景替换": "/tool-demos/scene.png",
+  "商品换色": "/tool-demos/recolor.jpg",
 };
 
 const ADVANTAGES = [

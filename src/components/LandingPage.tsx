@@ -279,12 +279,13 @@ function HeroSection() {
   type PlatformEntry = {
     name: string; color: string; bg: string; cx: number; cy: number;
     cardStyle: React.CSSProperties; status: string; ok: boolean; dur: string; begin: string;
+    logoPath: string;
   };
   const PLATFORMS: PlatformEntry[] = [
-    { name: "小红书",       color: "#FF2442", bg: "rgba(255,36,66,0.14)",  cx: 72,  cy: 58,  cardStyle: { top: 18,    left: 18  }, status: "主图已上线",  ok: true,  dur: "2s",   begin: "0s"   },
-    { name: "TikTok Shop", color: "#FF2D55", bg: "rgba(255,45,85,0.11)",  cx: 428, cy: 58,  cardStyle: { top: 18,    right: 18 }, status: "视频生成中",  ok: false, dur: "2.5s", begin: "0.8s" },
-    { name: "淘宝",        color: "#FF5000", bg: "rgba(255,80,0,0.14)",   cx: 72,  cy: 402, cardStyle: { bottom: 18, left: 18  }, status: "详情页已上线", ok: true,  dur: "2.2s", begin: "0.4s" },
-    { name: "Shopee",      color: "#EE4D2D", bg: "rgba(238,77,45,0.11)",  cx: 428, cy: 402, cardStyle: { bottom: 18, right: 18 }, status: "多语言已上线", ok: true,  dur: "1.8s", begin: "1.2s" },
+    { name: "小红书",       color: "#FF2442", bg: "rgba(255,36,66,0.14)",  cx: 72,  cy: 58,  cardStyle: { top: 18,    left: 18  }, status: "主图已上线",  ok: true,  dur: "2s",   begin: "0s",   logoPath: MARQUEE_PLATFORMS[0].path! },
+    { name: "TikTok Shop", color: "#FF2D55", bg: "rgba(255,45,85,0.11)",  cx: 428, cy: 58,  cardStyle: { top: 18,    right: 18 }, status: "视频生成中",  ok: false, dur: "2.5s", begin: "0.8s", logoPath: MARQUEE_PLATFORMS[3].path! },
+    { name: "淘宝",        color: "#FF5000", bg: "rgba(255,80,0,0.14)",   cx: 72,  cy: 402, cardStyle: { bottom: 18, left: 18  }, status: "详情页已上线", ok: true,  dur: "2.2s", begin: "0.4s", logoPath: MARQUEE_PLATFORMS[1].path! },
+    { name: "Shopee",      color: "#EE4D2D", bg: "rgba(238,77,45,0.11)",  cx: 428, cy: 402, cardStyle: { bottom: 18, right: 18 }, status: "多语言已上线", ok: true,  dur: "1.8s", begin: "1.2s", logoPath: MARQUEE_PLATFORMS[2].path! },
   ];
   const C = { x: 250, y: 230 };
 
@@ -508,8 +509,8 @@ function HeroSection() {
                         ))}
                       </div>
 
-                      {/* 3 cycling generated images — decode/hold/fade */}
-                      {[0, 1, 2].map(slot => {
+                      {/* 2 cycling generated images — decode/hold/fade */}
+                      {[0, 1].map(slot => {
                         const src = GALLERY_IMGS[(slot + idx) % GALLERY_IMGS.length];
                         return (
                           <img
@@ -529,6 +530,25 @@ function HeroSection() {
                           />
                         );
                       })}
+
+                      {/* Slot 2: Platform logo — fades in after the product images finish scanning */}
+                      <div
+                        style={{
+                          position: "absolute", inset: 0,
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                          background: p.color,
+                          animation: "imgDecode 9s ease-in-out infinite",
+                          animationDelay: `${2 * 3 + idx * 0.4}s`,
+                          animationFillMode: "both",
+                          opacity: 0,
+                          pointerEvents: "none",
+                          zIndex: 2,
+                        }}
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="#fff">
+                          <path d={p.logoPath} />
+                        </svg>
+                      </div>
 
                       {/* Purple tint overlay — unifies with site palette */}
                       <div style={{

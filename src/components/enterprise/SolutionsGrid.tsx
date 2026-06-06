@@ -41,17 +41,7 @@ export function SolutionsGrid() {
               color: tokens.text,
             }}
           >
-            AI{" "}
-            <span
-              style={{
-                background: "linear-gradient(120deg, #fff, #9B6BFF)",
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
-                backgroundClip: "text",
-              }}
-            >
-              驱动企业数字化转型
-            </span>
+            AI <span className="szyq-glow">驱动企业数字化转型</span>
           </h2>
           <p
             style={{

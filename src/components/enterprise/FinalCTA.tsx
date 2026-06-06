@@ -92,16 +92,7 @@ export function FinalCTA({ onCTAClick }: { onCTAClick: () => void }) {
         >
           {COPY.finalCTA.headlinePrefix}
           <br />
-          <span
-            style={{
-              background: "linear-gradient(120deg, #ffffff 0%, #b8a4ff 50%, #6B4EFF 100%)",
-              WebkitBackgroundClip: "text",
-              WebkitTextFillColor: "transparent",
-              backgroundClip: "text",
-            }}
-          >
-            {COPY.finalCTA.headlineGradient}
-          </span>
+          <span className="szyq-glow">{COPY.finalCTA.headlineGradient}</span>
         </motion.h2>
 
         <motion.p

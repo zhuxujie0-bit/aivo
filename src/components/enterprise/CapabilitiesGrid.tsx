@@ -41,16 +41,7 @@ export function CapabilitiesGrid() {
             }}
           >
             四项硬指标，
-            <span
-              style={{
-                background: "linear-gradient(120deg, #fff, #9B6BFF)",
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
-                backgroundClip: "text",
-              }}
-            >
-              撑得起爆款节奏
-            </span>
+            <span className="szyq-glow">撑得起爆款节奏</span>
           </h2>
         </div>
       </FadeUp>
@@ -110,14 +101,11 @@ function CapabilityCard({ cap }: { cap: Capability }) {
       </div>
 
       <div
+        className="szyq-glow"
         style={{
           fontSize: "clamp(36px, 4.4vw, 52px)",
           fontWeight: 900,
           letterSpacing: "-0.04em",
-          background: "linear-gradient(180deg, #fff 30%, #b8a4ff)",
-          WebkitBackgroundClip: "text",
-          WebkitTextFillColor: "transparent",
-          backgroundClip: "text",
           lineHeight: 1,
           marginBottom: 12,
         }}

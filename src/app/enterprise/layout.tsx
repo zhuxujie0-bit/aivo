@@ -37,6 +37,29 @@ export default function EnterpriseLayout({
         overflowX: "hidden",
       }}
     >
+      <style>{`
+        .szyq-glow {
+          background: linear-gradient(120deg, #ffffff 0%, #ede1ff 20%, #c4a8ff 45%, #9B6BFF 70%, #6B4EFF 100%);
+          background-size: 220% auto;
+          -webkit-background-clip: text;
+          -webkit-text-fill-color: transparent;
+          background-clip: text;
+          color: transparent;
+          animation: szyqShimmer 5s ease-in-out infinite, szyqPulse 3.5s ease-in-out infinite;
+          will-change: background-position, filter;
+        }
+        @keyframes szyqShimmer {
+          0%, 100% { background-position: 0% center; }
+          50%      { background-position: 100% center; }
+        }
+        @keyframes szyqPulse {
+          0%, 100% { filter: drop-shadow(0 0 14px rgba(107, 78, 255, 0.32)) drop-shadow(0 0 4px rgba(155, 107, 255, 0.4)); }
+          50%      { filter: drop-shadow(0 0 32px rgba(155, 107, 255, 0.65)) drop-shadow(0 0 8px rgba(184, 164, 255, 0.5)); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .szyq-glow { animation: none; filter: drop-shadow(0 0 20px rgba(155, 107, 255, 0.4)); }
+        }
+      `}</style>
       {children}
     </div>
   );

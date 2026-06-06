@@ -263,75 +263,68 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
 // ── Headline + sub copy per tab ────────────────────────────────────────────────
 
 function HeadlineFor({ tab }: { tab: string }) {
-  const gradient = {
-    background: "linear-gradient(120deg, #ffffff 0%, #b8a4ff 50%, #6B4EFF 100%)",
-    WebkitBackgroundClip: "text",
-    WebkitTextFillColor: "transparent",
-    backgroundClip: "text",
-  } as const;
-
   switch (tab) {
     case "hero-img":
       return (
         <>
           AI 重塑<br />
-          <span style={gradient}>电商内容生产力</span>
+          <span className="szyq-glow">电商内容生产力</span>
         </>
       );
     case "detail":
       return (
         <>
           一键生成<br />
-          <span style={gradient}>高转化详情页</span>
+          <span className="szyq-glow">高转化详情页</span>
         </>
       );
     case "video":
       return (
         <>
           上传即得<br />
-          <span style={gradient}>爆款短视频</span>
+          <span className="szyq-glow">爆款短视频</span>
         </>
       );
     case "translate":
       return (
         <>
           一份素材<br />
-          <span style={gradient}>覆盖全球电商</span>
+          <span className="szyq-glow">覆盖全球电商</span>
         </>
       );
     case "toolkit":
       return (
         <>
           一站式<br />
-          <span style={gradient}>AI 工具矩阵</span>
+          <span className="szyq-glow">AI 工具矩阵</span>
         </>
       );
     case "repurpose":
       return (
         <>
           一次创作<br />
-          <span style={gradient}>无限次复用</span>
+          <span className="szyq-glow">无限次复用</span>
         </>
       );
     case "content-analyze":
       return (
         <>
           AI 读懂<br />
-          <span style={gradient}>每一张爆款图</span>
+          <span className="szyq-glow">每一张爆款图</span>
         </>
       );
     case "social-analyze":
       return (
         <>
           实时锁定<br />
-          <span style={gradient}>全网热点话题</span>
+          <span className="szyq-glow">全网热点话题</span>
         </>
       );
     case "data-mgmt":
       return (
         <>
           AI 整理<br />
-          <span style={gradient}>你的素材资产库</span>
+          <span className="szyq-glow">你的素材资产库</span>
         </>
       );
     default:

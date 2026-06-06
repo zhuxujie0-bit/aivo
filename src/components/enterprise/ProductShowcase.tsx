@@ -36,16 +36,7 @@ export function ProductShowcase({ onCTAClick }: { onCTAClick: () => void }) {
             }}
           >
             一套电商内容生产引擎，
-            <span
-              style={{
-                background: "linear-gradient(120deg, #fff, #9B6BFF)",
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
-                backgroundClip: "text",
-              }}
-            >
-              三种工作方式
-            </span>
+            <span className="szyq-glow">三种工作方式</span>
           </h2>
         </div>
       </FadeUp>

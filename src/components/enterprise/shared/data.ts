@@ -179,14 +179,18 @@ export const PROCESS_STEPS: ProcessStep[] = [
   { label: "持续优化", description: "结合转化反馈与热搜数据，持续训练与迭代。" },
 ];
 
-// Bottom feature-tab strip in hero — 5 tabs.
-export type HeroTab = { id: string; iconKey: string; label: string };
+// Bottom feature-tab strip in hero.
+export type HeroTab = { id: string; iconKey: string; label: string; comingSoon?: boolean };
 export const HERO_TABS: HeroTab[] = [
   { id: "hero-img", iconKey: "camera", label: "商品主图" },
   { id: "detail", iconKey: "sparkle", label: "详情页生成" },
   { id: "video", iconKey: "video", label: "短视频创作" },
   { id: "translate", iconKey: "globe", label: "多语言翻译" },
   { id: "toolkit", iconKey: "layers", label: "AI 工具集" },
+  { id: "repurpose", iconKey: "refresh", label: "内容复用", comingSoon: true },
+  { id: "content-analyze", iconKey: "chart", label: "内容分析" },
+  { id: "social-analyze", iconKey: "heart", label: "社媒分析" },
+  { id: "data-mgmt", iconKey: "database", label: "数据管理" },
 ];
 
 // Product showcase — alternating big-mockup sub-sections under the hero.

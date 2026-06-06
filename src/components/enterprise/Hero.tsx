@@ -5,7 +5,17 @@ import { motion, AnimatePresence } from "framer-motion";
 import { tokens } from "./shared/tokens";
 import { COPY, HERO_TABS } from "./shared/data";
 import { PrimaryCTA } from "./shared/CTAButton";
-import { CameraIcon, SparkleIcon, VideoIcon, GlobeIcon, LayersIcon } from "./shared/icons";
+import {
+  CameraIcon,
+  SparkleIcon,
+  VideoIcon,
+  GlobeIcon,
+  LayersIcon,
+  RefreshIcon,
+  ChartIcon,
+  HeartIcon,
+  DatabaseIcon,
+} from "./shared/icons";
 
 const ICONS = {
   camera: CameraIcon,
@@ -13,6 +23,10 @@ const ICONS = {
   video: VideoIcon,
   globe: GlobeIcon,
   layers: LayersIcon,
+  refresh: RefreshIcon,
+  chart: ChartIcon,
+  heart: HeartIcon,
+  database: DatabaseIcon,
 };
 
 export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCTA?: () => void }) {
@@ -189,15 +203,16 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
                   aria-selected={isActive}
                   onClick={() => setActiveTab(tab.id)}
                   style={{
+                    position: "relative",
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: 8,
-                    padding: "10px 18px",
+                    gap: 6,
+                    padding: "9px 14px",
                     borderRadius: 999,
                     background: isActive ? tokens.purpleGradient : "transparent",
                     border: "none",
                     color: isActive ? "#fff" : tokens.textMuted,
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: isActive ? 600 : 500,
                     cursor: "pointer",
                     whiteSpace: "nowrap",
@@ -208,6 +223,25 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
                 >
                   <Icon color={isActive ? "#fff" : tokens.textSubtle} />
                   {tab.label}
+                  {tab.comingSoon && (
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: -6,
+                        right: -2,
+                        padding: "2px 6px",
+                        borderRadius: 999,
+                        background: "linear-gradient(135deg, #f59e0b, #f97316)",
+                        color: "#fff",
+                        fontSize: 8.5,
+                        fontWeight: 700,
+                        letterSpacing: 0.4,
+                        boxShadow: "0 4px 10px rgba(245,158,11,0.5)",
+                      }}
+                    >
+                      SOON
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -272,6 +306,34 @@ function HeadlineFor({ tab }: { tab: string }) {
           <span style={gradient}>AI 工具矩阵</span>
         </>
       );
+    case "repurpose":
+      return (
+        <>
+          一次创作<br />
+          <span style={gradient}>无限次复用</span>
+        </>
+      );
+    case "content-analyze":
+      return (
+        <>
+          AI 读懂<br />
+          <span style={gradient}>每一张爆款图</span>
+        </>
+      );
+    case "social-analyze":
+      return (
+        <>
+          实时锁定<br />
+          <span style={gradient}>全网热点话题</span>
+        </>
+      );
+    case "data-mgmt":
+      return (
+        <>
+          AI 整理<br />
+          <span style={gradient}>你的素材资产库</span>
+        </>
+      );
     default:
       return null;
   }
@@ -289,6 +351,14 @@ function SubFor({ tab }: { tab: string }) {
       return <>多模态翻译同步适配平台版式，主图、视频、文案一键转换至 Shopee、TikTok Shop、Amazon 等海外平台。</>;
     case "toolkit":
       return <>AI 抠图、超清放大、局部重绘、智能延展、场景替换、商品换色——12 款电商专属工具，按场景调用即可。</>;
+    case "repurpose":
+      return <>主图改详情页、详情页拆短视频、短视频出种草笔记——SZYQ AI 一键打通内容形态，让每一份素材产生十倍价值。</>;
+    case "content-analyze":
+      return <>AI 自动评估画面质量、主体清晰度、卖点突出度与平台合规性，让你在上架前就知道哪张图最有可能爆。</>;
+    case "social-analyze":
+      return <>同步抓取小红书、抖音、TikTok 等平台的实时热点，AI 自动归类话题、洞察竞品、推荐下一个内容方向。</>;
+    case "data-mgmt":
+      return <>每一张生成的素材自动归档、自动打标、按场景与平台一键检索，让团队真正享受千级素材库的随用即取。</>;
     default:
       return null;
   }
@@ -335,6 +405,30 @@ function HeroMockupForTab({ tab, onCTA }: { tab: string; onCTA: () => void }) {
           <ToolkitMockup onCTA={onCTA} />
         </motion.div>
       );
+    case "repurpose":
+      return (
+        <motion.div {...wrapper} style={{ width: "100%", display: "flex", justifyContent: "center" }}>
+          <RepurposeMockup onCTA={onCTA} />
+        </motion.div>
+      );
+    case "content-analyze":
+      return (
+        <motion.div {...wrapper} style={{ width: "100%", display: "flex", justifyContent: "center" }}>
+          <ContentAnalysisMockup onCTA={onCTA} />
+        </motion.div>
+      );
+    case "social-analyze":
+      return (
+        <motion.div {...wrapper} style={{ width: "100%", display: "flex", justifyContent: "center" }}>
+          <SocialAnalysisMockup onCTA={onCTA} />
+        </motion.div>
+      );
+    case "data-mgmt":
+      return (
+        <motion.div {...wrapper} style={{ width: "100%", display: "flex", justifyContent: "center" }}>
+          <DataMgmtMockup onCTA={onCTA} />
+        </motion.div>
+      );
     default:
       return null;
   }
@@ -346,6 +440,7 @@ function MockupFrame({
   topRight,
   rightBadge,
   rightBadgeColor = "#7FE19B",
+  comingSoon,
   onCTA,
   children,
 }: {
@@ -353,6 +448,7 @@ function MockupFrame({
   topRight: React.ReactNode;
   rightBadge: React.ReactNode;
   rightBadgeColor?: string;
+  comingSoon?: boolean;
   onCTA: () => void;
   children: React.ReactNode;
 }) {
@@ -402,6 +498,28 @@ function MockupFrame({
       </div>
 
       {children}
+
+      {comingSoon && (
+        <div
+          style={{
+            position: "absolute",
+            top: 22,
+            left: "50%",
+            transform: "translateX(-50%)",
+            padding: "5px 12px",
+            borderRadius: 999,
+            background: "linear-gradient(135deg, #f59e0b, #f97316)",
+            color: "#fff",
+            fontSize: 11,
+            fontWeight: 700,
+            letterSpacing: 1,
+            boxShadow: "0 8px 24px rgba(245, 158, 11, 0.45)",
+            zIndex: 4,
+          }}
+        >
+          ✦ 即将上线
+        </div>
+      )}
 
       {/* Right badge */}
       <div
@@ -810,6 +928,423 @@ function TranslateMockup({ onCTA }: { onCTA: () => void }) {
             </div>
           </div>
         ))}
+      </div>
+    </MockupFrame>
+  );
+}
+
+// 6. Repurpose — one source → many destinations (coming soon)
+function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
+  const outputs = [
+    { label: "主图", w: "32%", h: "26%", style: { top: "22%", left: "8%" } },
+    { label: "详情页", w: "28%", h: "32%", style: { top: "20%", right: "8%" } },
+    { label: "短视频", w: "30%", h: "24%", style: { bottom: "26%", left: "10%" } },
+    { label: "种草笔记", w: "30%", h: "26%", style: { bottom: "26%", right: "10%" } },
+  ];
+  return (
+    <MockupFrame
+      onCTA={onCTA}
+      comingSoon
+      topLeft={
+        <>
+          <RefreshIcon color={tokens.purpleSoft} />
+          <span>智能复用引擎</span>
+        </>
+      }
+      topRight={
+        <>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 内容复用</div>
+          <div>一稿多形态</div>
+        </>
+      }
+      rightBadge="敬请期待"
+      rightBadgeColor="#f59e0b"
+    >
+      {/* Center source */}
+      <div
+        style={{
+          position: "absolute",
+          top: "50%",
+          left: "50%",
+          transform: "translate(-50%, -50%)",
+          width: 88,
+          height: 88,
+          borderRadius: 14,
+          background: tokens.purpleGradient,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          boxShadow: `0 12px 36px ${tokens.purpleGlow}`,
+          zIndex: 2,
+        }}
+      >
+        <div style={{ fontSize: 11, color: "#fff", fontWeight: 700, textAlign: "center", lineHeight: 1.3 }}>
+          源素材
+          <br />
+          <span style={{ fontSize: 9, opacity: 0.8 }}>1 张产品图</span>
+        </div>
+      </div>
+
+      {/* Animated connection lines */}
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.32 }}
+        aria-hidden
+      >
+        <line x1="50" y1="50" x2="22" y2="34" stroke={tokens.purpleSoft} strokeWidth="0.3" strokeDasharray="1 1" />
+        <line x1="50" y1="50" x2="78" y2="34" stroke={tokens.purpleSoft} strokeWidth="0.3" strokeDasharray="1 1" />
+        <line x1="50" y1="50" x2="25" y2="78" stroke={tokens.purpleSoft} strokeWidth="0.3" strokeDasharray="1 1" />
+        <line x1="50" y1="50" x2="75" y2="78" stroke={tokens.purpleSoft} strokeWidth="0.3" strokeDasharray="1 1" />
+      </svg>
+
+      {/* Output cards */}
+      {outputs.map((out) => (
+        <div
+          key={out.label}
+          style={{
+            position: "absolute",
+            ...out.style,
+            width: out.w,
+            height: out.h,
+            borderRadius: 10,
+            background: "rgba(255,255,255,0.04)",
+            border: "1px solid rgba(155,107,255,0.32)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            backdropFilter: "blur(4px)",
+            boxShadow: "0 8px 20px rgba(0,0,0,0.3)",
+            zIndex: 1,
+          }}
+        >
+          <div
+            style={{
+              width: 22,
+              height: 22,
+              borderRadius: 6,
+              background: "linear-gradient(135deg, rgba(155,107,255,0.4), rgba(107,78,255,0.2))",
+              border: "1px solid rgba(155,107,255,0.4)",
+            }}
+          />
+          <div style={{ fontSize: 11, fontWeight: 600, color: tokens.text }}>{out.label}</div>
+          <div style={{ fontSize: 9, color: tokens.textFaint }}>排队生成</div>
+        </div>
+      ))}
+    </MockupFrame>
+  );
+}
+
+// 7. Content Analysis — AI scoring of generated content
+function ContentAnalysisMockup({ onCTA }: { onCTA: () => void }) {
+  const scores = [
+    { label: "画面质量", value: 96, color: "#7FE19B" },
+    { label: "主体清晰度", value: 92, color: "#7FE19B" },
+    { label: "卖点突出度", value: 88, color: tokens.purpleSoft },
+    { label: "平台合规", value: 100, color: "#7FE19B" },
+    { label: "色调匹配", value: 78, color: "#f59e0b" },
+  ];
+  return (
+    <MockupFrame
+      onCTA={onCTA}
+      topLeft={
+        <>
+          <ChartIcon color={tokens.purpleSoft} />
+          <span>AI 内容评分中</span>
+        </>
+      }
+      topRight={
+        <>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 内容分析</div>
+          <div>转化预测</div>
+        </>
+      }
+      rightBadge="高质量素材"
+    >
+      {/* Left: product card */}
+      <div
+        style={{
+          position: "absolute",
+          top: "20%",
+          left: "10%",
+          width: "30%",
+          aspectRatio: "3 / 4",
+          maxHeight: "62%",
+          borderRadius: 12,
+          background: "linear-gradient(180deg, rgba(245,222,233,0.96), rgba(217,196,210,0.92))",
+          boxShadow: "0 12px 30px rgba(0,0,0,0.4)",
+          overflow: "hidden",
+        }}
+      >
+        <svg viewBox="0 0 120 160" style={{ width: "70%", margin: "16% auto 0", display: "block" }} aria-hidden>
+          <path
+            d="M48 18 Q60 8 72 18 L84 30 L96 38 L92 56 L88 64 L92 156 L28 156 L32 64 L28 56 L24 38 L36 30 Z"
+            fill="#a87687"
+          />
+        </svg>
+      </div>
+
+      {/* Right: scores */}
+      <div
+        style={{
+          position: "absolute",
+          top: "20%",
+          right: "10%",
+          width: "44%",
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+        }}
+      >
+        {scores.map((s) => (
+          <div
+            key={s.label}
+            style={{
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "rgba(255,255,255,0.04)",
+              border: "1px solid rgba(255,255,255,0.06)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <span style={{ fontSize: 11, color: tokens.textMuted, fontWeight: 500 }}>{s.label}</span>
+              <span style={{ fontSize: 12, fontWeight: 700, color: s.color }}>{s.value}</span>
+            </div>
+            <div style={{ height: 3, borderRadius: 1.5, background: "rgba(255,255,255,0.08)" }}>
+              <div style={{ width: `${s.value}%`, height: "100%", background: s.color, borderRadius: 1.5 }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </MockupFrame>
+  );
+}
+
+// 8. Social Media Analysis — trending posts and topic radar
+function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
+  const trends = [
+    { tag: "#夏日穿搭", growth: "+184%", platform: "小红书" },
+    { tag: "#法式连衣裙", growth: "+92%", platform: "抖音" },
+    { tag: "#OOTD", growth: "+67%", platform: "TikTok" },
+    { tag: "#腰包神器", growth: "+45%", platform: "小红书" },
+  ];
+  return (
+    <MockupFrame
+      onCTA={onCTA}
+      topLeft={
+        <>
+          <HeartIcon color={tokens.purpleSoft} />
+          <span>热点追踪中</span>
+        </>
+      }
+      topRight={
+        <>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 社媒洞察</div>
+          <div>实时数据</div>
+        </>
+      }
+      rightBadge="实时更新"
+      rightBadgeColor={tokens.purpleSoft}
+    >
+      {/* Header strip */}
+      <div
+        style={{
+          position: "absolute",
+          top: "20%",
+          left: "10%",
+          right: "10%",
+          padding: "10px 14px",
+          borderRadius: 10,
+          background: "rgba(255,255,255,0.04)",
+          border: "1px solid rgba(255,255,255,0.06)",
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: tokens.purpleSoft, fontWeight: 600 }}>
+          <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#7FE19B", boxShadow: "0 0 6px rgba(127,225,155,0.9)" }} />
+          扫描中
+        </div>
+        {["小红书", "抖音", "TikTok", "微博"].map((p) => (
+          <span key={p} style={{ fontSize: 10.5, color: tokens.textMuted, padding: "2px 8px", borderRadius: 999, background: "rgba(107,78,255,0.10)", border: "1px solid rgba(107,78,255,0.22)" }}>
+            {p}
+          </span>
+        ))}
+        <div style={{ marginLeft: "auto", fontSize: 10.5, color: tokens.textFaint }}>更新于 12 秒前</div>
+      </div>
+
+      {/* Trend cards */}
+      <div
+        style={{
+          position: "absolute",
+          top: "36%",
+          left: "10%",
+          right: "10%",
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: 8,
+        }}
+      >
+        {trends.map((t) => (
+          <div
+            key={t.tag}
+            style={{
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "linear-gradient(135deg, rgba(107,78,255,0.10), rgba(155,107,255,0.04))",
+              border: "1px solid rgba(107,78,255,0.22)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: tokens.text }}>{t.tag}</span>
+              <span style={{ fontSize: 10, fontWeight: 700, color: "#7FE19B" }}>{t.growth}</span>
+            </div>
+            <span style={{ fontSize: 9.5, color: tokens.textFaint }}>{t.platform} · 24h</span>
+          </div>
+        ))}
+      </div>
+    </MockupFrame>
+  );
+}
+
+// 9. Data Management — asset library with tags
+function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
+  const folders = ["全部资产", "AI 主图", "短视频", "种草卡片"];
+  const tags = ["#夏季新品", "#高转化", "#小红书", "#TikTok"];
+  return (
+    <MockupFrame
+      onCTA={onCTA}
+      topLeft={
+        <>
+          <DatabaseIcon color={tokens.purpleSoft} />
+          <span>智能资产库</span>
+        </>
+      }
+      topRight={
+        <>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 资产管理</div>
+          <div>AI 自动归档</div>
+        </>
+      }
+      rightBadge="千级素材"
+      rightBadgeColor={tokens.purpleSoft}
+    >
+      {/* Search bar */}
+      <div
+        style={{
+          position: "absolute",
+          top: "20%",
+          left: "10%",
+          right: "10%",
+          padding: "10px 14px",
+          borderRadius: 10,
+          background: "rgba(255,255,255,0.04)",
+          border: "1px solid rgba(255,255,255,0.06)",
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+        }}
+      >
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={tokens.purpleSoft} strokeWidth="2">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <span style={{ fontSize: 11, color: tokens.textMuted }}>正在检索：夏季高转化主图…</span>
+        <span style={{ marginLeft: "auto", fontSize: 9.5, color: tokens.textFaint }}>命中 1,284 张</span>
+      </div>
+
+      {/* Two-column layout */}
+      <div
+        style={{
+          position: "absolute",
+          top: "34%",
+          left: "10%",
+          right: "10%",
+          display: "grid",
+          gridTemplateColumns: "32% 1fr",
+          gap: 10,
+        }}
+      >
+        {/* Folders + tags */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {folders.map((f, i) => (
+            <div
+              key={f}
+              style={{
+                padding: "7px 10px",
+                borderRadius: 7,
+                background: i === 0 ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.03)",
+                border: `1px solid ${i === 0 ? "rgba(107,78,255,0.32)" : "rgba(255,255,255,0.06)"}`,
+                fontSize: 10.5,
+                fontWeight: 600,
+                color: i === 0 ? tokens.purpleSoft : tokens.textMuted,
+                display: "flex",
+                justifyContent: "space-between",
+              }}
+            >
+              <span>{f}</span>
+              <span style={{ fontSize: 9, color: tokens.textFaint }}>{[1284, 642, 318, 224][i]}</span>
+            </div>
+          ))}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
+            {tags.map((t) => (
+              <span
+                key={t}
+                style={{
+                  padding: "3px 7px",
+                  borderRadius: 999,
+                  background: "rgba(107,78,255,0.10)",
+                  border: "1px solid rgba(107,78,255,0.20)",
+                  fontSize: 9,
+                  color: tokens.purpleSoft,
+                  fontWeight: 600,
+                }}
+              >
+                {t}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Asset grid */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+          {[...Array(8)].map((_, i) => (
+            <div
+              key={i}
+              style={{
+                aspectRatio: "1 / 1",
+                borderRadius: 6,
+                background:
+                  i % 3 === 0
+                    ? "linear-gradient(135deg, rgba(155,107,255,0.32), rgba(107,78,255,0.12))"
+                    : "rgba(255,255,255,0.04)",
+                border: "1px solid rgba(255,255,255,0.06)",
+                position: "relative",
+              }}
+            >
+              {i === 0 && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: 3,
+                    right: 3,
+                    width: 8,
+                    height: 8,
+                    borderRadius: "50%",
+                    background: "#7FE19B",
+                    boxShadow: "0 0 5px rgba(127,225,155,0.9)",
+                  }}
+                />
+              )}
+            </div>
+          ))}
+        </div>
       </div>
     </MockupFrame>
   );

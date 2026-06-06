@@ -1714,17 +1714,73 @@ export default function InspirationPage() {
                   </div>
                   <div
                     style={{
-                      background: "rgba(255,255,255,0.03)",
+                      background: "#0a0a17",
                       borderRadius: "2px 12px 12px 12px",
                       overflow: "hidden",
                       maxWidth: 290,
+                      minHeight: 180,
                       border: "1px solid rgba(255,255,255,0.06)",
-                      cursor: "pointer",
+                      cursor: msg.videoUrl ? "pointer" : "default",
+                      position: "relative",
                     }}
-                    onClick={() => { if (isMobile) { setMobileModalVideo(msg.videoUrl); } else { setSelectedVideo(msg.videoUrl); setSelectedImage(null); } }}
+                    onClick={() => {
+                      if (!msg.videoUrl) return;
+                      if (isMobile) { setMobileModalVideo(msg.videoUrl); }
+                      else { setSelectedVideo(msg.videoUrl); setSelectedImage(null); }
+                    }}
                   >
-                    <video src={msg.videoUrl} style={{ width: "100%", display: "block" }} controls playsInline />
+                    {msg.videoUrl ? (
+                      <video
+                        src={msg.videoUrl}
+                        style={{ width: "100%", display: "block", background: "#0a0a17" }}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        onLoadedMetadata={(e) => {
+                          console.log("[video] metadata loaded:", {
+                            src: e.currentTarget.src.slice(0, 100),
+                            duration: e.currentTarget.duration,
+                            width: e.currentTarget.videoWidth,
+                            height: e.currentTarget.videoHeight,
+                          });
+                        }}
+                        onError={(e) => {
+                          const v = e.currentTarget;
+                          console.error("[video] failed to load", {
+                            src: v.src,
+                            networkState: v.networkState,
+                            readyState: v.readyState,
+                            error: v.error && {
+                              code: v.error.code,
+                              message: v.error.message,
+                            },
+                          });
+                        }}
+                      />
+                    ) : (
+                      <div style={{ padding: 16, color: "rgba(255,255,255,0.5)", fontSize: 12, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        视频生成完成，但未返回 URL
+                      </div>
+                    )}
                   </div>
+                  {msg.videoUrl && (
+                    <a
+                      href={msg.videoUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{
+                        display: "inline-block",
+                        marginTop: 4,
+                        fontSize: 9,
+                        color: "rgba(155,107,255,0.6)",
+                        textDecoration: "none",
+                        fontFamily: "'Noto Sans SC', sans-serif",
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      在新窗口打开 ↗
+                    </a>
+                  )}
                 </div>
               );
             }

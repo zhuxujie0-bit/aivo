@@ -41,8 +41,7 @@ export function SolutionsGrid() {
               color: tokens.text,
             }}
           >
-            一人卖家、品牌团队、出海商家
-            <br />
+            AI{" "}
             <span
               style={{
                 background: "linear-gradient(120deg, #fff, #9B6BFF)",
@@ -51,7 +50,7 @@ export function SolutionsGrid() {
                 backgroundClip: "text",
               }}
             >
-              都用得上
+              驱动企业数字化转型
             </span>
           </h2>
           <p

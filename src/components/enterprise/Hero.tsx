@@ -1,39 +1,51 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { tokens } from "./shared/tokens";
-import { COPY } from "./shared/data";
-import { PrimaryCTA, SecondaryCTA } from "./shared/CTAButton";
+import { COPY, HERO_TABS } from "./shared/data";
+import { PrimaryCTA } from "./shared/CTAButton";
+import { CameraIcon, SparkleIcon, VideoIcon, GlobeIcon, LayersIcon } from "./shared/icons";
 
-export function Hero({ onPrimaryCTA, onSecondaryCTA }: { onPrimaryCTA: () => void; onSecondaryCTA: () => void }) {
+const ICONS = {
+  camera: CameraIcon,
+  sparkle: SparkleIcon,
+  video: VideoIcon,
+  globe: GlobeIcon,
+  layers: LayersIcon,
+};
+
+export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCTA?: () => void }) {
+  const [activeTab, setActiveTab] = useState(HERO_TABS[0].id);
   return (
     <section
       id="hero"
       style={{
         position: "relative",
         background: tokens.bg,
-        display: "flex",
-        alignItems: "flex-start",
-        justifyContent: "center",
-        padding: "clamp(120px, 14vh, 180px) 24px 96px",
+        padding: "clamp(120px, 14vh, 160px) 24px 32px",
         overflow: "hidden",
+        minHeight: "100vh",
       }}
     >
+      {/* Background dot grid */}
       <div
+        aria-hidden
         style={{
           position: "absolute",
           inset: 0,
-          backgroundImage:
-            "radial-gradient(rgba(255,255,255,0.05) 1px, transparent 1px)",
+          backgroundImage: "radial-gradient(rgba(255,255,255,0.05) 1px, transparent 1px)",
           backgroundSize: "32px 32px",
-          maskImage: "radial-gradient(ellipse 80% 60% at 50% 40%, #000 30%, transparent 75%)",
-          WebkitMaskImage: "radial-gradient(ellipse 80% 60% at 50% 40%, #000 30%, transparent 75%)",
+          maskImage: "radial-gradient(ellipse 90% 70% at 50% 40%, #000 30%, transparent 80%)",
+          WebkitMaskImage: "radial-gradient(ellipse 90% 70% at 50% 40%, #000 30%, transparent 80%)",
         }}
       />
+      {/* Purple glow */}
       <div
+        aria-hidden
         style={{
           position: "absolute",
-          top: "8%",
+          top: "5%",
           left: "50%",
           transform: "translateX(-50%)",
           width: 900,
@@ -45,7 +57,8 @@ export function Hero({ onPrimaryCTA, onSecondaryCTA }: { onPrimaryCTA: () => voi
         }}
       />
 
-      <div style={{ position: "relative", maxWidth: 1100, textAlign: "center", width: "100%" }}>
+      <div style={{ position: "relative", maxWidth: 1180, margin: "0 auto", textAlign: "center" }}>
+        {/* Eyebrow pill */}
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -63,7 +76,7 @@ export function Hero({ onPrimaryCTA, onSecondaryCTA }: { onPrimaryCTA: () => voi
             fontWeight: 500,
             letterSpacing: 0.4,
             backdropFilter: "blur(8px)",
-            marginBottom: 36,
+            marginBottom: 28,
           }}
         >
           <span
@@ -78,222 +91,278 @@ export function Hero({ onPrimaryCTA, onSecondaryCTA }: { onPrimaryCTA: () => voi
           {COPY.hero.eyebrowPill}
         </motion.div>
 
+        {/* Headline */}
         <motion.h1
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.85, delay: 0.2, ease: tokens.easeOut }}
           style={{
-            fontSize: "clamp(40px, 6.2vw, 76px)",
-            fontWeight: 800,
-            lineHeight: 1.08,
+            fontSize: "clamp(44px, 7vw, 92px)",
+            fontWeight: 900,
+            lineHeight: 1.05,
             letterSpacing: "-0.025em",
             margin: 0,
             color: tokens.text,
-            maxWidth: 980,
-            marginInline: "auto",
           }}
         >
-          {COPY.hero.headlinePrefix}
-          <br />
-          <span
-            style={{
-              background: "linear-gradient(120deg, #ffffff 0%, #b8a4ff 50%, #6B4EFF 100%)",
-              WebkitBackgroundClip: "text",
-              WebkitTextFillColor: "transparent",
-              backgroundClip: "text",
-            }}
-          >
-            {COPY.hero.headlineGradient}
-          </span>
+          AI 重塑<br />
+          <span style={{
+            background: "linear-gradient(120deg, #ffffff 0%, #b8a4ff 50%, #6B4EFF 100%)",
+            WebkitBackgroundClip: "text",
+            WebkitTextFillColor: "transparent",
+            backgroundClip: "text",
+          }}>电商内容生产力</span>
         </motion.h1>
 
+        {/* Sub */}
         <motion.p
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7, delay: 0.4, ease: tokens.easeOut }}
           style={{
-            marginTop: 28,
+            marginTop: 24,
             fontSize: "clamp(15px, 1.4vw, 18px)",
             lineHeight: 1.75,
             color: tokens.textMuted,
-            maxWidth: 720,
+            maxWidth: 780,
             marginInline: "auto",
           }}
         >
-          {COPY.hero.sub}
+          没有影棚，没有设计师，也能日产 100 套爆款电商素材。上传产品图，SZYQ AI 自动生成主图、详情页、短视频，覆盖全网主流平台。
         </motion.p>
 
+        {/* Centered product mockup */}
+        <motion.div
+          initial={{ opacity: 0, y: 40 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 1.0, delay: 0.6, ease: tokens.easeOut }}
+          style={{
+            marginTop: 56,
+            display: "flex",
+            justifyContent: "center",
+            position: "relative",
+          }}
+        >
+          <HeroStudioMockup onCTA={onPrimaryCTA} />
+        </motion.div>
+
+        {/* Bottom feature tab strip */}
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, delay: 0.55, ease: tokens.easeOut }}
+          transition={{ duration: 0.7, delay: 0.9, ease: tokens.easeOut }}
           style={{
-            marginTop: 40,
+            marginTop: 36,
             display: "flex",
-            gap: 14,
             justifyContent: "center",
-            flexWrap: "wrap",
           }}
         >
-          <PrimaryCTA onClick={onPrimaryCTA}>{COPY.hero.primaryCTA}</PrimaryCTA>
-          <SecondaryCTA onClick={onSecondaryCTA}>{COPY.hero.secondaryCTA}</SecondaryCTA>
+          <div
+            role="tablist"
+            style={{
+              display: "flex",
+              gap: 0,
+              padding: 6,
+              borderRadius: 999,
+              background: "rgba(20,20,38,0.78)",
+              border: "1px solid rgba(255,255,255,0.06)",
+              backdropFilter: "blur(12px)",
+              boxShadow: "0 10px 40px rgba(0,0,0,0.4)",
+              maxWidth: "100%",
+              overflowX: "auto",
+            }}
+            className="hero-tab-strip"
+          >
+            {HERO_TABS.map((tab) => {
+              const Icon = ICONS[tab.iconKey as keyof typeof ICONS];
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(tab.id)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "10px 18px",
+                    borderRadius: 999,
+                    background: active ? tokens.purpleGradient : "transparent",
+                    border: "none",
+                    color: active ? "#fff" : tokens.textMuted,
+                    fontSize: 13,
+                    fontWeight: active ? 600 : 500,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    transition: "all 0.25s",
+                    fontFamily: "inherit",
+                    boxShadow: active ? "0 6px 18px rgba(107,78,255,0.4)" : "none",
+                  }}
+                >
+                  <Icon color={active ? "#fff" : tokens.textSubtle} />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </motion.div>
-
-        <div
-          style={{
-            marginTop: 72,
-            position: "relative",
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-            gap: 20,
-            maxWidth: 980,
-            marginInline: "auto",
-          }}
-        >
-          <FloatingCreationCard />
-          <FloatingCampaignCard />
-        </div>
       </div>
+
+      <style>{`
+        .hero-tab-strip::-webkit-scrollbar { display: none; }
+        .hero-tab-strip { scrollbar-width: none; -ms-overflow-style: none; }
+        @media (max-width: 720px) {
+          .hero-tab-strip button { padding: 9px 14px !important; font-size: 12px !important; }
+        }
+      `}</style>
     </section>
   );
 }
 
-function FloatingCreationCard() {
+function HeroStudioMockup({ onCTA }: { onCTA: () => void }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 40 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.9, delay: 0.85, ease: tokens.easeOut }}
+    <div
       style={{
-        background: "linear-gradient(180deg, rgba(26,26,46,0.95), rgba(20,20,40,0.85))",
+        position: "relative",
+        width: "min(720px, 100%)",
+        aspectRatio: "16 / 11",
+        borderRadius: 24,
+        background: "linear-gradient(180deg, rgba(26,26,46,0.95), rgba(12,12,28,0.95))",
         border: "1px solid rgba(107,78,255,0.22)",
-        borderRadius: 18,
-        padding: 22,
-        textAlign: "left",
-        boxShadow: "0 24px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(107,78,255,0.06) inset",
-        backdropFilter: "blur(12px)",
+        padding: 28,
+        boxShadow: "0 32px 80px rgba(0,0,0,0.6), 0 0 0 1px rgba(107,78,255,0.06) inset",
+        overflow: "hidden",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 18 }}>
-        <div
-          style={{
-            width: 32,
-            height: 32,
-            borderRadius: 8,
-            background: "rgba(107,78,255,0.18)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill={tokens.purpleSoft}>
-            <path d="M12 2l2.39 4.85L20 8l-4 3.9.94 5.5L12 14.77l-4.94 2.6L8 11.9 4 8l5.61-1.15L12 2z" />
-          </svg>
-        </div>
-        <div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: tokens.text }}>AI 智能商拍</div>
-          <div style={{ fontSize: 11, color: tokens.textFaint }}>新品 · 主图生成中</div>
-        </div>
-        <div
-          style={{
-            marginLeft: "auto",
-            padding: "3px 8px",
-            borderRadius: 999,
-            background: "rgba(107,78,255,0.18)",
-            border: "1px solid rgba(107,78,255,0.32)",
-            color: tokens.purpleSoft,
-            fontSize: 10,
-            fontWeight: 600,
-            letterSpacing: 0.4,
-          }}
-        >
-          运行中
-        </div>
-      </div>
-
-      {[
-        { label: "主图 · 白底图", state: "已完成", color: "#7FE19B" },
-        { label: "主图 · 场景图", state: "生成中", color: tokens.purpleSoft },
-        { label: "详情页 · 长图", state: "排队", color: tokens.textFaint },
-      ].map((row, i) => (
-        <div
-          key={i}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "10px 0",
-            borderTop: i === 0 ? "none" : "1px solid rgba(255,255,255,0.05)",
-          }}
-        >
-          <span style={{ fontSize: 12.5, color: tokens.textMuted }}>{row.label}</span>
-          <span style={{ fontSize: 11, color: row.color, fontWeight: 600 }}>{row.state}</span>
-        </div>
-      ))}
-    </motion.div>
-  );
-}
-
-function FloatingCampaignCard() {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 40 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.9, delay: 1.0, ease: tokens.easeOut }}
-      style={{
-        background: "linear-gradient(180deg, rgba(26,26,46,0.95), rgba(20,20,40,0.85))",
-        border: "1px solid rgba(107,78,255,0.22)",
-        borderRadius: 18,
-        padding: 22,
-        textAlign: "left",
-        boxShadow: "0 24px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(107,78,255,0.06) inset",
-        backdropFilter: "blur(12px)",
-      }}
-    >
+      {/* Corner overlays */}
       <div
         style={{
+          position: "absolute",
+          top: 22,
+          left: 24,
           display: "flex",
           alignItems: "center",
-          gap: 10,
-          padding: "10px 14px",
-          borderRadius: 10,
-          background: "rgba(255,255,255,0.04)",
-          border: "1px solid rgba(255,255,255,0.06)",
-          marginBottom: 16,
+          gap: 8,
+          color: tokens.purpleSoft,
+          fontSize: 11,
+          fontWeight: 600,
+          letterSpacing: 1.5,
         }}
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={tokens.textSubtle} strokeWidth="2">
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
+        <CameraIcon color={tokens.purpleSoft} />
+        <span>商品主体 已识别</span>
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          top: 22,
+          right: 24,
+          textAlign: "right",
+          color: tokens.textSubtle,
+          fontSize: 10.5,
+          lineHeight: 1.7,
+          letterSpacing: 1,
+        }}
+      >
+        <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 主图引擎</div>
+        <div>构图 · 光影 · 配色</div>
+      </div>
+
+      {/* Center product card */}
+      <div
+        style={{
+          position: "absolute",
+          top: "50%",
+          left: "50%",
+          transform: "translate(-50%, -50%)",
+          width: "44%",
+          aspectRatio: "3 / 4",
+          maxHeight: "78%",
+          borderRadius: 14,
+          background: "linear-gradient(180deg, rgba(245,222,233,0.96), rgba(217,196,210,0.92))",
+          overflow: "hidden",
+          boxShadow: "0 24px 60px rgba(0,0,0,0.35)",
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "center",
+          padding: 0,
+        }}
+      >
+        {/* Stylized product silhouette */}
+        <svg viewBox="0 0 120 160" style={{ width: "62%", marginBottom: "6%" }} aria-hidden>
+          <defs>
+            <linearGradient id="garment" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#cf99a8" />
+              <stop offset="1" stopColor="#a87687" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M48 18 Q60 8 72 18 L84 30 L96 38 L92 56 L88 64 L92 156 L28 156 L32 64 L28 56 L24 38 L36 30 Z"
+            fill="url(#garment)"
+          />
+          <circle cx="60" cy="56" r="2.5" fill="rgba(80,40,55,0.7)" />
+          <circle cx="60" cy="74" r="2.5" fill="rgba(80,40,55,0.7)" />
+          <circle cx="60" cy="92" r="2.5" fill="rgba(80,40,55,0.7)" />
+          <rect x="44" y="100" width="32" height="6" rx="1" fill="rgba(80,40,55,0.55)" />
         </svg>
-        <span style={{ fontSize: 12.5, color: tokens.text }}>夏季新品 · 多平台版本</span>
+
+        {/* Subject-detection frame */}
+        <div
+          style={{
+            position: "absolute",
+            inset: "8% 16%",
+            borderRadius: 8,
+            border: `2px solid ${tokens.purple}`,
+            boxShadow: `0 0 24px ${tokens.purpleGlow}`,
+            pointerEvents: "none",
+          }}
+        />
       </div>
 
-      <div style={{ fontSize: 11, color: tokens.purpleSoft, fontWeight: 600, marginBottom: 10, letterSpacing: 0.4 }}>
-        已生成 · 3 个版本
-      </div>
-      <div style={{ fontSize: 12.5, color: tokens.textMuted, lineHeight: 1.6, marginBottom: 14 }}>
-        小红书 · 种草笔记 + 主图 ｜ 淘宝 · 长详情页 ｜ TikTok Shop · 多语言短视频脚本
+      {/* Studio quality badge */}
+      <div
+        style={{
+          position: "absolute",
+          top: "45%",
+          right: "8%",
+          padding: "6px 12px",
+          borderRadius: 999,
+          background: "rgba(20,20,38,0.86)",
+          border: "1px solid rgba(107,78,255,0.32)",
+          color: "#fff",
+          fontSize: 11.5,
+          fontWeight: 600,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 6,
+          backdropFilter: "blur(8px)",
+          boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+        }}
+      >
+        <span
+          style={{
+            width: 7,
+            height: 7,
+            borderRadius: "50%",
+            background: "#7FE19B",
+            boxShadow: "0 0 8px rgba(127,225,155,0.7)",
+          }}
+        />
+        电商可用
       </div>
 
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {["小红书", "淘宝", "TikTok Shop"].map((src) => (
-          <span
-            key={src}
-            style={{
-              padding: "4px 9px",
-              borderRadius: 999,
-              background: "rgba(107,78,255,0.10)",
-              border: "1px solid rgba(107,78,255,0.22)",
-              color: tokens.purpleSoft,
-              fontSize: 10.5,
-              fontWeight: 500,
-            }}
-          >
-            {src}
-          </span>
-        ))}
+      {/* CTA button at bottom */}
+      <div
+        style={{
+          position: "absolute",
+          bottom: 28,
+          left: "50%",
+          transform: "translateX(-50%)",
+        }}
+      >
+        <PrimaryCTA onClick={onCTA}>{COPY.hero.primaryCTA}</PrimaryCTA>
       </div>
-    </motion.div>
+    </div>
   );
 }

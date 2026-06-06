@@ -1,23 +1,51 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { SectionContainer, SectionHeading, FadeUp, themeStyles } from "./shared/SectionContainer";
+import { SectionContainer, FadeUp } from "./shared/SectionContainer";
 import { PLATFORMS, TESTIMONIALS, PlatformLogo, Testimonial, COPY } from "./shared/data";
 import { tokens } from "./shared/tokens";
 
-const THEME = "light" as const;
-
 export function TrustSection() {
-  const t = themeStyles[THEME];
   return (
-    <SectionContainer id="trust" theme={THEME}>
-      <SectionHeading
-        theme={THEME}
-        align="center"
-        eyebrow={COPY.trust.eyebrowPlatforms}
-        title={COPY.trust.titlePlatforms}
-        sub={COPY.trust.subPlatforms}
-      />
+    <SectionContainer id="trust" theme="dark" style={{ background: tokens.bgDeeper }}>
+      <FadeUp>
+        <div style={{ textAlign: "center", marginBottom: 64 }}>
+          <div
+            style={{
+              fontSize: 13,
+              fontWeight: 600,
+              letterSpacing: 3,
+              color: tokens.purpleSoft,
+              marginBottom: 14,
+            }}
+          >
+            {COPY.trust.eyebrowPlatforms}
+          </div>
+          <h2
+            style={{
+              fontSize: "clamp(38px, 5.4vw, 60px)",
+              fontWeight: 900,
+              lineHeight: 1.12,
+              letterSpacing: "-0.02em",
+              margin: 0,
+              color: tokens.text,
+            }}
+          >
+            {COPY.trust.titlePlatforms}
+          </h2>
+          <p
+            style={{
+              fontSize: "clamp(15px, 1.4vw, 18px)",
+              color: tokens.textMuted,
+              margin: "16px auto 0",
+              maxWidth: 720,
+              lineHeight: 1.7,
+            }}
+          >
+            {COPY.trust.subPlatforms}
+          </p>
+        </div>
+      </FadeUp>
 
       <FadeUp delay={0.1}>
         <div
@@ -26,23 +54,23 @@ export function TrustSection() {
             gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
             gap: 12,
             maxWidth: 980,
-            margin: "0 auto 88px",
+            margin: "0 auto 96px",
           }}
         >
           {PLATFORMS.map((p) => (
-            <PlatformTile key={p.name} platform={p} fg={t.text} fgMuted={t.textMuted} border={t.cardBorder} />
+            <PlatformTile key={p.name} platform={p} />
           ))}
         </div>
       </FadeUp>
 
       <FadeUp delay={0.2}>
-        <div style={{ marginBottom: 32, textAlign: "center" }}>
+        <div style={{ marginBottom: 36, textAlign: "center" }}>
           <div
             style={{
               fontSize: 12,
               fontWeight: 600,
               letterSpacing: 2,
-              color: tokens.purple,
+              color: tokens.purpleSoft,
               marginBottom: 10,
             }}
           >
@@ -50,9 +78,9 @@ export function TrustSection() {
           </div>
           <h3
             style={{
-              fontSize: "clamp(24px, 3vw, 32px)",
+              fontSize: "clamp(24px, 3vw, 34px)",
               fontWeight: 800,
-              color: t.text,
+              color: tokens.text,
               margin: 0,
               letterSpacing: "-0.02em",
             }}
@@ -71,7 +99,7 @@ export function TrustSection() {
       >
         {TESTIMONIALS.map((tm, i) => (
           <FadeUp key={tm.attribution} delay={i * 0.08}>
-            <TestimonialCard testimonial={tm} fg={t.text} fgMuted={t.textMuted} fgSubtle={t.textSubtle} />
+            <TestimonialCard testimonial={tm} />
           </FadeUp>
         ))}
       </div>
@@ -79,32 +107,22 @@ export function TrustSection() {
   );
 }
 
-function PlatformTile({
-  platform,
-  fgMuted,
-  border,
-}: {
-  platform: PlatformLogo;
-  fg: string;
-  fgMuted: string;
-  border: string;
-}) {
+function PlatformTile({ platform }: { platform: PlatformLogo }) {
   return (
     <motion.div
-      whileHover={{ y: -3, borderColor: "rgba(107,78,255,0.3)" }}
+      whileHover={{ y: -3, borderColor: "rgba(107,78,255,0.4)" }}
       transition={{ duration: 0.25, ease: tokens.easeOut }}
       style={{
         aspectRatio: "1.4 / 1",
         borderRadius: 14,
-        background: "#ffffff",
-        border: `1px solid ${border}`,
+        background: "rgba(255,255,255,0.04)",
+        border: "1px solid rgba(255,255,255,0.07)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
         gap: 10,
         padding: 14,
-        boxShadow: "0 1px 2px rgba(10,10,20,0.03)",
       }}
       title={platform.name}
     >
@@ -113,14 +131,14 @@ function PlatformTile({
           width: 40,
           height: 40,
           borderRadius: 8,
-          background: `${platform.brandColor}1f`,
+          background: `${platform.brandColor}26`,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
         }}
       >
         {platform.path ? (
-          <svg width="22" height="22" viewBox="0 0 24 24" fill={platform.brandColor}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill={platform.brandColor === "#0a0a0a" ? "#fff" : platform.brandColor}>
             <path d={platform.path} />
           </svg>
         ) : (
@@ -129,44 +147,34 @@ function PlatformTile({
           </span>
         )}
       </div>
-      <div style={{ fontSize: 12, fontWeight: 500, color: fgMuted, textAlign: "center" }}>{platform.name}</div>
+      <div style={{ fontSize: 12, fontWeight: 500, color: tokens.textMuted, textAlign: "center" }}>{platform.name}</div>
     </motion.div>
   );
 }
 
-function TestimonialCard({
-  testimonial,
-  fg,
-  fgMuted,
-  fgSubtle,
-}: {
-  testimonial: Testimonial;
-  fg: string;
-  fgMuted: string;
-  fgSubtle: string;
-}) {
+function TestimonialCard({ testimonial }: { testimonial: Testimonial }) {
   return (
     <motion.div
-      whileHover={{ y: -3, borderColor: "rgba(107,78,255,0.28)" }}
+      whileHover={{ y: -3, borderColor: "rgba(107,78,255,0.4)" }}
       transition={{ duration: 0.25, ease: tokens.easeOut }}
       style={{
         padding: 28,
         borderRadius: 18,
-        background: "#ffffff",
-        border: "1px solid rgba(10,10,20,0.06)",
+        background: "linear-gradient(180deg, rgba(26,26,46,0.85), rgba(16,16,30,0.85))",
+        border: "1px solid rgba(255,255,255,0.07)",
         position: "relative",
         height: "100%",
         display: "flex",
         flexDirection: "column",
-        boxShadow: "0 1px 2px rgba(10,10,20,0.03), 0 8px 24px rgba(10,10,20,0.04)",
+        boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
       }}
     >
       <svg
         width="32"
         height="32"
         viewBox="0 0 24 24"
-        fill={tokens.purple}
-        opacity={0.32}
+        fill={tokens.purpleSoft}
+        opacity={0.42}
         style={{ marginBottom: 16 }}
         aria-hidden
       >
@@ -177,7 +185,7 @@ function TestimonialCard({
         style={{
           fontSize: 15,
           lineHeight: 1.75,
-          color: fg,
+          color: tokens.text,
           fontWeight: 400,
           margin: 0,
           marginBottom: 20,
@@ -187,9 +195,9 @@ function TestimonialCard({
         {testimonial.quote}
       </p>
 
-      <div style={{ borderTop: "1px solid rgba(10,10,20,0.06)", paddingTop: 16 }}>
-        <div style={{ fontSize: 13, fontWeight: 700, color: fg }}>{testimonial.attribution}</div>
-        <div style={{ fontSize: 12, color: fgSubtle, marginTop: 2 }}>来自真实卖家反馈</div>
+      <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 16 }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: tokens.text }}>{testimonial.attribution}</div>
+        <div style={{ fontSize: 12, color: tokens.textFaint, marginTop: 2 }}>来自真实卖家反馈</div>
       </div>
     </motion.div>
   );

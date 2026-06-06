@@ -179,6 +179,149 @@ export const PROCESS_STEPS: ProcessStep[] = [
   { label: "持续优化", description: "结合转化反馈与热搜数据，持续训练与迭代。" },
 ];
 
+// Bottom feature-tab strip in hero — 5 tabs.
+export type HeroTab = { id: string; iconKey: string; label: string };
+export const HERO_TABS: HeroTab[] = [
+  { id: "hero-img", iconKey: "camera", label: "商品主图" },
+  { id: "detail", iconKey: "sparkle", label: "详情页生成" },
+  { id: "video", iconKey: "video", label: "短视频创作" },
+  { id: "translate", iconKey: "globe", label: "多语言翻译" },
+  { id: "toolkit", iconKey: "layers", label: "AI 工具集" },
+];
+
+// Product showcase — alternating big-mockup sub-sections under the hero.
+export type ShowcaseSection = {
+  id: string;
+  eyebrow: string;
+  tabs: string[];
+  activeTab: string;
+  title: string;
+  body: string;
+  ctaLabel: string;
+  mockup: "studio" | "video" | "detail";
+  mockupSide: "left" | "right";
+};
+
+export const SHOWCASE_SECTIONS: ShowcaseSection[] = [
+  {
+    id: "studio",
+    eyebrow: "图像生成",
+    tabs: ["主图", "场景图", "白底图"],
+    activeTab: "主图",
+    title: "一张随手拍，一套商业大片",
+    body: "上传产品照片，SZYQ AI 自动识别主体，重绘光影与构图，秒级生成可上架的主图、详情图与营销海报。",
+    ctaLabel: "立即体验生图",
+    mockup: "studio",
+    mockupSide: "left",
+  },
+  {
+    id: "video",
+    eyebrow: "视频生产",
+    tabs: ["短视频", "直播切片", "Veo3"],
+    activeTab: "短视频",
+    title: "为带货而生的视频工坊",
+    body: "AI 抽取直播切片中的爆款卖点，自动生成多版本短视频与口播脚本，让团队一边卖货一边沉淀素材库。",
+    ctaLabel: "了解视频生产",
+    mockup: "video",
+    mockupSide: "right",
+  },
+  {
+    id: "detail",
+    eyebrow: "一站式服务",
+    tabs: ["图文托管", "视频托管", "种草配套"],
+    activeTab: "图文托管",
+    title: "把整条内容线交给 SZYQ AI",
+    body: "从拍摄、修图到详情页排版，AI 团队全流程托管你的电商内容。你只负责出货，剩下的我们包了。",
+    ctaLabel: "了解托管方案",
+    mockup: "detail",
+    mockupSide: "left",
+  },
+];
+
+// Solutions grid — 3 numbered cards, one per seller archetype.
+export type SolutionCard = {
+  number: string;
+  iconKey: string;
+  iconColor: string;
+  iconBg: string;
+  title: string;
+  body: string;
+  toolset: string[];
+};
+
+export const SOLUTIONS: SolutionCard[] = [
+  {
+    number: "01",
+    iconKey: "shop",
+    iconColor: "#6B4EFF",
+    iconBg: "linear-gradient(135deg, rgba(107,78,255,0.18), rgba(155,107,255,0.06))",
+    title: "一人卖家",
+    body: "没有设计、没有摄影，AI 帮你把产品图变成可上架的主图、详情图与短视频。0 基础也能出爆款。",
+    toolset: ["AI 主图", "详情页", "短视频"],
+  },
+  {
+    number: "02",
+    iconKey: "video",
+    iconColor: "#9B6BFF",
+    iconBg: "linear-gradient(135deg, rgba(155,107,255,0.18), rgba(107,78,255,0.06))",
+    title: "成长型品牌",
+    body: "把内容产能交给 AI 流水线，团队节奏跟上每周上新与新品测款，预算花在投流而不是设计外包上。",
+    toolset: ["内容流水线", "A/B 测款", "数据回流"],
+  },
+  {
+    number: "03",
+    iconKey: "globe",
+    iconColor: "#5FDFDF",
+    iconBg: "linear-gradient(135deg, rgba(95,223,223,0.18), rgba(95,223,223,0.04))",
+    title: "出海卖家",
+    body: "Shopee、TikTok Shop、Amazon 等海外平台，多语言文案、本地化模特与平台版式都由 AI 自动适配。",
+    toolset: ["多语言", "本地化版式", "TikTok 适配"],
+  },
+];
+
+// Capabilities grid — 4 light-theme stat cards with icons.
+export type Capability = {
+  iconKey: string;
+  value: string;
+  numericTarget?: number;
+  suffix?: string;
+  label: string;
+  body: string;
+};
+
+export const CAPABILITIES: Capability[] = [
+  {
+    iconKey: "database",
+    value: "30秒",
+    label: "极速生成",
+    body: "从描述到出图，全程不到 30 秒，让营销节奏跟得上爆款生命周期。",
+  },
+  {
+    iconKey: "shield",
+    value: "98%",
+    numericTarget: 98,
+    suffix: "%",
+    label: "主体保真率",
+    body: "AI 严格守护产品主体细节，电商可用率持续维持在 98% 以上。",
+  },
+  {
+    iconKey: "bolt",
+    value: "35%+",
+    numericTarget: 35,
+    suffix: "%+",
+    label: "转化提升",
+    body: "已上线品牌的平均主图转化率提升幅度，A/B 数据持续回流再训练。",
+  },
+  {
+    iconKey: "layers",
+    value: "8",
+    numericTarget: 8,
+    suffix: " 大",
+    label: "电商平台覆盖",
+    body: "国内外主流平台全覆盖：小红书、淘宝、抖音、Shopee、TikTok Shop 等。",
+  },
+];
+
 export type NavItem = { label: string; href: string };
 export const NAV_ITEMS: NavItem[] = [
   { label: "产品介绍", href: "#services" },

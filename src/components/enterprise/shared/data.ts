@@ -401,9 +401,9 @@ export const COPY = {
   },
   finalCTA: {
     eyebrow: "现正开放体验",
-    headlinePrefix: "准备好让 AI",
-    headlineGradient: "成为你的内容生产线？",
-    sub: "添加我们的专家，30 分钟梳理你的 AI 内容生产线方案。",
+    headlinePrefix: "AI",
+    headlineGradient: "加速企业内容增长",
+    sub: "添加我们的专家，30 分钟拿到一份按你的品类与平台定制的 AI 内容方案。",
     button: "预约咨询",
   },
   modal: {

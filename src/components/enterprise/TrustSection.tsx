@@ -1,21 +1,24 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { SectionContainer, SectionHeading, FadeUp } from "./shared/SectionContainer";
-import { PLATFORMS, TESTIMONIALS, PlatformLogo, Testimonial } from "./shared/data";
+import { SectionContainer, SectionHeading, FadeUp, themeStyles } from "./shared/SectionContainer";
+import { PLATFORMS, TESTIMONIALS, PlatformLogo, Testimonial, COPY } from "./shared/data";
 import { tokens } from "./shared/tokens";
 
+const THEME = "light" as const;
+
 export function TrustSection() {
+  const t = themeStyles[THEME];
   return (
-    <SectionContainer id="trust">
+    <SectionContainer id="trust" theme={THEME}>
       <SectionHeading
-        eyebrow="E-commerce Brands We Power"
-        title="Trusted across every major commerce platform."
-        sub="From Xiaohongshu and Taobao to Shopify and TikTok Shop — SZYQ AI ships content that meets each platform's bar."
+        theme={THEME}
         align="center"
+        eyebrow={COPY.trust.eyebrowPlatforms}
+        title={COPY.trust.titlePlatforms}
+        sub={COPY.trust.subPlatforms}
       />
 
-      {/* Platform logos grid */}
       <FadeUp delay={0.1}>
         <div
           style={{
@@ -27,12 +30,11 @@ export function TrustSection() {
           }}
         >
           {PLATFORMS.map((p) => (
-            <PlatformTile key={p.name} platform={p} />
+            <PlatformTile key={p.name} platform={p} fg={t.text} fgMuted={t.textMuted} border={t.cardBorder} />
           ))}
         </div>
       </FadeUp>
 
-      {/* Testimonials */}
       <FadeUp delay={0.2}>
         <div style={{ marginBottom: 32, textAlign: "center" }}>
           <div
@@ -40,22 +42,22 @@ export function TrustSection() {
               fontSize: 12,
               fontWeight: 600,
               letterSpacing: 2,
-              color: tokens.purpleSoft,
+              color: tokens.purple,
               marginBottom: 10,
             }}
           >
-            WHAT OPERATORS SAY
+            {COPY.trust.eyebrowVoices}
           </div>
           <h3
             style={{
               fontSize: "clamp(24px, 3vw, 32px)",
-              fontWeight: 700,
-              color: tokens.text,
+              fontWeight: 800,
+              color: t.text,
               margin: 0,
               letterSpacing: "-0.02em",
             }}
           >
-            From the teams already running on SZYQ AI.
+            {COPY.trust.titleVoices}
           </h3>
         </div>
       </FadeUp>
@@ -67,9 +69,9 @@ export function TrustSection() {
           gap: 18,
         }}
       >
-        {TESTIMONIALS.map((t, i) => (
-          <FadeUp key={t.attribution} delay={i * 0.08}>
-            <TestimonialCard testimonial={t} />
+        {TESTIMONIALS.map((tm, i) => (
+          <FadeUp key={tm.attribution} delay={i * 0.08}>
+            <TestimonialCard testimonial={tm} fg={t.text} fgMuted={t.textMuted} fgSubtle={t.textSubtle} />
           </FadeUp>
         ))}
       </div>
@@ -77,7 +79,16 @@ export function TrustSection() {
   );
 }
 
-function PlatformTile({ platform }: { platform: PlatformLogo }) {
+function PlatformTile({
+  platform,
+  fgMuted,
+  border,
+}: {
+  platform: PlatformLogo;
+  fg: string;
+  fgMuted: string;
+  border: string;
+}) {
   return (
     <motion.div
       whileHover={{ y: -3, borderColor: "rgba(107,78,255,0.3)" }}
@@ -85,14 +96,15 @@ function PlatformTile({ platform }: { platform: PlatformLogo }) {
       style={{
         aspectRatio: "1.4 / 1",
         borderRadius: 14,
-        background: "linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01))",
-        border: "1px solid rgba(255,255,255,0.06)",
+        background: "#ffffff",
+        border: `1px solid ${border}`,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
         gap: 10,
         padding: 14,
+        boxShadow: "0 1px 2px rgba(10,10,20,0.03)",
       }}
       title={platform.name}
     >
@@ -101,7 +113,7 @@ function PlatformTile({ platform }: { platform: PlatformLogo }) {
           width: 40,
           height: 40,
           borderRadius: 8,
-          background: `${platform.brandColor}26`,
+          background: `${platform.brandColor}1f`,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -117,34 +129,43 @@ function PlatformTile({ platform }: { platform: PlatformLogo }) {
           </span>
         )}
       </div>
-      <div style={{ fontSize: 12, fontWeight: 500, color: tokens.textMuted, textAlign: "center" }}>
-        {platform.name}
-      </div>
+      <div style={{ fontSize: 12, fontWeight: 500, color: fgMuted, textAlign: "center" }}>{platform.name}</div>
     </motion.div>
   );
 }
 
-function TestimonialCard({ testimonial }: { testimonial: Testimonial }) {
+function TestimonialCard({
+  testimonial,
+  fg,
+  fgMuted,
+  fgSubtle,
+}: {
+  testimonial: Testimonial;
+  fg: string;
+  fgMuted: string;
+  fgSubtle: string;
+}) {
   return (
     <motion.div
-      whileHover={{ y: -3 }}
+      whileHover={{ y: -3, borderColor: "rgba(107,78,255,0.28)" }}
       transition={{ duration: 0.25, ease: tokens.easeOut }}
       style={{
         padding: 28,
         borderRadius: 18,
-        background: "linear-gradient(180deg, rgba(26,26,46,0.7), rgba(16,16,32,0.7))",
-        border: "1px solid rgba(255,255,255,0.07)",
+        background: "#ffffff",
+        border: "1px solid rgba(10,10,20,0.06)",
         position: "relative",
         height: "100%",
         display: "flex",
         flexDirection: "column",
+        boxShadow: "0 1px 2px rgba(10,10,20,0.03), 0 8px 24px rgba(10,10,20,0.04)",
       }}
     >
       <svg
         width="32"
         height="32"
         viewBox="0 0 24 24"
-        fill={tokens.purpleSoft}
+        fill={tokens.purple}
         opacity={0.32}
         style={{ marginBottom: 16 }}
         aria-hidden
@@ -155,8 +176,8 @@ function TestimonialCard({ testimonial }: { testimonial: Testimonial }) {
       <p
         style={{
           fontSize: 15,
-          lineHeight: 1.65,
-          color: tokens.text,
+          lineHeight: 1.75,
+          color: fg,
           fontWeight: 400,
           margin: 0,
           marginBottom: 20,
@@ -166,13 +187,9 @@ function TestimonialCard({ testimonial }: { testimonial: Testimonial }) {
         {testimonial.quote}
       </p>
 
-      <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 16 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, color: tokens.text }}>
-          {testimonial.attribution}
-        </div>
-        <div style={{ fontSize: 12, color: tokens.textFaint, marginTop: 2 }}>
-          {testimonial.origin}
-        </div>
+      <div style={{ borderTop: "1px solid rgba(10,10,20,0.06)", paddingTop: 16 }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: fg }}>{testimonial.attribution}</div>
+        <div style={{ fontSize: 12, color: fgSubtle, marginTop: 2 }}>来自真实卖家反馈</div>
       </div>
     </motion.div>
   );

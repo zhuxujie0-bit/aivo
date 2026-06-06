@@ -3,22 +3,22 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useInView } from "framer-motion";
 import { SectionContainer, SectionHeading, FadeUp } from "./shared/SectionContainer";
-import { WHY_STATS, WhyStat } from "./shared/data";
+import { WHY_STATS, WhyStat, COPY } from "./shared/data";
 import { tokens } from "./shared/tokens";
 
 export function WhySection() {
   return (
-    <SectionContainer id="why" background={tokens.bgDeeper}>
+    <SectionContainer id="why" theme="dark" style={{ background: tokens.bgDeeper }}>
       <SectionHeading
-        eyebrow="Why SZYQ AI"
+        eyebrow={COPY.why.eyebrow}
         title={
           <>
-            Outcomes you can measure.
+            {COPY.why.title}
             <br />
-            <span style={{ color: tokens.textSubtle }}>Within a quarter, not a year.</span>
+            <span style={{ color: tokens.textSubtle }}>一个季度内见效</span>
           </>
         }
-        sub="Built for teams that need AI to ship now, govern cleanly, and prove ROI to a board."
+        sub={COPY.why.sub}
       />
 
       <div
@@ -58,7 +58,7 @@ function StatCard({ stat }: { stat: WhyStat }) {
       <div
         style={{
           fontSize: "clamp(40px, 5vw, 56px)",
-          fontWeight: 800,
+          fontWeight: 900,
           letterSpacing: "-0.04em",
           background: "linear-gradient(180deg, #fff 30%, #b8a4ff)",
           WebkitBackgroundClip: "text",
@@ -71,12 +71,10 @@ function StatCard({ stat }: { stat: WhyStat }) {
         {inView ? <Counter target={stat.numericTarget} suffix={stat.suffix} fallback={stat.value} /> : stat.value}
       </div>
 
-      <div style={{ fontSize: 15, fontWeight: 600, color: tokens.text, marginBottom: 6 }}>
+      <div style={{ fontSize: 15, fontWeight: 700, color: tokens.text, marginBottom: 6 }}>
         {stat.label}
       </div>
-      <div style={{ fontSize: 13, color: tokens.textSubtle, lineHeight: 1.55 }}>
-        {stat.sub}
-      </div>
+      <div style={{ fontSize: 13, color: tokens.textSubtle, lineHeight: 1.6 }}>{stat.sub}</div>
     </motion.div>
   );
 }

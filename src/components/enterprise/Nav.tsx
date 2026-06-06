@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { NAV_ITEMS } from "./shared/data";
+import { NAV_ITEMS, COPY } from "./shared/data";
 import { tokens, containerMax } from "./shared/tokens";
 
 export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
@@ -42,7 +42,6 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
           gap: 32,
         }}
       >
-        {/* Logo */}
         <a href="#hero" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
           <div
             style={{
@@ -72,7 +71,6 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
           </span>
         </a>
 
-        {/* Center nav */}
         <div
           style={{
             display: "flex",
@@ -103,7 +101,6 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
           ))}
         </div>
 
-        {/* CTA */}
         <motion.button
           onClick={onCTAClick}
           whileHover={{ y: -1 }}
@@ -121,7 +118,7 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
             boxShadow: "0 6px 18px rgba(107,78,255,0.36)",
           }}
         >
-          Book Strategy Call
+          {COPY.nav.cta}
         </motion.button>
       </div>
 

@@ -3,7 +3,7 @@
 import { useRef } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
 import { SectionContainer, SectionHeading, FadeUp } from "./shared/SectionContainer";
-import { PROCESS_STEPS } from "./shared/data";
+import { PROCESS_STEPS, COPY } from "./shared/data";
 import { tokens } from "./shared/tokens";
 
 export function ProcessTimeline() {
@@ -15,12 +15,8 @@ export function ProcessTimeline() {
   const lineWidth = useTransform(scrollYProgress, [0, 1], ["0%", "100%"]);
 
   return (
-    <SectionContainer id="process" background={tokens.bgDeeper}>
-      <SectionHeading
-        eyebrow="Process"
-        title="A clear path from idea to production."
-        sub="Five phases. Predictable timelines. No black box."
-      />
+    <SectionContainer id="process" theme="dark" style={{ background: tokens.bgDeeper }}>
+      <SectionHeading eyebrow={COPY.process.eyebrow} title={COPY.process.title} sub={COPY.process.sub} />
 
       <div ref={ref} style={{ position: "relative" }}>
         <div
@@ -86,9 +82,7 @@ export function ProcessTimeline() {
                 <div style={{ fontSize: 16, fontWeight: 700, color: tokens.text, marginBottom: 8 }}>
                   {step.label}
                 </div>
-                <div style={{ fontSize: 13, color: tokens.textSubtle, lineHeight: 1.55 }}>
-                  {step.description}
-                </div>
+                <div style={{ fontSize: 13, color: tokens.textSubtle, lineHeight: 1.65 }}>{step.description}</div>
               </div>
             </FadeUp>
           ))}

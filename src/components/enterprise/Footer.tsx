@@ -1,8 +1,10 @@
 "use client";
 
 import { tokens, containerMax } from "./shared/tokens";
+import { COPY } from "./shared/data";
 
 export function Footer() {
+  const cols = COPY.footer.cols;
   return (
     <footer
       style={{
@@ -43,15 +45,15 @@ export function Footer() {
                 SZYQ AI
               </span>
             </div>
-            <p style={{ fontSize: 13, lineHeight: 1.6, color: tokens.textSubtle, margin: 0, maxWidth: 280 }}>
-              Enterprise AI systems that replace manual work. Built for Fortune 500 teams.
+            <p style={{ fontSize: 13, lineHeight: 1.7, color: tokens.textSubtle, margin: 0, maxWidth: 280 }}>
+              {COPY.footer.tagline}
             </p>
           </div>
 
-          <FooterCol title="Solutions" links={["AI Agents", "Workflow Automation", "Knowledge Intelligence", "AI Integration", "AI Consulting"]} />
-          <FooterCol title="Company" links={["About", "Careers", "Press", "Contact"]} />
-          <FooterCol title="Resources" links={["Case Studies", "Insights", "Security", "Status"]} />
-          <FooterCol title="Legal" links={["Terms", "Privacy", "Compliance"]} />
+          <FooterCol title={cols.products.title} links={cols.products.links} />
+          <FooterCol title={cols.company.title} links={cols.company.links} />
+          <FooterCol title={cols.resources.title} links={cols.resources.links} />
+          <FooterCol title={cols.legal.title} links={cols.legal.links} />
         </div>
 
         <div
@@ -66,10 +68,10 @@ export function Footer() {
             gap: 14,
           }}
         >
-          <div>© {new Date().getFullYear()} SZYQ AI. All rights reserved.</div>
+          <div>© {new Date().getFullYear()} SZYQ AI. 保留所有权利。</div>
           <div style={{ display: "flex", gap: 18 }}>
-            <span>EN / 中文</span>
-            <span>San Francisco · Singapore · 杭州</span>
+            <span>{COPY.footer.locale}</span>
+            <span>{COPY.footer.offices}</span>
           </div>
         </div>
       </div>
@@ -86,7 +88,7 @@ export function Footer() {
   );
 }
 
-function FooterCol({ title, links }: { title: string; links: string[] }) {
+function FooterCol({ title, links }: { title: string; links: readonly string[] }) {
   return (
     <div>
       <div
@@ -96,7 +98,6 @@ function FooterCol({ title, links }: { title: string; links: string[] }) {
           letterSpacing: 1.5,
           color: tokens.textSubtle,
           marginBottom: 14,
-          textTransform: "uppercase",
         }}
       >
         {title}

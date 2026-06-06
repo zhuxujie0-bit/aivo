@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { tokens } from "./shared/tokens";
+import { COPY } from "./shared/data";
 import { PrimaryCTA, SecondaryCTA } from "./shared/CTAButton";
 
 export function Hero({ onPrimaryCTA, onSecondaryCTA }: { onPrimaryCTA: () => void; onSecondaryCTA: () => void }) {
@@ -10,16 +11,14 @@ export function Hero({ onPrimaryCTA, onSecondaryCTA }: { onPrimaryCTA: () => voi
       id="hero"
       style={{
         position: "relative",
-        minHeight: "100vh",
         background: tokens.bg,
         display: "flex",
-        alignItems: "center",
+        alignItems: "flex-start",
         justifyContent: "center",
-        padding: "140px 24px 100px",
+        padding: "clamp(120px, 14vh, 180px) 24px 96px",
         overflow: "hidden",
       }}
     >
-      {/* Background layers */}
       <div
         style={{
           position: "absolute",
@@ -47,7 +46,6 @@ export function Hero({ onPrimaryCTA, onSecondaryCTA }: { onPrimaryCTA: () => voi
       />
 
       <div style={{ position: "relative", maxWidth: 1100, textAlign: "center", width: "100%" }}>
-        {/* Eyebrow */}
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -77,26 +75,25 @@ export function Hero({ onPrimaryCTA, onSecondaryCTA }: { onPrimaryCTA: () => voi
               boxShadow: `0 0 12px ${tokens.purpleGlow}`,
             }}
           />
-          Enterprise AI · Built for Fortune 500
+          {COPY.hero.eyebrowPill}
         </motion.div>
 
-        {/* Headline */}
         <motion.h1
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.85, delay: 0.2, ease: tokens.easeOut }}
           style={{
-            fontSize: "clamp(40px, 6.6vw, 80px)",
+            fontSize: "clamp(40px, 6.2vw, 76px)",
             fontWeight: 800,
-            lineHeight: 1.02,
-            letterSpacing: "-0.035em",
+            lineHeight: 1.08,
+            letterSpacing: "-0.025em",
             margin: 0,
             color: tokens.text,
             maxWidth: 980,
             marginInline: "auto",
           }}
         >
-          Enterprise AI That Works Like
+          {COPY.hero.headlinePrefix}
           <br />
           <span
             style={{
@@ -106,29 +103,26 @@ export function Hero({ onPrimaryCTA, onSecondaryCTA }: { onPrimaryCTA: () => voi
               backgroundClip: "text",
             }}
           >
-            Your Best Employee
+            {COPY.hero.headlineGradient}
           </span>
         </motion.h1>
 
-        {/* Sub */}
         <motion.p
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7, delay: 0.4, ease: tokens.easeOut }}
           style={{
             marginTop: 28,
-            fontSize: "clamp(16px, 1.5vw, 19px)",
-            lineHeight: 1.6,
+            fontSize: "clamp(15px, 1.4vw, 18px)",
+            lineHeight: 1.75,
             color: tokens.textMuted,
-            maxWidth: 680,
+            maxWidth: 720,
             marginInline: "auto",
           }}
         >
-          Deploy AI agents, automations, and intelligent workflows that
-          operate 24/7 across your business.
+          {COPY.hero.sub}
         </motion.p>
 
-        {/* CTAs */}
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -141,31 +135,30 @@ export function Hero({ onPrimaryCTA, onSecondaryCTA }: { onPrimaryCTA: () => voi
             flexWrap: "wrap",
           }}
         >
-          <PrimaryCTA onClick={onPrimaryCTA}>Book Strategy Call</PrimaryCTA>
-          <SecondaryCTA onClick={onSecondaryCTA}>View Solutions</SecondaryCTA>
+          <PrimaryCTA onClick={onPrimaryCTA}>{COPY.hero.primaryCTA}</PrimaryCTA>
+          <SecondaryCTA onClick={onSecondaryCTA}>{COPY.hero.secondaryCTA}</SecondaryCTA>
         </motion.div>
 
-        {/* Floating preview cards */}
         <div
           style={{
-            marginTop: 96,
+            marginTop: 72,
             position: "relative",
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-            gap: 24,
-            maxWidth: 1080,
+            gap: 20,
+            maxWidth: 980,
             marginInline: "auto",
           }}
         >
-          <FloatingAgentCard />
-          <FloatingKnowledgeCard />
+          <FloatingCreationCard />
+          <FloatingCampaignCard />
         </div>
       </div>
     </section>
   );
 }
 
-function FloatingAgentCard() {
+function FloatingCreationCard() {
   return (
     <motion.div
       initial={{ opacity: 0, y: 40 }}
@@ -194,34 +187,34 @@ function FloatingAgentCard() {
           }}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill={tokens.purpleSoft}>
-            <path d="M12 2a3 3 0 0 1 3 3v2h1a4 4 0 0 1 4 4v2a4 4 0 0 1-4 4h-1v2a3 3 0 0 1-6 0v-2H8a4 4 0 0 1-4-4v-2a4 4 0 0 1 4-4h1V5a3 3 0 0 1 3-3z" />
+            <path d="M12 2l2.39 4.85L20 8l-4 3.9.94 5.5L12 14.77l-4.94 2.6L8 11.9 4 8l5.61-1.15L12 2z" />
           </svg>
         </div>
         <div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: tokens.text }}>AI Operations Agent</div>
-          <div style={{ fontSize: 11, color: tokens.textFaint }}>Q3 Roadmap · 4 tasks queued</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: tokens.text }}>AI 智能商拍</div>
+          <div style={{ fontSize: 11, color: tokens.textFaint }}>新品 · 主图生成中</div>
         </div>
         <div
           style={{
             marginLeft: "auto",
             padding: "3px 8px",
             borderRadius: 999,
-            background: "rgba(34,197,94,0.14)",
-            border: "1px solid rgba(34,197,94,0.32)",
-            color: "#7FE19B",
+            background: "rgba(107,78,255,0.18)",
+            border: "1px solid rgba(107,78,255,0.32)",
+            color: tokens.purpleSoft,
             fontSize: 10,
             fontWeight: 600,
             letterSpacing: 0.4,
           }}
         >
-          ACTIVE
+          运行中
         </div>
       </div>
 
       {[
-        { label: "Draft Q3 board update", state: "Done", color: "#7FE19B" },
-        { label: "Reconcile sales pipeline", state: "Running", color: tokens.purpleSoft },
-        { label: "Brief CFO on burn variance", state: "Queued", color: tokens.textFaint },
+        { label: "主图 · 白底图", state: "已完成", color: "#7FE19B" },
+        { label: "主图 · 场景图", state: "生成中", color: tokens.purpleSoft },
+        { label: "详情页 · 长图", state: "排队", color: tokens.textFaint },
       ].map((row, i) => (
         <div
           key={i}
@@ -241,7 +234,7 @@ function FloatingAgentCard() {
   );
 }
 
-function FloatingKnowledgeCard() {
+function FloatingCampaignCard() {
   return (
     <motion.div
       initial={{ opacity: 0, y: 40 }}
@@ -273,21 +266,18 @@ function FloatingKnowledgeCard() {
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />
         </svg>
-        <span style={{ fontSize: 12.5, color: tokens.text }}>
-          What was our Q2 churn driver?
-        </span>
+        <span style={{ fontSize: 12.5, color: tokens.text }}>夏季新品 · 多平台版本</span>
       </div>
 
       <div style={{ fontSize: 11, color: tokens.purpleSoft, fontWeight: 600, marginBottom: 10, letterSpacing: 0.4 }}>
-        ANSWER · 3 SOURCES
+        已生成 · 3 个版本
       </div>
       <div style={{ fontSize: 12.5, color: tokens.textMuted, lineHeight: 1.6, marginBottom: 14 }}>
-        Q2 churn was driven primarily by mid-market onboarding friction.
-        Time-to-value extended past 21 days in 64% of churned accounts.
+        小红书 · 种草笔记 + 主图 ｜ 淘宝 · 长详情页 ｜ TikTok Shop · 多语言短视频脚本
       </div>
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {["QBR · Q2-2025", "Gong · churn cohort", "CSM notes"].map((src) => (
+        {["小红书", "淘宝", "TikTok Shop"].map((src) => (
           <span
             key={src}
             style={{

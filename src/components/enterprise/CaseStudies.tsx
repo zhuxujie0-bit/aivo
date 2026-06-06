@@ -1,23 +1,27 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { SectionContainer, SectionHeading, FadeUp } from "./shared/SectionContainer";
-import { CASE_STUDIES, CaseStudy } from "./shared/data";
+import { SectionContainer, SectionHeading, FadeUp, themeStyles } from "./shared/SectionContainer";
+import { CASE_STUDIES, CaseStudy, COPY } from "./shared/data";
 import { tokens } from "./shared/tokens";
 
+const THEME = "light" as const;
+
 export function CaseStudies() {
+  const t = themeStyles[THEME];
   return (
-    <SectionContainer id="cases">
+    <SectionContainer id="cases" theme={THEME} style={{ background: "#f4f4f7" }}>
       <SectionHeading
-        eyebrow="Case Studies"
-        title="Work that ships, with results that hold up."
-        sub="Selected engagements from the past 18 months. Names redacted; outcomes verified."
+        theme={THEME}
+        eyebrow={COPY.cases.eyebrow}
+        title={COPY.cases.title}
+        sub={COPY.cases.sub}
       />
 
       <div style={{ display: "grid", gap: 18 }}>
         {CASE_STUDIES.map((c, i) => (
           <FadeUp key={c.number} delay={i * 0.08}>
-            <CaseCard study={c} />
+            <CaseCard study={c} fg={t.text} fgMuted={t.textMuted} />
           </FadeUp>
         ))}
       </div>
@@ -25,7 +29,15 @@ export function CaseStudies() {
   );
 }
 
-function CaseCard({ study }: { study: CaseStudy }) {
+function CaseCard({
+  study,
+  fg,
+  fgMuted,
+}: {
+  study: CaseStudy;
+  fg: string;
+  fgMuted: string;
+}) {
   return (
     <motion.article
       whileHover={{ borderColor: "rgba(107,78,255,0.32)" }}
@@ -34,9 +46,10 @@ function CaseCard({ study }: { study: CaseStudy }) {
         position: "relative",
         padding: "clamp(28px, 4vw, 44px)",
         borderRadius: 22,
-        background: "linear-gradient(180deg, rgba(26,26,46,0.65), rgba(16,16,32,0.65))",
-        border: "1px solid rgba(255,255,255,0.06)",
+        background: "#ffffff",
+        border: "1px solid rgba(10,10,20,0.06)",
         overflow: "hidden",
+        boxShadow: "0 1px 2px rgba(10,10,20,0.04), 0 12px 32px rgba(10,10,20,0.04)",
       }}
     >
       <div
@@ -44,21 +57,23 @@ function CaseCard({ study }: { study: CaseStudy }) {
         style={{
           position: "absolute",
           inset: 0,
-          background:
-            "radial-gradient(circle at 90% 0%, rgba(107,78,255,0.10) 0%, transparent 50%)",
+          background: "radial-gradient(circle at 95% 0%, rgba(107,78,255,0.08) 0%, transparent 50%)",
           pointerEvents: "none",
         }}
       />
 
-      <div style={{ position: "relative", display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr)", gap: 28 }} className="case-grid">
+      <div
+        style={{ position: "relative", display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr)", gap: 28 }}
+        className="case-grid"
+      >
         <div>
           <div
             style={{
               fontSize: "clamp(56px, 9vw, 110px)",
-              fontWeight: 800,
+              fontWeight: 900,
               lineHeight: 1,
               letterSpacing: "-0.04em",
-              color: "rgba(255,255,255,0.06)",
+              color: "rgba(107,78,255,0.10)",
               marginBottom: 12,
             }}
           >
@@ -69,22 +84,20 @@ function CaseCard({ study }: { study: CaseStudy }) {
               fontSize: 11,
               fontWeight: 600,
               letterSpacing: 2,
-              color: tokens.purpleSoft,
+              color: tokens.purple,
               marginBottom: 8,
             }}
           >
-            VERTICAL
+            行业 · 场景
           </div>
-          <div style={{ fontSize: 16, fontWeight: 600, color: tokens.text, lineHeight: 1.4 }}>
-            {study.vertical}
-          </div>
+          <div style={{ fontSize: 16, fontWeight: 700, color: fg, lineHeight: 1.4 }}>{study.vertical}</div>
         </div>
 
         <div style={{ display: "grid", gap: 22 }}>
-          <Field label="Challenge" body={study.challenge} />
-          <Field label="Solution" body={study.solution} />
+          <Field label="挑战" body={study.challenge} fg={fg} fgMuted={fgMuted} />
+          <Field label="方案" body={study.solution} fg={fg} fgMuted={fgMuted} />
           <div>
-            <FieldLabel>Results</FieldLabel>
+            <FieldLabel>结果</FieldLabel>
             <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
               {study.results.map((r) => (
                 <li
@@ -94,9 +107,9 @@ function CaseCard({ study }: { study: CaseStudy }) {
                     alignItems: "flex-start",
                     gap: 10,
                     fontSize: 14,
-                    color: tokens.text,
+                    color: fg,
                     fontWeight: 500,
-                    lineHeight: 1.5,
+                    lineHeight: 1.55,
                   }}
                 >
                   <span
@@ -107,7 +120,6 @@ function CaseCard({ study }: { study: CaseStudy }) {
                       height: 5,
                       borderRadius: "50%",
                       background: tokens.purple,
-                      boxShadow: `0 0 8px ${tokens.purpleGlow}`,
                     }}
                   />
                   {r}
@@ -134,20 +146,20 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
         fontSize: 11,
         fontWeight: 600,
         letterSpacing: 2,
-        color: tokens.purpleSoft,
+        color: tokens.purple,
         marginBottom: 8,
       }}
     >
-      {String(children).toUpperCase()}
+      {children}
     </div>
   );
 }
 
-function Field({ label, body }: { label: string; body: string }) {
+function Field({ label, body, fgMuted }: { label: string; body: string; fg: string; fgMuted: string }) {
   return (
     <div>
       <FieldLabel>{label}</FieldLabel>
-      <p style={{ fontSize: 15, lineHeight: 1.6, color: tokens.textMuted, margin: 0 }}>{body}</p>
+      <p style={{ fontSize: 15, lineHeight: 1.7, color: fgMuted, margin: 0 }}>{body}</p>
     </div>
   );
 }

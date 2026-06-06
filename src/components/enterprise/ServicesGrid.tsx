@@ -1,33 +1,36 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { SectionContainer, SectionHeading, FadeUp } from "./shared/SectionContainer";
-import { SERVICES } from "./shared/data";
+import { SectionContainer, SectionHeading, FadeUp, themeStyles } from "./shared/SectionContainer";
+import { SERVICES, COPY } from "./shared/data";
 import { tokens } from "./shared/tokens";
 
+const THEME = "light" as const;
+
 export function ServicesGrid() {
+  const t = themeStyles[THEME];
   return (
-    <SectionContainer id="services">
+    <SectionContainer id="services" theme={THEME}>
       <SectionHeading
-        eyebrow="Solutions"
+        theme={THEME}
+        eyebrow={COPY.services.eyebrow}
         title={
           <>
-            Five capabilities,
+            {COPY.services.title}
             <br />
             <span
               style={{
-                background: "linear-gradient(120deg, #fff, #9B6BFF)",
+                background: "linear-gradient(120deg, #0a0a14, #6B4EFF)",
                 WebkitBackgroundClip: "text",
                 WebkitTextFillColor: "transparent",
                 backgroundClip: "text",
               }}
             >
-              one operating system
-            </span>{" "}
-            for AI.
+              {COPY.services.titleAccent}
+            </span>
           </>
         }
-        sub="Composable building blocks for the modern enterprise. Deploy them individually or combined into a complete AI workforce."
+        sub={COPY.services.sub}
       />
 
       <div
@@ -39,7 +42,16 @@ export function ServicesGrid() {
       >
         {SERVICES.map((s, i) => (
           <FadeUp key={s.title} delay={i * 0.08}>
-            <ServiceCard title={s.title} blurb={s.blurb} bullets={s.bullets} index={i} />
+            <ServiceCard
+              number={s.number}
+              title={s.title}
+              blurb={s.blurb}
+              bullets={s.bullets}
+              fg={t.text}
+              fgMuted={t.textMuted}
+              fgSubtle={t.textSubtle}
+              border={t.cardBorder}
+            />
           </FadeUp>
         ))}
       </div>
@@ -48,28 +60,37 @@ export function ServicesGrid() {
 }
 
 function ServiceCard({
+  number,
   title,
   blurb,
   bullets,
-  index,
+  fg,
+  fgMuted,
+  fgSubtle,
+  border,
 }: {
+  number: string;
   title: string;
   blurb: string;
   bullets: string[];
-  index: number;
+  fg: string;
+  fgMuted: string;
+  fgSubtle: string;
+  border: string;
 }) {
   return (
     <motion.div
-      whileHover={{ y: -4 }}
+      whileHover={{ y: -4, borderColor: "rgba(107,78,255,0.36)" }}
       transition={{ duration: 0.25, ease: tokens.easeOut }}
       style={{
         padding: 28,
         borderRadius: 18,
-        background: "linear-gradient(180deg, rgba(26,26,46,0.7), rgba(18,18,36,0.7))",
-        border: "1px solid rgba(255,255,255,0.06)",
+        background: "#ffffff",
+        border: `1px solid ${border}`,
         position: "relative",
         overflow: "hidden",
         height: "100%",
+        boxShadow: "0 1px 2px rgba(10,10,20,0.04), 0 8px 24px rgba(10,10,20,0.04)",
       }}
     >
       <div
@@ -78,11 +99,10 @@ function ServiceCard({
           position: "absolute",
           top: -40,
           right: -40,
-          width: 180,
-          height: 180,
+          width: 160,
+          height: 160,
           borderRadius: "50%",
-          background: "radial-gradient(circle, rgba(107,78,255,0.22) 0%, transparent 70%)",
-          opacity: 0.7,
+          background: "radial-gradient(circle, rgba(107,78,255,0.12) 0%, transparent 70%)",
           pointerEvents: "none",
         }}
       />
@@ -92,18 +112,18 @@ function ServiceCard({
           fontSize: 12,
           fontWeight: 600,
           letterSpacing: 2,
-          color: tokens.purpleSoft,
+          color: tokens.purple,
           marginBottom: 12,
         }}
       >
-        0{index + 1}
+        {number}
       </div>
 
       <h3
         style={{
           fontSize: 22,
-          fontWeight: 700,
-          color: tokens.text,
+          fontWeight: 800,
+          color: fg,
           margin: 0,
           letterSpacing: "-0.01em",
         }}
@@ -111,13 +131,21 @@ function ServiceCard({
         {title}
       </h3>
 
-      <p style={{ marginTop: 12, fontSize: 14.5, lineHeight: 1.6, color: tokens.textMuted, marginBottom: 18 }}>
-        {blurb}
-      </p>
+      <p style={{ marginTop: 12, fontSize: 14.5, lineHeight: 1.7, color: fgMuted, marginBottom: 18 }}>{blurb}</p>
 
       <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
         {bullets.map((b) => (
-          <li key={b} style={{ display: "flex", alignItems: "flex-start", gap: 10, fontSize: 13, color: tokens.textSubtle, lineHeight: 1.55 }}>
+          <li
+            key={b}
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 10,
+              fontSize: 13,
+              color: fgSubtle,
+              lineHeight: 1.6,
+            }}
+          >
             <span
               style={{
                 marginTop: 7,
@@ -125,8 +153,7 @@ function ServiceCard({
                 width: 4,
                 height: 4,
                 borderRadius: "50%",
-                background: tokens.purpleSoft,
-                boxShadow: `0 0 8px ${tokens.purpleGlow}`,
+                background: tokens.purple,
               }}
             />
             {b}

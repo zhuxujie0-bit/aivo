@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { tokens } from "./tokens";
+import { COPY } from "./data";
 
 export function WeChatModal({
   open,
@@ -61,7 +62,7 @@ export function WeChatModal({
           >
             <button
               onClick={onClose}
-              aria-label="Close"
+              aria-label="关闭"
               style={{
                 position: "absolute",
                 top: 14,
@@ -96,7 +97,7 @@ export function WeChatModal({
               }}
             >
               <svg width="28" height="28" viewBox="0 0 24 24" fill="#fff">
-                <path d="M9.5 4C5.36 4 2 6.69 2 10c0 1.89 1.08 3.56 2.78 4.66l-.74 2.34 2.62-1.45c.74.21 1.52.34 2.34.36-.13-.5-.2-1.02-.2-1.56 0-3.31 3.36-6 7.5-6 .26 0 .51.02.76.04C16.4 5.66 13.27 4 9.5 4zm-3 3a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm6 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM22 14.5c0-2.76-2.91-5-6.5-5s-6.5 2.24-6.5 5 2.91 5 6.5 5c.59 0 1.16-.06 1.7-.18l1.95 1.18-.54-1.74C20.39 17.69 22 16.21 22 14.5zm-9 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5zm5 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5z"/>
+                <path d="M9.5 4C5.36 4 2 6.69 2 10c0 1.89 1.08 3.56 2.78 4.66l-.74 2.34 2.62-1.45c.74.21 1.52.34 2.34.36-.13-.5-.2-1.02-.2-1.56 0-3.31 3.36-6 7.5-6 .26 0 .51.02.76.04C16.4 5.66 13.27 4 9.5 4zm-3 3a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm6 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM22 14.5c0-2.76-2.91-5-6.5-5s-6.5 2.24-6.5 5 2.91 5 6.5 5c.59 0 1.16-.06 1.7-.18l1.95 1.18-.54-1.74C20.39 17.69 22 16.21 22 14.5zm-9 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5zm5 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5z" />
               </svg>
             </div>
 
@@ -109,11 +110,10 @@ export function WeChatModal({
                 letterSpacing: "-0.01em",
               }}
             >
-              Connect on WeChat
+              {COPY.modal.title}
             </h3>
-            <p style={{ fontSize: 14, color: tokens.textMuted, margin: "0 0 24px", lineHeight: 1.55 }}>
-              Scan to start a conversation with our team.
-              We&apos;ll map your AI roadmap in 30 minutes.
+            <p style={{ fontSize: 14, color: tokens.textMuted, margin: "0 0 24px", lineHeight: 1.7 }}>
+              {COPY.modal.sub}
             </p>
 
             <div
@@ -131,13 +131,11 @@ export function WeChatModal({
                 overflow: "hidden",
               }}
             >
-              {/* Placeholder QR — swap public/enterprise/wechat-qr.png with real QR */}
               <img
                 src="/enterprise/wechat-qr.png"
                 alt="WeChat QR"
                 style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
                 onError={(e) => {
-                  // Fallback decorative pattern when QR PNG not yet uploaded
                   const el = e.currentTarget;
                   el.style.display = "none";
                   const sib = el.nextElementSibling as HTMLElement | null;
@@ -160,9 +158,9 @@ export function WeChatModal({
                   padding: 8,
                 }}
               >
-                Add wechat-qr.png to
+                请上传二维码至
                 <br />
-                public/enterprise/
+                public/enterprise/wechat-qr.png
               </div>
             </div>
 
@@ -176,7 +174,7 @@ export function WeChatModal({
                 color: tokens.text,
               }}
             >
-              <span style={{ color: tokens.textSubtle, marginRight: 8 }}>WeChat ID</span>
+              <span style={{ color: tokens.textSubtle, marginRight: 8 }}>{COPY.modal.idLabel}</span>
               <span style={{ fontWeight: 600, letterSpacing: 0.3 }}>winston-su</span>
             </div>
           </motion.div>

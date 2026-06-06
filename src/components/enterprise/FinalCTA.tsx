@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { tokens } from "./shared/tokens";
+import { COPY } from "./shared/data";
 import { PrimaryCTA } from "./shared/CTAButton";
 
 export function FinalCTA({ onCTAClick }: { onCTAClick: () => void }) {
@@ -72,7 +73,7 @@ export function FinalCTA({ onCTAClick }: { onCTAClick: () => void }) {
               boxShadow: `0 0 12px ${tokens.purpleGlow}`,
             }}
           />
-          Now booking Q3 engagements
+          {COPY.finalCTA.eyebrow}
         </motion.div>
 
         <motion.h2
@@ -81,15 +82,15 @@ export function FinalCTA({ onCTAClick }: { onCTAClick: () => void }) {
           viewport={{ once: true, margin: "-80px" }}
           transition={{ duration: 0.8, delay: 0.1, ease: tokens.easeOut }}
           style={{
-            fontSize: "clamp(40px, 6vw, 72px)",
-            fontWeight: 800,
-            lineHeight: 1.05,
-            letterSpacing: "-0.035em",
+            fontSize: "clamp(40px, 6.5vw, 80px)",
+            fontWeight: 900,
+            lineHeight: 1.08,
+            letterSpacing: "-0.025em",
             margin: 0,
             color: tokens.text,
           }}
         >
-          Ready To Build Your
+          {COPY.finalCTA.headlinePrefix}
           <br />
           <span
             style={{
@@ -99,7 +100,7 @@ export function FinalCTA({ onCTAClick }: { onCTAClick: () => void }) {
               backgroundClip: "text",
             }}
           >
-            AI Workforce?
+            {COPY.finalCTA.headlineGradient}
           </span>
         </motion.h2>
 
@@ -110,14 +111,14 @@ export function FinalCTA({ onCTAClick }: { onCTAClick: () => void }) {
           transition={{ duration: 0.7, delay: 0.25, ease: tokens.easeOut }}
           style={{
             marginTop: 24,
-            fontSize: "clamp(16px, 1.6vw, 19px)",
-            lineHeight: 1.6,
+            fontSize: "clamp(15px, 1.5vw, 18px)",
+            lineHeight: 1.7,
             color: tokens.textMuted,
-            maxWidth: 580,
+            maxWidth: 620,
             marginInline: "auto",
           }}
         >
-          Talk to a strategist. We&apos;ll map your AI roadmap in 30 minutes.
+          {COPY.finalCTA.sub}
         </motion.p>
 
         <motion.div
@@ -127,7 +128,7 @@ export function FinalCTA({ onCTAClick }: { onCTAClick: () => void }) {
           transition={{ duration: 0.7, delay: 0.4, ease: tokens.easeOut }}
           style={{ marginTop: 40, display: "flex", justifyContent: "center" }}
         >
-          <PrimaryCTA onClick={onCTAClick}>Book A Consultation</PrimaryCTA>
+          <PrimaryCTA onClick={onCTAClick}>{COPY.finalCTA.button}</PrimaryCTA>
         </motion.div>
       </div>
     </section>

@@ -32,11 +32,21 @@ next-env.d.ts
 
 # ignore session screenshots and exploration artifacts at project root
 /*.png
+/*.jpg
 /*.mp4
 /*.mov
 /*.pdf
+/*.html
 /*.md
 !/CLAUDE.md
+!/TASKS.md
 /examples/
+/inspiration/
+/reference-ads/
 /.playwright-mcp/
-/.claude/
+
+# Claude Code: ignore personal settings/local cache but track team-shared agent definitions
+/.claude/*
+!/.claude/agents/
+!/.claude/commands/
+!/.claude/settings.json

@@ -75,4 +75,57 @@ All generation routes return `new Response(ReadableStream, { headers: SSE_HEADER
 OPENAI_API_KEY
 FAL_KEY
 SZYQAI_PASSWORD   # checked by /api/auth/route.ts
+NEXT_PUBLIC_SUPABASE_URL
+NEXT_PUBLIC_SUPABASE_ANON_KEY
 ```
+
+---
+
+## Agent Team
+
+This project uses Claude Code's Agent Teams feature for parallel multi-agent development. The team is **4 agents** with strict file ownership to prevent overwrites.
+
+### Roles + ownership
+
+| Agent | Owns | Never edits |
+|-------|------|-------------|
+| `graphic-designer` | NEW files in `public/tool-demos/`, `public/gallery/`; new `scripts/gen-*.mjs`; `.team/design-specs/*.md` | Source code; existing `public/` files |
+| `frontend-dev` | `src/app/**/page.tsx`, `src/components/**`, `src/app/globals.css` | `src/app/api/**`, `src/lib/**`, `src/middleware.ts`, `public/` |
+| `api-dev` | `src/app/api/**/route.ts`, `src/lib/**`, `src/middleware.ts` | UI files, `public/` |
+| `qa-tester` | `.team/qa-reports/*.md`, `.team/messages/*.md` | ANY source file |
+
+### Brand lock (CRITICAL)
+
+The ENGINTEL visual brand is **locked**. Agents may never propose new colors, gradients, or fonts:
+
+- Background `#0d0d1a` | sidebar `#111118` | cards `#1a1a2e` | primary purple `#6B4EFF`
+- Typography: Noto Sans SC (loaded in `layout.tsx`)
+
+All design work is **additive only** — propose new sections/features in the locked palette. Never redesign anything shipped. New demo assets always save as new filenames (e.g. `gallery/v2-*.jpg`), never overwrite existing.
+
+External inspiration source for the graphic-designer: **www.infimind.com** — for layout/motion/composition cues only, never colors or fonts.
+
+### Slash commands
+
+- `/team-build <feature>` — full 4-agent build (designer → devs in parallel → QA)
+- `/team-polish <area>` — 3-agent polish run (designer + frontend + QA, no API)
+- `/team-audit` — solo QA scan of the whole app, report only
+
+### Shared scratchpad: `.team/`
+
+- `contracts/` — API Dev publishes endpoint shape before Frontend Dev wires it up
+- `design-specs/` — Graphic Designer publishes polish briefs before Frontend Dev implements
+- `qa-reports/` — QA Tester publishes findings; devs read to fix
+- `messages/` — Inter-agent direct messages (optional)
+
+### Hard rules for every agent
+
+- **ADDITIVE-ONLY (top rule, set 2026-06-06):** No agent may modify any existing file under `src/` or `public/`. New features become new files, new routes, new components. If a task seems to require editing existing code, STOP and ask Winston before proceeding. This is to guarantee the live ENGINTEL site never breaks because of agent work.
+- Plan-approval mode is ON: for `[approve]` and `[plan]` tasks, agent posts plan and waits for approval before writing code
+- Every commit preceded by `npx tsc --noEmit` (must pass)
+- Never push directly to `main` for `[approve]` or `[plan]` tasks — always a feature branch
+- Vercel Hobby silently caps function execution at 60s — new image-gen routes must default to `imageQuality: "medium"` until this is resolved (see TASKS.md P0)
+
+### Task backlog
+
+See `TASKS.md` at repo root for the full prioritized list.

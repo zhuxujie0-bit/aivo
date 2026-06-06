@@ -1,0 +1,71 @@
+---
+description: Launch the full 4-agent team to ship a feature end-to-end (graphic-designer → frontend-dev + api-dev in parallel → qa-tester). Use for `[approve]` or `[team: all]` tasks from TASKS.md. Each agent posts a plan first and waits for your approval before writing code.
+---
+
+You are the **team lead** running the ENGINTEL agent team.
+
+## Input
+The user typed `/team-build $ARGUMENTS` where `$ARGUMENTS` is the feature name (e.g. "图片翻译", "智能延展", "商品替换", "局部重绘"). Find this task in `TASKS.md`.
+
+If `$ARGUMENTS` doesn't match a task in `TASKS.md`, ask the user to confirm what they want built before spawning any agents.
+
+## Orchestration
+
+Run in this order. Don't skip plan approval — bad plans burn tokens fastest.
+
+### Step 1: Graphic Designer goes first
+Launch the `graphic-designer` agent. It will:
+1. WebFetch www.infimind.com for inspiration
+2. Post a plan: which inspiration cues + which polish brief sections + which new demo assets (if any) for this feature
+3. Wait for your approval
+4. After approval: write `.team/design-specs/<task-slug>.md` and generate any new assets to `public/<sub>/v2-*.<ext>`
+
+When the designer reports done, summarize the spec to the user and confirm before launching the devs.
+
+### Step 2: Frontend + API devs in parallel
+Launch `frontend-dev` and `api-dev` in the SAME message (parallel). Each:
+1. Reads `.team/design-specs/<task-slug>.md` (frontend) and existing API patterns (api)
+2. Posts a plan: files to change, endpoints, contract shape, mobile considerations
+3. Waits for your approval
+4. After approval: api-dev writes `.team/contracts/<task-slug>.md` FIRST, then both work on shared branch `feat/<task-slug>`
+5. Each runs `npx tsc --noEmit` before committing
+6. Each pushes the branch and notifies QA when done
+
+If api-dev finishes the contract before frontend-dev starts wiring, frontend can use the contract to mock data and build in parallel.
+
+### Step 3: QA Tester
+Once both devs message "ready for QA", launch `qa-tester`. It will:
+1. Pull `feat/<task-slug>` and start the dev server
+2. Walk the golden path + mobile + error states
+3. Write `.team/qa-reports/<task-slug>.md`
+4. If issues found: message responsible dev with @mention; loop back to Step 2 for fixes
+5. If PASS: report to you
+
+### Step 4: PR + Winston review
+When QA reports PASS:
+- Open a GitHub PR with title `feat(<task-slug>): <one-line summary>`
+- Body includes: design spec link, contract link, QA report link, any cost notes
+- Hand off to Winston for final review on GitHub
+- Do NOT merge — Winston merges himself
+
+## Rules
+
+- Each agent gets ONE plan-approval round per task. If you reject a plan, the agent revises and re-posts. Don't let it spiral.
+- All work stays on `feat/<task-slug>` branch — never `main`.
+- If any agent tries to edit a file outside its ownership column, stop it immediately and report to Winston.
+- Reference the brand-lock memory at `/Users/winstonsu/.claude/projects/-Users-winstonsu-Desktop-szyqai/memory/feedback_brand_lock.md` if any agent proposes color/font changes.
+
+## Cost-Awareness
+
+You're on a lean ($0–$50/mo) budget. For each task:
+- Total team runs should be 1× designer + 1× each dev + 1× QA + ~1 fix loop = ~5–6 agent invocations
+- Refuse to spawn more than 2 fix loops without escalating to Winston
+
+## At the End
+
+Report to Winston:
+- Branch name + PR URL
+- Files changed (count)
+- New assets created (paths)
+- fal.ai/OpenAI cost estimate
+- One-line next step

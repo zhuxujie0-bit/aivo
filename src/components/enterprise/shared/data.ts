@@ -260,7 +260,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconColor: "#6B4EFF",
     iconBg: "linear-gradient(135deg, rgba(107,78,255,0.18), rgba(155,107,255,0.06))",
     title: "一人卖家",
-    body: "没有设计、没有摄影，AI 帮你把产品图变成可上架的主图、详情图与短视频。0 基础也能出爆款。",
+    body: "不需要设计师，AI 直接产出可上架的主图、详情页与短视频。",
     toolset: ["SZYQ Studio", "SZYQ Page", "SZYQ Cut"],
   },
   {
@@ -269,7 +269,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconColor: "#9B6BFF",
     iconBg: "linear-gradient(135deg, rgba(155,107,255,0.18), rgba(107,78,255,0.06))",
     title: "成长型品牌",
-    body: "把内容产能交给 AI 流水线，团队节奏跟上每周上新与新品测款，预算花在投流而不是设计外包上。",
+    body: "AI 流水线撑起每周上新与多版本 A/B 测款，预算留给投流。",
     toolset: ["SZYQ Flow", "SZYQ Lab", "SZYQ Pulse"],
   },
   {
@@ -278,7 +278,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconColor: "#5FDFDF",
     iconBg: "linear-gradient(135deg, rgba(95,223,223,0.18), rgba(95,223,223,0.04))",
     title: "出海卖家",
-    body: "Shopee、TikTok Shop、Amazon 等海外平台，多语言文案、本地化模特与平台版式都由 AI 自动适配。",
+    body: "多语言文案、本地化版式与平台规范，Shopee、TikTok Shop、Amazon 一键覆盖。",
     toolset: ["SZYQ Lingo", "SZYQ Match", "SZYQ Scope"],
   },
   {
@@ -287,7 +287,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconColor: "#F59E0B",
     iconBg: "linear-gradient(135deg, rgba(245,158,11,0.18), rgba(245,158,11,0.04))",
     title: "达人 / KOL 团队",
-    body: "直播间产能放大十倍，AI 自动把单场直播拆成一周的短视频与种草笔记，让达人专心做内容，运营交给 SZYQ。",
+    body: "单场直播自动拆成一周的短视频与种草笔记，达人专心镜头前。",
     toolset: ["SZYQ Live", "SZYQ Cut", "SZYQ Seed"],
   },
   {
@@ -296,7 +296,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconColor: "#7FE19B",
     iconBg: "linear-gradient(135deg, rgba(127,225,155,0.18), rgba(127,225,155,0.04))",
     title: "电商代运营机构",
-    body: "同时服务 5+ 品牌的 TP / DP 团队，AI 把单 SKU 的内容从天级压到分钟级，交付节奏和品控同步提升。",
+    body: "同时服务多品牌也能保持交付节奏、品牌一致性与品控稳定。",
     toolset: ["SZYQ Flow", "SZYQ Brand", "SZYQ Hub"],
   },
   {
@@ -305,7 +305,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconColor: "#9B6BFF",
     iconBg: "linear-gradient(135deg, rgba(155,107,255,0.18), rgba(107,78,255,0.06))",
     title: "档口 / 无货源商家",
-    body: "档口转线上、批发转零售，AI 把上百款货品在 1 天内全部 PDP 化。零库存创业也能撑起一家像样的店铺。",
+    body: "把上百款货品在 1 天内全部 PDP 化，0 库存照样开店。",
     toolset: ["SZYQ Batch", "SZYQ Page", "SZYQ Pick"],
   },
 ];

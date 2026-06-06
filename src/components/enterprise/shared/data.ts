@@ -281,6 +281,33 @@ export const SOLUTIONS: SolutionCard[] = [
     body: "Shopee、TikTok Shop、Amazon 等海外平台，多语言文案、本地化模特与平台版式都由 AI 自动适配。",
     toolset: ["多语言", "本地化版式", "TikTok 适配"],
   },
+  {
+    number: "04",
+    iconKey: "sparkle",
+    iconColor: "#F59E0B",
+    iconBg: "linear-gradient(135deg, rgba(245,158,11,0.18), rgba(245,158,11,0.04))",
+    title: "达人 / KOL 团队",
+    body: "直播间产能放大十倍，AI 自动把单场直播拆成一周的短视频与种草笔记，让达人专心做内容，运营交给 SZYQ。",
+    toolset: ["直播切片", "短视频量产", "种草配套"],
+  },
+  {
+    number: "05",
+    iconKey: "shield",
+    iconColor: "#7FE19B",
+    iconBg: "linear-gradient(135deg, rgba(127,225,155,0.18), rgba(127,225,155,0.04))",
+    title: "电商代运营机构",
+    body: "同时服务 5+ 品牌的 TP / DP 团队，AI 把单 SKU 的内容从天级压到分钟级，交付节奏和品控同步提升。",
+    toolset: ["批量上架", "品牌一致性", "多账号协同"],
+  },
+  {
+    number: "06",
+    iconKey: "bolt",
+    iconColor: "#9B6BFF",
+    iconBg: "linear-gradient(135deg, rgba(155,107,255,0.18), rgba(107,78,255,0.06))",
+    title: "档口 / 无货源商家",
+    body: "档口转线上、批发转零售，AI 把上百款货品在 1 天内全部 PDP 化。零库存创业也能撑起一家像样的店铺。",
+    toolset: ["批量出图", "PDP 模板", "AI 选品"],
+  },
 ];
 
 // Capabilities grid — 4 light-theme stat cards with icons.

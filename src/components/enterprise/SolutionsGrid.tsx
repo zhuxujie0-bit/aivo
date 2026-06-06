@@ -4,12 +4,15 @@ import { motion } from "framer-motion";
 import { SectionContainer, FadeUp } from "./shared/SectionContainer";
 import { SOLUTIONS, SolutionCard } from "./shared/data";
 import { tokens } from "./shared/tokens";
-import { ShopIcon, VideoIcon, GlobeIcon } from "./shared/icons";
+import { ShopIcon, VideoIcon, GlobeIcon, SparkleIcon, ShieldIcon, BoltIcon } from "./shared/icons";
 
 const ICONS = {
   shop: ShopIcon,
   video: VideoIcon,
   globe: GlobeIcon,
+  sparkle: SparkleIcon,
+  shield: ShieldIcon,
+  bolt: BoltIcon,
 };
 
 export function SolutionsGrid() {
@@ -66,18 +69,28 @@ export function SolutionsGrid() {
       </FadeUp>
 
       <div
+        className="solutions-grid"
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gridTemplateColumns: "repeat(3, 1fr)",
           gap: 22,
         }}
       >
         {SOLUTIONS.map((card, i) => (
-          <FadeUp key={card.number} delay={i * 0.08}>
+          <FadeUp key={card.number} delay={i * 0.06}>
             <SolutionTile card={card} />
           </FadeUp>
         ))}
       </div>
+
+      <style>{`
+        @media (max-width: 880px) {
+          .solutions-grid { grid-template-columns: 1fr 1fr !important; }
+        }
+        @media (max-width: 600px) {
+          .solutions-grid { grid-template-columns: 1fr !important; }
+        }
+      `}</style>
     </SectionContainer>
   );
 }

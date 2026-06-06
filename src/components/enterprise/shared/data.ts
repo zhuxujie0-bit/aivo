@@ -261,7 +261,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconBg: "linear-gradient(135deg, rgba(107,78,255,0.18), rgba(155,107,255,0.06))",
     title: "一人卖家",
     body: "没有设计、没有摄影，AI 帮你把产品图变成可上架的主图、详情图与短视频。0 基础也能出爆款。",
-    toolset: ["AI 主图", "详情页", "短视频"],
+    toolset: ["SZYQ Studio", "SZYQ Page", "SZYQ Cut"],
   },
   {
     number: "02",
@@ -270,7 +270,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconBg: "linear-gradient(135deg, rgba(155,107,255,0.18), rgba(107,78,255,0.06))",
     title: "成长型品牌",
     body: "把内容产能交给 AI 流水线，团队节奏跟上每周上新与新品测款，预算花在投流而不是设计外包上。",
-    toolset: ["内容流水线", "A/B 测款", "数据回流"],
+    toolset: ["SZYQ Flow", "SZYQ Lab", "SZYQ Pulse"],
   },
   {
     number: "03",
@@ -279,7 +279,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconBg: "linear-gradient(135deg, rgba(95,223,223,0.18), rgba(95,223,223,0.04))",
     title: "出海卖家",
     body: "Shopee、TikTok Shop、Amazon 等海外平台，多语言文案、本地化模特与平台版式都由 AI 自动适配。",
-    toolset: ["多语言", "本地化版式", "TikTok 适配"],
+    toolset: ["SZYQ Lingo", "SZYQ Match", "SZYQ Scope"],
   },
   {
     number: "04",
@@ -288,7 +288,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconBg: "linear-gradient(135deg, rgba(245,158,11,0.18), rgba(245,158,11,0.04))",
     title: "达人 / KOL 团队",
     body: "直播间产能放大十倍，AI 自动把单场直播拆成一周的短视频与种草笔记，让达人专心做内容，运营交给 SZYQ。",
-    toolset: ["直播切片", "短视频量产", "种草配套"],
+    toolset: ["SZYQ Live", "SZYQ Cut", "SZYQ Seed"],
   },
   {
     number: "05",
@@ -297,7 +297,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconBg: "linear-gradient(135deg, rgba(127,225,155,0.18), rgba(127,225,155,0.04))",
     title: "电商代运营机构",
     body: "同时服务 5+ 品牌的 TP / DP 团队，AI 把单 SKU 的内容从天级压到分钟级，交付节奏和品控同步提升。",
-    toolset: ["批量上架", "品牌一致性", "多账号协同"],
+    toolset: ["SZYQ Flow", "SZYQ Brand", "SZYQ Hub"],
   },
   {
     number: "06",
@@ -306,7 +306,7 @@ export const SOLUTIONS: SolutionCard[] = [
     iconBg: "linear-gradient(135deg, rgba(155,107,255,0.18), rgba(107,78,255,0.06))",
     title: "档口 / 无货源商家",
     body: "档口转线上、批发转零售，AI 把上百款货品在 1 天内全部 PDP 化。零库存创业也能撑起一家像样的店铺。",
-    toolset: ["批量出图", "PDP 模板", "AI 选品"],
+    toolset: ["SZYQ Batch", "SZYQ Page", "SZYQ Pick"],
   },
 ];
 
@@ -417,7 +417,7 @@ export const COPY = {
   footer: {
     tagline: "为电商而生的 AI 内容生产引擎。",
     cols: {
-      products: { title: "产品", links: ["AI 智能商拍", "内容创作", "多端分发", "数据增长", "资产管理"] },
+      products: { title: "产品", links: ["SZYQ Studio", "SZYQ Page", "SZYQ Cut", "SZYQ Lingo", "SZYQ Vault"] },
       company: { title: "公司", links: ["关于我们", "招贤纳士", "媒体报道", "联系我们"] },
       resources: { title: "资源", links: ["客户案例", "行业洞察", "帮助中心", "服务状态"] },
       legal: { title: "法务", links: ["服务条款", "隐私政策", "合规说明"] },

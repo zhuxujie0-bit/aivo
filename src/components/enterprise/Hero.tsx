@@ -177,6 +177,7 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
             justifyContent: "center",
           }}
         >
+          <div className="hero-tab-strip-wrap" style={{ position: "relative", maxWidth: "100%" }}>
           <div
             role="tablist"
             style={{
@@ -190,6 +191,9 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
               boxShadow: "0 10px 40px rgba(0,0,0,0.4)",
               maxWidth: "100%",
               overflowX: "auto",
+              WebkitOverflowScrolling: "touch",
+              scrollSnapType: "x mandatory",
+              scrollPaddingLeft: 8,
             }}
             className="hero-tab-strip"
           >
@@ -205,6 +209,8 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
                   style={{
                     position: "relative",
                     display: "inline-flex",
+                    flexShrink: 0,
+                    scrollSnapAlign: "start",
                     alignItems: "center",
                     gap: 6,
                     padding: "9px 14px",
@@ -246,14 +252,30 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
               );
             })}
           </div>
+          {/* Right-edge fade hint — only visible on mobile to suggest horizontal scroll */}
+          <div aria-hidden className="hero-tab-strip-fade" />
+          </div>
         </motion.div>
       </div>
 
       <style>{`
         .hero-tab-strip::-webkit-scrollbar { display: none; }
         .hero-tab-strip { scrollbar-width: none; -ms-overflow-style: none; }
+        .hero-tab-strip-wrap { position: relative; }
+        .hero-tab-strip-fade {
+          position: absolute; top: 0; right: 0; bottom: 0; width: 56px;
+          pointer-events: none;
+          background: linear-gradient(90deg, rgba(20,20,38,0) 0%, rgba(20,20,38,0.95) 80%);
+          border-radius: 0 999px 999px 0;
+          display: none;
+        }
         @media (max-width: 720px) {
           .hero-tab-strip button { padding: 9px 14px !important; font-size: 12px !important; }
+          .hero-tab-strip-fade { display: block; }
+        }
+        @media (max-width: 480px) {
+          /* Tighter on small phones — give 2.5 tabs visible so the cut-off pill teases scroll */
+          .hero-tab-strip button { padding: 8px 12px !important; font-size: 11.5px !important; gap: 5px !important; }
         }
       `}</style>
     </section>
@@ -1193,6 +1215,7 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
     >
       {/* Header strip */}
       <div
+        className="social-header-strip"
         style={{
           position: "absolute",
           top: "20%",
@@ -1212,11 +1235,11 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
           扫描中
         </div>
         {["小红书", "抖音", "TikTok", "微博"].map((p) => (
-          <span key={p} style={{ fontSize: 10.5, color: tokens.textMuted, padding: "2px 8px", borderRadius: 999, background: "rgba(107,78,255,0.10)", border: "1px solid rgba(107,78,255,0.22)" }}>
+          <span key={p} className="social-header-pill" style={{ fontSize: 10.5, color: tokens.textMuted, padding: "2px 8px", borderRadius: 999, background: "rgba(107,78,255,0.10)", border: "1px solid rgba(107,78,255,0.22)" }}>
             {p}
           </span>
         ))}
-        <div style={{ marginLeft: "auto", fontSize: 10.5, color: tokens.textFaint }}>更新于 12 秒前</div>
+        <div className="social-header-time" style={{ marginLeft: "auto", fontSize: 10.5, color: tokens.textFaint }}>更新于 12 秒前</div>
       </div>
 
       {/* Trend cards */}
@@ -1252,6 +1275,13 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
           </div>
         ))}
       </div>
+      <style>{`
+        @media (max-width: 640px) {
+          .social-header-strip { gap: 8px !important; padding: 8px 10px !important; flex-wrap: nowrap !important; overflow: hidden !important; }
+          .social-header-pill:nth-of-type(n+3) { display: none !important; }
+          .social-header-time { font-size: 9.5px !important; }
+        }
+      `}</style>
     </MockupFrame>
   );
 }
@@ -1434,6 +1464,7 @@ function ToolkitMockup({ onCTA }: { onCTA: () => void }) {
       rightBadgeColor={tokens.purpleSoft}
     >
       <div
+        className="toolkit-grid"
         style={{
           position: "absolute",
           top: "18%",
@@ -1494,6 +1525,20 @@ function ToolkitMockup({ onCTA }: { onCTA: () => void }) {
           </div>
         ))}
       </div>
+      <style>{`
+        @media (max-width: 640px) {
+          .toolkit-grid {
+            grid-template-columns: repeat(2, 1fr) !important;
+            gap: 8px !important;
+            top: 22% !important;
+            left: 6% !important;
+            right: 6% !important;
+            max-height: 70% !important;
+          }
+          .toolkit-grid > div { aspect-ratio: 1.4 / 1 !important; padding: 8px !important; }
+          .toolkit-grid > div > div:last-child { font-size: 11px !important; white-space: nowrap !important; }
+        }
+      `}</style>
     </MockupFrame>
   );
 }

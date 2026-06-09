@@ -82,6 +82,7 @@ export function Footer() {
         }
         @media (max-width: 520px) {
           .footer-grid { grid-template-columns: 1fr !important; gap: 24px !important; }
+          .enterprise-footer-link { padding: 6px 0 !important; min-height: 32px !important; line-height: 1.5 !important; }
         }
       `}</style>
     </footer>
@@ -107,7 +108,8 @@ function FooterCol({ title, links }: { title: string; links: readonly string[] }
           <li key={l}>
             <a
               href="#"
-              style={{ fontSize: 13.5, color: tokens.textMuted, textDecoration: "none", transition: "color 0.2s" }}
+              className="enterprise-footer-link"
+              style={{ fontSize: 13.5, color: tokens.textMuted, textDecoration: "none", transition: "color 0.2s", display: "inline-block" }}
               onMouseEnter={(e) => (e.currentTarget.style.color = tokens.text)}
               onMouseLeave={(e) => (e.currentTarget.style.color = tokens.textMuted)}
             >

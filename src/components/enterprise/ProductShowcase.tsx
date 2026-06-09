@@ -41,7 +41,7 @@ export function ProductShowcase({ onCTAClick }: { onCTAClick: () => void }) {
         </div>
       </FadeUp>
 
-      <div style={{ display: "grid", gap: 120 }}>
+      <div className="showcase-rows" style={{ display: "grid", gap: 120 }}>
         {SHOWCASE_SECTIONS.map((s) => (
           <ShowcaseRow key={s.id} section={s} onCTAClick={onCTAClick} />
         ))}
@@ -203,9 +203,13 @@ function ShowcaseRow({ section, onCTAClick }: { section: ShowcaseSection; onCTAC
 
       <style>{`
         @media (max-width: 880px) {
-          .showcase-row { grid-template-columns: 1fr !important; }
+          .showcase-row { grid-template-columns: 1fr !important; gap: 32px !important; }
           .showcase-row > div:first-child { order: 1 !important; }
           .showcase-row > div:last-child { order: 2 !important; }
+        }
+        @media (max-width: 640px) {
+          .showcase-row > div:last-child > div:first-child { font-size: 18px !important; }
+          .showcase-rows { gap: 72px !important; }
         }
       `}</style>
     </FadeUp>

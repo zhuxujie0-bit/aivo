@@ -387,10 +387,18 @@ function StudioMockup({ variant }: { variant: Variant }) {
               >
                 ✦ {variant.headerLabel}
               </div>
-              <svg viewBox="0 0 100 100" style={{ position: "absolute", inset: 0, opacity: 0.4 }} aria-hidden>
-                <circle cx="50" cy="40" r="22" fill={isMain ? "rgba(255,255,255,0.08)" : "rgba(155,107,255,0.18)"} />
-                <rect x="35" y="55" width="30" height="38" fill={isMain ? "rgba(255,255,255,0.06)" : "rgba(155,107,255,0.14)"} />
-              </svg>
+              <img
+                src="/enterprise/v1-showcase-studio-raw.jpg"
+                alt="原始素材"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  opacity: 0.85,
+                }}
+              />
               <div
                 style={{
                   position: "absolute",
@@ -428,10 +436,21 @@ function StudioMockup({ variant }: { variant: Variant }) {
                 padding: 10,
               }}
             >
-              <svg viewBox="0 0 100 100" style={{ position: "absolute", inset: 0, opacity: 0.5 }} aria-hidden>
-                <circle cx="50" cy="38" r="20" fill="rgba(155,107,255,0.18)" />
-                <rect x="36" y="55" width="28" height="38" fill="rgba(155,107,255,0.14)" />
-              </svg>
+              <img
+                src={
+                  isScene
+                    ? "/enterprise/v1-showcase-studio-scene.jpg"
+                    : "/enterprise/v1-showcase-studio-final.jpg"
+                }
+                alt="AI 生成主图"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                }}
+              />
               <div
                 style={{
                   position: "absolute",
@@ -507,8 +526,23 @@ function VideoMockup({ variant }: { variant: Variant }) {
               ? "linear-gradient(180deg, #1a3a52, #06121d)"
               : "linear-gradient(180deg, #14202a, #0a121a)",
             padding: 10,
+            overflow: "hidden",
           }}
         >
+          <img
+            src="/enterprise/v1-showcase-video-preview.jpg"
+            alt=""
+            aria-hidden
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              opacity: 0.55,
+              pointerEvents: "none",
+            }}
+          />
           {(isLive || !isVeo3) && (
             <div
               style={{

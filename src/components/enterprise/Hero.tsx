@@ -594,22 +594,18 @@ function StudioMockup({ onCTA }: { onCTA: () => void }) {
           boxShadow: "0 24px 60px rgba(0,0,0,0.35)",
         }}
       >
-        <svg viewBox="0 0 120 160" style={{ width: "62%", margin: "16% auto 0", display: "block" }} aria-hidden>
-          <defs>
-            <linearGradient id="garment-hero" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#cf99a8" />
-              <stop offset="1" stopColor="#a87687" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M48 18 Q60 8 72 18 L84 30 L96 38 L92 56 L88 64 L92 156 L28 156 L32 64 L28 56 L24 38 L36 30 Z"
-            fill="url(#garment-hero)"
-          />
-          <circle cx="60" cy="56" r="2.5" fill="rgba(80,40,55,0.7)" />
-          <circle cx="60" cy="74" r="2.5" fill="rgba(80,40,55,0.7)" />
-          <circle cx="60" cy="92" r="2.5" fill="rgba(80,40,55,0.7)" />
-          <rect x="44" y="100" width="32" height="6" rx="1" fill="rgba(80,40,55,0.55)" />
-        </svg>
+        <img
+          src="/enterprise/v1-hero-product.jpg"
+          alt="AI-generated premium silk camisole — hero product"
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            display: "block",
+          }}
+        />
 
         <div
           style={{

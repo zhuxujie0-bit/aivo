@@ -12,12 +12,11 @@ import { FinalCTA } from "@/components/enterprise/FinalCTA";
 import { Footer } from "@/components/enterprise/Footer";
 import { WeChatModal } from "@/components/enterprise/shared/WeChatModal";
 
-export default function EnterprisePage() {
+export default function EnterpriseHome() {
   const router = useRouter();
   const [modalOpen, setModalOpen] = useState(false);
   const openModal = () => setModalOpen(true);
   const closeModal = () => setModalOpen(false);
-  // 预约演示 → login (try-the-product flow)
   const goToLogin = () => router.push("/login");
 
   return (

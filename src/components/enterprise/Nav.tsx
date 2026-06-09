@@ -16,6 +16,7 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
 
   return (
     <motion.nav
+      className="enterprise-nav-mobile"
       initial={{ y: -40, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.6, ease: tokens.easeOut }}
@@ -102,6 +103,7 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
         </div>
 
         <motion.button
+          className="nav-cta"
           onClick={onCTAClick}
           whileHover={{ y: -1 }}
           whileTap={{ scale: 0.97 }}
@@ -125,6 +127,17 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
       <style>{`
         @media (max-width: 880px) {
           .enterprise-nav-center { display: none !important; }
+        }
+        @media (max-width: 640px) {
+          /* Always show blurred backdrop on mobile so content underneath stays legible */
+          .enterprise-nav-mobile {
+            background: rgba(6,6,18,0.78) !important;
+            backdrop-filter: blur(16px) saturate(140%) !important;
+            -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+            border-bottom: 1px solid rgba(255,255,255,0.06) !important;
+          }
+          .enterprise-nav-mobile > div { padding: 12px 16px !important; }
+          .enterprise-nav-mobile .nav-cta { padding: 8px 16px !important; font-size: 13px !important; }
         }
       `}</style>
     </motion.nav>

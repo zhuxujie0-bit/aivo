@@ -1067,12 +1067,18 @@ function ContentAnalysisMockup({ onCTA }: { onCTA: () => void }) {
           overflow: "hidden",
         }}
       >
-        <svg viewBox="0 0 120 160" style={{ width: "70%", margin: "16% auto 0", display: "block" }} aria-hidden>
-          <path
-            d="M48 18 Q60 8 72 18 L84 30 L96 38 L92 56 L88 64 L92 156 L28 156 L32 64 L28 56 L24 38 L36 30 Z"
-            fill="#a87687"
-          />
-        </svg>
+        <img
+          src="/enterprise/v1-hero-product.jpg"
+          alt="AI 分析样品"
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            display: "block",
+          }}
+        />
       </div>
 
       {/* Right: scores */}

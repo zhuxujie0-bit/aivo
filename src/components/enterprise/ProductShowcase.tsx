@@ -754,12 +754,17 @@ function DetailMockup({ variant }: { variant: Variant }) {
                 ))}
               </div>
             ) : (
-              <svg viewBox="0 0 100 130" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.6 }}>
-                <path
-                  d="M40 16 Q50 6 60 16 L70 28 L78 36 L74 50 L70 60 L74 124 L26 124 L30 60 L26 50 L22 36 L30 28 Z"
-                  fill="#6B4EFF"
-                />
-              </svg>
+              <img
+                src="/enterprise/v2-detail-garment.jpg"
+                alt="商品拍摄样品"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                }}
+              />
             )}
             <div
               style={{

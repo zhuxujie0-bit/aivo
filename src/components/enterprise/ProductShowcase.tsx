@@ -387,10 +387,18 @@ function StudioMockup({ variant }: { variant: Variant }) {
               >
                 ✦ {variant.headerLabel}
               </div>
-              <svg viewBox="0 0 100 100" style={{ position: "absolute", inset: 0, opacity: 0.4 }} aria-hidden>
-                <circle cx="50" cy="40" r="22" fill={isMain ? "rgba(255,255,255,0.08)" : "rgba(155,107,255,0.18)"} />
-                <rect x="35" y="55" width="30" height="38" fill={isMain ? "rgba(255,255,255,0.06)" : "rgba(155,107,255,0.14)"} />
-              </svg>
+              <img
+                src="/enterprise/v1-showcase-studio-raw.jpg"
+                alt="原始素材"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  opacity: 0.85,
+                }}
+              />
               <div
                 style={{
                   position: "absolute",
@@ -428,10 +436,21 @@ function StudioMockup({ variant }: { variant: Variant }) {
                 padding: 10,
               }}
             >
-              <svg viewBox="0 0 100 100" style={{ position: "absolute", inset: 0, opacity: 0.5 }} aria-hidden>
-                <circle cx="50" cy="38" r="20" fill="rgba(155,107,255,0.18)" />
-                <rect x="36" y="55" width="28" height="38" fill="rgba(155,107,255,0.14)" />
-              </svg>
+              <img
+                src={
+                  isScene
+                    ? "/enterprise/v1-showcase-studio-scene.jpg"
+                    : "/enterprise/v1-showcase-studio-final.jpg"
+                }
+                alt="AI 生成主图"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                }}
+              />
               <div
                 style={{
                   position: "absolute",
@@ -507,8 +526,23 @@ function VideoMockup({ variant }: { variant: Variant }) {
               ? "linear-gradient(180deg, #1a3a52, #06121d)"
               : "linear-gradient(180deg, #14202a, #0a121a)",
             padding: 10,
+            overflow: "hidden",
           }}
         >
+          <img
+            src="/enterprise/v1-showcase-video-preview.jpg"
+            alt=""
+            aria-hidden
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              opacity: 0.55,
+              pointerEvents: "none",
+            }}
+          />
           {(isLive || !isVeo3) && (
             <div
               style={{
@@ -688,25 +722,51 @@ function DetailMockup({ variant }: { variant: Variant }) {
             }}
           >
             {isVideo ? (
-              <div
-                style={{
-                  position: "absolute",
-                  top: "50%",
-                  left: "50%",
-                  transform: "translate(-50%,-50%)",
-                  width: 40,
-                  height: 40,
-                  borderRadius: "50%",
-                  background: tokens.purpleGradient,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#fff">
-                  <polygon points="5 3 19 12 5 21 5 3" />
-                </svg>
-              </div>
+              <>
+                <img
+                  src="/enterprise/v3-host-video-shoot.jpg"
+                  alt=""
+                  aria-hidden
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    opacity: 0.78,
+                  }}
+                />
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    background:
+                      "linear-gradient(180deg, rgba(13,13,26,0.10) 0%, rgba(13,13,26,0.55) 100%)",
+                    pointerEvents: "none",
+                  }}
+                />
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "50%",
+                    left: "50%",
+                    transform: "translate(-50%,-50%)",
+                    width: 40,
+                    height: 40,
+                    borderRadius: "50%",
+                    background: tokens.purpleGradient,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    boxShadow: `0 6px 18px ${tokens.purpleGlow}`,
+                    zIndex: 2,
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="#fff">
+                    <polygon points="5 3 19 12 5 21 5 3" />
+                  </svg>
+                </div>
+              </>
             ) : isSeed ? (
               <div style={{ position: "absolute", inset: 12, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
                 {[0, 1, 2, 3].map((i) => (
@@ -715,17 +775,40 @@ function DetailMockup({ variant }: { variant: Variant }) {
                     style={{
                       borderRadius: 4,
                       background: i === 0 ? tokens.purpleGradient : "rgba(155,107,255,0.18)",
+                      overflow: "hidden",
+                      position: "relative",
                     }}
-                  />
+                  >
+                    {i > 0 && (
+                      <img
+                        src={`/enterprise/v3-host-note-${i}.jpg`}
+                        alt=""
+                        aria-hidden
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "cover",
+                          opacity: 0.92,
+                        }}
+                      />
+                    )}
+                  </div>
                 ))}
               </div>
             ) : (
-              <svg viewBox="0 0 100 130" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.6 }}>
-                <path
-                  d="M40 16 Q50 6 60 16 L70 28 L78 36 L74 50 L70 60 L74 124 L26 124 L30 60 L26 50 L22 36 L30 28 Z"
-                  fill="#6B4EFF"
-                />
-              </svg>
+              <img
+                src="/enterprise/v2-detail-garment.jpg"
+                alt="商品拍摄样品"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                }}
+              />
             )}
             <div
               style={{
@@ -758,7 +841,32 @@ function DetailMockup({ variant }: { variant: Variant }) {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <div style={{ width: 18, height: 18, borderRadius: 5, background: tokens.purpleGradient }} />
+            <div
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 5,
+                background: tokens.purpleGradient,
+                overflow: "hidden",
+                position: "relative",
+              }}
+            >
+              {(isVideo || isSeed) && (
+                <img
+                  src={isVideo ? "/enterprise/v3-reuse-video.jpg" : "/enterprise/v3-reuse-note.jpg"}
+                  alt=""
+                  aria-hidden
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    opacity: 0.85,
+                  }}
+                />
+              )}
+            </div>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#fff" }}>
               {isVideo ? "视频剪辑" : isSeed ? "笔记矩阵" : "详情页排版"}
             </div>

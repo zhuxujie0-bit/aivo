@@ -594,22 +594,18 @@ function StudioMockup({ onCTA }: { onCTA: () => void }) {
           boxShadow: "0 24px 60px rgba(0,0,0,0.35)",
         }}
       >
-        <svg viewBox="0 0 120 160" style={{ width: "62%", margin: "16% auto 0", display: "block" }} aria-hidden>
-          <defs>
-            <linearGradient id="garment-hero" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#cf99a8" />
-              <stop offset="1" stopColor="#a87687" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M48 18 Q60 8 72 18 L84 30 L96 38 L92 56 L88 64 L92 156 L28 156 L32 64 L28 56 L24 38 L36 30 Z"
-            fill="url(#garment-hero)"
-          />
-          <circle cx="60" cy="56" r="2.5" fill="rgba(80,40,55,0.7)" />
-          <circle cx="60" cy="74" r="2.5" fill="rgba(80,40,55,0.7)" />
-          <circle cx="60" cy="92" r="2.5" fill="rgba(80,40,55,0.7)" />
-          <rect x="44" y="100" width="32" height="6" rx="1" fill="rgba(80,40,55,0.55)" />
-        </svg>
+        <img
+          src="/enterprise/v1-hero-product.jpg"
+          alt="AI-generated premium silk camisole — hero product"
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            display: "block",
+          }}
+        />
 
         <div
           style={{
@@ -739,6 +735,27 @@ function VideoEditorMockup({ onCTA }: { onCTA: () => void }) {
           boxShadow: "0 12px 30px rgba(0,0,0,0.4)",
         }}
       >
+        <img
+          src="/enterprise/v3-video-storyboard.jpg"
+          alt=""
+          aria-hidden
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            opacity: 0.85,
+          }}
+        />
+        <div
+          aria-hidden
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "linear-gradient(180deg, rgba(13,13,26,0.0) 0%, rgba(13,13,26,0.55) 100%)",
+          }}
+        />
         {/* Play button */}
         <div
           style={{
@@ -934,6 +951,12 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
     { label: "短视频", w: "30%", h: "24%", style: { bottom: "26%", left: "10%" } },
     { label: "种草笔记", w: "30%", h: "26%", style: { bottom: "26%", right: "10%" } },
   ];
+  const REUSE_THUMBS: Record<string, string> = {
+    "主图":    "/enterprise/v2-solution-shelf.jpg",
+    "详情页":  "/enterprise/v2-detail-garment.jpg",
+    "短视频":  "/enterprise/v3-reuse-video.jpg",
+    "种草笔记": "/enterprise/v3-reuse-note.jpg",
+  };
   return (
     <MockupFrame
       onCTA={onCTA}
@@ -969,12 +992,26 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
           justifyContent: "center",
           boxShadow: `0 12px 36px ${tokens.purpleGlow}`,
           zIndex: 2,
+          overflow: "hidden",
         }}
       >
-        <div style={{ fontSize: 11, color: "#fff", fontWeight: 700, textAlign: "center", lineHeight: 1.3 }}>
+        <img
+          src="/enterprise/v1-hero-product.jpg"
+          alt=""
+          aria-hidden
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            opacity: 0.55,
+          }}
+        />
+        <div style={{ fontSize: 11, color: "#fff", fontWeight: 700, textAlign: "center", lineHeight: 1.3, position: "relative", zIndex: 1, textShadow: "0 1px 4px rgba(0,0,0,0.55)" }}>
           源素材
           <br />
-          <span style={{ fontSize: 9, opacity: 0.8 }}>1 张产品图</span>
+          <span style={{ fontSize: 9, opacity: 0.9 }}>1 张产品图</span>
         </div>
       </div>
 
@@ -1015,13 +1052,20 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
         >
           <div
             style={{
-              width: 22,
-              height: 22,
+              width: 28,
+              height: 28,
               borderRadius: 6,
-              background: "linear-gradient(135deg, rgba(155,107,255,0.4), rgba(107,78,255,0.2))",
               border: "1px solid rgba(155,107,255,0.4)",
+              overflow: "hidden",
             }}
-          />
+          >
+            <img
+              src={REUSE_THUMBS[out.label]}
+              alt=""
+              aria-hidden
+              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+            />
+          </div>
           <div style={{ fontSize: 11, fontWeight: 600, color: tokens.text }}>{out.label}</div>
           <div style={{ fontSize: 9, color: tokens.textFaint }}>排队生成</div>
         </div>
@@ -1071,12 +1115,18 @@ function ContentAnalysisMockup({ onCTA }: { onCTA: () => void }) {
           overflow: "hidden",
         }}
       >
-        <svg viewBox="0 0 120 160" style={{ width: "70%", margin: "16% auto 0", display: "block" }} aria-hidden>
-          <path
-            d="M48 18 Q60 8 72 18 L84 30 L96 38 L92 56 L88 64 L92 156 L28 156 L32 64 L28 56 L24 38 L36 30 Z"
-            fill="#a87687"
-          />
-        </svg>
+        <img
+          src="/enterprise/v1-hero-product.jpg"
+          alt="AI 分析样品"
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            display: "block",
+          }}
+        />
       </div>
 
       {/* Right: scores */}
@@ -1355,6 +1405,16 @@ function ToolkitMockup({ onCTA }: { onCTA: () => void }) {
     { label: "图片翻译", state: "ready" },
     { label: "去水印", state: "ready" },
   ];
+  const TOOL_THUMBS = [
+    "/enterprise/v1-hero-product.jpg",      // AI 抠图 — reuse hero camisole
+    "/enterprise/v3-tool-upscale.jpg",      // 超清放大
+    "/enterprise/v3-tool-inpaint.jpg",      // 局部重绘
+    "/enterprise/v3-tool-outpaint.jpg",     // 智能延展
+    "/enterprise/v3-tool-scene.jpg",        // 场景替换
+    "/enterprise/v2-solution-shelf.jpg",    // 商品换色 — reuse color-rich camisole
+    "/enterprise/v3-tool-translate.jpg",    // 图片翻译
+    "/enterprise/v3-tool-unwatermark.jpg",  // 去水印
+  ];
   return (
     <MockupFrame
       onCTA={onCTA}
@@ -1413,15 +1473,23 @@ function ToolkitMockup({ onCTA }: { onCTA: () => void }) {
             />
             <div
               style={{
-                width: 28,
-                height: 28,
+                width: 36,
+                height: 36,
                 borderRadius: 8,
-                background: "linear-gradient(135deg, rgba(107,78,255,0.32), rgba(155,107,255,0.12))",
+                overflow: "hidden",
                 border: "1px solid rgba(107,78,255,0.36)",
                 position: "relative",
                 zIndex: 1,
+                boxShadow: "0 4px 10px rgba(0,0,0,0.4)",
               }}
-            />
+            >
+              <img
+                src={TOOL_THUMBS[i]}
+                alt=""
+                aria-hidden
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
+            </div>
             <div style={{ fontSize: 10.5, fontWeight: 600, color: tokens.text, position: "relative", zIndex: 1 }}>{t.label}</div>
           </div>
         ))}

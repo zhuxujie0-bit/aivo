@@ -56,6 +56,7 @@ export const PLATFORMS: PlatformLogo[] = [
 export type Testimonial = {
   quote: string;
   attribution: string;
+  avatar?: string;
 };
 
 // Original Chinese testimonials from REVIEWS in src/components/LandingPage.tsx:49-53.
@@ -64,16 +65,19 @@ export const TESTIMONIALS: Testimonial[] = [
     quote:
       "作为小卖家，雇不起专业设计师，这个 AI 简直是救星！生成的详情页排版、配色都很高级，转化率比之前自己瞎做的高多了！",
     attribution: "女装电商品牌",
+    avatar: "/enterprise/v2-avatar-01.jpg",
   },
   {
     quote:
       "天哪，产品描述比我预想的好太多了！AI 自动提炼卖点，配图也精准，感觉它比我自己还了解我的货。",
     attribution: "3C 数码卖家",
+    avatar: "/enterprise/v2-avatar-02.jpg",
   },
   {
     quote:
       "真的惊艳！我只输入了几个关键词，AI 生成了完整的详情页文案和图片，而且描述超级精准，比我预想的好太多了！",
     attribution: "家居电商品牌",
+    avatar: "/enterprise/v2-avatar-03.jpg",
   },
 ];
 
@@ -251,6 +255,7 @@ export type SolutionCard = {
   title: string;
   body: string;
   toolset: string[];
+  image?: string;
 };
 
 export const SOLUTIONS: SolutionCard[] = [
@@ -262,6 +267,7 @@ export const SOLUTIONS: SolutionCard[] = [
     title: "货架电商",
     body: "AI 直接产出符合各大货架平台规范的主图、详情页与营销素材。",
     toolset: ["SZYQ Studio", "SZYQ Page", "SZYQ Cut"],
+    image: "/enterprise/v2-solution-shelf.jpg",
   },
   {
     number: "02",
@@ -271,6 +277,7 @@ export const SOLUTIONS: SolutionCard[] = [
     title: "短视频直播",
     body: "自动产出短视频脚本与直播切片，让带货团队边卖边沉淀爆款素材。",
     toolset: ["SZYQ Cut", "SZYQ Live", "SZYQ Seed"],
+    image: "/enterprise/v2-solution-video.jpg",
   },
   {
     number: "03",
@@ -280,6 +287,7 @@ export const SOLUTIONS: SolutionCard[] = [
     title: "跨境电商",
     body: "多语言文案、本地化版式与平台规范，Shopee、TikTok Shop、Amazon 一键覆盖。",
     toolset: ["SZYQ Lingo", "SZYQ Match", "SZYQ Scope"],
+    image: "/enterprise/v2-solution-cross-border.jpg",
   },
   {
     number: "04",
@@ -289,6 +297,7 @@ export const SOLUTIONS: SolutionCard[] = [
     title: "MCN 机构",
     body: "为旗下达人批量产出直播切片、短视频与种草笔记，团队产能放大十倍。",
     toolset: ["SZYQ Live", "SZYQ Hub", "SZYQ Pulse"],
+    image: "/enterprise/v2-solution-mcn.jpg",
   },
   {
     number: "05",
@@ -298,6 +307,7 @@ export const SOLUTIONS: SolutionCard[] = [
     title: "代运营机构",
     body: "同时服务多品牌也能保持交付节奏、品牌一致性与品控稳定。",
     toolset: ["SZYQ Flow", "SZYQ Brand", "SZYQ Lab"],
+    image: "/enterprise/v2-solution-agency.jpg",
   },
   {
     number: "06",
@@ -307,6 +317,7 @@ export const SOLUTIONS: SolutionCard[] = [
     title: "无货源商家",
     body: "把上百款货品在 1 天内全部 PDP 化，0 库存照样开店。",
     toolset: ["SZYQ Batch", "SZYQ Page", "SZYQ Pick"],
+    image: "/enterprise/v2-solution-dropship.jpg",
   },
 ];
 

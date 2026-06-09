@@ -95,7 +95,7 @@ function SolutionTile({ card }: { card: SolutionCard }) {
         borderRadius: 22,
         background: "linear-gradient(180deg, rgba(26,26,46,0.85), rgba(16,16,30,0.85))",
         border: "1px solid rgba(255,255,255,0.07)",
-        padding: 32,
+        padding: 0,
         boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
         height: "100%",
         display: "flex",
@@ -103,6 +103,50 @@ function SolutionTile({ card }: { card: SolutionCard }) {
         overflow: "hidden",
       }}
     >
+      {card.image && (
+        <div
+          style={{
+            position: "relative",
+            width: "100%",
+            aspectRatio: "16 / 9",
+            overflow: "hidden",
+            background: "#0d0d1a",
+          }}
+        >
+          <img
+            src={card.image}
+            alt=""
+            aria-hidden
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              display: "block",
+            }}
+          />
+          <div
+            aria-hidden
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(180deg, rgba(13,13,26,0) 40%, rgba(13,13,26,0.6) 80%, rgba(13,13,26,0.95) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+        </div>
+      )}
+      <div
+        style={{
+          padding: 32,
+          flex: 1,
+          display: "flex",
+          flexDirection: "column",
+          position: "relative",
+        }}
+      >
       <div
         aria-hidden
         style={{
@@ -208,6 +252,7 @@ function SolutionTile({ card }: { card: SolutionCard }) {
             </span>
           ))}
         </div>
+      </div>
       </div>
     </motion.article>
   );

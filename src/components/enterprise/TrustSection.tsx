@@ -195,9 +195,34 @@ function TestimonialCard({ testimonial }: { testimonial: Testimonial }) {
         {testimonial.quote}
       </p>
 
-      <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 16 }}>
-        <div style={{ fontSize: 13, fontWeight: 700, color: tokens.text }}>{testimonial.attribution}</div>
-        <div style={{ fontSize: 12, color: tokens.textFaint, marginTop: 2 }}>来自真实卖家反馈</div>
+      <div
+        style={{
+          borderTop: "1px solid rgba(255,255,255,0.06)",
+          paddingTop: 16,
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+        }}
+      >
+        {testimonial.avatar && (
+          <img
+            src={testimonial.avatar}
+            alt={testimonial.attribution}
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: "50%",
+              objectFit: "cover",
+              border: "1px solid rgba(107,78,255,0.32)",
+              boxShadow: "0 4px 12px rgba(107,78,255,0.22)",
+              flexShrink: 0,
+            }}
+          />
+        )}
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: tokens.text }}>{testimonial.attribution}</div>
+          <div style={{ fontSize: 12, color: tokens.textFaint, marginTop: 2 }}>来自真实卖家反馈</div>
+        </div>
       </div>
     </motion.div>
   );

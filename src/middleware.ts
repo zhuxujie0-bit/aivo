@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-const PROTECTED_PREFIXES = ['/agent', '/api/generate', '/api/expand-prompt', '/api/upload', '/api/add-overlay', '/api/generate-detail-page', '/api/payment/create', '/api/video-status']
+const PROTECTED_PREFIXES = ['/agent', '/api/generate', '/api/expand-prompt', '/api/upload', '/api/add-overlay', '/api/generate-detail-page', '/api/payment/create', '/api/video-status', '/api/ai-tool', '/api/download', '/api/export']
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl

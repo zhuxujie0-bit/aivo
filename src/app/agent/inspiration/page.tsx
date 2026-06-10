@@ -63,6 +63,14 @@ type TextItem = BaseCanvasItem & {
 };
 type CanvasItem = ImageItem | TextItem;
 
+// 抠图 = prompt-guided extraction (EVF-SAM): keep the main product, drop the
+// annotations. The negative prompt is the key lever — plain bg-removal keeps
+// every non-white element (text/icons) on a composed detail-page graphic.
+const CUTOUT_SUBJECT = {
+  prompt: "the main product, the central product object",
+  negativePrompt: "text, icons, labels, logos, charts, callout panels, infographic elements, background graphics",
+};
+
 // Memoized per-item renderer. The root InspirationPage re-renders on every
 // generation tick (the 1s elapsed timer) and on every drag frame; without this
 // memo, all N canvas items reconcile each time. Props are referentially stable
@@ -3396,14 +3404,14 @@ export default function InspirationPage() {
             onClick={(e) => e.stopPropagation()}>
             <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginRight: 6 }}>已选 {canvasSelectedIds.size} 张</span>
             {([
-              { label: "✂ 批量抠图", endpoint: "/api/ai-tool/cutout", tool: "AI抠图" },
+              { label: "✂ 批量抠图", endpoint: "/api/ai-tool/cutout", tool: "AI抠图", extra: CUTOUT_SUBJECT as Record<string, unknown> },
               { label: "⬆ 批量放大", endpoint: "/api/ai-tool/upscale", tool: "无损放大" },
-            ]).map((b) => (
+            ] as { label: string; endpoint: string; tool: string; extra?: Record<string, unknown> }[]).map((b) => (
               <button key={b.label} disabled={Object.keys(aiToolLoading).length > 0}
                 onClick={() => {
                   const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
                   if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量${b.tool}，确定?`)) return;
-                  sel.forEach((img) => applyAITool(b.endpoint, { imageUrl: img.url }, img, b.tool));
+                  sel.forEach((img) => applyAITool(b.endpoint, { imageUrl: img.url, ...(b.extra ?? {}) }, img, b.tool));
                 }}
                 style={{ padding: "5px 12px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: Object.keys(aiToolLoading).length > 0 ? 0.5 : 1 }}>{b.label}</button>
             ))}
@@ -3429,7 +3437,7 @@ export default function InspirationPage() {
           if (menuY + ROWS * ROW_H > vpH) menuY = Math.max(8, vpH - ROWS * ROW_H - 8);
           const busy = Object.keys(aiToolLoading).length > 0;
           const rows: { label: string; cost?: string; soon?: boolean; on?: () => void; reason?: string }[] = [
-            { label: "AI抠图", cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图") },
+            { label: "AI抠图", cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url, ...CUTOUT_SUBJECT }, img, "AI抠图") },
             { label: "裁剪", soon: true },
             { label: "局部重绘", cost: "10", soon: true },
             { label: "智能延展", cost: "10", soon: true },

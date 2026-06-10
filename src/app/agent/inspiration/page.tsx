@@ -31,7 +31,7 @@ type Message =
   | { type: "user"; text: string; context: string; ratio: string }
   | { type: "loading"; elapsed: number; isVideo: boolean; phase?: "generating" | "overlay" }
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean }
-  | { type: "result"; images: string[]; context: string }
+  | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
   | { type: "error"; text: string };
@@ -71,11 +71,11 @@ type CanvasItem = ImageItem | TextItem;
 // delegated to the canvas container via [data-canvas-item], so this node is
 // presentational + its own delete/resize handles.
 const CanvasItemNode = memo(function CanvasItemNode({
-  item, isSelected, isLoading, zoomRef, setCanvasItems, setCanvasSelectedIds,
+  item, isSelected, loadingLabel, zoomRef, setCanvasItems, setCanvasSelectedIds,
 }: {
   item: ImageItem;
   isSelected: boolean;
-  isLoading: boolean;
+  loadingLabel?: string;
   zoomRef: MutableRefObject<number>;
   setCanvasItems: Dispatch<SetStateAction<CanvasItem[]>>;
   setCanvasSelectedIds: Dispatch<SetStateAction<Set<string>>>;
@@ -125,9 +125,14 @@ const CanvasItemNode = memo(function CanvasItemNode({
           />
         </>
       )}
-      {isLoading && (
-        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", borderRadius: "inherit", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ width: 20, height: 20, border: "2px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
+      {loadingLabel && (
+        <div style={{ position: "absolute", inset: 0, background: "rgba(13,13,26,0.55)", borderRadius: "inherit", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
+          <div style={{ display: "flex", gap: 6 }}>
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 1, animation: "canvasDot 1s ease-in-out infinite" }} />
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 0.6, animation: "canvasDot 1s ease-in-out 0.15s infinite" }} />
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 0.3, animation: "canvasDot 1s ease-in-out 0.3s infinite" }} />
+          </div>
+          <span style={{ fontSize: 12, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", textShadow: "0 1px 4px rgba(0,0,0,0.6)" }}>{loadingLabel}中...</span>
         </div>
       )}
     </div>
@@ -448,7 +453,7 @@ export default function InspirationPage() {
   const [canvasZoom, setCanvasZoom] = useState(0.55);
   const [canvasSelectedIds, setCanvasSelectedIds] = useState<Set<string>>(new Set());
   const [rubberBand, setRubberBand] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
-  const [aiToolLoading, setAiToolLoading] = useState<string | null>(null);
+  const [aiToolLoading, setAiToolLoading] = useState<Record<string, string>>({}); // itemId -> tool label (drives the in-place "<label>中..." overlay; map so batch works)
   const [scenePrompt, setScenePrompt] = useState("");
   const [showSceneInput, setShowSceneInput] = useState(false);
   const [recolorPrompt, setRecolorPrompt] = useState("");
@@ -618,8 +623,8 @@ export default function InspirationPage() {
     } catch { showToast("上传失败"); }
   }, [addImageToCanvas]);
 
-  const applyAITool = useCallback(async (endpoint: string, body: Record<string, unknown>, sourceImg: CanvasItem) => {
-    setAiToolLoading(sourceImg.id);
+  const applyAITool = useCallback(async (endpoint: string, body: Record<string, unknown>, sourceImg: ImageItem, label: string) => {
+    setAiToolLoading((m) => ({ ...m, [sourceImg.id]: label }));
     try {
       const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await res.json();
@@ -629,8 +634,46 @@ export default function InspirationPage() {
         showToast("处理失败");
       }
     } catch { showToast("请求失败"); }
-    setAiToolLoading(null);
+    setAiToolLoading((m) => { const n = { ...m }; delete n[sourceImg.id]; return n; });
   }, [addImageToCanvas]);
+
+  const orchestrationRef = useRef(orchestration);
+  orchestrationRef.current = orchestration;
+
+  // 重新生成 — re-run the generation that produced this image, using its stored prompt.
+  // imageQuality forced to "medium" (Vercel 60s P0); ratio read from a ref to avoid stale closure.
+  const regenerateCanvasImage = useCallback(async (img: ImageItem) => {
+    if (!img.sourcePrompt || aiToolLoading[img.id]) return;
+    setAiToolLoading((m) => ({ ...m, [img.id]: "重新生成" }));
+    try {
+      const res = await fetch("/api/generate-stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: img.sourcePrompt, ratio: orchestrationRef.current.effectiveRatio, numImages: 1, imageQuality: "medium" }),
+      });
+      if (!res.body) throw new Error("no body");
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let got = false;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const data = JSON.parse(line.slice(6));
+            if (data.event === "result" && data.imageUrls?.[0]) { addImageToCanvas(data.imageUrls[0], img.sourcePrompt); got = true; }
+          } catch { /* skip malformed SSE */ }
+        }
+      }
+      if (!got) showToast("重新生成失败");
+    } catch { showToast("重新生成失败"); }
+    setAiToolLoading((m) => { const n = { ...m }; delete n[img.id]; return n; });
+  }, [addImageToCanvas, aiToolLoading]);
 
   // Close dropdown when clicking outside the console
   useEffect(() => {
@@ -1022,9 +1065,9 @@ export default function InspirationPage() {
               const imageUrls: string[] = data.imageUrls;
               setMessages((prev) => {
                 const without = prev.filter((m) => m.type !== "loading");
-                return [...without, { type: "result", images: imageUrls, context }];
+                return [...without, { type: "result", images: imageUrls, context, prompt: finalPrompt }];
               });
-              if (imageUrls[0]) { setSelectedImage(imageUrls[0]); setSelectedVideo(null); imageUrls.forEach((u: string) => addImageToCanvas(u)); }
+              if (imageUrls[0]) { setSelectedImage(imageUrls[0]); setSelectedVideo(null); imageUrls.forEach((u: string) => addImageToCanvas(u, finalPrompt)); }
             } else if (data.event === "error") {
               setMessages((prev) => {
                 const without = prev.filter((m) => m.type !== "loading");
@@ -2073,7 +2116,7 @@ export default function InspirationPage() {
                         src={msg.images[0]}
                         alt="generated"
                         style={{ width: "100%", display: "block", cursor: "pointer" }}
-                        onClick={() => { if (isMobile) { setMobileModalImage(msg.images[0]); } else { setSelectedImage(msg.images[0]); setSelectedVideo(null); addImageToCanvas(msg.images[0]); } }}
+                        onClick={() => { if (isMobile) { setMobileModalImage(msg.images[0]); } else { setSelectedImage(msg.images[0]); setSelectedVideo(null); addImageToCanvas(msg.images[0], msg.prompt); } }}
                       />
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 2, padding: 2 }}>
@@ -2091,7 +2134,7 @@ export default function InspirationPage() {
                               borderRadius: 3,
                               border: selectedImage === url ? "2px solid #6B4EFF" : "2px solid transparent",
                             }}
-                            onClick={() => { if (isMobile) { setMobileModalImage(url); } else { setSelectedImage(url); setSelectedVideo(null); addImageToCanvas(url); } }}
+                            onClick={() => { if (isMobile) { setMobileModalImage(url); } else { setSelectedImage(url); setSelectedVideo(null); addImageToCanvas(url, msg.prompt); } }}
                           />
                         ))}
                       </div>
@@ -3323,7 +3366,7 @@ export default function InspirationPage() {
                   key={it.id}
                   item={it}
                   isSelected={canvasSelectedIds.has(it.id)}
-                  isLoading={aiToolLoading === it.id}
+                  loadingLabel={aiToolLoading[it.id]}
                   zoomRef={canvasZoomRef}
                   setCanvasItems={setCanvasItems}
                   setCanvasSelectedIds={setCanvasSelectedIds}
@@ -3347,51 +3390,87 @@ export default function InspirationPage() {
           }} />
         )}
 
-        {/* ── AI tool toolbar ── */}
-        {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size > 0 && (
+        {/* ── Batch bar (multi-select ≥2) ── */}
+        {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size >= 2 && (
           <div style={{ position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 150, display: "flex", gap: 4, alignItems: "center" }}
             onClick={(e) => e.stopPropagation()}>
-            <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginRight: 6 }}>
-              已选 {canvasSelectedIds.size} 张
-            </span>
-            <button onClick={() => {
-              const selected = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
-              selected.forEach((img) => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img));
-            }}
-              disabled={!!aiToolLoading}
-              style={{ padding: "5px 12px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: aiToolLoading ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: aiToolLoading ? 0.5 : 1 }}>
-              ✂ 抠图
-            </button>
-            <button onClick={() => {
-              const selected = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
-              selected.forEach((img) => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img));
-            }}
-              disabled={!!aiToolLoading}
-              style={{ padding: "5px 12px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: aiToolLoading ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: aiToolLoading ? 0.5 : 1 }}>
-              ⬆ 放大
-            </button>
-            {canvasSelectedIds.size === 1 && (
-              <>
-                <button onClick={() => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); }}
-                  style={{ padding: "5px 12px", height: 29, background: showRecolorInput ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.94)", border: `1px solid ${showRecolorInput ? "rgba(107,78,255,0.5)" : "rgba(255,255,255,0.1)"}`, borderRadius: 7, color: showRecolorInput ? "#c4b5ff" : "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>🎨 换色</button>
-                <button onClick={() => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); }}
-                  style={{ padding: "5px 12px", height: 29, background: showSceneInput ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.94)", border: `1px solid ${showSceneInput ? "rgba(107,78,255,0.5)" : "rgba(255,255,255,0.1)"}`, borderRadius: 7, color: showSceneInput ? "#c4b5ff" : "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>🏞 换背景</button>
-              </>
-            )}
-            <button onClick={() => { setCanvasSelectedIds(new Set()); setShowSceneInput(false); setShowRecolorInput(false); }}
+            <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginRight: 6 }}>已选 {canvasSelectedIds.size} 张</span>
+            {([
+              { label: "✂ 批量抠图", endpoint: "/api/ai-tool/cutout", tool: "AI抠图" },
+              { label: "⬆ 批量放大", endpoint: "/api/ai-tool/upscale", tool: "无损放大" },
+            ]).map((b) => (
+              <button key={b.label} disabled={Object.keys(aiToolLoading).length > 0}
+                onClick={() => {
+                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
+                  if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量${b.tool}，确定?`)) return;
+                  sel.forEach((img) => applyAITool(b.endpoint, { imageUrl: img.url }, img, b.tool));
+                }}
+                style={{ padding: "5px 12px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: Object.keys(aiToolLoading).length > 0 ? 0.5 : 1 }}>{b.label}</button>
+            ))}
+            <button onClick={() => setCanvasSelectedIds(new Set())}
               style={{ marginLeft: 4, padding: "5px 8px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 7, color: "rgba(255,255,255,0.3)", fontSize: 10, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>✕</button>
           </div>
         )}
+
+        {/* ── Per-image side tool menu (single selection) ── */}
+        {!selectedVideo && detailSections.length === 0 && !contextMenu && canvasSelectedIds.size === 1 && (() => {
+          const selId = [...canvasSelectedIds][0];
+          const img = canvasItems.find((it): it is ImageItem => it.id === selId && it.kind === "image");
+          if (!img) return null;
+          const rightX = canvasOffset.x + (img.x + img.width) * canvasZoom;
+          const leftX = canvasOffset.x + img.x * canvasZoom;
+          const topY = canvasOffset.y + img.y * canvasZoom;
+          const MENU_W = 178, GAP = 12, ROWS = 11, ROW_H = 34;
+          const vpW = canvasRef.current?.clientWidth ?? window.innerWidth;
+          const vpH = canvasRef.current?.clientHeight ?? window.innerHeight;
+          const flipLeft = rightX + GAP + MENU_W > vpW;
+          const menuX = flipLeft ? Math.max(8, leftX - GAP - MENU_W) : rightX + GAP;
+          let menuY = Math.max(8, topY);
+          if (menuY + ROWS * ROW_H > vpH) menuY = Math.max(8, vpH - ROWS * ROW_H - 8);
+          const busy = Object.keys(aiToolLoading).length > 0;
+          const rows: { label: string; cost?: string; soon?: boolean; on?: () => void; reason?: string }[] = [
+            { label: "AI抠图", cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图") },
+            { label: "裁剪", soon: true },
+            { label: "局部重绘", cost: "10", soon: true },
+            { label: "智能延展", cost: "10", soon: true },
+            { label: "无损放大", cost: "10", on: () => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大") },
+            { label: "图片翻译", cost: "5", soon: true },
+            { label: "AI超清", cost: "5", soon: true },
+            { label: "图文分离", cost: "10", soon: true },
+            { label: "重新生成", cost: "30", on: () => regenerateCanvasImage(img), reason: img.sourcePrompt ? "" : "无原始提示词" },
+            { label: "换色", on: () => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); } },
+            { label: "换背景", on: () => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); } },
+          ];
+          return (
+            <div onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
+              style={{ position: "absolute", left: menuX, top: menuY, width: MENU_W, zIndex: 155, padding: 6, background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(12px)", boxShadow: "0 12px 40px rgba(0,0,0,0.5)" }}>
+              {rows.map((r) => {
+                const disabled = !!r.soon || busy || !!r.reason;
+                const dim = !!r.soon || !!r.reason;
+                return (
+                  <button key={r.label} disabled={disabled} title={r.soon ? "即将上线" : r.reason || ""}
+                    onClick={() => { if (!disabled && r.on) r.on(); }}
+                    onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 8, color: dim ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.85)", fontSize: 13, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left" }}>
+                    <span>{r.label}</span>
+                    <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)" }}>{r.soon ? "即将上线" : r.cost ? `${r.cost}算力` : ""}</span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
 
         {/* ── Scene prompt input ── */}
         {showSceneInput && canvasSelectedIds.size === 1 && (
           <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", gap: 6 }}
             onClick={(e) => e.stopPropagation()}>
             <input value={scenePrompt} onChange={(e) => setScenePrompt(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img); setShowSceneInput(false); setScenePrompt(""); } }}
+              onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); } }}
               placeholder="描述新背景，如：海边沙滩、城市夜景..."
               style={{ width: 240, padding: "6px 10px", background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
-            <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img); setShowSceneInput(false); setScenePrompt(""); }}
+            <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); }}
               style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
         )}
@@ -3401,10 +3480,10 @@ export default function InspirationPage() {
           <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", gap: 6 }}
             onClick={(e) => e.stopPropagation()}>
             <input value={recolorPrompt} onChange={(e) => setRecolorPrompt(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img); setShowRecolorInput(false); setRecolorPrompt(""); } }}
+              onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); } }}
               placeholder="描述新颜色，如：红色、深蓝色金属..."
               style={{ width: 240, padding: "6px 10px", background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
-            <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img); setShowRecolorInput(false); setRecolorPrompt(""); }}
+            <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); }}
               style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
         )}
@@ -3677,6 +3756,7 @@ export default function InspirationPage() {
 
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes canvasDot { 0%, 100% { transform: scale(0.55); } 50% { transform: scale(1); } }
         @keyframes pulse-bar { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
         [data-placeholder]:empty::before {
           content: attr(data-placeholder);

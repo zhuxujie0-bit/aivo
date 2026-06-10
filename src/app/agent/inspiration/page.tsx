@@ -36,7 +36,32 @@ type Message =
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
   | { type: "error"; text: string };
 
-type CanvasImage = { id: string; url: string; x: number; y: number; width: number };
+// Canvas elements are a discriminated union (image | text). `width` is the box
+// width in canvas-space; image height is derived from `aspect` (captured at add
+// time), text height from its content. `rotation` is degrees clockwise about the
+// box center. This is the model every canvas feature (C2–C8) builds on.
+type BaseCanvasItem = {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  rotation: number;
+  hidden?: boolean;
+};
+type ImageItem = BaseCanvasItem & {
+  kind: "image";
+  url: string;
+  aspect: number;          // naturalHeight / naturalWidth, captured at add time
+  aspectLoaded?: boolean;  // false only on the probe-error fallback
+  sourcePrompt?: string;   // present only for generation results — enables 重新生成
+};
+type TextItem = BaseCanvasItem & {
+  kind: "text";
+  text: string;
+  fontSize: number;
+  color: string;
+};
+type CanvasItem = ImageItem | TextItem;
 
 type DropdownId = "type" | "platform" | "audience" | "mood" | "style";
 
@@ -347,7 +372,7 @@ export default function InspirationPage() {
   const [inputFocused, setInputFocused] = useState(false);
   const [hasInputText, setHasInputText] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
-  const [canvasImages, setCanvasImages] = useState<CanvasImage[]>([]);
+  const [canvasItems, setCanvasItems] = useState<CanvasItem[]>([]);
   const [canvasOffset, setCanvasOffset] = useState({ x: 0, y: 0 });
   const [canvasZoom, setCanvasZoom] = useState(0.55);
   const [canvasSelectedIds, setCanvasSelectedIds] = useState<Set<string>>(new Set());
@@ -427,12 +452,12 @@ export default function InspirationPage() {
       if (e.key === "Delete" || e.key === "Backspace") {
         if (canvasSelectedRef.current.size > 0) {
           const ids = canvasSelectedRef.current;
-          setCanvasImages((prev) => prev.filter((img) => !ids.has(img.id)));
+          setCanvasItems((prev) => prev.filter((img) => !ids.has(img.id)));
           setCanvasSelectedIds(new Set());
         }
       } else if (e.key === "a" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        setCanvasSelectedIds(new Set(canvasImages.map((img) => img.id)));
+        setCanvasSelectedIds(new Set(canvasItems.map((img) => img.id)));
       } else if (e.key === "Escape") {
         setCanvasSelectedIds(new Set());
         setShowSceneInput(false);
@@ -441,7 +466,7 @@ export default function InspirationPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canvasImages]);
+  }, [canvasItems]);
 
   // Add an image to the infinite canvas, positioning it in the visible area
   // Canvas mouse/pan/zoom handlers — refs to avoid stale closures
@@ -449,28 +474,41 @@ export default function InspirationPage() {
   canvasOffsetRef.current = canvasOffset;
   const canvasZoomRef = useRef(canvasZoom);
   canvasZoomRef.current = canvasZoom;
-  const canvasImagesRef = useRef(canvasImages);
-  canvasImagesRef.current = canvasImages;
+  const canvasItemsRef = useRef(canvasItems);
+  canvasItemsRef.current = canvasItems;
   const canvasSelectedRef = useRef(canvasSelectedIds);
   canvasSelectedRef.current = canvasSelectedIds;
 
-  const addImageToCanvas = useCallback((url: string) => {
-    const el = canvasRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const off = canvasOffsetRef.current;
-    const zoom = canvasZoomRef.current;
-    const imgs = canvasImagesRef.current;
-    const cx = (-off.x + rect.width / 2) / zoom;
-    const cy = (-off.y + rect.height / 2) / zoom;
-    const jitter = (imgs.length % 5) * 40 + 20;
-    const x = cx - 150 + jitter;
-    const y = cy - 150 + jitter;
-    setCanvasImages((prev) => [...prev, { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, url, x, y, width: 300 }]);
+  const addImageToCanvas = useCallback((url: string, sourcePrompt?: string) => {
+    // Probe the image off-DOM to capture its real aspect ratio BEFORE pushing,
+    // so the item has correct geometry on first paint (no onLoad re-render storm,
+    // no rehydrate echo). Already-loaded thumbnails resolve from cache instantly.
+    const place = (aspect: number, aspectLoaded: boolean) => {
+      const el = canvasRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const off = canvasOffsetRef.current;
+      const zoom = canvasZoomRef.current;
+      const items = canvasItemsRef.current;
+      const cx = (-off.x + rect.width / 2) / zoom;
+      const cy = (-off.y + rect.height / 2) / zoom;
+      const jitter = (items.length % 5) * 40 + 20;
+      const x = cx - 150 + jitter;
+      const y = cy - 150 + jitter;
+      setCanvasItems((prev) => [...prev, {
+        kind: "image",
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        url, x, y, width: 300, rotation: 0, aspect, aspectLoaded, sourcePrompt,
+      }]);
+    };
+    const probe = new Image();
+    probe.onload = () => place(probe.naturalHeight / probe.naturalWidth || 0.75, true);
+    probe.onerror = () => place(0.75, false);
+    probe.src = url;
   }, []);
 
   // AI tool: call endpoint, add result to canvas next to the original
-  const applyAITool = useCallback(async (endpoint: string, body: Record<string, unknown>, sourceImg: CanvasImage) => {
+  const applyAITool = useCallback(async (endpoint: string, body: Record<string, unknown>, sourceImg: CanvasItem) => {
     setAiToolLoading(sourceImg.id);
     try {
       const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -3018,18 +3056,18 @@ export default function InspirationPage() {
         onMouseDown={(e) => {
           if (e.button !== 0) return;
           const target = e.target as HTMLElement;
-          const imgEl = target.closest("[data-canvas-img]") as HTMLElement | null;
+          const imgEl = target.closest("[data-canvas-item]") as HTMLElement | null;
           const shift = e.shiftKey;
 
           if (imgEl) {
-            const imgId = imgEl.dataset.canvasImg!;
+            const imgId = imgEl.dataset.canvasItem!;
             if (shift) {
               // Toggle this image in/out of selection
               setCanvasSelectedIds((prev) => { const n = new Set(prev); if (n.has(imgId)) n.delete(imgId); else n.add(imgId); return n; });
             } else {
               setCanvasSelectedIds(new Set([imgId]));
             }
-            const img = canvasImagesRef.current.find((ci) => ci.id === imgId);
+            const img = canvasItemsRef.current.find((ci) => ci.id === imgId);
             if (img) {
               canvasDragRef.current = { type: "item", startMouseX: e.clientX, startMouseY: e.clientY, startOffsetX: canvasOffsetRef.current.x, startOffsetY: canvasOffsetRef.current.y, itemId: imgId, itemStartX: img.x, itemStartY: img.y };
             }
@@ -3065,7 +3103,7 @@ export default function InspirationPage() {
           } else if (d.type === "item" && d.itemId) {
             const newImgX = (d.itemStartX ?? 0) + dx / canvasZoomRef.current;
             const newImgY = (d.itemStartY ?? 0) + dy / canvasZoomRef.current;
-            setCanvasImages((prev) => prev.map((img) => img.id === d.itemId ? { ...img, x: newImgX, y: newImgY } : img));
+            setCanvasItems((prev) => prev.map((img) => img.id === d.itemId ? { ...img, x: newImgX, y: newImgY } : img));
           }
         }}
         onMouseUp={() => {
@@ -3077,7 +3115,7 @@ export default function InspirationPage() {
             const rw = Math.abs(rubberBand.curX - rubberBand.startX);
             const rh = Math.abs(rubberBand.curY - rubberBand.startY);
             if (rw > 5 || rh > 5) {
-              const selected = canvasImagesRef.current.filter((img) => {
+              const selected = canvasItemsRef.current.filter((img) => {
                 const imgRight = img.x + img.width;
                 const imgBottom = img.y + img.width * 0.75; // approximate height
                 return img.x + img.width > rx && img.x < rx + rw && imgBottom > ry && img.y < ry + rh;
@@ -3153,12 +3191,13 @@ export default function InspirationPage() {
               transformOrigin: "0 0",
             }}
           >
-            {canvasImages.map((img) => {
+            {canvasItems.map((img) => {
+              if (img.kind !== "image") return null; // text rendering lands in C5
               const isSelected = canvasSelectedIds.has(img.id);
               return (
                 <div
                   key={img.id}
-                  data-canvas-img={img.id}
+                  data-canvas-item={img.id}
                   style={{
                     position: "absolute", left: img.x, top: img.y, width: img.width,
                     cursor: isSelected ? "move" : "pointer", userSelect: "none",
@@ -3172,7 +3211,7 @@ export default function InspirationPage() {
                   {isSelected && (
                     <>
                       <button
-                        onClick={(e) => { e.stopPropagation(); setCanvasImages((prev) => prev.filter((ci) => ci.id !== img.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(img.id); return n; }); }}
+                        onClick={(e) => { e.stopPropagation(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== img.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(img.id); return n; }); }}
                         style={{
                           position: "absolute", top: -10, right: -10, width: 22, height: 22,
                           background: "#E8132C", border: "2px solid #fff", borderRadius: "50%",
@@ -3187,7 +3226,7 @@ export default function InspirationPage() {
                           const startMX = e.clientX;
                           const startW = img.width;
                           const onMove = (ev: MouseEvent) => {
-                            setCanvasImages((prev) => prev.map((ci) => ci.id === img.id ? { ...ci, width: Math.max(60, startW + (ev.clientX - startMX) / canvasZoomRef.current) } : ci));
+                            setCanvasItems((prev) => prev.map((ci) => ci.id === img.id ? { ...ci, width: Math.max(60, startW + (ev.clientX - startMX) / canvasZoomRef.current) } : ci));
                           };
                           const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
                           window.addEventListener("mousemove", onMove);
@@ -3234,7 +3273,7 @@ export default function InspirationPage() {
               已选 {canvasSelectedIds.size} 张
             </span>
             <button onClick={() => {
-              const selected = canvasImages.filter((ci) => canvasSelectedIds.has(ci.id));
+              const selected = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
               selected.forEach((img) => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img));
             }}
               disabled={!!aiToolLoading}
@@ -3242,7 +3281,7 @@ export default function InspirationPage() {
               ✂ 抠图
             </button>
             <button onClick={() => {
-              const selected = canvasImages.filter((ci) => canvasSelectedIds.has(ci.id));
+              const selected = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
               selected.forEach((img) => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img));
             }}
               disabled={!!aiToolLoading}
@@ -3267,10 +3306,10 @@ export default function InspirationPage() {
           <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", gap: 6 }}
             onClick={(e) => e.stopPropagation()}>
             <input value={scenePrompt} onChange={(e) => setScenePrompt(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasImages.find((ci) => ci.id === id); if (img) applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img); setShowSceneInput(false); setScenePrompt(""); } }}
+              onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img); setShowSceneInput(false); setScenePrompt(""); } }}
               placeholder="描述新背景，如：海边沙滩、城市夜景..."
               style={{ width: 240, padding: "6px 10px", background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
-            <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasImages.find((ci) => ci.id === id); if (img) applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img); setShowSceneInput(false); setScenePrompt(""); }}
+            <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img); setShowSceneInput(false); setScenePrompt(""); }}
               style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
         )}
@@ -3280,16 +3319,16 @@ export default function InspirationPage() {
           <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", gap: 6 }}
             onClick={(e) => e.stopPropagation()}>
             <input value={recolorPrompt} onChange={(e) => setRecolorPrompt(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasImages.find((ci) => ci.id === id); if (img) applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img); setShowRecolorInput(false); setRecolorPrompt(""); } }}
+              onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img); setShowRecolorInput(false); setRecolorPrompt(""); } }}
               placeholder="描述新颜色，如：红色、深蓝色金属..."
               style={{ width: 240, padding: "6px 10px", background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
-            <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasImages.find((ci) => ci.id === id); if (img) applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img); setShowRecolorInput(false); setRecolorPrompt(""); }}
+            <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img); setShowRecolorInput(false); setRecolorPrompt(""); }}
               style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
         )}
 
         {/* ── Empty state ── */}
-        {!selectedVideo && detailSections.length === 0 && canvasImages.length === 0 && (
+        {!selectedVideo && detailSections.length === 0 && canvasItems.length === 0 && (
           <div style={{ textAlign: "center", maxWidth: 440, padding: "0 16px", position: "absolute" }} onClick={(e) => e.stopPropagation()}>
             <p style={{ color: "rgba(255,255,255,0.18)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 24 }}>
               {orchestration.isVideoMode ? "输入场景描述，生成商业视频" : "选择一种创作模式开始"}
@@ -3319,7 +3358,7 @@ export default function InspirationPage() {
         )}
 
         {/* ── Floating toolbar ── */}
-        {!selectedVideo && detailSections.length === 0 && canvasImages.length > 0 && (
+        {!selectedVideo && detailSections.length === 0 && canvasItems.length > 0 && (
           <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", gap: 6, zIndex: 100 }}
             onClick={(e) => e.stopPropagation()}>
             <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
@@ -3328,7 +3367,7 @@ export default function InspirationPage() {
             <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
               style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>−</button>
             <div style={{ width: 1, background: "rgba(255,255,255,0.08)", margin: "0 4px" }} />
-            <button onClick={() => { setCanvasImages([]); setCanvasSelectedIds(new Set()); }}
+            <button onClick={() => { setCanvasItems([]); setCanvasSelectedIds(new Set()); }}
               style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>清空画布</button>
             <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }}
               style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>重置视图</button>

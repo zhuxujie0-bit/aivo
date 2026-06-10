@@ -33,16 +33,14 @@ async function nameMainSubject(imageUrl: string): Promise<string> {
 // Apply a white-on-black mask as the alpha channel → transparent cut-out.
 // NOTE: joinChannel(raw) silently drops the alpha (output stays 3-channel);
 // the reliable path is ensureAlpha + a dest-in composite.
-// Edge polish: feather the mask's staircase edge, pull it ~1px inward to kill
-// the light-background halo, then trim transparent borders so the result is a
-// tight "sticker" instead of a full-canvas transparent sheet.
+// Edge handling: ONLY a median filter to drop isolated speckle islands — NO
+// blur/linear defringe (that amplified EVF-SAM's blocky mask noise into hard
+// floating chunks). Then trim transparent borders to a tight "sticker".
 async function maskToAlpha(origBuf: Buffer, maskBuf: Buffer, w: number, h: number): Promise<Buffer> {
   const alphaRaw = await sharp(maskBuf)
     .resize(w, h, { fit: "fill" })
     .toColourspace("b-w")
-    .blur(1.2)
-    .linear(2.0, -255 * 0.6)
-    .blur(0.6)
+    .median(3)
     .raw()
     .toBuffer();
   const maskAsAlpha = await sharp({ create: { width: w, height: h, channels: 3, background: { r: 0, g: 0, b: 0 } } })

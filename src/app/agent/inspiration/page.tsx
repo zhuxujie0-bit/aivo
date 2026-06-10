@@ -453,6 +453,11 @@ export default function InspirationPage() {
   const [showSceneInput, setShowSceneInput] = useState(false);
   const [recolorPrompt, setRecolorPrompt] = useState("");
   const [showRecolorInput, setShowRecolorInput] = useState(false);
+  // C1 — tool mode (select vs hand/pan), transient space-hand, right-click menu
+  const [canvasTool, setCanvasTool] = useState<"select" | "hand">("select");
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const addImageInputRef = useRef<HTMLInputElement>(null);
   const canvasDragRef = useRef<{ type: "pan" | "item" | "select"; startMouseX: number; startMouseY: number; startOffsetX: number; startOffsetY: number; itemId?: string; itemStartX?: number; itemStartY?: number } | null>(null);
   const [editedStyle0, setEditedStyle0] = useState("");
   const [editedStyle1, setEditedStyle1] = useState("");
@@ -533,11 +538,27 @@ export default function InspirationPage() {
         setCanvasSelectedIds(new Set());
         setShowSceneInput(false);
         setShowRecolorInput(false);
+        setContextMenu(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [canvasItems]);
+
+  // Space-bar = transient hand/pan tool (held). Guarded so it never steals typing.
+  useEffect(() => {
+    const isTyping = () => {
+      const el = document.activeElement as HTMLElement | null;
+      return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable || !!promptRef.current?.contains(el));
+    };
+    const down = (e: KeyboardEvent) => { if (e.code === "Space" && !isTyping()) { e.preventDefault(); setSpaceHeld(true); } };
+    const up = (e: KeyboardEvent) => { if (e.code === "Space") setSpaceHeld(false); };
+    const blur = () => setSpaceHeld(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
+  }, []);
 
   // Add an image to the infinite canvas, positioning it in the visible area
   // Canvas mouse/pan/zoom handlers — refs to avoid stale closures
@@ -549,6 +570,10 @@ export default function InspirationPage() {
   canvasItemsRef.current = canvasItems;
   const canvasSelectedRef = useRef(canvasSelectedIds);
   canvasSelectedRef.current = canvasSelectedIds;
+  const canvasToolRef = useRef(canvasTool);
+  canvasToolRef.current = canvasTool;
+  const spaceHeldRef = useRef(spaceHeld);
+  spaceHeldRef.current = spaceHeld;
 
   const addImageToCanvas = useCallback((url: string, sourcePrompt?: string) => {
     // Probe the image off-DOM to capture its real aspect ratio BEFORE pushing,
@@ -579,6 +604,20 @@ export default function InspirationPage() {
   }, []);
 
   // AI tool: call endpoint, add result to canvas next to the original
+  // Add-image (bottom toolbar): upload to fal, then drop on the canvas.
+  // Separate from uploadFile (which sets the composer reference image).
+  const addImageToCanvasFromFile = useCallback(async (file: File) => {
+    if (!file.type.startsWith("image/")) { showToast("请上传图片文件"); return; }
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (res.ok && data.url) addImageToCanvas(data.url);
+      else showToast("上传失败");
+    } catch { showToast("上传失败"); }
+  }, [addImageToCanvas]);
+
   const applyAITool = useCallback(async (endpoint: string, body: Record<string, unknown>, sourceImg: CanvasItem) => {
     setAiToolLoading(sourceImg.id);
     try {
@@ -3107,7 +3146,7 @@ export default function InspirationPage() {
           backgroundImage: "radial-gradient(rgba(255,255,255,0.055) 1px, transparent 1px)",
           backgroundSize: `${22 * canvasZoom}px ${22 * canvasZoom}px`,
           backgroundPosition: `${canvasOffset.x}px ${canvasOffset.y}px`,
-          cursor: canvasDragRef.current?.type === "pan" ? "grabbing" : "grab",
+          cursor: canvasDragRef.current?.type === "pan" ? "grabbing" : (canvasTool === "hand" || spaceHeld) ? "grab" : "default",
         }}
         onClick={() => { setOpenDropdown(null); setShowParams(false); }}
         onWheel={(e) => {
@@ -3126,6 +3165,13 @@ export default function InspirationPage() {
         }}
         onMouseDown={(e) => {
           if (e.button !== 0) return;
+          // First left-click after a context menu is open: dismiss only, don't start a drag
+          if (contextMenu) { setContextMenu(null); return; }
+          // Hand tool (or space held): drag anywhere = pan
+          if (canvasToolRef.current === "hand" || spaceHeldRef.current) {
+            canvasDragRef.current = { type: "pan", startMouseX: e.clientX, startMouseY: e.clientY, startOffsetX: canvasOffsetRef.current.x, startOffsetY: canvasOffsetRef.current.y };
+            return;
+          }
           const target = e.target as HTMLElement;
           const imgEl = target.closest("[data-canvas-item]") as HTMLElement | null;
           const shift = e.shiftKey;
@@ -3185,7 +3231,7 @@ export default function InspirationPage() {
             const ry = Math.min(rubberBand.startY, rubberBand.curY);
             const rw = Math.abs(rubberBand.curX - rubberBand.startX);
             const rh = Math.abs(rubberBand.curY - rubberBand.startY);
-            if (rw > 5 || rh > 5) {
+            if (rw * canvasZoomRef.current > 5 || rh * canvasZoomRef.current > 5) {
               const selected = canvasItemsRef.current.filter((img) => {
                 const imgRight = img.x + img.width;
                 const imgBottom = img.y + img.width * 0.75; // approximate height
@@ -3200,6 +3246,15 @@ export default function InspirationPage() {
           setRubberBand(null);
         }}
         onMouseLeave={() => { canvasDragRef.current = null; setRubberBand(null); }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const itemEl = (e.target as HTMLElement).closest("[data-canvas-item]") as HTMLElement | null;
+          if (!itemEl) { setContextMenu(null); return; }
+          const id = itemEl.dataset.canvasItem!;
+          if (!canvasSelectedRef.current.has(id)) setCanvasSelectedIds(new Set([id]));
+          const rect = canvasRef.current?.getBoundingClientRect();
+          setContextMenu({ x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0), id });
+        }}
       >
         {/* Toast */}
         {toast && (
@@ -3384,21 +3439,81 @@ export default function InspirationPage() {
           </div>
         )}
 
-        {/* ── Floating toolbar ── */}
-        {!selectedVideo && detailSections.length === 0 && canvasItems.length > 0 && (
-          <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", gap: 6, zIndex: 100 }}
-            onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
-              style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>+</button>
-            <span style={{ width: 40, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 10, fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>{Math.round(canvasZoom * 100)}%</span>
-            <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
-              style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>−</button>
-            <div style={{ width: 1, background: "rgba(255,255,255,0.08)", margin: "0 4px" }} />
-            <button onClick={() => { setCanvasItems([]); setCanvasSelectedIds(new Set()); }}
-              style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>清空画布</button>
-            <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }}
-              style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>重置视图</button>
+        {/* ── Right-click context menu (复制/置顶/置底/删除) ── */}
+        {contextMenu && (
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+            style={{
+              position: "absolute",
+              left: Math.min(contextMenu.x, (canvasRef.current?.clientWidth ?? 9999) - 168),
+              top: Math.min(contextMenu.y, (canvasRef.current?.clientHeight ?? 9999) - 184),
+              zIndex: 170, minWidth: 152, padding: 6,
+              background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.1)",
+              borderRadius: 10, backdropFilter: "blur(12px)", boxShadow: "0 12px 40px rgba(0,0,0,0.5)",
+            }}
+          >
+            {[
+              { label: "复制", onClick: () => setCanvasItems((prev) => { const src = prev.find((it) => it.id === contextMenu.id); if (!src) return prev; return [...prev, { ...src, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, x: src.x + 24, y: src.y + 24 }]; }) },
+              { label: "置顶", onClick: () => setCanvasItems((prev) => { const i = prev.findIndex((it) => it.id === contextMenu.id); if (i < 0) return prev; const n = [...prev]; const [it] = n.splice(i, 1); n.push(it); return n; }) },
+              { label: "置底", onClick: () => setCanvasItems((prev) => { const i = prev.findIndex((it) => it.id === contextMenu.id); if (i < 0) return prev; const n = [...prev]; const [it] = n.splice(i, 1); n.unshift(it); return n; }) },
+              { label: "删除", danger: true, onClick: () => { setCanvasItems((prev) => prev.filter((it) => it.id !== contextMenu.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(contextMenu.id); return n; }); } },
+            ].map((a) => (
+              <button key={a.label}
+                onClick={() => { a.onClick(); setContextMenu(null); }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.06)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                style={{ display: "flex", alignItems: "center", width: "100%", padding: "9px 12px", background: "transparent", border: "none", borderRadius: 7, color: a.danger ? "#ff6b6b" : "rgba(255,255,255,0.85)", fontSize: 13, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left" }}>
+                {a.label}
+              </button>
+            ))}
           </div>
+        )}
+
+        {/* ── Floating toolbar ── */}
+        {!selectedVideo && detailSections.length === 0 && (
+          <>
+            <input ref={addImageInputRef} type="file" accept="image/*" style={{ display: "none" }}
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) addImageToCanvasFromFile(f); e.target.value = ""; }} />
+
+            {/* center: design-tool pill */}
+            <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 3, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(8px)" }}
+              onClick={(e) => e.stopPropagation()}>
+              {[
+                { key: "select", label: "选择", active: canvasTool === "select" && !spaceHeld, dis: false, onClick: () => setCanvasTool("select") },
+                { key: "hand", label: "抓手", active: canvasTool === "hand" || spaceHeld, dis: false, onClick: () => setCanvasTool("hand") },
+                { key: "add", label: "加图", active: false, dis: false, onClick: () => addImageInputRef.current?.click() },
+                { key: "text", label: "T", active: false, dis: true, onClick: () => {} },
+              ].map((t) => (
+                <button key={t.key} disabled={t.dis} onClick={t.onClick}
+                  style={{ minWidth: 40, height: 30, padding: "0 10px", background: t.active ? "rgba(107,78,255,0.22)" : "transparent", border: "none", borderRadius: 8, color: t.dis ? "rgba(255,255,255,0.28)" : t.active ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: t.dis ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t.label}</button>
+              ))}
+              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 3px" }} />
+              <button disabled title="撤销 (即将上线)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.28)", fontSize: 15, cursor: "not-allowed" }}>↶</button>
+              <button disabled title="重做 (即将上线)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.28)", fontSize: 15, cursor: "not-allowed" }}>↷</button>
+            </div>
+
+            {/* bottom-left: zoom + view */}
+            <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", gap: 6, zIndex: 100 }} onClick={(e) => e.stopPropagation()}>
+              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
+                style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>−</button>
+              <span style={{ width: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 10, fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>{Math.round(canvasZoom * 100)}%</span>
+              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
+                style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>+</button>
+              <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }}
+                style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>重置视图</button>
+              <button disabled={canvasItems.length === 0} onClick={() => { setCanvasItems([]); setCanvasSelectedIds(new Set()); }}
+                style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.4)", fontSize: 11, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>清空画布</button>
+            </div>
+
+            {/* bottom-right: 全选 / 取消全选 */}
+            <button
+              disabled={canvasItems.length === 0}
+              onClick={(e) => { e.stopPropagation(); const all = canvasItems.filter((it) => !it.hidden); if (all.length > 0 && canvasSelectedIds.size === all.length) setCanvasSelectedIds(new Set()); else setCanvasSelectedIds(new Set(all.map((it) => it.id))); }}
+              style={{ position: "absolute", bottom: 16, right: 16, height: 36, padding: "0 16px", zIndex: 100, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: canvasItems.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+              {canvasItems.length > 0 && canvasSelectedIds.size === canvasItems.filter((it) => !it.hidden).length ? "取消全选" : "全选"}
+            </button>
+          </>
         )}
       </div>}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, memo, type Dispatch, type SetStateAction, type MutableRefObject } from "react";
 import { loadConversation, saveConversation } from "@/lib/supabase";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
@@ -62,6 +62,77 @@ type TextItem = BaseCanvasItem & {
   color: string;
 };
 type CanvasItem = ImageItem | TextItem;
+
+// Memoized per-item renderer. The root InspirationPage re-renders on every
+// generation tick (the 1s elapsed timer) and on every drag frame; without this
+// memo, all N canvas items reconcile each time. Props are referentially stable
+// (setters + ref) except item/isSelected/isLoading, which change only for the
+// affected item — so unchanged items bail reconciliation. Selection & drag are
+// delegated to the canvas container via [data-canvas-item], so this node is
+// presentational + its own delete/resize handles.
+const CanvasItemNode = memo(function CanvasItemNode({
+  item, isSelected, isLoading, zoomRef, setCanvasItems, setCanvasSelectedIds,
+}: {
+  item: ImageItem;
+  isSelected: boolean;
+  isLoading: boolean;
+  zoomRef: MutableRefObject<number>;
+  setCanvasItems: Dispatch<SetStateAction<CanvasItem[]>>;
+  setCanvasSelectedIds: Dispatch<SetStateAction<Set<string>>>;
+}) {
+  return (
+    <div
+      data-canvas-item={item.id}
+      style={{
+        position: "absolute", left: item.x, top: item.y, width: item.width,
+        cursor: isSelected ? "move" : "pointer", userSelect: "none",
+        borderRadius: isSelected ? 6 : 4,
+        boxShadow: isSelected ? "0 0 0 2px #6B4EFF, 0 8px 32px rgba(0,0,0,0.6)" : "0 4px 16px rgba(0,0,0,0.4)",
+        zIndex: isSelected ? 10 : 1,
+      }}
+    >
+      <img src={item.url} alt="" draggable={false}
+        style={{ width: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
+      {isSelected && (
+        <>
+          <button
+            onClick={(e) => { e.stopPropagation(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== item.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(item.id); return n; }); }}
+            style={{
+              position: "absolute", top: -10, right: -10, width: 22, height: 22,
+              background: "#E8132C", border: "2px solid #fff", borderRadius: "50%",
+              color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              zIndex: 20, lineHeight: 1,
+            }}
+          >×</button>
+          <div
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              const startMX = e.clientX;
+              const startW = item.width;
+              const onMove = (ev: MouseEvent) => {
+                setCanvasItems((prev) => prev.map((ci) => ci.id === item.id ? { ...ci, width: Math.max(60, startW + (ev.clientX - startMX) / zoomRef.current) } : ci));
+              };
+              const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+              window.addEventListener("mousemove", onMove);
+              window.addEventListener("mouseup", onUp);
+            }}
+            style={{
+              position: "absolute", bottom: -6, right: -6, width: 14, height: 14,
+              background: "#6B4EFF", border: "2px solid #fff", borderRadius: 3,
+              cursor: "nwse-resize", zIndex: 20,
+            }}
+          />
+        </>
+      )}
+      {isLoading && (
+        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", borderRadius: "inherit", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ width: 20, height: 20, border: "2px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
+        </div>
+      )}
+    </div>
+  );
+});
 
 type DropdownId = "type" | "platform" | "audience" | "mood" | "style";
 
@@ -3191,63 +3262,19 @@ export default function InspirationPage() {
               transformOrigin: "0 0",
             }}
           >
-            {canvasItems.map((img) => {
-              if (img.kind !== "image") return null; // text rendering lands in C5
-              const isSelected = canvasSelectedIds.has(img.id);
-              return (
-                <div
-                  key={img.id}
-                  data-canvas-item={img.id}
-                  style={{
-                    position: "absolute", left: img.x, top: img.y, width: img.width,
-                    cursor: isSelected ? "move" : "pointer", userSelect: "none",
-                    borderRadius: isSelected ? 6 : 4,
-                    boxShadow: isSelected ? "0 0 0 2px #6B4EFF, 0 8px 32px rgba(0,0,0,0.6)" : "0 4px 16px rgba(0,0,0,0.4)",
-                    zIndex: isSelected ? 10 : 1,
-                  }}
-                >
-                  <img src={img.url} alt="" draggable={false}
-                    style={{ width: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
-                  {isSelected && (
-                    <>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== img.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(img.id); return n; }); }}
-                        style={{
-                          position: "absolute", top: -10, right: -10, width: 22, height: 22,
-                          background: "#E8132C", border: "2px solid #fff", borderRadius: "50%",
-                          color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer",
-                          display: "flex", alignItems: "center", justifyContent: "center",
-                          zIndex: 20, lineHeight: 1,
-                        }}
-                      >×</button>
-                      <div
-                        onMouseDown={(e) => {
-                          e.stopPropagation();
-                          const startMX = e.clientX;
-                          const startW = img.width;
-                          const onMove = (ev: MouseEvent) => {
-                            setCanvasItems((prev) => prev.map((ci) => ci.id === img.id ? { ...ci, width: Math.max(60, startW + (ev.clientX - startMX) / canvasZoomRef.current) } : ci));
-                          };
-                          const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
-                          window.addEventListener("mousemove", onMove);
-                          window.addEventListener("mouseup", onUp);
-                        }}
-                        style={{
-                          position: "absolute", bottom: -6, right: -6, width: 14, height: 14,
-                          background: "#6B4EFF", border: "2px solid #fff", borderRadius: 3,
-                          cursor: "nwse-resize", zIndex: 20,
-                        }}
-                      />
-                    </>
-                  )}
-                  {aiToolLoading === img.id && (
-                    <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", borderRadius: "inherit", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <div style={{ width: 20, height: 20, border: "2px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {canvasItems.map((it) =>
+              it.kind === "image" ? (
+                <CanvasItemNode
+                  key={it.id}
+                  item={it}
+                  isSelected={canvasSelectedIds.has(it.id)}
+                  isLoading={aiToolLoading === it.id}
+                  zoomRef={canvasZoomRef}
+                  setCanvasItems={setCanvasItems}
+                  setCanvasSelectedIds={setCanvasSelectedIds}
+                />
+              ) : null
+            )}
           </div>
         )}
 

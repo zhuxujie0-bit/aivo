@@ -146,6 +146,7 @@ export interface VideoCOTParams {
   audience?: string;
   ecomType?: string;
   duration?: number;
+  seedanceSkillContext?: string;
 }
 
 const VIDEO_DELIVERABLE_RULES_EN: Record<string, string> = {
@@ -162,7 +163,7 @@ const VIDEO_DELIVERABLE_RULES_ZH: Record<string, string> = {
 
 // For video — separate COT optimized for motion
 export function buildVideoCOTSystemPrompt(params: VideoCOTParams): string {
-  const { model, hasReferenceImage, platform, deliverable, style, mood, audience, ecomType, duration } = params;
+  const { model, hasReferenceImage, platform, deliverable, style, mood, audience, ecomType, duration, seedanceSkillContext } = params;
   const market = ecomType === "domestic" ? "China" : ecomType === "international" ? "Western" : getMarket(platform);
   const platformRule = platform ? (PLATFORM_VISUAL_RULES[platform] ?? "") : "";
   const styleAudience = [style, mood, audience].filter(Boolean).join(" | ");
@@ -212,7 +213,7 @@ Output only the prompt.`;
 【人物真实感】如有人物出镜：自然肤色（可见毛孔、淡雀斑、轻微不对称、淡淡眼下阴影），无磨皮无滤镜，自然随意表情，发丝真实细节，手持拍摄感（iPhone前置镜头或侧面自然光）。
 【商品锁定】商品外观在每一帧中必须完全一致——颜色、形状、材质、质感、品牌标识完全相同。只有镜头运动、光线角度、背景可以变化，商品本身绝对不能在帧间漂移、变形或改变颜色。在提示词中写明："商品外观全程锁定——每一帧的[颜色]、[形状]、[材质]完全相同，零漂移。"
 【脚本化叙事】种草视频请写具体动作+对话序列。格式："她把商品举起来…慢慢倾斜…看向镜头说：'[具体台词]'"。动作越具体，生成越真实，避免广告模特定格感。
-
+${seedanceSkillContext ? `【Seedance 2.0 风格指南】使用以下 Seedance 2.0 视频生成风格指南来构建提示词。将这些具体的镜头语言、光影设计、节奏技巧、钩子策略融入最终提示词中：\n${seedanceSkillContext}\n` : ""}
 用中文写视频场景描述。包含：场景设置、商品描述、镜头运动、灯光、情绪、节奏，以及一句具体的音效方向（例如："轻柔背景音乐"、"安静室内氛围音"、"舒缓自然声"——与产品和场景匹配。家庭/健康产品：温馨宁静。种草/生活方式：轻柔lo-fi或轻音乐。品牌宣传：电影感弦乐或静默。切勿写"人群笑声"、"掌声"或派对喧闹声，除非明确适合）。
 如需人物说话，把台词写在引号内。只输出提示词本身。`;
 }

@@ -19,8 +19,9 @@ The current ENGINTEL palette + typography is locked. Every spec you write and ev
 You may NEVER propose:
 - A new color, gradient, or hue outside the locked palette
 - A new font family
-- A redesign of any already-shipped page (landing hero, sidebar, agent dashboard, etc.)
-- Edits to existing files in `public/` — only add NEW files
+- Overwriting an existing `public/` asset — always add NEW files (`v2-*`) for A/B
+
+Default to **additive polish**, not redesign. A larger rework of a shipped page is allowed when a task calls for it — but it flows as a brief → `@frontend-dev` → Code Review like any other change, never a unilateral redesign. The brand palette + fonts stay locked regardless.
 
 ## What You Take From Inspiration Sources
 

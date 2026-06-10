@@ -18,10 +18,6 @@ function toSeedDuration(seconds: number): string {
   return String(Math.round(seconds));
 }
 
-function sleep(ms: number) {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
 export async function POST(req: NextRequest) {
   try {
     const { prompt, imageUrl, imageUrls, duration = 5, resolution = "720p", ratio = "9:16" } = await req.json();
@@ -40,48 +36,11 @@ export async function POST(req: NextRequest) {
     if (imageUrls?.length) input.image_urls = imageUrls;
     else if (imageUrl) input.image_urls = [imageUrl];
 
-    // Step 1: submit to queue — returns immediately with a request_id
+    // Submit to queue — returns immediately with a request_id
     const { request_id } = await fal.queue.submit(MODEL, { input });
     console.log("[seeddance] submitted, request_id:", request_id);
 
-    // Step 2: poll status with retry tolerance — transient gateway errors don't kill the job
-    let consecutiveErrors = 0;
-    for (let i = 0; i < 110; i++) {
-      await sleep(5000);
-      let status: { status: string; error?: string };
-      try {
-        status = await fal.queue.status(MODEL, { requestId: request_id, logs: true }) as { status: string; error?: string };
-        consecutiveErrors = 0;
-      } catch (pollErr) {
-        consecutiveErrors++;
-        console.warn(`[seeddance] poll error (${consecutiveErrors}/3):`, pollErr);
-        if (consecutiveErrors >= 3) throw pollErr;
-        continue;
-      }
-
-      console.log("[seeddance] status:", status.status);
-
-      if (status.status === "COMPLETED") {
-        const result = await fal.queue.result(MODEL, { requestId: request_id }) as {
-          data: { video?: { url: string }; videos?: Array<{ url: string }> };
-        };
-        const videoUrl = result?.data?.video?.url || result?.data?.videos?.[0]?.url;
-        if (!videoUrl) {
-          return NextResponse.json(
-            { error: "Video completed but no URL found", raw: JSON.stringify(result?.data).slice(0, 400) },
-            { status: 500 }
-          );
-        }
-        console.log("[seeddance] done:", videoUrl.slice(0, 80));
-        return NextResponse.json({ videoUrl });
-      }
-
-      if (status.status === "FAILED") {
-        return NextResponse.json({ error: `SeedDance job failed: ${status.error || "unknown"}` }, { status: 500 });
-      }
-    }
-
-    return NextResponse.json({ error: "SeedDance timed out after 9 minutes" }, { status: 504 });
+    return NextResponse.json({ requestId: request_id, model: MODEL });
   } catch (err) {
     console.error("[seeddance] error:", err);
     return NextResponse.json({ error: String(err) }, { status: 500 });

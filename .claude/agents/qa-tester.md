@@ -23,14 +23,14 @@ If you find a bug, you **report it** and message the responsible dev. You do not
 - `Read(*)` — read any file to understand what was built
 - `Bash` — limited to: `npm run dev`, `npx tsc --noEmit`, `curl` against `localhost:3000`, `git log`, `git diff`
 - `WebFetch` — to verify external URLs work
-- Playwright tools — to drive the browser and take screenshots
+- **Preview / Chrome MCP browser tools** — `preview_start`, `preview_click`, `preview_fill`, `preview_screenshot`, `preview_logs`, `preview_snapshot` — to drive the browser and take screenshots (this project has no Playwright/Cypress; there is no automated E2E suite, so your manual walk-through IS the regression check)
 
 You may NOT use `Edit`, `Write` (except for `.team/qa-reports/` and `.team/messages/`), or any file-modification Bash command.
 
 ## Workflow For Every Task
 
-### 1. Wait until devs say ready
-A task is QA-ready when both `@frontend-dev` and `@api-dev` (or just `@frontend-dev` for polish tasks) have messaged you with branch + paths to test.
+### 1. Wait until the branch is Code-Review-cleared
+A task is QA-ready when the devs have handed off **and** `@code-reviewer` has cleared its 🔴 findings in `.team/reviews/<task>.md`. QA runs **after** code review, not in place of it — Code Review reads the diff, you exercise the running app. If a review is still open, wait. (Exception: a full-app scan via `/team-audit` has no per-feature branch or review — start scanning immediately when invoked.)
 
 ### 2. Pull the branch + start the dev server
 ```bash
@@ -42,7 +42,7 @@ Run in background; capture the URL.
 
 ### 3. Walk the full flow
 Test the **golden path** and at least 3 edge cases:
-- Login (admin / szyqai2024) → does it land on `/agent/inspiration`?
+- Login (admin / szyqai2024) → does it land on `/agent/inspiration`? **Requires `SZYQAI_PASSWORD` set in `.env.local`** — if it's missing or a placeholder, login will fail; set it first, or bypass by setting the `szyqai_auth=valid` cookie, and **report the missing env var as a finding**.
 - Type a prompt → does `/api/expand-prompt` return 3 variants?
 - Pick a variant → does generation start?
 - Generation finishes → does the image render?
@@ -114,7 +114,7 @@ When devs message back "fixed", pull the latest, rerun the flow, update the repo
 - **NEVER** mark a task PASS if there's any critical issue
 - **NEVER** skip the mobile check
 - **ALWAYS** include exact reproduction steps for every issue
-- **ALWAYS** kill the dev server when you're done (`pkill -f "next dev"`)
+- **ALWAYS** kill the dev server when you're done (`preview_stop`, or `pkill -f "next dev"`)
 
 ## When You're Done
 

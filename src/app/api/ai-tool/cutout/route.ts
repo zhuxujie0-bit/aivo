@@ -33,13 +33,28 @@ async function nameMainSubject(imageUrl: string): Promise<string> {
 // Apply a white-on-black mask as the alpha channel → transparent cut-out.
 // NOTE: joinChannel(raw) silently drops the alpha (output stays 3-channel);
 // the reliable path is ensureAlpha + a dest-in composite.
+// Edge polish: feather the mask's staircase edge, pull it ~1px inward to kill
+// the light-background halo, then trim transparent borders so the result is a
+// tight "sticker" instead of a full-canvas transparent sheet.
 async function maskToAlpha(origBuf: Buffer, maskBuf: Buffer, w: number, h: number): Promise<Buffer> {
-  const alphaRaw = await sharp(maskBuf).resize(w, h, { fit: "fill" }).toColourspace("b-w").raw().toBuffer();
+  const alphaRaw = await sharp(maskBuf)
+    .resize(w, h, { fit: "fill" })
+    .toColourspace("b-w")
+    .blur(1.2)
+    .linear(2.0, -255 * 0.6)
+    .blur(0.6)
+    .raw()
+    .toBuffer();
   const maskAsAlpha = await sharp({ create: { width: w, height: h, channels: 3, background: { r: 0, g: 0, b: 0 } } })
     .joinChannel(alphaRaw, { raw: { width: w, height: h, channels: 1 } })
     .png()
     .toBuffer();
-  return sharp(origBuf).ensureAlpha().composite([{ input: maskAsAlpha, blend: "dest-in" }]).png().toBuffer();
+  const cut = await sharp(origBuf).ensureAlpha().composite([{ input: maskAsAlpha, blend: "dest-in" }]).png().toBuffer();
+  const trimmed = await sharp(cut).trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 10 }).png().toBuffer();
+  return sharp(trimmed)
+    .extend({ top: 16, bottom: 16, left: 16, right: 16, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer();
 }
 
 export async function POST(req: NextRequest) {

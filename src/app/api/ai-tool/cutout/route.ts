@@ -30,13 +30,17 @@ async function nameMainSubject(imageUrl: string): Promise<string> {
   }
 }
 
-// Apply a white-on-black mask as the alpha channel → transparent cut-out.
+// Apply a white-on-black mask as the alpha channel → transparent cut-out, and
+// report the subject's bounding box as fractions of the source. The frontend
+// uses the bbox to place the cut-out at the SAME display scale the subject had
+// in the source image (otherwise it lands at a default size — much too big).
 // NOTE: joinChannel(raw) silently drops the alpha (output stays 3-channel);
 // the reliable path is ensureAlpha + a dest-in composite.
 // Edge handling: ONLY a median filter to drop isolated speckle islands — NO
-// blur/linear defringe (that amplified EVF-SAM's blocky mask noise into hard
-// floating chunks). Then trim transparent borders to a tight "sticker".
-async function maskToAlpha(origBuf: Buffer, maskBuf: Buffer, w: number, h: number): Promise<Buffer> {
+// blur/linear defringe (that amplified EVF-SAM's blocky mask noise into chunks).
+async function maskToAlpha(
+  origBuf: Buffer, maskBuf: Buffer, w: number, h: number
+): Promise<{ buffer: Buffer; bbox: { left: number; top: number; width: number; height: number } }> {
   const alphaRaw = await sharp(maskBuf)
     .resize(w, h, { fit: "fill" })
     .toColourspace("b-w")
@@ -48,11 +52,13 @@ async function maskToAlpha(origBuf: Buffer, maskBuf: Buffer, w: number, h: numbe
     .png()
     .toBuffer();
   const cut = await sharp(origBuf).ensureAlpha().composite([{ input: maskAsAlpha, blend: "dest-in" }]).png().toBuffer();
-  const trimmed = await sharp(cut).trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 10 }).png().toBuffer();
-  return sharp(trimmed)
-    .extend({ top: 16, bottom: 16, left: 16, right: 16, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+  const { data, info } = await sharp(cut)
+    .trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 10 })
     .png()
-    .toBuffer();
+    .toBuffer({ resolveWithObject: true });
+  const left = Math.abs(info.trimOffsetLeft ?? 0);
+  const top = Math.abs(info.trimOffsetTop ?? 0);
+  return { buffer: data, bbox: { left: left / w, top: top / h, width: info.width / w, height: info.height / h } };
 }
 
 export async function POST(req: NextRequest) {
@@ -80,9 +86,9 @@ export async function POST(req: NextRequest) {
       const coverage = (await sharp(maskBuf).toColourspace("b-w").stats()).channels[0].mean / 255;
       // Real segmentation (not an empty mask) → composite the transparent cut-out.
       if (w && h && coverage > 0.01) {
-        const out = await maskToAlpha(origBuf, maskBuf, w, h);
+        const { buffer: out, bbox } = await maskToAlpha(origBuf, maskBuf, w, h);
         const url = await fal.storage.upload(new Blob([new Uint8Array(out)], { type: "image/png" }));
-        return NextResponse.json({ url, subject });
+        return NextResponse.json({ url, subject, bbox });
       }
     }
 

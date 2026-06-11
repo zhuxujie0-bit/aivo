@@ -580,26 +580,33 @@ export default function InspirationPage() {
   const spaceHeldRef = useRef(spaceHeld);
   spaceHeldRef.current = spaceHeld;
 
-  const addImageToCanvas = useCallback((url: string, sourcePrompt?: string) => {
+  const addImageToCanvas = useCallback((url: string, sourcePrompt?: string, placement?: { x: number; y: number; width: number }) => {
     // Probe the image off-DOM to capture its real aspect ratio BEFORE pushing,
     // so the item has correct geometry on first paint (no onLoad re-render storm,
     // no rehydrate echo). Already-loaded thumbnails resolve from cache instantly.
     const place = (aspect: number, aspectLoaded: boolean) => {
-      const el = canvasRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const off = canvasOffsetRef.current;
-      const zoom = canvasZoomRef.current;
-      const items = canvasItemsRef.current;
-      const cx = (-off.x + rect.width / 2) / zoom;
-      const cy = (-off.y + rect.height / 2) / zoom;
-      const jitter = (items.length % 5) * 40 + 20;
-      const x = cx - 150 + jitter;
-      const y = cy - 150 + jitter;
+      let x: number, y: number, width: number;
+      if (placement) {
+        // Explicit placement (e.g. an AI-tool result sized to match its source).
+        ({ x, y, width } = placement);
+      } else {
+        const el = canvasRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const off = canvasOffsetRef.current;
+        const zoom = canvasZoomRef.current;
+        const items = canvasItemsRef.current;
+        const cx = (-off.x + rect.width / 2) / zoom;
+        const cy = (-off.y + rect.height / 2) / zoom;
+        const jitter = (items.length % 5) * 40 + 20;
+        x = cx - 150 + jitter;
+        y = cy - 150 + jitter;
+        width = 300;
+      }
       setCanvasItems((prev) => [...prev, {
         kind: "image",
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        url, x, y, width: 300, rotation: 0, aspect, aspectLoaded, sourcePrompt,
+        url, x, y, width, rotation: 0, aspect, aspectLoaded, sourcePrompt,
       }]);
     };
     const probe = new Image();
@@ -629,7 +636,15 @@ export default function InspirationPage() {
       const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await res.json();
       if (data.url) {
-        addImageToCanvas(data.url);
+        // Place the result to the right of the source at a MATCHING display size:
+        // for a cut-out, scale to the subject's bbox (so it isn't blown up to the
+        // default 300px); for full-image edits (recolor/scene/upscale), use the
+        // source's own width. Falls back to centered if there's no source geometry.
+        const srcH = sourceImg.width * (sourceImg.aspect || 0.75);
+        const placement = data.bbox && typeof data.bbox.width === "number"
+          ? { x: sourceImg.x + sourceImg.width + 30, y: sourceImg.y + (data.bbox.top ?? 0) * srcH, width: Math.max(40, data.bbox.width * sourceImg.width) }
+          : { x: sourceImg.x + sourceImg.width + 30, y: sourceImg.y, width: sourceImg.width };
+        addImageToCanvas(data.url, undefined, placement);
       } else {
         showToast("处理失败");
       }

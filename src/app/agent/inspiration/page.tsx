@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect, memo, type Dispatch, type SetStateAction, type MutableRefObject } from "react";
+import { useState, useRef, useCallback, useEffect, memo, type Dispatch, type SetStateAction } from "react";
 import { loadConversation, saveConversation } from "@/lib/supabase";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
@@ -63,6 +63,51 @@ type TextItem = BaseCanvasItem & {
 };
 type CanvasItem = ImageItem | TextItem;
 
+// ── Canvas geometry (C3) ─────────────────────────────────────────────────────
+// Image height is always derived from the captured aspect (aspect-locked).
+function itemHeight(it: CanvasItem): number {
+  return it.kind === "image" ? it.width * (it.aspect || 0.75) : it.fontSize * 1.3;
+}
+
+// The item's 4 corners in canvas space, honoring rotation about the box center.
+function itemCorners(it: CanvasItem): { x: number; y: number }[] {
+  const h = itemHeight(it);
+  const pts = [
+    { x: it.x, y: it.y }, { x: it.x + it.width, y: it.y },
+    { x: it.x + it.width, y: it.y + h }, { x: it.x, y: it.y + h },
+  ];
+  if (!it.rotation) return pts;
+  const cx = it.x + it.width / 2, cy = it.y + h / 2;
+  const r = (it.rotation * Math.PI) / 180, s = Math.sin(r), c = Math.cos(r);
+  return pts.map((p) => ({ x: cx + (p.x - cx) * c - (p.y - cy) * s, y: cy + (p.x - cx) * s + (p.y - cy) * c }));
+}
+
+// Axis-aligned marquee rect vs (possibly rotated) item box — SAT over 4 axes.
+function rectIntersectsItem(rx: number, ry: number, rw: number, rh: number, it: CanvasItem): boolean {
+  const q = itemCorners(it);
+  const rect = [{ x: rx, y: ry }, { x: rx + rw, y: ry }, { x: rx + rw, y: ry + rh }, { x: rx, y: ry + rh }];
+  const axes = [{ x: 1, y: 0 }, { x: 0, y: 1 }];
+  for (const [a, b] of [[0, 1], [1, 2]] as const) {
+    const ex = q[b].x - q[a].x, ey = q[b].y - q[a].y, len = Math.hypot(ex, ey) || 1;
+    axes.push({ x: -ey / len, y: ex / len });
+  }
+  for (const ax of axes) {
+    let minQ = Infinity, maxQ = -Infinity, minR = Infinity, maxR = -Infinity;
+    for (const p of q) { const d = p.x * ax.x + p.y * ax.y; if (d < minQ) minQ = d; if (d > maxQ) maxQ = d; }
+    for (const p of rect) { const d = p.x * ax.x + p.y * ax.y; if (d < minR) minR = d; if (d > maxR) maxR = d; }
+    if (maxQ < minR || maxR < minQ) return false;
+  }
+  return true;
+}
+
+// 8 resize handles: local-fraction positions + cursors (cursors are for rotation 0).
+const TRANSFORM_HANDLES: { key: string; lx: number; ly: number; cursor: string }[] = [
+  { key: "nw", lx: 0, ly: 0, cursor: "nwse-resize" }, { key: "n", lx: 0.5, ly: 0, cursor: "ns-resize" },
+  { key: "ne", lx: 1, ly: 0, cursor: "nesw-resize" }, { key: "e", lx: 1, ly: 0.5, cursor: "ew-resize" },
+  { key: "se", lx: 1, ly: 1, cursor: "nwse-resize" }, { key: "s", lx: 0.5, ly: 1, cursor: "ns-resize" },
+  { key: "sw", lx: 0, ly: 1, cursor: "nesw-resize" }, { key: "w", lx: 0, ly: 0.5, cursor: "ew-resize" },
+];
+
 // Memoized per-item renderer. The root InspirationPage re-renders on every
 // generation tick (the 1s elapsed timer) and on every drag frame; without this
 // memo, all N canvas items reconcile each time. Props are referentially stable
@@ -71,20 +116,24 @@ type CanvasItem = ImageItem | TextItem;
 // delegated to the canvas container via [data-canvas-item], so this node is
 // presentational + its own delete/resize handles.
 const CanvasItemNode = memo(function CanvasItemNode({
-  item, isSelected, loadingLabel, zoomRef, setCanvasItems, setCanvasSelectedIds,
+  item, isSelected, loadingLabel, invZoom, onHandleDown, setCanvasItems, setCanvasSelectedIds,
 }: {
   item: ImageItem;
   isSelected: boolean;
   loadingLabel?: string;
-  zoomRef: MutableRefObject<number>;
+  invZoom: number; // 1/canvasZoom when selected (constant screen-size handles); 1 when not (memo bail)
+  onHandleDown: (e: React.MouseEvent, id: string, handle: string) => void;
   setCanvasItems: Dispatch<SetStateAction<CanvasItem[]>>;
   setCanvasSelectedIds: Dispatch<SetStateAction<Set<string>>>;
 }) {
+  const h = itemHeight(item);
   return (
     <div
       data-canvas-item={item.id}
       style={{
-        position: "absolute", left: item.x, top: item.y, width: item.width,
+        position: "absolute", left: item.x, top: item.y, width: item.width, height: h,
+        transform: item.rotation ? `rotate(${item.rotation}deg)` : undefined,
+        transformOrigin: "center center",
         cursor: isSelected ? "move" : "pointer", userSelect: "none",
         borderRadius: isSelected ? 6 : 4,
         boxShadow: isSelected ? "0 0 0 2px #6B4EFF, 0 8px 32px rgba(0,0,0,0.6)" : "0 4px 16px rgba(0,0,0,0.4)",
@@ -92,37 +141,53 @@ const CanvasItemNode = memo(function CanvasItemNode({
       }}
     >
       <img src={item.url} alt="" draggable={false}
-        style={{ width: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
+        style={{ width: "100%", height: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
       {isSelected && (
         <>
           <button
             onClick={(e) => { e.stopPropagation(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== item.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(item.id); return n; }); }}
+            onMouseDown={(e) => e.stopPropagation()}
             style={{
-              position: "absolute", top: -10, right: -10, width: 22, height: 22,
-              background: "#E8132C", border: "2px solid #fff", borderRadius: "50%",
-              color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer",
+              position: "absolute", top: -14 * invZoom, right: -14 * invZoom, width: 22 * invZoom, height: 22 * invZoom,
+              background: "#E8132C", border: `${2 * invZoom}px solid #fff`, borderRadius: "50%",
+              color: "#fff", fontSize: 12 * invZoom, fontWeight: 700, cursor: "pointer",
               display: "flex", alignItems: "center", justifyContent: "center",
-              zIndex: 20, lineHeight: 1,
+              zIndex: 21, lineHeight: 1,
             }}
           >×</button>
+          {/* 8-point resize handles — constant screen size via invZoom */}
+          {TRANSFORM_HANDLES.map((hd) => (
+            <div
+              key={hd.key}
+              onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); onHandleDown(e, item.id, hd.key); }}
+              style={{
+                position: "absolute",
+                left: `${hd.lx * 100}%`, top: `${hd.ly * 100}%`,
+                width: 12 * invZoom, height: 12 * invZoom,
+                transform: "translate(-50%, -50%)",
+                background: "#fff", border: `${1.5 * invZoom}px solid rgba(0,0,0,0.2)`, borderRadius: "50%",
+                boxShadow: "0 1px 4px rgba(0,0,0,0.35)",
+                cursor: hd.cursor, zIndex: 20,
+              }}
+            />
+          ))}
+          {/* rotation handle below bottom-center */}
           <div
-            onMouseDown={(e) => {
-              e.stopPropagation();
-              const startMX = e.clientX;
-              const startW = item.width;
-              const onMove = (ev: MouseEvent) => {
-                setCanvasItems((prev) => prev.map((ci) => ci.id === item.id ? { ...ci, width: Math.max(60, startW + (ev.clientX - startMX) / zoomRef.current) } : ci));
-              };
-              const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
-              window.addEventListener("mousemove", onMove);
-              window.addEventListener("mouseup", onUp);
-            }}
+            onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); onHandleDown(e, item.id, "rotate"); }}
             style={{
-              position: "absolute", bottom: -6, right: -6, width: 14, height: 14,
-              background: "#6B4EFF", border: "2px solid #fff", borderRadius: 3,
-              cursor: "nwse-resize", zIndex: 20,
+              position: "absolute", left: "50%", top: `calc(100% + ${26 * invZoom}px)`,
+              width: 26 * invZoom, height: 26 * invZoom,
+              transform: "translate(-50%, -50%)",
+              background: "#fff", border: `${1.5 * invZoom}px solid rgba(0,0,0,0.15)`, borderRadius: "50%",
+              boxShadow: "0 1px 5px rgba(0,0,0,0.4)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "grab", zIndex: 20,
             }}
-          />
+          >
+            <svg width={14 * invZoom} height={14 * invZoom} viewBox="0 0 24 24" fill="none" stroke="#333" strokeWidth="2.2" strokeLinecap="round">
+              <path d="M21 12a9 9 0 1 1-2.6-6.3" /><path d="M21 3v6h-6" />
+            </svg>
+          </div>
         </>
       )}
       {loadingLabel && (
@@ -629,6 +694,77 @@ export default function InspirationPage() {
       else showToast("上传失败");
     } catch { showToast("上传失败"); }
   }, [addImageToCanvas]);
+
+  // C3 — transform handles. One callback drives all 8 resize handles + rotation.
+  // Resize: un-rotate the anchor→mouse vector into the item's local frame, derive
+  // the new width (images are aspect-locked, so every handle is a uniform scale),
+  // keep the OPPOSITE corner/edge-midpoint fixed in world space. Rotation: angle
+  // delta about the box center; Shift snaps to 15°. Window-level listeners so the
+  // gesture survives leaving the canvas; one state write per move (item is memoized).
+  const onTransformHandleDown = useCallback((e: React.MouseEvent, id: string, handle: string) => {
+    const it = canvasItemsRef.current.find((i) => i.id === id);
+    if (!it || it.kind !== "image") return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const zoom = canvasZoomRef.current;
+    const off = canvasOffsetRef.current;
+    const toCanvas = (cx: number, cy: number) => ({ x: (cx - rect.left - off.x) / zoom, y: (cy - rect.top - off.y) / zoom });
+    const aspect = it.aspect || 0.75;
+    const startW = it.width, startH = startW * aspect;
+    const c0 = { x: it.x + startW / 2, y: it.y + startH / 2 };
+    const rot = it.rotation || 0;
+    const rad = (rot * Math.PI) / 180;
+    const m0 = toCanvas(e.clientX, e.clientY);
+
+    if (handle === "rotate") {
+      const a0 = Math.atan2(m0.y - c0.y, m0.x - c0.x);
+      const onMove = (ev: MouseEvent) => {
+        const m = toCanvas(ev.clientX, ev.clientY);
+        let deg = rot + ((Math.atan2(m.y - c0.y, m.x - c0.x) - a0) * 180) / Math.PI;
+        if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
+        deg = ((deg % 360) + 360) % 360;
+        setCanvasItems((prev) => prev.map((ci) => (ci.id === id ? { ...ci, rotation: deg } : ci)));
+      };
+      const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+      return;
+    }
+
+    const H: Record<string, [number, number]> = { nw: [0, 0], n: [0.5, 0], ne: [1, 0], e: [1, 0.5], se: [1, 1], s: [0.5, 1], sw: [0, 1], w: [0, 0.5] };
+    const [hx, hy] = H[handle] ?? [1, 1];
+    const ax = 1 - hx, ay = 1 - hy; // anchor = opposite point (local fractions)
+    const sxDir = hx === 0.5 ? 0 : hx > ax ? 1 : -1;
+    const syDir = hy === 0.5 ? 0 : hy > ay ? 1 : -1;
+    const isCorner = sxDir !== 0 && syDir !== 0;
+    // anchor in world space (rotate local anchor about the start center)
+    const laX = it.x + ax * startW, laY = it.y + ay * startH;
+    const sinR = Math.sin(rad), cosR = Math.cos(rad);
+    const anchor = { x: c0.x + (laX - c0.x) * cosR - (laY - c0.y) * sinR, y: c0.y + (laX - c0.x) * sinR + (laY - c0.y) * cosR };
+
+    const onMove = (ev: MouseEvent) => {
+      const m = toCanvas(ev.clientX, ev.clientY);
+      // anchor→mouse, un-rotated into the local frame
+      const wx = m.x - anchor.x, wy = m.y - anchor.y;
+      const vx = wx * cosR + wy * sinR;   // rotate by -rot
+      const vy = -wx * sinR + wy * cosR;
+      let newW: number;
+      if (isCorner) newW = startW * Math.max(Math.abs(vx) / startW, Math.abs(vy) / startH);
+      else if (sxDir !== 0) newW = Math.abs(vx);
+      else newW = Math.abs(vy) / aspect;
+      newW = Math.max(40, newW);
+      const newH = newW * aspect;
+      // new center = anchor + rotate(local center offset)
+      const lx = sxDir === 0 ? 0 : (sxDir * newW) / 2;
+      const ly = syDir === 0 ? 0 : (syDir * newH) / 2;
+      const ncx = anchor.x + lx * cosR - ly * sinR;
+      const ncy = anchor.y + lx * sinR + ly * cosR;
+      setCanvasItems((prev) => prev.map((ci) => (ci.id === id ? { ...ci, x: ncx - newW / 2, y: ncy - newH / 2, width: newW } : ci)));
+    };
+    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }, []);
 
   const applyAITool = useCallback(async (endpoint: string, body: Record<string, unknown>, sourceImg: ImageItem, label: string) => {
     setAiToolLoading((m) => ({ ...m, [sourceImg.id]: label }));
@@ -3290,11 +3426,7 @@ export default function InspirationPage() {
             const rw = Math.abs(rubberBand.curX - rubberBand.startX);
             const rh = Math.abs(rubberBand.curY - rubberBand.startY);
             if (rw * canvasZoomRef.current > 5 || rh * canvasZoomRef.current > 5) {
-              const selected = canvasItemsRef.current.filter((img) => {
-                const imgRight = img.x + img.width;
-                const imgBottom = img.y + img.width * 0.75; // approximate height
-                return img.x + img.width > rx && img.x < rx + rw && imgBottom > ry && img.y < ry + rh;
-              });
+              const selected = canvasItemsRef.current.filter((it) => !it.hidden && rectIntersectsItem(rx, ry, rw, rh, it));
               if (selected.length > 0) {
                 setCanvasSelectedIds(new Set(selected.map((s) => s.id)));
               }
@@ -3382,7 +3514,8 @@ export default function InspirationPage() {
                   item={it}
                   isSelected={canvasSelectedIds.has(it.id)}
                   loadingLabel={aiToolLoading[it.id]}
-                  zoomRef={canvasZoomRef}
+                  invZoom={canvasSelectedIds.has(it.id) ? 1 / canvasZoom : 1}
+                  onHandleDown={onTransformHandleDown}
                   setCanvasItems={setCanvasItems}
                   setCanvasSelectedIds={setCanvasSelectedIds}
                 />

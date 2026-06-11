@@ -29,6 +29,8 @@ Build out the 4 placeholders currently labeled "即将上线" on the landing pag
 
 These go through `/team-polish`. Designer writes briefs, frontend implements as additive layers.
 
+- [approve] [api-dev] **抠图精修 (cutout refinement)** — current pipeline: vision-named subject → EVF-SAM mask → median(3) → alpha composite → tight trim → source-scale placement (commits 5fd35cb…f00e571). Remaining polish: keep-largest-connected-region (root out stray mask islands), soft matting edges, interior holes (e.g. 透明杯盖/把手内圈), per-click subject override UI.
+
 - [auto] [frontend-dev] Normalize button radii across landing page (some are 8px, some 12px — pick one)
 - [auto] [frontend-dev] Hover states on agent sidebar — missing on `/agent/aiTool` nav
 - [approve] [team: polish] Premium loading shimmer for generation queue (replace plain percentage)

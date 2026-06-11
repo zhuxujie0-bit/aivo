@@ -29,6 +29,10 @@ const KEYFRAMES = `
   0%   { transform: translateX(-120%); }
   100% { transform: translateX(220%); }
 }
+@keyframes heroBeamPulse {
+  0%, 100% { opacity: .7; transform: translateX(-50%) scaleX(.96); }
+  50%      { opacity: 1;  transform: translateX(-50%) scaleX(1); }
+}
 `;
 
 // A few star/particle dots scattered across the rainbow band.
@@ -236,6 +240,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
             overflow: 'visible',
           }}
         >
+          {/* soft glow halo */}
           <div
             style={{
               position: 'absolute',
@@ -243,11 +248,28 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
               bottom: 0,
               transform: 'translateX(-50%)',
               width: '100%',
-              height: 200,
+              height: 220,
               background:
-                'radial-gradient(60% 100% at 50% 100%, rgba(107,78,255,.55) 0%, rgba(80,90,255,.32) 40%, rgba(155,107,255,.12) 70%, transparent 100%)',
-              filter: 'blur(48px)',
+                'radial-gradient(55% 100% at 50% 100%, rgba(123,90,255,.7) 0%, rgba(80,110,255,.42) 38%, rgba(200,120,255,.16) 68%, transparent 100%)',
+              filter: 'blur(46px)',
               animation: 'heroRainbowDrift 9s ease-in-out infinite',
+            }}
+          />
+          {/* bright horizontal light beam (the Flyelep streak) */}
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: 14,
+              transform: 'translateX(-50%)',
+              width: '78%',
+              height: 3,
+              borderRadius: 999,
+              background:
+                'linear-gradient(90deg, transparent 0%, rgba(123,90,255,.0) 8%, rgba(150,120,255,.9) 35%, rgba(120,170,255,1) 50%, rgba(190,130,255,.9) 65%, transparent 92%)',
+              filter: 'blur(.5px)',
+              boxShadow: '0 0 22px 4px rgba(130,120,255,.55)',
+              animation: 'heroBeamPulse 6s ease-in-out infinite',
             }}
           />
           {/* star/particle dots */}

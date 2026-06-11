@@ -1654,7 +1654,7 @@ export default function InspirationPage() {
       });
       setSelectedVideo(finalVideoUrl);
       setSelectedImage(null);
-      saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 20), videoUrl: finalVideoUrl, context }).catch(() => {});
+      saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 20), videoUrl: finalVideoUrl, context }).catch(() => {});
     } catch (err) {
       if (videoTimerRef.current) clearInterval(videoTimerRef.current);
       setMessages((prev) => {

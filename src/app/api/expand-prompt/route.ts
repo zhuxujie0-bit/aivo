@@ -5,7 +5,10 @@ import OpenAI from "openai";
 import { PLATFORM_EXAMPLES, PLATFORM_RULES } from "@/lib/knowledge-base";
 import { buildCOTSystemPrompt, buildVideoCOTSystemPrompt } from "@/lib/prompt-framework";
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+let _openai: OpenAI | null = null;
+function getOpenAI() {
+  return (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+}
 
 const KB_PATH = path.join(process.cwd(), "src/lib/knowledge-base-user.json");
 
@@ -138,7 +141,7 @@ export async function POST(req: NextRequest) {
           ]
         : userText;
 
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAI().chat.completions.create({
       model,
       messages: [
         { role: "system", content: systemPrompt },

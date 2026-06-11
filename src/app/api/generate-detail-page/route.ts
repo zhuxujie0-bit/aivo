@@ -5,7 +5,10 @@ import { DETAIL_PAGE_FORMAT_CHINESE, DETAIL_PAGE_FORMAT_WESTERN } from "@/lib/kn
 
 export const maxDuration = 300;
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+let _openai: OpenAI | null = null;
+function getOpenAI() {
+  return (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+}
 fal.config({ credentials: process.env.FAL_KEY });
 
 const SSE_HEADERS = {
@@ -141,7 +144,7 @@ export async function POST(req: NextRequest) {
             ]
           : `产品描述：${productDesc}`;
 
-        const planResult = await openai.chat.completions.create({
+        const planResult = await getOpenAI().chat.completions.create({
           model: hasReferenceImage ? "gpt-4o" : "gpt-4o-mini",
           messages: [
             { role: "system", content: hasReferenceImage ? buildPlannerImage(outputLanguage, isChinese) : buildPlannerText(outputLanguage, isChinese) },

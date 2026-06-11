@@ -278,7 +278,6 @@ export default function AIToolPage() {
                     color: "#fff",
                     border: tool.badge !== "New" ? "1px solid rgba(255,255,255,0.2)" : "none",
                     zIndex: 2,
-                    position: "relative",
                   } as React.CSSProperties}
                 >
                   {tool.badge}

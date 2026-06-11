@@ -1,0 +1,649 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+
+/* ============================================================================
+ * CreateComposer — 1:1 replica of Flyelep「创意」multi-material composer.
+ * Composer card + pill row + per-pill dropdown panels + 人脸素材 modal.
+ * Spec: .team/design-specs/flyelep-create-landing.md §B
+ *       .team/research/flyelep2/REPORT.md §3.5 / §3.7 / §3.8
+ * ==========================================================================*/
+
+const FONT = "'Noto Sans SC', sans-serif";
+const PURPLE = '#6B4EFF';
+const GRADIENT = 'linear-gradient(135deg,#6B4EFF,#9B6BFF)';
+const PANEL_BG = 'rgb(29,29,32)';
+const PILL_BG = 'rgba(255,255,255,.1)';
+
+type Mode = 'image' | 'video';
+
+export interface CreateComposerProps {
+  mode: Mode;
+  onGenerate: (payload: {
+    prompt: string;
+    mode: string;
+    deliverable: string;
+    ratio: string;
+    platform?: string;
+    [k: string]: unknown;
+  }) => void;
+}
+
+/* ---- option data ---------------------------------------------------------*/
+
+const ECOM_CONTENT = ['电商内容', '广告营销', '全能创作'] as const;
+
+const PLATFORMS = [
+  'Amazon', 'Temu', 'Shopee', 'TikTok Shop', 'AliExpress',
+  '阿里巴巴国际站', 'OZON', 'Lazada', 'DHgate', 'Coupang',
+  '11Street', 'Wayfair', 'Etsy', 'Noon', 'eBay',
+];
+
+const IMG_RATIOS = ['智能比例', '1:1', '3:2', '2:3', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
+const VID_RATIOS = ['智能比例', '1:1', '4:3', '3:4', '16:9', '9:16', '21:9'];
+const RESOLUTIONS = ['480P', '720P', '1080P', '2K', '4K'];
+const REF_STYLES = ['自定义风格', '品牌模型', '参考图'];
+
+/* ---- small inline icons (stroke, currentColor) ---------------------------*/
+
+const ic = (path: React.ReactNode, size = 13) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+    {path}
+  </svg>
+);
+
+const IconShop = ic(<><path d="M3 9l1-5h16l1 5" /><path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9" /><path d="M3 9h18" /></>);
+const IconImage = ic(<><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></>);
+const IconGlobe = ic(<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18" /></>);
+const IconSliders = ic(<><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" /><circle cx="4" cy="12" r="2" /><circle cx="12" cy="6" r="2" /><circle cx="20" cy="14" r="2" /></>);
+const IconStyle = ic(<><circle cx="12" cy="12" r="9" /><circle cx="8" cy="9" r="1.2" /><circle cx="16" cy="9" r="1.2" /><circle cx="9" cy="15" r="1.2" /></>);
+const IconUpload = ic(<><path d="M12 16V4" /><path d="M7 9l5-5 5 5" /><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" /></>);
+const IconVideo = ic(<><rect x="2" y="5" width="14" height="14" rx="2" /><path d="M22 8l-6 4 6 4V8z" /></>);
+const IconFace = ic(<><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></>);
+const IconSparkle = ic(<><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /></>, 14);
+
+/* ratio rectangle icon — proportional box */
+function RatioIcon({ ratio, active }: { ratio: string; active: boolean }) {
+  if (ratio === '智能比例') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+        stroke={active ? PURPLE : 'rgba(255,255,255,.6)'} strokeWidth="1.6"
+        strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z" />
+      </svg>
+    );
+  }
+  const [w, h] = ratio.split(':').map(Number);
+  const max = 18;
+  let bw = max, bh = max;
+  if (w >= h) { bh = (h / w) * max; } else { bw = (w / h) * max; }
+  bw = Math.max(bw, 5); bh = Math.max(bh, 5);
+  return (
+    <svg width="22" height="22" viewBox="0 0 22 22">
+      <rect
+        x={(22 - bw) / 2} y={(22 - bh) / 2} width={bw} height={bh} rx="1.5"
+        fill="none"
+        stroke={active ? PURPLE : 'rgba(255,255,255,.6)'} strokeWidth="1.6"
+      />
+    </svg>
+  );
+}
+
+/* ---- reusable bits -------------------------------------------------------*/
+
+function PanelLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{ fontSize: 12, fontWeight: 400, color: 'rgba(255,255,255,.55)', margin: '0 0 9px' }}>
+      {children}
+    </div>
+  );
+}
+
+function Section({ children, last }: { children: React.ReactNode; last?: boolean }) {
+  return <div style={{ marginBottom: last ? 0 : 20 }}>{children}</div>;
+}
+
+/* two-segment toggle */
+function Segment({
+  options, value, onChange,
+}: { options: string[]; value: string; onChange: (v: string) => void }) {
+  return (
+    <div style={{ display: 'flex', background: 'rgba(255,255,255,.06)', borderRadius: 9, padding: 3, gap: 3 }}>
+      {options.map((o) => {
+        const on = o === value;
+        return (
+          <button key={o} type="button" onClick={() => onChange(o)}
+            style={{
+              flex: 1, height: 32, borderRadius: 7, border: 'none', cursor: 'pointer',
+              background: on ? 'rgba(255,255,255,.12)' : 'transparent',
+              color: on ? '#fff' : 'rgba(255,255,255,.5)',
+              fontSize: 12, fontWeight: on ? 500 : 300, fontFamily: FONT,
+              transition: 'all .18s ease',
+            }}>
+            {o}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* chip used in platform / ratio grids */
+function Chip({
+  label, active, onClick, children, cols,
+}: { label: string; active: boolean; onClick: () => void; children?: React.ReactNode; cols?: number }) {
+  return (
+    <button type="button" onClick={onClick}
+      style={{
+        display: 'flex', flexDirection: children ? 'column' : 'row',
+        alignItems: 'center', justifyContent: 'center', gap: children ? 4 : 0,
+        flexBasis: cols ? `calc(${100 / cols}% - ${((cols - 1) * 8) / cols}px)` : 'auto',
+        minWidth: 0,
+        padding: children ? '10px 4px' : '0 12px',
+        height: children ? 'auto' : 32,
+        borderRadius: 8, cursor: 'pointer', fontFamily: FONT,
+        background: active ? 'rgba(107,78,255,.16)' : 'rgba(255,255,255,.05)',
+        border: active ? `1px solid ${PURPLE}` : '1px solid rgba(255,255,255,.08)',
+        color: active ? '#fff' : 'rgba(255,255,255,.7)',
+        fontSize: 12, fontWeight: 300, transition: 'all .16s ease',
+      }}>
+      {children}
+      <span style={{ whiteSpace: 'nowrap' }}>{label}</span>
+    </button>
+  );
+}
+
+/* slider */
+function Slider({
+  min, max, value, onChange, suffix,
+}: { min: number; max: number; value: number; onChange: (v: number) => void; suffix: string }) {
+  const fill = ((value - min) / (max - min)) * 100;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+      <input type="range" min={min} max={max} value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="cc-range"
+        style={{ flex: 1, ['--cc-fill' as string]: `${fill}%` } as React.CSSProperties} />
+      <span style={{ fontSize: 12, color: 'rgba(255,255,255,.85)', minWidth: 46, textAlign: 'right' }}>
+        {value} {suffix}
+      </span>
+    </div>
+  );
+}
+
+/* ---- main component ------------------------------------------------------*/
+
+type PanelKey =
+  | 'ecom' | 'cross' | 'imgParam' | 'vidParam' | 'refStyle' | null;
+
+export default function CreateComposer({ mode, onGenerate }: CreateComposerProps) {
+  const editorRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [empty, setEmpty] = useState(true);
+
+  const [openPanel, setOpenPanel] = useState<PanelKey>(null);
+  const [faceModal, setFaceModal] = useState(false);
+
+  // selections
+  const [ecom, setEcom] = useState<string>('电商内容');
+  const [ecomType, setEcomType] = useState<string>(mode === 'image' ? '跨境设计' : '国际电商');
+  const [language] = useState<string>('英文');
+  const [platform, setPlatform] = useState<string>('Amazon');
+  const [imgCount, setImgCount] = useState<number>(1);
+  const [imgText, setImgText] = useState<string>('有文本');
+  const [imgRatio, setImgRatio] = useState<string>('智能比例');
+  const [vidDuration, setVidDuration] = useState<number>(15);
+  const [vidMethod, setVidMethod] = useState<string>('全能参考');
+  const [resolution, setResolution] = useState<string>('720P');
+  const [vidRatio, setVidRatio] = useState<string>('智能比例');
+  const [refStyle, setRefStyle] = useState<string>('自定义风格');
+
+  const deliverable = mode === 'image' ? '产品主图' : '主图视频';
+  const ratio = mode === 'image' ? imgRatio : vidRatio;
+  const cost = mode === 'image' ? 30 : 255;
+  const crossLabel = mode === 'image' ? '跨境设计' : '国际电商';
+  const crossTypeOptions = mode === 'image' ? ['跨境设计', '中文电商'] : ['国际电商', '国内电商'];
+
+  // close panel on outside click / Esc
+  useEffect(() => {
+    if (!openPanel && !faceModal) return;
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpenPanel(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setOpenPanel(null); setFaceModal(false); }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [openPanel, faceModal]);
+
+  const placeholder = mode === 'image'
+    ? '请输入产品名、卖点和场景；如：无线耳机，主动降噪，地铁上使用'
+    : '上传1-6个参数素材、输入文字，自由组合图、文、音，视频多元素，定义精彩互动。';
+
+  const togglePanel = (k: Exclude<PanelKey, null>) =>
+    setOpenPanel((cur) => (cur === k ? null : k));
+
+  const handleGenerate = useCallback(() => {
+    const prompt = (editorRef.current?.innerText || '').trim();
+    onGenerate({
+      prompt,
+      mode,
+      deliverable,
+      ratio,
+      platform,
+      ecomContent: ecom,
+      ecomType,
+      language,
+      ...(mode === 'image'
+        ? { imageCount: imgCount, imageText: imgText }
+        : { videoDuration: vidDuration, generateMethod: vidMethod, resolution }),
+      referenceStyle: refStyle,
+    });
+  }, [mode, deliverable, ratio, platform, ecom, ecomType, language, imgCount,
+    imgText, vidDuration, vidMethod, resolution, refStyle, onGenerate]);
+
+  /* ---- pill primitive ---*/
+  const pillBase: React.CSSProperties = {
+    display: 'inline-flex', alignItems: 'center', gap: 6, height: 34,
+    padding: '0 11px', borderRadius: 10, background: PILL_BG, border: 'none',
+    color: '#fff', fontSize: 11, fontWeight: 300, fontFamily: FONT,
+    cursor: 'pointer', position: 'relative', whiteSpace: 'nowrap',
+    transition: 'background .16s ease',
+  };
+
+  const Pill = ({
+    icon, label, panelKey, onClick, caret, badge,
+  }: {
+    icon: React.ReactNode; label: string;
+    panelKey?: Exclude<PanelKey, null>; onClick?: () => void; caret?: boolean;
+    badge?: { text: string };
+  }) => {
+    const active = panelKey && openPanel === panelKey;
+    return (
+      <button type="button"
+        onClick={onClick ?? (() => panelKey && togglePanel(panelKey))}
+        style={{
+          ...pillBase,
+          background: active ? 'rgba(107,78,255,.22)' : PILL_BG,
+        }}
+        onMouseEnter={(e) => { if (!active) (e.currentTarget.style.background = 'rgba(255,255,255,.16)'); }}
+        onMouseLeave={(e) => { if (!active) (e.currentTarget.style.background = PILL_BG); }}
+      >
+        {badge && (
+          <span style={{
+            position: 'absolute', top: -9, left: 10,
+            background: '#ff4d4f', color: '#fff', fontSize: 9, lineHeight: '14px',
+            padding: '0 6px', borderRadius: 7, whiteSpace: 'nowrap', fontWeight: 400,
+          }}>{badge.text}</span>
+        )}
+        <span style={{ display: 'inline-flex', opacity: .85 }}>{icon}</span>
+        <span>{label}</span>
+        {caret && (
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="2.2" style={{ opacity: .6, marginLeft: 1 }}>
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        )}
+      </button>
+    );
+  };
+
+  /* ---- dropdown wrapper ---*/
+  const Dropdown = ({
+    width = 380, children, narrow,
+  }: { width?: number; children: React.ReactNode; narrow?: boolean }) => (
+    <div
+      className="cc-panel"
+      style={{
+        position: 'absolute', top: 'calc(100% + 8px)', left: 0, zIndex: 60,
+        width: narrow ? 160 : width, maxWidth: '92vw',
+        background: PANEL_BG, borderRadius: 12,
+        border: '1px solid rgba(255,255,255,.08)',
+        boxShadow: '0 16px 40px rgba(0,0,0,.5)',
+        padding: narrow ? 6 : 18, fontFamily: FONT,
+        maxHeight: 420, overflowY: 'auto',
+      }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      {children}
+    </div>
+  );
+
+  return (
+    <div ref={rootRef} style={{ width: '100%', maxWidth: 1108, margin: '0 auto', fontFamily: FONT }}>
+      {/* keyframes + range styling */}
+      <style>{`
+        @keyframes ccPanelIn { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes ccModalIn { from { opacity:0; transform:translateY(8px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
+        @keyframes ccFadeIn { from { opacity:0; } to { opacity:1; } }
+        .cc-panel { animation: ccPanelIn .18s cubic-bezier(.4,0,.2,1); }
+        .cc-modal-overlay { animation: ccFadeIn .18s ease; }
+        .cc-modal { animation: ccModalIn .22s cubic-bezier(.4,0,.2,1); }
+        .cc-editor:empty:before { content: attr(data-ph); color: rgba(255,255,255,.4); pointer-events:none; }
+        .cc-range { -webkit-appearance:none; appearance:none; height:4px; border-radius:999px;
+          background: linear-gradient(90deg, ${PURPLE} 0%, ${PURPLE} var(--cc-fill,50%), rgba(255,255,255,.12) var(--cc-fill,50%)); outline:none; }
+        .cc-range::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:16px; height:16px; border-radius:50%; background:#fff; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.4); }
+        .cc-range::-moz-range-thumb { width:16px; height:16px; border:none; border-radius:50%; background:#fff; cursor:pointer; }
+      `}</style>
+
+      {/* ===== composer card ===== */}
+      <div style={{
+        position: 'relative', minHeight: 159, borderRadius: 20,
+        background: 'rgba(72,72,80,.3)', border: '1px solid rgba(255,255,255,.1)',
+        backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)',
+        padding: '22px 24px 18px',
+      }}>
+        {/* top-right 查看示例 */}
+        <button type="button"
+          style={{
+            position: 'absolute', top: 18, right: 20, height: 26, padding: '0 6px',
+            borderRadius: 8, background: 'transparent', border: 'none', cursor: 'pointer',
+            color: 'rgba(255,255,255,.8)', fontSize: 11, fontWeight: 400, fontFamily: FONT,
+            display: 'inline-flex', alignItems: 'center', gap: 2,
+          }}>
+          查看示例
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M9 6l6 6-6 6" />
+          </svg>
+        </button>
+
+        {/* upload block + editor row */}
+        <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+          <label style={{
+            width: 87, height: 87, flexShrink: 0, borderRadius: 14,
+            background: 'rgba(255,255,255,.05)', border: '1px dashed rgba(255,255,255,.18)',
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+            gap: 6, cursor: 'pointer', color: 'rgba(255,255,255,.55)',
+          }}>
+            <input type="file" accept="image/*" multiple style={{ display: 'none' }} />
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span style={{ fontSize: 11, fontWeight: 300 }}>{mode === 'image' ? '产品图' : '文件'}</span>
+          </label>
+
+          <div
+            ref={editorRef}
+            className="cc-editor"
+            contentEditable
+            suppressContentEditableWarning
+            data-ph={placeholder}
+            onInput={(e) => setEmpty(!(e.currentTarget.innerText.trim()))}
+            style={{
+              flex: 1, minHeight: 87, paddingTop: 4, paddingRight: 80,
+              outline: 'none', color: '#fff', fontSize: 14, fontWeight: 300,
+              lineHeight: 1.6, fontFamily: FONT, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+            }}
+          />
+        </div>
+
+        {/* pill row */}
+        <div style={{
+          display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10,
+          marginTop: 18, position: 'relative',
+        }}>
+          {/* 电商内容 ▾ */}
+          <span style={{ position: 'relative' }}>
+            <Pill icon={IconShop} label={ecom} panelKey="ecom" caret />
+            {openPanel === 'ecom' && (
+              <Dropdown narrow>
+                {ECOM_CONTENT.map((o) => {
+                  const on = o === ecom;
+                  return (
+                    <button key={o} type="button"
+                      onClick={() => { setEcom(o); setOpenPanel(null); }}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 8, width: '100%',
+                        padding: '9px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                        background: on ? 'rgba(107,78,255,.18)' : 'transparent',
+                        color: on ? '#fff' : 'rgba(255,255,255,.75)',
+                        fontSize: 12, fontWeight: 300, fontFamily: FONT, textAlign: 'left',
+                      }}
+                      onMouseEnter={(e) => { if (!on) e.currentTarget.style.background = 'rgba(255,255,255,.06)'; }}
+                      onMouseLeave={(e) => { if (!on) e.currentTarget.style.background = 'transparent'; }}
+                    >
+                      <span style={{ opacity: .8, display: 'inline-flex' }}>{IconShop}</span>
+                      {o}
+                    </button>
+                  );
+                })}
+              </Dropdown>
+            )}
+          </span>
+
+          {/* 产品主图 / 主图视频 — read-only indicator */}
+          <span style={{
+            ...pillBase, cursor: 'default', background: 'rgba(255,255,255,.06)',
+          }}>
+            <span style={{
+              position: 'absolute', top: -9, left: 10,
+              background: '#ff4d4f', color: '#fff', fontSize: 9, lineHeight: '14px',
+              padding: '0 6px', borderRadius: 7, whiteSpace: 'nowrap',
+            }}>
+              {mode === 'image' ? 'Image 2' : '视频上新'}
+            </span>
+            <span style={{ display: 'inline-flex', opacity: .85 }}>{mode === 'image' ? IconImage : IconVideo}</span>
+            <span>{deliverable}</span>
+          </span>
+
+          {/* 跨境设计 / 国际电商 */}
+          <span style={{ position: 'relative' }}>
+            <Pill icon={IconGlobe} label={crossLabel} panelKey="cross" />
+            {openPanel === 'cross' && (
+              <Dropdown>
+                <Section>
+                  <PanelLabel>{mode === 'image' ? '海报类型' : '电商类型'}</PanelLabel>
+                  <Segment options={crossTypeOptions} value={ecomType} onChange={setEcomType} />
+                </Section>
+                <Section>
+                  <PanelLabel>语言</PanelLabel>
+                  <div style={{ display: 'flex' }}>
+                    <Chip label="英文" active onClick={() => { }} />
+                  </div>
+                </Section>
+                <Section last>
+                  <PanelLabel>{mode === 'image' ? '平台类型' : '电商平台'}</PanelLabel>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {PLATFORMS.map((p) => (
+                      <Chip key={p} label={p} active={platform === p} onClick={() => setPlatform(p)} />
+                    ))}
+                  </div>
+                </Section>
+              </Dropdown>
+            )}
+          </span>
+
+          {/* 图片参数 / 视频参数 */}
+          <span style={{ position: 'relative' }}>
+            <Pill icon={IconSliders} label={mode === 'image' ? '图片参数' : '视频参数'}
+              panelKey={mode === 'image' ? 'imgParam' : 'vidParam'} />
+            {openPanel === 'imgParam' && mode === 'image' && (
+              <Dropdown>
+                <Section>
+                  <PanelLabel>图片张数</PanelLabel>
+                  <Slider min={1} max={4} value={imgCount} onChange={setImgCount} suffix="张" />
+                </Section>
+                <Section>
+                  <PanelLabel>画面文本</PanelLabel>
+                  <Segment options={['有文本', '无文本']} value={imgText} onChange={setImgText} />
+                </Section>
+                <Section last>
+                  <PanelLabel>图片比例</PanelLabel>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {IMG_RATIOS.map((r) => (
+                      <Chip key={r} label={r} active={imgRatio === r} onClick={() => setImgRatio(r)} cols={4}>
+                        <RatioIcon ratio={r} active={imgRatio === r} />
+                      </Chip>
+                    ))}
+                  </div>
+                </Section>
+              </Dropdown>
+            )}
+            {openPanel === 'vidParam' && mode === 'video' && (
+              <Dropdown>
+                <Section>
+                  <PanelLabel>视频时长</PanelLabel>
+                  <Slider min={5} max={60} value={vidDuration} onChange={setVidDuration} suffix="秒" />
+                </Section>
+                <Section>
+                  <PanelLabel>生成方式</PanelLabel>
+                  <Segment options={['全能参考', '首尾帧']} value={vidMethod} onChange={setVidMethod} />
+                </Section>
+                <Section>
+                  <PanelLabel>分辨率</PanelLabel>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {RESOLUTIONS.map((r) => (
+                      <Chip key={r} label={r} active={resolution === r} onClick={() => setResolution(r)} />
+                    ))}
+                  </div>
+                </Section>
+                <Section last>
+                  <PanelLabel>比例</PanelLabel>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {VID_RATIOS.map((r) => (
+                      <Chip key={r} label={r} active={vidRatio === r} onClick={() => setVidRatio(r)} cols={4}>
+                        <RatioIcon ratio={r} active={vidRatio === r} />
+                      </Chip>
+                    ))}
+                  </div>
+                </Section>
+              </Dropdown>
+            )}
+          </span>
+
+          {/* 参考风格 (image) */}
+          {mode === 'image' && (
+            <span style={{ position: 'relative' }}>
+              <Pill icon={IconStyle} label="参考风格" panelKey="refStyle" />
+              {openPanel === 'refStyle' && (
+                <Dropdown>
+                  <Section last>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      {REF_STYLES.map((s) => (
+                        <Chip key={s} label={s} active={refStyle === s} onClick={() => setRefStyle(s)} />
+                      ))}
+                    </div>
+                  </Section>
+                </Dropdown>
+              )}
+            </span>
+          )}
+
+          {/* 人脸素材 (video) — opens centered modal */}
+          {mode === 'video' && (
+            <Pill icon={IconFace} label="人脸素材" onClick={() => { setOpenPanel(null); setFaceModal(true); }} />
+          )}
+
+          {/* 上传文件 (image) — file picker, read-only-ish */}
+          {mode === 'image' && (
+            <label style={{ ...pillBase }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,.16)')}
+              onMouseLeave={(e) => (e.currentTarget.style.background = PILL_BG)}>
+              <input type="file" multiple style={{ display: 'none' }} />
+              <span style={{ display: 'inline-flex', opacity: .85 }}>{IconUpload}</span>
+              <span>上传文件</span>
+            </label>
+          )}
+
+          {/* generate button — pushed right */}
+          <button type="button" onClick={handleGenerate}
+            style={{
+              marginLeft: 'auto', minWidth: 119, height: 34, padding: '0 16px',
+              borderRadius: 999, border: 'none', cursor: 'pointer',
+              background: GRADIENT, color: '#fff', fontFamily: FONT,
+              display: 'inline-flex', alignItems: 'center', gap: 7,
+              boxShadow: '0 4px 16px rgba(107,78,255,.35)',
+              transition: 'filter .16s ease',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.filter = 'brightness(1.08)')}
+            onMouseLeave={(e) => (e.currentTarget.style.filter = 'none')}
+          >
+            <span style={{ display: 'inline-flex' }}>{IconSparkle}</span>
+            <span style={{ fontSize: 13, fontWeight: 400 }}>生成</span>
+            <span style={{ fontSize: 11, fontWeight: 300, opacity: .85 }}>{cost}算力</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ===== 人脸素材 modal ===== */}
+      {faceModal && (
+        <div
+          className="cc-modal-overlay"
+          onMouseDown={() => setFaceModal(false)}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 200,
+            background: 'rgba(0,0,0,.55)', backdropFilter: 'blur(2px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+          }}
+        >
+          <div
+            className="cc-modal"
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{
+              width: 510, maxWidth: '94vw', minHeight: 360,
+              background: PANEL_BG, borderRadius: 16,
+              border: '1px solid rgba(255,255,255,.08)',
+              boxShadow: '0 24px 64px rgba(0,0,0,.6)',
+              padding: '28px 30px 30px', fontFamily: FONT, position: 'relative',
+              display: 'flex', flexDirection: 'column',
+            }}
+          >
+            <button type="button" onClick={() => setFaceModal(false)}
+              style={{
+                position: 'absolute', top: 18, right: 18, width: 28, height: 28,
+                borderRadius: 8, border: 'none', cursor: 'pointer',
+                background: 'transparent', color: 'rgba(255,255,255,.6)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+
+            <h3 style={{ margin: 0, fontSize: 22, fontWeight: 600, color: '#fff' }}>选择人脸素材</h3>
+            <p style={{ margin: '12px 0 22px', fontSize: 13, fontWeight: 300, lineHeight: 1.7, color: 'rgba(255,255,255,.6)' }}>
+              选中的人脸将作为生成视频的主角形象。可按人脸资产筛选，最终只能选择一张素材。
+            </p>
+
+            <div style={{ display: 'flex', gap: 12, marginBottom: 8 }}>
+              {/* 全部人脸资产 ▾ */}
+              <button type="button" style={{
+                flex: 1, height: 46, borderRadius: 10, cursor: 'pointer', fontFamily: FONT,
+                background: 'rgba(255,255,255,.05)', border: '1px solid rgba(255,255,255,.1)',
+                color: 'rgba(255,255,255,.85)', fontSize: 13, fontWeight: 300,
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px',
+              }}>
+                全部人脸资产
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+              {/* 管理人脸资产 */}
+              <button type="button" style={{
+                height: 46, padding: '0 20px', borderRadius: 10, cursor: 'pointer', fontFamily: FONT,
+                background: GRADIENT, border: 'none', color: '#fff', fontSize: 13, fontWeight: 400,
+                whiteSpace: 'nowrap',
+              }}>
+                管理人脸资产
+              </button>
+            </div>
+
+            {/* empty state */}
+            <div style={{
+              flex: 1, minHeight: 140, display: 'flex', alignItems: 'center', justifyContent: 'center',
+              color: 'rgba(255,255,255,.4)', fontSize: 13, fontWeight: 300,
+            }}>
+              该资产下暂无人脸素材
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

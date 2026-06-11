@@ -1,0 +1,274 @@
+'use client';
+
+import { useState } from 'react';
+
+interface CreateHeroProps {
+  mode: 'image' | 'video';
+  onModeChange: (m: 'image' | 'video') => void;
+}
+
+const FONT = "'Noto Sans SC', sans-serif";
+const PURPLE = '#6B4EFF';
+const GRADIENT = 'linear-gradient(135deg,#6B4EFF,#9B6BFF)';
+
+const KEYFRAMES = `
+@keyframes heroRainbowDrift {
+  0%   { transform: translateX(-50%) translateY(0)    scale(1);   opacity: .85; }
+  50%  { transform: translateX(-50%) translateY(-6px) scale(1.04); opacity: 1;  }
+  100% { transform: translateX(-50%) translateY(0)    scale(1);   opacity: .85; }
+}
+@keyframes heroStarTwinkle {
+  0%, 100% { opacity: .3; transform: scale(.7); }
+  50%      { opacity: 1;  transform: scale(1.1); }
+}
+@keyframes heroTabGlow {
+  0%, 100% { box-shadow: 0 0 24px rgba(107,78,255,.55), 0 0 8px rgba(155,107,255,.4); }
+  50%      { box-shadow: 0 0 34px rgba(107,78,255,.75), 0 0 14px rgba(155,107,255,.55); }
+}
+@keyframes heroPromoSheen {
+  0%   { transform: translateX(-120%); }
+  100% { transform: translateX(220%); }
+}
+`;
+
+// A few star/particle dots scattered across the rainbow band.
+const STARS = [
+  { left: '18%', top: '38%', size: 3, delay: '0s' },
+  { left: '34%', top: '64%', size: 2, delay: '.6s' },
+  { left: '47%', top: '30%', size: 4, delay: '1.1s' },
+  { left: '58%', top: '70%', size: 2, delay: '.3s' },
+  { left: '69%', top: '42%', size: 3, delay: '1.4s' },
+  { left: '80%', top: '58%', size: 2, delay: '.9s' },
+];
+
+export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
+  const [promoOpen, setPromoOpen] = useState(true);
+
+  return (
+    <div style={{ position: 'relative', width: '100%', fontFamily: FONT }}>
+      <style>{KEYFRAMES}</style>
+
+      {/* 1. Dismissable promo bar */}
+      {promoOpen && (
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            minHeight: 38,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            padding: '8px 44px',
+            background: 'linear-gradient(90deg,#ff5e8a 0%,#ff7a59 50%,#ffb347 100%)',
+            color: '#fff',
+            fontSize: 13,
+            fontWeight: 500,
+            overflow: 'hidden',
+            boxSizing: 'border-box',
+          }}
+        >
+          {/* sheen sweep */}
+          <span
+            aria-hidden
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '40%',
+              height: '100%',
+              background:
+                'linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent)',
+              animation: 'heroPromoSheen 4s cubic-bezier(.4,0,.2,1) infinite',
+              pointerEvents: 'none',
+            }}
+          />
+          <span style={{ position: 'relative', textAlign: 'center', lineHeight: 1.4 }}>
+            重磅上新 Flyelep AI 视频公测 · 主图 ✦ 种草视频零门槛一键生成
+          </span>
+          <button
+            type="button"
+            aria-label="关闭公告"
+            onClick={() => setPromoOpen(false)}
+            style={{
+              position: 'absolute',
+              right: 14,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              width: 22,
+              height: 22,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 999,
+              border: 'none',
+              background: 'rgba(255,255,255,.18)',
+              color: '#fff',
+              fontSize: 14,
+              lineHeight: 1,
+              cursor: 'pointer',
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* Hero content area */}
+      <div
+        style={{
+          position: 'relative',
+          paddingTop: 64,
+          paddingBottom: 8,
+          textAlign: 'center',
+          overflow: 'visible',
+        }}
+      >
+        {/* 2. Hero title */}
+        <h1
+          style={{
+            margin: 0,
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'center',
+            flexWrap: 'wrap',
+            gap: 6,
+            lineHeight: 1.1,
+            fontWeight: 700,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 44,
+              fontWeight: 300,
+              letterSpacing: '-0.5px',
+              background: 'linear-gradient(135deg,#cfc8ff,#9B6BFF 55%,#6B4EFF)',
+              WebkitBackgroundClip: 'text',
+              backgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+              color: 'transparent',
+            }}
+          >
+            flyelep
+          </span>
+          <span
+            style={{
+              fontSize: 44,
+              fontWeight: 700,
+              color: '#fff',
+              letterSpacing: '1px',
+            }}
+          >
+            超级卖家首选AI设计师
+          </span>
+        </h1>
+
+        {/* 4. Mode tabs row */}
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            marginTop: 40,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+          }}
+        >
+          {(['image', 'video'] as const).map((m) => {
+            const active = mode === m;
+            const label = m === 'image' ? '图片创作' : '视频创作';
+            return (
+              <button
+                key={m}
+                type="button"
+                onClick={() => onModeChange(m)}
+                style={{
+                  position: 'relative',
+                  width: 146,
+                  height: 44,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  borderRadius: 999,
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 16,
+                  fontWeight: 300,
+                  fontFamily: FONT,
+                  color: active ? '#fff' : 'rgba(255,255,255,.5)',
+                  background: active ? GRADIENT : 'transparent',
+                  animation: active ? 'heroTabGlow 3s ease-in-out infinite' : 'none',
+                  transition: 'color .2s ease',
+                }}
+              >
+                {active && (
+                  <span
+                    aria-hidden
+                    style={{
+                      fontSize: 18,
+                      lineHeight: 1,
+                      filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.35))',
+                    }}
+                  >
+                    {m === 'image' ? '🦄' : '🎬'}
+                  </span>
+                )}
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 3. Rainbow band decoration (behind, below the title) */}
+        <div
+          aria-hidden
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: -140,
+            transform: 'translateX(-50%)',
+            width: '120%',
+            height: 360,
+            zIndex: -1,
+            pointerEvents: 'none',
+            overflow: 'visible',
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: 0,
+              transform: 'translateX(-50%)',
+              width: '100%',
+              height: 200,
+              background:
+                'radial-gradient(60% 100% at 50% 100%, rgba(107,78,255,.55) 0%, rgba(80,90,255,.32) 40%, rgba(155,107,255,.12) 70%, transparent 100%)',
+              filter: 'blur(48px)',
+              animation: 'heroRainbowDrift 9s ease-in-out infinite',
+            }}
+          />
+          {/* star/particle dots */}
+          {STARS.map((s, i) => (
+            <span
+              key={i}
+              style={{
+                position: 'absolute',
+                left: s.left,
+                top: s.top,
+                width: s.size,
+                height: s.size,
+                borderRadius: 999,
+                background: '#fff',
+                boxShadow: '0 0 6px rgba(255,255,255,.8)',
+                animation: `heroStarTwinkle 2.4s ease-in-out ${s.delay} infinite`,
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

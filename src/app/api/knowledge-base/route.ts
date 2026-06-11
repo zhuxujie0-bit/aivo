@@ -3,7 +3,8 @@ import { promises as fs } from "fs";
 import path from "path";
 import OpenAI from "openai";
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+let _openai: OpenAI | null = null;
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
 
 const KB_PATH = path.join(process.cwd(), "src/lib/knowledge-base-user.json");
 
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
       example = promptText.trim();
     } else if (imageUrl) {
       // Analyze the image and reverse-engineer a prompt description
-      const response = await openai.chat.completions.create({
+      const response = await getOpenAI().chat.completions.create({
         model: "gpt-4o",
         messages: [
           {

@@ -587,7 +587,14 @@ export default function InspirationPage() {
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [downloadFormat, setDownloadFormat] = useState<"jpg" | "png" | "webp">("jpg");
   const [downloadQuality, setDownloadQuality] = useState(90);
-  const [pendingDownload, setPendingDownload] = useState<"single" | "detail" | null>(null);
+  const [pendingDownload, setPendingDownload] = useState<"single" | "detail" | "canvas" | null>(null);
+  // C7 — canvas export options (only used when pendingDownload === "canvas")
+  const [exportScope, setExportScope] = useState<"all" | "selected">("all");
+  const [exportMode, setExportMode] = useState<"flatten" | "zip">("flatten");
+  const [exportBg, setExportBg] = useState<"white" | "transparent">("white");
+  const [exportWatermark, setExportWatermark] = useState(false);
+  // C8 — layer panel visibility
+  const [showLayerPanel, setShowLayerPanel] = useState(false);
   const [mobileModalImage, setMobileModalImage] = useState<string | null>(null);
   const [mobileModalVideo, setMobileModalVideo] = useState<string | null>(null);
 
@@ -1828,6 +1835,58 @@ export default function InspirationPage() {
       if (downloaded < detailSections.length) {
         showToast(`已下载 ${downloaded}/${detailSections.length} 张，其余请右键保存`);
       }
+    }
+    setPendingDownload(null);
+  };
+
+  // ── C7: canvas export ────────────────────────────────────────────────────────
+  const openCanvasExport = () => {
+    const imgs = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && !ci.hidden);
+    if (imgs.length === 0) { showToast("画布上没有可导出的图片"); return; }
+    setPendingDownload("canvas");
+    setShowDownloadModal(true);
+  };
+
+  const executeCanvasExport = async () => {
+    setShowDownloadModal(false);
+    // Image items only (v1). Scope: all visible, or just the current selection.
+    let imgs = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && !ci.hidden);
+    if (exportScope === "selected") imgs = imgs.filter((ci) => canvasSelectedIds.has(ci.id));
+    if (imgs.length === 0) { showToast("没有可导出的图片"); setPendingDownload(null); return; }
+    if (canvasItems.some((ci) => ci.kind === "text" && !ci.hidden)) showToast("文字图层暂不支持导出，已跳过");
+
+    // Bounding box in canvas units (same mapping as 合并图层).
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const it of imgs) for (const p of itemCorners(it)) {
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    const layers = imgs.map((it) => ({ url: it.url, x: it.x - minX, y: it.y - minY, w: it.width, h: itemHeight(it), rotation: it.rotation || 0 }));
+
+    showToast("正在导出...");
+    try {
+      const res = await fetch("/api/export", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          layers, outW: maxX - minX, outH: maxY - minY,
+          format: downloadFormat, quality: downloadQuality,
+          mode: exportMode === "zip" ? "items" : "flatten",
+          background: exportBg,
+          watermark: exportWatermark ? "ENGINTEL" : undefined,
+        }),
+      });
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "export failed"); }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportMode === "zip" ? "canvas.zip" : `canvas.${downloadFormat}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(`导出失败: ${String(err).slice(0, 40)}`);
     }
     setPendingDownload(null);
   };
@@ -4080,6 +4139,20 @@ export default function InspirationPage() {
             <input ref={addImageInputRef} type="file" accept="image/*" style={{ display: "none" }}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) addImageToCanvasFromFile(f); e.target.value = ""; }} />
 
+            {/* top-right: canvas actions (图层 / 导出图片) */}
+            <div style={{ position: "absolute", top: 16, right: 16, display: "flex", gap: 8, zIndex: 120 }} onClick={(e) => e.stopPropagation()}>
+              <button onClick={() => setShowLayerPanel((v) => !v)}
+                style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: showLayerPanel ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.92)", border: showLayerPanel ? "1px solid rgba(107,78,255,0.4)" : "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: showLayerPanel ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                图层
+              </button>
+              <button onClick={openCanvasExport} disabled={canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0}
+                style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                导出图片
+              </button>
+            </div>
+
             {/* center: design-tool pill */}
             <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 3, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(8px)" }}
               onClick={(e) => e.stopPropagation()}>
@@ -4192,7 +4265,56 @@ export default function InspirationPage() {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ fontSize: 15, fontWeight: 600, color: "#fff", marginBottom: 20 }}>下载设置</div>
+            <div style={{ fontSize: 15, fontWeight: 600, color: "#fff", marginBottom: 20 }}>{pendingDownload === "canvas" ? "导出画布" : "下载设置"}</div>
+
+            {pendingDownload === "canvas" && (() => {
+              const seg = (val: string, cur: string, set: () => void, label: string) => (
+                <button key={val} onClick={set} style={{
+                  flex: 1, height: 36, borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 500,
+                  border: cur === val ? "1.5px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)",
+                  background: cur === val ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.04)",
+                  color: cur === val ? "#c4b5ff" : "rgba(255,255,255,0.55)", fontFamily: "'Noto Sans SC', sans-serif",
+                }}>{label}</button>
+              );
+              return (
+                <>
+                  <div style={{ marginBottom: 16 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>导出范围</div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      {seg("all", exportScope, () => setExportScope("all"), "整个画布")}
+                      {seg("selected", exportScope, () => setExportScope("selected"), `仅选中 (${canvasSelectedIds.size})`)}
+                    </div>
+                  </div>
+                  <div style={{ marginBottom: 16 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>导出方式</div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      {seg("flatten", exportMode, () => setExportMode("flatten"), "合并为一张")}
+                      {seg("zip", exportMode, () => setExportMode("zip"), "打包每张")}
+                    </div>
+                  </div>
+                  {exportMode === "flatten" && downloadFormat !== "jpg" && (
+                    <div style={{ marginBottom: 16 }}>
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>背景</div>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        {seg("white", exportBg, () => setExportBg("white"), "白色")}
+                        {seg("transparent", exportBg, () => setExportBg("transparent"), "透明")}
+                      </div>
+                    </div>
+                  )}
+                  {exportMode === "flatten" && (
+                    <button onClick={() => setExportWatermark(!exportWatermark)} style={{
+                      display: "flex", alignItems: "center", gap: 8, width: "100%", marginBottom: 20, padding: "9px 12px",
+                      borderRadius: 8, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                      border: exportWatermark ? "1.5px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)",
+                      background: exportWatermark ? "rgba(107,78,255,0.12)" : "rgba(255,255,255,0.04)",
+                    }}>
+                      <span style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#fff", background: exportWatermark ? "#6B4EFF" : "transparent", border: exportWatermark ? "none" : "1px solid rgba(255,255,255,0.25)" }}>{exportWatermark ? "✓" : ""}</span>
+                      <span style={{ fontSize: 12, color: "rgba(255,255,255,0.7)" }}>添加 ENGINTEL 水印</span>
+                    </button>
+                  )}
+                </>
+              );
+            })()}
 
             <div style={{ marginBottom: 20 }}>
               <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>文件格式</div>
@@ -4253,7 +4375,7 @@ export default function InspirationPage() {
                 取消
               </button>
               <button
-                onClick={executeDownload}
+                onClick={pendingDownload === "canvas" ? executeCanvasExport : executeDownload}
                 style={{
                   flex: 2, height: 38, borderRadius: 8, cursor: "pointer",
                   border: "none",
@@ -4262,7 +4384,7 @@ export default function InspirationPage() {
                   fontFamily: "'Noto Sans SC', sans-serif",
                 }}
               >
-                {pendingDownload === "detail" ? `下载全部 (${detailSections.length}张)` : "下载"}
+                {pendingDownload === "detail" ? `下载全部 (${detailSections.length}张)` : pendingDownload === "canvas" ? (exportMode === "zip" ? "打包下载" : "导出") : "下载"}
               </button>
             </div>
           </div>

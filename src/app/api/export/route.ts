@@ -1,0 +1,118 @@
+import { NextRequest, NextResponse } from "next/server";
+import sharp from "sharp";
+import { isAllowedImageHost } from "@/lib/url-allowlist";
+import { makeZip } from "@/lib/zip";
+
+export const maxDuration = 120;
+
+type Layer = { url: string; x: number; y: number; w: number; h: number; rotation?: number };
+type Format = "jpg" | "png" | "webp";
+
+const MAX_LAYERS = 24;
+const MAX_DIM = 2048;
+
+// Convert a buffer to the requested format/quality (mirrors /api/download).
+async function convert(buf: Buffer, format: Format, quality: number): Promise<{ data: Buffer; ext: string; mime: string }> {
+  const q = Math.min(100, Math.max(1, quality));
+  if (format === "png") return { data: await sharp(buf).png({ compressionLevel: Math.round((100 - q) / 11) }).toBuffer(), ext: "png", mime: "image/png" };
+  if (format === "webp") return { data: await sharp(buf).webp({ quality: q }).toBuffer(), ext: "webp", mime: "image/webp" };
+  return { data: await sharp(buf).jpeg({ quality: q, mozjpeg: true }).toBuffer(), ext: "jpg", mime: "image/jpeg" };
+}
+
+function fileResponse(data: Buffer, mime: string, filename: string): NextResponse {
+  return new NextResponse(new Uint8Array(data), {
+    headers: {
+      "Content-Type": mime,
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Content-Length": String(data.length),
+    },
+  });
+}
+
+// Canvas export. Two modes:
+//   flatten → composite every layer at its relative geometry into one image.
+//   items   → convert each layer separately and bundle them into a STORE zip.
+// Shares the sequential-decode compositor + 2048 cap from /api/merge.
+export async function POST(req: NextRequest) {
+  try {
+    const { layers, outW, outH, format = "jpg", quality = 90, mode = "flatten", background = "white", watermark } =
+      (await req.json()) as {
+        layers: Layer[]; outW: number; outH: number;
+        format?: Format; quality?: number; mode?: "flatten" | "items";
+        background?: "white" | "transparent"; watermark?: string;
+      };
+
+    if (!Array.isArray(layers) || layers.length < 1) return NextResponse.json({ error: "need at least 1 layer" }, { status: 400 });
+    if (layers.length > MAX_LAYERS) return NextResponse.json({ error: `too many layers (max ${MAX_LAYERS})` }, { status: 400 });
+    for (const l of layers) {
+      if (!isAllowedImageHost(l.url)) return NextResponse.json({ error: "layer host not allowed" }, { status: 400 });
+    }
+
+    // ── items mode: convert each layer, zip them ──
+    if (mode === "items") {
+      const fmt = format;
+      const files: { name: string; data: Uint8Array }[] = [];
+      for (let i = 0; i < layers.length; i++) {
+        const res = await fetch(layers[i].url);
+        if (!res.ok) return NextResponse.json({ error: `failed to fetch layer (${res.status})` }, { status: 502 });
+        const buf = Buffer.from(await res.arrayBuffer());
+        const { data, ext } = await convert(buf, fmt, quality);
+        files.push({ name: `图层-${String(i + 1).padStart(2, "0")}.${ext}`, data: new Uint8Array(data) });
+      }
+      const zip = makeZip(files);
+      return fileResponse(Buffer.from(zip), "application/zip", "canvas.zip");
+    }
+
+    // ── flatten mode: composite onto one canvas ──
+    if (!(outW > 0 && outH > 0)) return NextResponse.json({ error: "bad output dims" }, { status: 400 });
+    const scale = Math.min(MAX_DIM / Math.max(outW, outH), 4);
+    const W = Math.max(1, Math.round(outW * scale));
+    const H = Math.max(1, Math.round(outH * scale));
+
+    const comps: sharp.OverlayOptions[] = [];
+    for (const l of layers) {
+      if (!(l.w > 0 && l.h > 0)) return NextResponse.json({ error: "bad layer dims" }, { status: 400 });
+      const res = await fetch(l.url);
+      if (!res.ok) return NextResponse.json({ error: `failed to fetch layer (${res.status})` }, { status: 502 });
+      const buf = Buffer.from(await res.arrayBuffer());
+      const w = Math.max(1, Math.round(l.w * scale));
+      const h = Math.max(1, Math.round(l.h * scale));
+      const resized = sharp(buf).resize(w, h, { fit: "fill" });
+      if (l.rotation) {
+        const rotated = await resized.png().toBuffer()
+          .then((b) => sharp(b).rotate(l.rotation!, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer());
+        const rm = await sharp(rotated).metadata();
+        comps.push({
+          input: rotated,
+          left: Math.round((l.x + l.w / 2) * scale - (rm.width ?? w) / 2),
+          top: Math.round((l.y + l.h / 2) * scale - (rm.height ?? h) / 2),
+        });
+      } else {
+        comps.push({ input: await resized.png().toBuffer(), left: Math.round(l.x * scale), top: Math.round(l.y * scale) });
+      }
+    }
+
+    // Optional bottom-right text watermark.
+    if (typeof watermark === "string" && watermark.trim()) {
+      const text = watermark.trim().slice(0, 40).replace(/[<>&]/g, "");
+      const fs = Math.max(16, Math.round(Math.min(W, H) * 0.035));
+      const padX = Math.round(fs * 0.7), padY = Math.round(fs * 0.5);
+      const boxW = Math.round(text.length * fs * 0.62) + padX * 2;
+      const boxH = fs + padY * 2;
+      const svg = `<svg width="${boxW}" height="${boxH}" xmlns="http://www.w3.org/2000/svg"><text x="${padX}" y="${padY + fs * 0.82}" font-family="Arial, sans-serif" font-size="${fs}" font-weight="600" fill="rgba(255,255,255,0.55)">${text}</text></svg>`;
+      comps.push({ input: Buffer.from(svg), left: Math.max(0, W - boxW - padX), top: Math.max(0, H - boxH - padY) });
+    }
+
+    const transparent = background === "transparent" && format !== "jpg";
+    const bg = transparent ? { r: 0, g: 0, b: 0, alpha: 0 } : { r: 255, g: 255, b: 255, alpha: 1 };
+    const flat = await sharp({ create: { width: W, height: H, channels: 4, background: bg } })
+      .composite(comps)
+      .png()
+      .toBuffer();
+
+    const { data, ext, mime } = await convert(flat, format, quality);
+    return fileResponse(data, mime, `canvas.${ext}`);
+  } catch (err) {
+    return NextResponse.json({ error: String(err) }, { status: 500 });
+  }
+}

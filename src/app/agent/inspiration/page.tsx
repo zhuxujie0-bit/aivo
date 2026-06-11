@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect, memo, type Dispatch, type SetStateAction } from "react";
+import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch, type SetStateAction } from "react";
 import { loadConversation, saveConversation } from "@/lib/supabase";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
@@ -186,12 +186,14 @@ const CanvasItemNode = memo(function CanvasItemNode({
             onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== item.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(item.id); return n; }); }}
             onMouseDown={(e) => e.stopPropagation()}
             style={{
-              position: "absolute", top: -14 * invZoom, right: -14 * invZoom, width: 22 * invZoom, height: 22 * invZoom,
-              background: "#E8132C", border: `${2 * invZoom}px solid #fff`, borderRadius: "50%",
-              color: "#fff", fontSize: 12 * invZoom, fontWeight: 700, cursor: "pointer",
+              position: "absolute", top: -12 * invZoom, right: -12 * invZoom, width: 20 * invZoom, height: 20 * invZoom,
+              background: "rgba(16,16,26,0.95)", border: `${1.5 * invZoom}px solid rgba(255,255,255,0.25)`, borderRadius: "50%",
+              color: "rgba(255,255,255,0.75)", fontSize: 11 * invZoom, fontWeight: 600, cursor: "pointer",
               display: "flex", alignItems: "center", justifyContent: "center",
-              zIndex: 21, lineHeight: 1,
+              zIndex: 21, lineHeight: 1, boxShadow: "0 2px 8px rgba(0,0,0,0.4)",
             }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = "#E5484D"; e.currentTarget.style.color = "#fff"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(16,16,26,0.95)"; e.currentTarget.style.color = "rgba(255,255,255,0.75)"; }}
           >×</button>
           {/* 8-point resize handles — constant screen size via invZoom (text: no n/s, height flows from content) */}
           {(isText ? TRANSFORM_HANDLES.filter((hd) => hd.key !== "n" && hd.key !== "s") : TRANSFORM_HANDLES).map((hd) => (
@@ -1245,9 +1247,9 @@ export default function InspirationPage() {
       userInput: userText,
       deliverable: wf.deliverable ?? "",
       platform: wf.platform ?? "",
-      style: isVideoMode ? "" : (wf.style ?? ""),
-      mood: isVideoMode ? "" : (wf.mood ?? ""),
-      audience: isVideoMode ? "" : (wf.audience ?? ""),
+      style: wf.style ?? "",
+      mood: wf.mood ?? "",
+      audience: wf.audience ?? "",
       outputLanguage: outputLang,
       imageModel: modelKey,
       hasReferenceImage: hasImage,
@@ -2116,6 +2118,8 @@ export default function InspirationPage() {
               fontWeight: 600,
               fontFamily: "'Noto Sans SC', sans-serif",
               marginRight: 4,
+              whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
           >
             新对话
@@ -2155,31 +2159,37 @@ export default function InspirationPage() {
               setKbEntries(kb);
             }}
             style={{
-              padding: "4px 9px", marginRight: 6,
-              background: "#1a1a28",
-              border: "1px solid rgba(107,78,255,0.3)",
+              height: 28, padding: "0 10px", marginRight: 6,
+              display: "flex", alignItems: "center", gap: 5,
+              background: "rgba(107,78,255,0.12)",
+              border: "1px solid rgba(107,78,255,0.35)",
               borderRadius: 999,
               color: "#9B6BFF",
               fontSize: 11, cursor: "pointer",
               fontFamily: "'Noto Sans SC', sans-serif",
+              whiteSpace: "nowrap", flexShrink: 0,
             }}
           >
+            <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20M4 19.5A2.5 2.5 0 006.5 22H20V2H6.5A2.5 2.5 0 004 4.5v15z" /></svg>
             知识库
           </button>
           <div style={{ position: "relative" }}>
             <button
               onClick={() => setShowQueuePanel(!showQueuePanel)}
               style={{
-                padding: "4px 9px",
-                background: "#1a1a28",
-                border: "1px solid rgba(255,255,255,0.08)",
+                height: 28, padding: "0 10px",
+                display: "flex", alignItems: "center", gap: 5,
+                background: "rgba(255,255,255,0.04)",
+                border: "1px solid rgba(255,255,255,0.09)",
                 borderRadius: 999,
                 color: "rgba(255,255,255,0.7)",
                 fontSize: 11,
                 cursor: "pointer",
                 fontFamily: "'Noto Sans SC', sans-serif",
+                whiteSpace: "nowrap", flexShrink: 0,
               }}
             >
+              <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
               队列任务
             </button>
             {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
@@ -2187,16 +2197,19 @@ export default function InspirationPage() {
           <Link href="/agent/invite" style={{ textDecoration: "none" }}>
             <button
               style={{
-                padding: "4px 9px",
-                background: "#1a1a28",
-                border: "1px solid rgba(255,255,255,0.08)",
+                height: 28, padding: "0 10px",
+                display: "flex", alignItems: "center", gap: 5,
+                background: "rgba(255,255,255,0.04)",
+                border: "1px solid rgba(255,255,255,0.09)",
                 borderRadius: 999,
                 color: "rgba(255,255,255,0.7)",
                 fontSize: 11,
                 cursor: "pointer",
                 fontFamily: "'Noto Sans SC', sans-serif",
+                whiteSpace: "nowrap", flexShrink: 0,
               }}
             >
+              <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM19 8v6M22 11h-6" /></svg>
               邀请好友
             </button>
           </Link>
@@ -2206,11 +2219,11 @@ export default function InspirationPage() {
             style={{
               marginLeft: 6, width: 28, height: 28, flexShrink: 0,
               display: "flex", alignItems: "center", justifyContent: "center",
-              background: "#1a1a28", border: "1px solid rgba(255,255,255,0.08)",
-              borderRadius: 8, color: "rgba(255,255,255,0.5)", cursor: "pointer",
+              background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)",
+              borderRadius: 999, color: "rgba(255,255,255,0.5)", cursor: "pointer",
             }}
           >
-            <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /><line x1="3" y1="4" x2="3" y2="20" /></svg>
+            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /><line x1="3" y1="4" x2="3" y2="20" /></svg>
           </button>
             </>
           )}
@@ -2537,7 +2550,10 @@ export default function InspirationPage() {
                           <div style={{ padding: "7px 10px", background: "rgba(107,78,255,0.07)", borderRadius: 7, border: "1px solid rgba(107,78,255,0.15)" }}>
                             <div style={{ fontSize: 9, color: "#9b7eff", marginBottom: 3, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>提示词小贴士</div>
                             <div style={{ fontSize: 9, color: "rgba(255,255,255,0.38)", lineHeight: 1.6, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                              好的电商提示词包含：<span style={{ color: "rgba(255,255,255,0.55)" }}>产品材质/颜色</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>背景环境</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>拍摄角度</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>光线氛围</span>
+                              {msg.isVideo
+                                ? <>AI 已生成专业视频提示词，包含<span style={{ color: "rgba(255,255,255,0.55)" }}>时间戳分镜</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>镜头运动</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>声音设计</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>禁止项</span>。检查参考图约束后可直接用于生成。</>
+                                : <>好的电商提示词包含：<span style={{ color: "rgba(255,255,255,0.55)" }}>产品材质/颜色</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>背景环境</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>拍摄角度</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>光线氛围</span></>
+                              }
                             </div>
                           </div>
                           {/* Editable prompt */}
@@ -4051,34 +4067,39 @@ export default function InspirationPage() {
           let menuY = Math.max(8, topY);
           if (menuY + ROWS * ROW_H > vpH) menuY = Math.max(8, vpH - ROWS * ROW_H - 8);
           const busy = Object.keys(aiToolLoading).length > 0;
-          const rows: { label: string; cost?: string; soon?: boolean; on?: () => void; reason?: string }[] = [
-            { label: "AI抠图", cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图") },
-            { label: "裁剪", soon: true },
-            { label: "局部重绘", cost: "10", soon: true },
-            { label: "智能延展", cost: "10", soon: true },
-            { label: "无损放大", cost: "10", on: () => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大") },
-            { label: "图片翻译", cost: "5", soon: true },
-            { label: "AI超清", cost: "5", soon: true },
-            { label: "图文分离", cost: "10", soon: true },
-            { label: "重新生成", cost: "30", on: () => regenerateCanvasImage(img), reason: img.sourcePrompt ? "" : "无原始提示词" },
-            { label: "换色", on: () => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); } },
-            { label: "换背景", on: () => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); } },
+          const I = (d: string) => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d={d} /></svg>;
+          const rows: { label: string; icon: React.ReactNode; cost?: string; soon?: boolean; on?: () => void; reason?: string; divider?: boolean }[] = [
+            { label: "AI抠图", icon: I("M6 9a3 3 0 100-6 3 3 0 000 6zm0 12a3 3 0 100-6 3 3 0 000 6zM20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"), cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图") },
+            { label: "裁剪", icon: I("M6 2v14a2 2 0 002 2h14M18 22V8a2 2 0 00-2-2H2"), soon: true },
+            { label: "局部重绘", icon: I("M12 19l7-7 3 3-7 7-3-3zM18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5zM2 2l7.586 7.586M11 13a2 2 0 100-4 2 2 0 000 4z"), cost: "10", soon: true },
+            { label: "智能延展", icon: I("M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"), cost: "10", soon: true },
+            { label: "无损放大", icon: I("M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"), cost: "10", on: () => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大") },
+            { label: "图片翻译", icon: I("M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"), cost: "5", soon: true },
+            { label: "AI超清", icon: I("M12 3l1.9 5.7a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"), cost: "5", soon: true },
+            { label: "图文分离", icon: I("M16 4h4v4M8 20H4v-4M20 4l-6 6M4 20l6-6M14 14h6v6h-6zM4 4h6v6H4z"), cost: "10", soon: true },
+            { label: "重新生成", icon: I("M21 12a9 9 0 11-2.6-6.3M21 3v6h-6"), cost: "30", on: () => regenerateCanvasImage(img), reason: img.sourcePrompt ? "" : "无原始提示词", divider: true },
+            { label: "换色", icon: I("M12 22a7 7 0 007-7c0-2-1-3.9-2-5.5S14.5 6 12 2C9.5 6 8 7.9 7 9.5S5 13 5 15a7 7 0 007 7z"), on: () => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); } },
+            { label: "换背景", icon: I("M3 5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5zM3 16l5-5 4 4M14 14l2-2 5 5M8.5 9.5a1 1 0 100-2 1 1 0 000 2z"), on: () => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); } },
           ];
           return (
             <div onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
-              style={{ position: "absolute", left: menuX, top: menuY, width: MENU_W, zIndex: 155, padding: 6, background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(12px)", boxShadow: "0 12px 40px rgba(0,0,0,0.5)" }}>
+              style={{ position: "absolute", left: menuX, top: menuY, width: MENU_W, zIndex: 155, padding: 6, background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)" }}>
               {rows.map((r) => {
                 const disabled = !!r.soon || busy || !!r.reason;
                 const dim = !!r.soon || !!r.reason;
                 return (
-                  <button key={r.label} disabled={disabled} title={r.soon ? "即将上线" : r.reason || ""}
-                    onClick={() => { if (!disabled && r.on) r.on(); }}
-                    onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 8, color: dim ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.85)", fontSize: 13, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left" }}>
-                    <span>{r.label}</span>
-                    <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)" }}>{r.soon ? "即将上线" : r.cost ? `${r.cost}算力` : ""}</span>
-                  </button>
+                  <Fragment key={r.label}>
+                    {r.divider && <div style={{ height: 1, background: "rgba(255,255,255,0.07)", margin: "5px 8px" }} />}
+                    <button disabled={disabled} title={r.soon ? "即将上线" : r.reason || ""}
+                      onClick={() => { if (!disabled && r.on) r.on(); }}
+                      onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "rgba(107,78,255,0.14)"; }}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                      style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", padding: "7px 9px", background: "transparent", border: "none", borderRadius: 8, color: dim ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.85)", fontSize: 12.5, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left", transition: "background 0.12s" }}>
+                      <span style={{ display: "flex", color: dim ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.55)" }}>{r.icon}</span>
+                      <span style={{ flex: 1 }}>{r.label}</span>
+                      <span style={{ fontSize: 10, color: "rgba(255,255,255,0.28)" }}>{r.soon ? "即将上线" : r.cost ? `${r.cost}算力` : ""}</span>
+                    </button>
+                  </Fragment>
                 );
               })}
             </div>
@@ -4252,41 +4273,66 @@ export default function InspirationPage() {
               </div>
             )}
 
-            {/* center: design-tool pill */}
-            <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 3, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(8px)" }}
+            {/* center: design-tool pill — icon-based (Figma/Canva style) */}
+            <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}
               onClick={(e) => e.stopPropagation()}>
               {[
-                { key: "select", label: "选择", active: canvasTool === "select" && !spaceHeld, dis: false, onClick: () => setCanvasTool("select") },
-                { key: "hand", label: "抓手", active: canvasTool === "hand" || spaceHeld, dis: false, onClick: () => setCanvasTool("hand") },
-                { key: "add", label: "加图", active: false, dis: false, onClick: () => addImageInputRef.current?.click() },
-                { key: "text", label: "T", active: canvasTool === "text", dis: false, onClick: () => setCanvasTool("text") },
+                { key: "select", title: "选择 (V)", active: canvasTool === "select" && !spaceHeld, onClick: () => setCanvasTool("select"),
+                  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 3l7.5 18 2.6-7.9L22 10.5 4 3z"/></svg> },
+                { key: "hand", title: "抓手 (空格)", active: canvasTool === "hand" || spaceHeld, onClick: () => setCanvasTool("hand"),
+                  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6.5a1.5 1.5 0 00-3 0V11m0-5.5v-2a1.5 1.5 0 00-3 0V11m0-6.5a1.5 1.5 0 00-3 0V13m9-2v-1a1.5 1.5 0 013 0v4a8 8 0 01-8 8h-1c-2.8 0-4.5-1.4-5.8-3.6L4.3 14.2a1.6 1.6 0 012.7-1.6L9 15"/></svg> },
+                { key: "add", title: "加图", active: false, onClick: () => addImageInputRef.current?.click(),
+                  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg> },
+                { key: "text", title: "文字 (T)", active: canvasTool === "text", onClick: () => setCanvasTool("text"),
+                  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg> },
               ].map((t) => (
-                <button key={t.key} disabled={t.dis} onClick={t.onClick}
-                  style={{ minWidth: 40, height: 30, padding: "0 10px", background: t.active ? "rgba(107,78,255,0.22)" : "transparent", border: "none", borderRadius: 8, color: t.dis ? "rgba(255,255,255,0.28)" : t.active ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: t.dis ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t.label}</button>
+                <button key={t.key} onClick={t.onClick} title={t.title}
+                  onMouseEnter={(e) => { if (!t.active) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = t.active ? "rgba(107,78,255,0.25)" : "transparent"; }}
+                  style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: t.active ? "rgba(107,78,255,0.25)" : "transparent", border: "none", borderRadius: 8, color: t.active ? "#c4b5ff" : "rgba(255,255,255,0.72)", cursor: "pointer", transition: "background 0.15s" }}>{t.icon}</button>
               ))}
-              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 3px" }} />
-              <button disabled={past.length === 0} onClick={undo} title="撤销 (⌘Z)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: past.length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 15, cursor: past.length === 0 ? "not-allowed" : "pointer" }}>↶</button>
-              <button disabled={future.length === 0} onClick={redo} title="重做 (⇧⌘Z)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: future.length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 15, cursor: future.length === 0 ? "not-allowed" : "pointer" }}>↷</button>
+              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 4px" }} />
+              <button disabled={past.length === 0} onClick={undo} title="撤销 (⌘Z)"
+                onMouseEnter={(e) => { if (past.length > 0) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: past.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.72)", cursor: past.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 00-15-6.7L3 13"/></svg>
+              </button>
+              <button disabled={future.length === 0} onClick={redo} title="重做 (⇧⌘Z)"
+                onMouseEnter={(e) => { if (future.length > 0) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: future.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.72)", cursor: future.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0115-6.7L21 13"/></svg>
+              </button>
             </div>
 
-            {/* bottom-left: zoom + view */}
-            <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", gap: 6, zIndex: 100 }} onClick={(e) => e.stopPropagation()}>
-              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
-                style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>−</button>
-              <span style={{ width: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 10, fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>{Math.round(canvasZoom * 100)}%</span>
-              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
-                style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>+</button>
-              <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }}
-                style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>重置视图</button>
-              <button disabled={canvasItems.length === 0} onClick={() => { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); }}
-                style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.4)", fontSize: 11, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>清空画布</button>
+            {/* bottom-left: unified zoom capsule */}
+            <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }} onClick={(e) => e.stopPropagation()}>
+              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title="缩小"
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>−</button>
+              <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }} title="重置视图"
+                style={{ minWidth: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.5)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{Math.round(canvasZoom * 100)}%</button>
+              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title="放大"
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>+</button>
+              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 4px" }} />
+              <button disabled={canvasItems.length === 0} title="清空画布"
+                onClick={() => { if (window.confirm("确定清空画布上的所有内容？(可撤销)")) { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); } }}
+                onMouseEnter={(e) => { if (canvasItems.length > 0) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.5)", cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/></svg>
+              </button>
             </div>
 
             {/* bottom-right: 全选 / 取消全选 */}
             <button
               disabled={canvasItems.length === 0}
               onClick={(e) => { e.stopPropagation(); const all = canvasItems.filter((it) => !it.hidden); if (all.length > 0 && canvasSelectedIds.size === all.length) setCanvasSelectedIds(new Set()); else setCanvasSelectedIds(new Set(all.map((it) => it.id))); }}
-              style={{ position: "absolute", bottom: 16, right: 16, height: 36, padding: "0 16px", zIndex: 100, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: canvasItems.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+              style={{ position: "absolute", bottom: 16, right: 70, height: 36, padding: "0 16px", zIndex: 100, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, color: canvasItems.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}>
               {canvasItems.length > 0 && canvasSelectedIds.size === canvasItems.filter((it) => !it.hidden).length ? "取消全选" : "全选"}
             </button>
           </>

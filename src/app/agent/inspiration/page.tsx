@@ -1285,6 +1285,7 @@ export default function InspirationPage() {
 
     setIsGenerating(true);
     setGenPhase("thinking");
+    setDetailSections([]);       // dismiss any detail overlay so canvas is visible
     setMessages((prev) => [...prev, { type: "loading", elapsed: 0, isVideo }]);
 
     // Custom tab: run user's short description through LLM expansion first
@@ -3861,37 +3862,66 @@ export default function InspirationPage() {
           }} />
         )}
 
-        {/* ── Batch bar (multi-select ≥2) ── */}
-        {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size >= 2 && (
-          <div style={{ position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 150, display: "flex", gap: 4, alignItems: "center" }}
-            onClick={(e) => e.stopPropagation()}>
-            <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginRight: 6 }}>已选 {canvasSelectedIds.size} 张</span>
-            {([
-              { label: "✂ 批量抠图", endpoint: "/api/ai-tool/cutout", tool: "AI抠图" },
-              { label: "⬆ 批量放大", endpoint: "/api/ai-tool/upscale", tool: "无损放大" },
-            ] as { label: string; endpoint: string; tool: string; extra?: Record<string, unknown> }[]).map((b) => (
-              <button key={b.label} disabled={Object.keys(aiToolLoading).length > 0}
-                onClick={() => {
+        {/* ── Multi-select toolbar (≥2 items) ── */}
+        {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size >= 2 && (() => {
+          const busy = Object.keys(aiToolLoading).length > 0;
+          const ibtn = (key: string, icon: React.ReactNode, label: string, onClick: () => void, accent?: boolean) => (
+            <button key={key} onClick={onClick} disabled={busy}
+              onMouseEnter={(e) => { if (!busy) e.currentTarget.style.background = accent ? "rgba(107,78,255,0.28)" : "rgba(255,255,255,0.07)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = accent ? "rgba(107,78,255,0.15)" : "transparent"; }}
+              style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 5, padding: "8px 14px", minWidth: 62, flexShrink: 0, background: accent ? "rgba(107,78,255,0.15)" : "transparent", border: accent ? "1px solid rgba(107,78,255,0.35)" : "none", borderRadius: 10, color: accent ? "#c4b5ff" : "rgba(255,255,255,0.78)", fontSize: 11, cursor: busy ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", opacity: busy ? 0.5 : 1, transition: "background 0.15s" }}>
+              {icon}<span style={{ fontSize: 11, lineHeight: 1 }}>{label}</span>
+            </button>
+          );
+          const sep = (k: string) => <div key={k} style={{ width: 1, height: 38, background: "rgba(255,255,255,0.1)", margin: "0 4px", flexShrink: 0 }} />;
+          return (
+            <div style={{ position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 150, display: "flex", alignItems: "center", gap: 0, background: "rgba(13,13,22,0.96)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 14, padding: "6px 10px", backdropFilter: "blur(20px)", boxShadow: "0 8px 40px rgba(0,0,0,0.6)" }}
+              onClick={(e) => e.stopPropagation()}>
+              {ibtn("cutout",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>,
+                "批量抠图", () => {
                   const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
-                  if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量${b.tool}，确定?`)) return;
-                  sel.forEach((img) => applyAITool(b.endpoint, { imageUrl: img.url, ...(b.extra ?? {}) }, img, b.tool));
-                }}
-                style={{ padding: "5px 12px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: Object.keys(aiToolLoading).length > 0 ? 0.5 : 1 }}>{b.label}</button>
-            ))}
-            <button onClick={mergeSelected} disabled={Object.keys(aiToolLoading).length > 0}
-              style={{ padding: "5px 12px", height: 29, background: "rgba(107,78,255,0.18)", border: "1px solid rgba(107,78,255,0.45)", borderRadius: 7, color: "#c4b5ff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: Object.keys(aiToolLoading).length > 0 ? 0.5 : 1 }}>⧉ 合并图层</button>
-            <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 2px" }} />
-            {([
-              ["左对齐", "left"], ["右对齐", "right"], ["水平居中", "hcenter"],
-              ["顶对齐", "top"], ["底对齐", "bottom"], ["垂直居中", "vcenter"],
-            ] as [string, "left" | "right" | "hcenter" | "top" | "bottom" | "vcenter"][]).map(([label, mode]) => (
-              <button key={mode} onClick={() => alignSelection(mode)}
-                style={{ padding: "5px 10px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>{label}</button>
-            ))}
-            <button onClick={() => setCanvasSelectedIds(new Set())}
-              style={{ marginLeft: 4, padding: "5px 8px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 7, color: "rgba(255,255,255,0.3)", fontSize: 10, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>✕</button>
-          </div>
-        )}
+                  if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量AI抠图，确定?`)) return;
+                  sel.forEach((img) => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图"));
+                })}
+              {ibtn("upscale",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>,
+                "批量放大", () => {
+                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
+                  if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量无损放大，确定?`)) return;
+                  sel.forEach((img) => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大"));
+                })}
+              {sep("s1")}
+              {ibtn("merge",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>,
+                "合并图层", mergeSelected, true)}
+              {sep("s2")}
+              {ibtn("left",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="3" x2="3" y2="21"/><rect x="5" y="6" width="9" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="5" y="14" width="13" height="4" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "左对齐", () => alignSelection("left"))}
+              {ibtn("right",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="21" y1="3" x2="21" y2="21"/><rect x="10" y="6" width="9" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="6" y="14" width="13" height="4" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "右对齐", () => alignSelection("right"))}
+              {ibtn("hcenter",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="12" y1="3" x2="12" y2="21"/><rect x="7" y="6" width="10" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="4" y="14" width="16" height="4" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "水平居中", () => alignSelection("hcenter"))}
+              {ibtn("top",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="3" x2="21" y2="3"/><rect x="6" y="5" width="4" height="9" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="13" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "顶对齐", () => alignSelection("top"))}
+              {ibtn("bottom",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="21" x2="21" y2="21"/><rect x="6" y="10" width="4" height="9" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="6" width="4" height="13" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "底对齐", () => alignSelection("bottom"))}
+              {ibtn("vcenter",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="12" x2="21" y2="12"/><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="7" width="4" height="10" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "垂直居中", () => alignSelection("vcenter"))}
+              {sep("s3")}
+              <button onClick={() => setCanvasSelectedIds(new Set())}
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.3)", fontSize: 14, cursor: "pointer", flexShrink: 0, alignSelf: "center", transition: "background 0.15s" }}>✕</button>
+            </div>
+          );
+        })()}
 
         {/* ── Per-image side tool menu (single selection) ── */}
         {!selectedVideo && detailSections.length === 0 && !contextMenu && canvasSelectedIds.size === 1 && (() => {

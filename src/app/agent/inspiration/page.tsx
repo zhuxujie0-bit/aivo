@@ -3890,7 +3890,7 @@ export default function InspirationPage() {
           const sep = (k: string) => <div key={k} style={{ width: 1, height: 38, background: "rgba(255,255,255,0.1)", margin: "0 4px", flexShrink: 0 }} />;
           return (
             <div style={{ position: "absolute", top: toolbarTop, left: screenMidX, transform: "translateX(-50%)", zIndex: 150, display: "flex", alignItems: "center", gap: 0, background: "rgba(13,13,22,0.96)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 14, padding: "6px 10px", backdropFilter: "blur(20px)", boxShadow: "0 8px 40px rgba(0,0,0,0.6)" }}
-              onClick={(e) => e.stopPropagation()}>
+              onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
               {ibtn("cutout",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>,
                 "批量抠图", () => {

@@ -57,7 +57,7 @@ When you have the chance, actually generate content on Flyelep:
 - Record: what settings you used, how long it took, what the result looks like
 
 ## Output Format
-Save all findings to `/Users/winstonsu/Desktop/szyqai/flyelep-research.md` using this structure:
+Save all findings to `.team/research/flyelep-research.md` (repo-relative) using this structure:
 
 ```
 # Flyelep Research Report

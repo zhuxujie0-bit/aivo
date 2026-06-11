@@ -83,16 +83,18 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY
 
 ## Agent Team
 
-This project uses Claude Code's Agent Teams feature for parallel multi-agent development. The team is **4 agents** with strict file ownership to prevent overwrites.
+This project uses Claude Code's Agent Teams feature for parallel multi-agent development. The build team is **5 agents** (`graphic-designer`, `frontend-dev`, `api-dev`, `code-reviewer`, `qa-tester`), plus a `flyelep-scraper` competitor-research agent. Each has a **primary territory**; cross-territory edits to existing files are allowed when a task genuinely needs them — **on a feature branch, behind the Code Reviewer gate, with `main` always protected** (see Hard rules).
 
 ### Roles + ownership
 
-| Agent | Owns | Never edits |
-|-------|------|-------------|
-| `graphic-designer` | NEW files in `public/tool-demos/`, `public/gallery/`; new `scripts/gen-*.mjs`; `.team/design-specs/*.md` | Source code; existing `public/` files |
-| `frontend-dev` | `src/app/**/page.tsx`, `src/components/**`, `src/app/globals.css` | `src/app/api/**`, `src/lib/**`, `src/middleware.ts`, `public/` |
-| `api-dev` | `src/app/api/**/route.ts`, `src/lib/**`, `src/middleware.ts` | UI files, `public/` |
-| `qa-tester` | `.team/qa-reports/*.md`, `.team/messages/*.md` | ANY source file |
+| Agent | Primary territory | Guardrails |
+|-------|-------------------|------------|
+| `graphic-designer` | NEW assets in `public/tool-demos/`, `public/gallery/`; `scripts/gen-*.mjs`; `.team/design-specs/*.md` | Writes briefs, not code. Never overwrites a shipped `public/` asset (save `v2-*` for A/B). Never changes brand palette/fonts. |
+| `frontend-dev` | `src/app/**/page.tsx`, `src/components/**`, `src/app/globals.css` | May edit other `src/` files when a task needs it — branch + Code-Review only. Never new colors/fonts. Browser smoke self-check before QA handoff. |
+| `api-dev` | `src/app/api/**`, `src/lib/**`, `src/middleware.ts` | May edit UI files when a task needs it — branch + Code-Review only. Registers every new auth-protected route in `middleware.ts`. |
+| `code-reviewer` | `.team/reviews/*.md` | Never edits source — reports + **gates** the diff (`/code-review` + `/security-review`). Devs fix. |
+| `qa-tester` | `.team/qa-reports/*.md`, `.team/messages/*.md` | Never edits source — reports only. |
+| `flyelep-scraper` | `.team/research/*.md` (Flyelep.cn competitor research) | Research/browser only — no source edits. |
 
 ### Brand lock (CRITICAL)
 
@@ -107,20 +109,22 @@ External inspiration source for the graphic-designer: **www.infimind.com** — f
 
 ### Slash commands
 
-- `/team-build <feature>` — full 4-agent build (designer → devs in parallel → QA)
-- `/team-polish <area>` — 3-agent polish run (designer + frontend + QA, no API)
+- `/team-build <feature>` — full build (designer → frontend + api in parallel → **code review** → QA → PR)
+- `/team-polish <area>` — polish run (designer + frontend → **code review** → QA → PR, no API)
 - `/team-audit` — solo QA scan of the whole app, report only
 
 ### Shared scratchpad: `.team/`
 
 - `contracts/` — API Dev publishes endpoint shape before Frontend Dev wires it up
 - `design-specs/` — Graphic Designer publishes polish briefs before Frontend Dev implements
+- `reviews/` — Code Reviewer publishes diff findings; devs read to fix (gate before QA)
 - `qa-reports/` — QA Tester publishes findings; devs read to fix
+- `research/` — Flyelep-scraper competitor-research reports
 - `messages/` — Inter-agent direct messages (optional)
 
 ### Hard rules for every agent
 
-- **ADDITIVE-ONLY (top rule, set 2026-06-06):** No agent may modify any existing file under `src/` or `public/`. New features become new files, new routes, new components. If a task seems to require editing existing code, STOP and ask Winston before proceeding. This is to guarantee the live ENGINTEL site never breaks because of agent work.
+- **BRANCH + REVIEW (top rule, updated 2026-06-10 — replaces the old additive-only rule):** Agents MAY modify existing files when a task genuinely needs it — but only on a **feature branch**, never on `main`. Every change to a shipped file must (a) pass the **Code Reviewer** gate (`/code-review` + `/security-review` on the diff), (b) pass `npx tsc --noEmit`, and (c) ship via PR for Winston to merge. The live ENGINTEL site is protected by the **PR boundary + review gate**, not by a no-edit rule. Prefer **reuse over duplication** now that editing shared `src/lib` helpers is allowed. (Shipped `public/` assets are still never overwritten — save `v2-*` variants for A/B.)
 - Plan-approval mode is ON: for `[approve]` and `[plan]` tasks, agent posts plan and waits for approval before writing code
 - Every commit preceded by `npx tsc --noEmit` (must pass)
 - Never push directly to `main` for `[approve]` or `[plan]` tasks — always a feature branch

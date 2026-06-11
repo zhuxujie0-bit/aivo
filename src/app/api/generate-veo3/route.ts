@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     }
 
     const aspectRatio = RATIO_TO_VEO[ratio] ?? "9:16";
-    const endpoint = imageUrl ? VEO3_IMAGE_TO_VIDEO : VEO3_TEXT_TO_VIDEO;
+    const model = imageUrl ? VEO3_IMAGE_TO_VIDEO : VEO3_TEXT_TO_VIDEO;
     const input: Record<string, unknown> = {
       prompt: prompt.slice(0, 4000),
       aspect_ratio: aspectRatio,
@@ -40,30 +40,16 @@ export async function POST(req: NextRequest) {
     };
     if (imageUrl) input.image_url = imageUrl;
 
-    console.log("[veo3] submitting to:", endpoint, JSON.stringify({ ...input, prompt: input.prompt?.toString().slice(0, 80) }));
+    console.log("[veo3] submitting to:", model, JSON.stringify({ ...input, prompt: input.prompt?.toString().slice(0, 80) }));
 
-    const result = await fal.subscribe(endpoint, {
+    // Submit to queue — returns immediately with a request_id
+    const { request_id } = await fal.queue.submit(model, {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       input: input as any,
-      pollInterval: 5000,
-      logs: true,
-      onQueueUpdate: (update) => {
-        console.log("[veo3] status:", update.status);
-      },
-    }) as { data: { video?: { url: string }; videos?: Array<{ url: string }> } };
+    });
 
-    const videoUrl =
-      result?.data?.video?.url ||
-      result?.data?.videos?.[0]?.url;
-
-    if (!videoUrl) {
-      return NextResponse.json(
-        { error: "Video completed but no URL found", raw: JSON.stringify(result?.data).slice(0, 400) },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({ videoUrl });
+    console.log("[veo3] submitted, request_id:", request_id);
+    return NextResponse.json({ requestId: request_id, model });
   } catch (err) {
     console.error("[veo3] error:", err);
     return NextResponse.json({ error: String(err) }, { status: 500 });

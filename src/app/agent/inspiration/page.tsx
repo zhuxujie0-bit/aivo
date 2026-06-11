@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, memo, type Dispatch, type SetStateAction } from "react";
 import { loadConversation, saveConversation } from "@/lib/supabase";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import VersionModal from "@/components/VersionModal";
 import { useWorkflow } from "@/hooks/useWorkflow";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { SEEDANCE_SKILLS, getSkillById, CATEGORY_LABELS } from "@/lib/seedance-skills";
 import {
   ALL_PLATFORMS,
   ALL_STYLE_TAGS,
@@ -28,12 +29,218 @@ import {
 
 type Message =
   | { type: "user"; text: string; context: string; ratio: string }
-  | { type: "loading"; elapsed: number; isVideo: boolean }
+  | { type: "loading"; elapsed: number; isVideo: boolean; phase?: "generating" | "overlay" }
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean }
-  | { type: "result"; images: string[]; context: string }
+  | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
   | { type: "error"; text: string };
+
+// Canvas elements are a discriminated union (image | text). `width` is the box
+// width in canvas-space; image height is derived from `aspect` (captured at add
+// time), text height from its content. `rotation` is degrees clockwise about the
+// box center. This is the model every canvas feature (C2–C8) builds on.
+type BaseCanvasItem = {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  rotation: number;
+  hidden?: boolean;
+};
+type ImageItem = BaseCanvasItem & {
+  kind: "image";
+  url: string;
+  aspect: number;          // naturalHeight / naturalWidth, captured at add time
+  aspectLoaded?: boolean;  // false only on the probe-error fallback
+  sourcePrompt?: string;   // present only for generation results — enables 重新生成
+};
+type TextItem = BaseCanvasItem & {
+  kind: "text";
+  text: string;
+  fontSize: number;
+  color: string;
+};
+type CanvasItem = ImageItem | TextItem;
+
+// ── Canvas geometry (C3) ─────────────────────────────────────────────────────
+// Image height derives from the display aspect. Text height is an estimate:
+// CJK glyphs advance ~0.95em, line-height 1.3 (only used for hit-testing /
+// marquee / group boxes — actual rendering flows in the DOM).
+function itemHeight(it: CanvasItem): number {
+  if (it.kind === "image") return it.width * (it.aspect || 0.75);
+  const cpl = Math.max(1, Math.floor(it.width / (it.fontSize * 0.95)));
+  let lines = 0;
+  for (const seg of it.text.split("\n")) lines += Math.max(1, Math.ceil([...seg].length / cpl));
+  return Math.max(1, lines) * it.fontSize * 1.3;
+}
+
+// The item's 4 corners in canvas space, honoring rotation about the box center.
+function itemCorners(it: CanvasItem): { x: number; y: number }[] {
+  const h = itemHeight(it);
+  const pts = [
+    { x: it.x, y: it.y }, { x: it.x + it.width, y: it.y },
+    { x: it.x + it.width, y: it.y + h }, { x: it.x, y: it.y + h },
+  ];
+  if (!it.rotation) return pts;
+  const cx = it.x + it.width / 2, cy = it.y + h / 2;
+  const r = (it.rotation * Math.PI) / 180, s = Math.sin(r), c = Math.cos(r);
+  return pts.map((p) => ({ x: cx + (p.x - cx) * c - (p.y - cy) * s, y: cy + (p.x - cx) * s + (p.y - cy) * c }));
+}
+
+// Axis-aligned marquee rect vs (possibly rotated) item box — SAT over 4 axes.
+function rectIntersectsItem(rx: number, ry: number, rw: number, rh: number, it: CanvasItem): boolean {
+  const q = itemCorners(it);
+  const rect = [{ x: rx, y: ry }, { x: rx + rw, y: ry }, { x: rx + rw, y: ry + rh }, { x: rx, y: ry + rh }];
+  const axes = [{ x: 1, y: 0 }, { x: 0, y: 1 }];
+  for (const [a, b] of [[0, 1], [1, 2]] as const) {
+    const ex = q[b].x - q[a].x, ey = q[b].y - q[a].y, len = Math.hypot(ex, ey) || 1;
+    axes.push({ x: -ey / len, y: ex / len });
+  }
+  for (const ax of axes) {
+    let minQ = Infinity, maxQ = -Infinity, minR = Infinity, maxR = -Infinity;
+    for (const p of q) { const d = p.x * ax.x + p.y * ax.y; if (d < minQ) minQ = d; if (d > maxQ) maxQ = d; }
+    for (const p of rect) { const d = p.x * ax.x + p.y * ax.y; if (d < minR) minR = d; if (d > maxR) maxR = d; }
+    if (maxQ < minR || maxR < minQ) return false;
+  }
+  return true;
+}
+
+// 8 resize handles: local-fraction positions + cursors (cursors are for rotation 0).
+const TRANSFORM_HANDLES: { key: string; lx: number; ly: number; cursor: string }[] = [
+  { key: "nw", lx: 0, ly: 0, cursor: "nwse-resize" }, { key: "n", lx: 0.5, ly: 0, cursor: "ns-resize" },
+  { key: "ne", lx: 1, ly: 0, cursor: "nesw-resize" }, { key: "e", lx: 1, ly: 0.5, cursor: "ew-resize" },
+  { key: "se", lx: 1, ly: 1, cursor: "nwse-resize" }, { key: "s", lx: 0.5, ly: 1, cursor: "ns-resize" },
+  { key: "sw", lx: 0, ly: 1, cursor: "nesw-resize" }, { key: "w", lx: 0, ly: 0.5, cursor: "ew-resize" },
+];
+
+// Memoized per-item renderer. The root InspirationPage re-renders on every
+// generation tick (the 1s elapsed timer) and on every drag frame; without this
+// memo, all N canvas items reconcile each time. Props are referentially stable
+// (setters + ref) except item/isSelected/isLoading, which change only for the
+// affected item — so unchanged items bail reconciliation. Selection & drag are
+// delegated to the canvas container via [data-canvas-item], so this node is
+// presentational + its own delete/resize handles.
+const CanvasItemNode = memo(function CanvasItemNode({
+  item, isSelected, loadingLabel, invZoom, isEditing, onHandleDown, onStartEdit, onEndEdit, commitHistory, setCanvasItems, setCanvasSelectedIds,
+}: {
+  item: CanvasItem;
+  isSelected: boolean;
+  loadingLabel?: string;
+  invZoom: number; // 1/canvasZoom when selected (constant screen-size handles); 1 when not (memo bail)
+  isEditing: boolean;
+  onHandleDown: (e: React.MouseEvent, id: string, handle: string) => void;
+  onStartEdit: (id: string) => void;
+  onEndEdit: () => void;
+  commitHistory: () => void;
+  setCanvasItems: Dispatch<SetStateAction<CanvasItem[]>>;
+  setCanvasSelectedIds: Dispatch<SetStateAction<Set<string>>>;
+}) {
+  const h = itemHeight(item);
+  const isText = item.kind === "text";
+  return (
+    <div
+      data-canvas-item={item.id}
+      onDoubleClick={isText ? (e) => { e.stopPropagation(); onStartEdit(item.id); } : undefined}
+      style={{
+        position: "absolute", left: item.x, top: item.y, width: item.width, height: h,
+        transform: item.rotation ? `rotate(${item.rotation}deg)` : undefined,
+        transformOrigin: "center center",
+        cursor: isSelected ? "move" : "pointer", userSelect: "none",
+        borderRadius: isText ? 0 : isSelected ? 6 : 4,
+        boxShadow: isText
+          ? (isSelected ? "0 0 0 2px #6B4EFF" : "none")
+          : (isSelected ? "0 0 0 2px #6B4EFF, 0 8px 32px rgba(0,0,0,0.6)" : "0 4px 16px rgba(0,0,0,0.4)"),
+        zIndex: isSelected ? 10 : 1,
+      }}
+    >
+      {item.kind === "image" ? (
+        <img src={item.url} alt="" draggable={false}
+          style={{ width: "100%", height: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
+      ) : isEditing ? (
+        <textarea
+          autoFocus
+          value={item.text}
+          onChange={(e) => { const v = e.target.value; setCanvasItems((prev) => prev.map((ci) => (ci.id === item.id && ci.kind === "text" ? { ...ci, text: v } : ci))); }}
+          onBlur={onEndEdit}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") (e.target as HTMLTextAreaElement).blur(); }}
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{
+            position: "absolute", inset: 0, width: "100%", height: "100%",
+            background: "transparent", color: item.color, fontSize: item.fontSize,
+            fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.3, fontWeight: 600,
+            border: "none", outline: `${1 * invZoom}px dashed rgba(107,78,255,0.6)`,
+            resize: "none", padding: 0, overflow: "hidden",
+          }}
+        />
+      ) : (
+        <div style={{
+          width: "100%", minHeight: "100%", color: item.color, fontSize: item.fontSize,
+          fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.3, fontWeight: 600,
+          whiteSpace: "pre-wrap", wordBreak: "break-word", pointerEvents: "none",
+        }}>{item.text}</div>
+      )}
+      {isSelected && !isEditing && (
+        <>
+          <button
+            onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== item.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(item.id); return n; }); }}
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{
+              position: "absolute", top: -14 * invZoom, right: -14 * invZoom, width: 22 * invZoom, height: 22 * invZoom,
+              background: "#E8132C", border: `${2 * invZoom}px solid #fff`, borderRadius: "50%",
+              color: "#fff", fontSize: 12 * invZoom, fontWeight: 700, cursor: "pointer",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              zIndex: 21, lineHeight: 1,
+            }}
+          >×</button>
+          {/* 8-point resize handles — constant screen size via invZoom (text: no n/s, height flows from content) */}
+          {(isText ? TRANSFORM_HANDLES.filter((hd) => hd.key !== "n" && hd.key !== "s") : TRANSFORM_HANDLES).map((hd) => (
+            <div
+              key={hd.key}
+              onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); onHandleDown(e, item.id, hd.key); }}
+              style={{
+                position: "absolute",
+                left: `${hd.lx * 100}%`, top: `${hd.ly * 100}%`,
+                width: 12 * invZoom, height: 12 * invZoom,
+                transform: "translate(-50%, -50%)",
+                background: "#fff", border: `${1.5 * invZoom}px solid rgba(0,0,0,0.2)`, borderRadius: "50%",
+                boxShadow: "0 1px 4px rgba(0,0,0,0.35)",
+                cursor: hd.cursor, zIndex: 20,
+              }}
+            />
+          ))}
+          {/* rotation handle below bottom-center */}
+          <div
+            onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); onHandleDown(e, item.id, "rotate"); }}
+            style={{
+              position: "absolute", left: "50%", top: `calc(100% + ${26 * invZoom}px)`,
+              width: 26 * invZoom, height: 26 * invZoom,
+              transform: "translate(-50%, -50%)",
+              background: "#fff", border: `${1.5 * invZoom}px solid rgba(0,0,0,0.15)`, borderRadius: "50%",
+              boxShadow: "0 1px 5px rgba(0,0,0,0.4)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "grab", zIndex: 20,
+            }}
+          >
+            <svg width={14 * invZoom} height={14 * invZoom} viewBox="0 0 24 24" fill="none" stroke="#333" strokeWidth="2.2" strokeLinecap="round">
+              <path d="M21 12a9 9 0 1 1-2.6-6.3" /><path d="M21 3v6h-6" />
+            </svg>
+          </div>
+        </>
+      )}
+      {loadingLabel && (
+        <div style={{ position: "absolute", inset: 0, background: "rgba(13,13,26,0.55)", borderRadius: "inherit", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
+          <div style={{ display: "flex", gap: 6 }}>
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 1, animation: "canvasDot 1s ease-in-out infinite" }} />
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 0.6, animation: "canvasDot 1s ease-in-out 0.15s infinite" }} />
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 0.3, animation: "canvasDot 1s ease-in-out 0.3s infinite" }} />
+          </div>
+          <span style={{ fontSize: 12, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", textShadow: "0 1px 4px rgba(0,0,0,0.6)" }}>{loadingLabel}中...</span>
+        </div>
+      )}
+    </div>
+  );
+});
 
 type DropdownId = "type" | "platform" | "audience" | "mood" | "style";
 
@@ -338,6 +545,29 @@ export default function InspirationPage() {
   const [genPhase, setGenPhase] = useState<"idle" | "thinking" | "generating">("idle");
   const [promptDraft, setPromptDraft] = useState("");
   const [promptTab, setPromptTab] = useState<0 | 1 | 2>(0);
+  const [expandedPromptCards, setExpandedPromptCards] = useState<Set<number>>(new Set());
+  const [useAIOptimization, setUseAIOptimization] = useState(true);
+  const [aiRewriteLoading, setAiRewriteLoading] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [hasInputText, setHasInputText] = useState(false);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [canvasItems, setCanvasItems] = useState<CanvasItem[]>([]);
+  const [canvasOffset, setCanvasOffset] = useState({ x: 0, y: 0 });
+  const [canvasZoom, setCanvasZoom] = useState(0.55);
+  const [canvasSelectedIds, setCanvasSelectedIds] = useState<Set<string>>(new Set());
+  const [rubberBand, setRubberBand] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
+  const [aiToolLoading, setAiToolLoading] = useState<Record<string, string>>({}); // itemId -> tool label (drives the in-place "<label>中..." overlay; map so batch works)
+  const [scenePrompt, setScenePrompt] = useState("");
+  const [showSceneInput, setShowSceneInput] = useState(false);
+  const [recolorPrompt, setRecolorPrompt] = useState("");
+  const [showRecolorInput, setShowRecolorInput] = useState(false);
+  // C1 — tool mode (select vs hand/pan), transient space-hand, right-click menu
+  const [canvasTool, setCanvasTool] = useState<"select" | "hand" | "text">("select");
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const addImageInputRef = useRef<HTMLInputElement>(null);
+  const canvasDragRef = useRef<{ type: "pan" | "item" | "select"; startMouseX: number; startMouseY: number; startOffsetX: number; startOffsetY: number; itemId?: string; itemStartX?: number; itemStartY?: number; members?: { id: string; x: number; y: number }[] } | null>(null);
   const [editedStyle0, setEditedStyle0] = useState("");
   const [editedStyle1, setEditedStyle1] = useState("");
   const [customStyle, setCustomStyle] = useState("");
@@ -392,6 +622,455 @@ export default function InspirationPage() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  // Cleanup video timer on unmount — prevents orphaned intervals
+  useEffect(() => {
+    return () => {
+      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+    };
+  }, []);
+
+  // Keyboard: Delete removes selected, Ctrl+A selects all, Escape clears
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.activeElement !== document.body && document.activeElement?.tagName !== "DIV") return;
+      if (e.key === "Delete" || e.key === "Backspace") {
+        if (canvasSelectedRef.current.size > 0) {
+          const ids = canvasSelectedRef.current;
+          commitHistory();
+          setCanvasItems((prev) => prev.filter((img) => !ids.has(img.id)));
+          setCanvasSelectedIds(new Set());
+        }
+      } else if ((e.key === "z" || e.key === "Z") && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        if (e.shiftKey) redo(); else undo();
+      } else if (e.key === "y" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        redo();
+      } else if (e.key === "a" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        setCanvasSelectedIds(new Set(canvasItems.map((img) => img.id)));
+      } else if (e.key === "Escape") {
+        setCanvasSelectedIds(new Set());
+        setShowSceneInput(false);
+        setShowRecolorInput(false);
+        setContextMenu(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canvasItems]);
+
+  // Space-bar = transient hand/pan tool (held). Guarded so it never steals typing.
+  useEffect(() => {
+    const isTyping = () => {
+      const el = document.activeElement as HTMLElement | null;
+      return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable || !!promptRef.current?.contains(el));
+    };
+    const down = (e: KeyboardEvent) => { if (e.code === "Space" && !isTyping()) { e.preventDefault(); setSpaceHeld(true); } };
+    const up = (e: KeyboardEvent) => { if (e.code === "Space") setSpaceHeld(false); };
+    const blur = () => setSpaceHeld(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
+  }, []);
+
+  // Add an image to the infinite canvas, positioning it in the visible area
+  // Canvas mouse/pan/zoom handlers — refs to avoid stale closures
+  const canvasOffsetRef = useRef(canvasOffset);
+  canvasOffsetRef.current = canvasOffset;
+  const canvasZoomRef = useRef(canvasZoom);
+  canvasZoomRef.current = canvasZoom;
+  const canvasItemsRef = useRef(canvasItems);
+  canvasItemsRef.current = canvasItems;
+  const canvasSelectedRef = useRef(canvasSelectedIds);
+  canvasSelectedRef.current = canvasSelectedIds;
+  const canvasToolRef = useRef(canvasTool);
+  canvasToolRef.current = canvasTool;
+  const spaceHeldRef = useRef(spaceHeld);
+  spaceHeldRef.current = spaceHeld;
+
+  // ── C6 — undo/redo ───────────────────────────────────────────────────────
+  // Snapshots of canvasItems, committed at operation START (so undo restores the
+  // pre-op state). Gestures (move/resize/rotate) park a snapshot in a ref and
+  // only push it on the first actual movement — a click without a drag costs
+  // nothing. Viewport (offset/zoom) and selection are not part of history.
+  const HISTORY_CAP = 50;
+  const [past, setPast] = useState<CanvasItem[][]>([]);
+  const [future, setFuture] = useState<CanvasItem[][]>([]);
+  const pastRef = useRef(past);
+  pastRef.current = past;
+  const futureRef = useRef(future);
+  futureRef.current = future;
+  const gestureSnapRef = useRef<CanvasItem[] | null>(null);
+
+  const commitHistory = useCallback(() => {
+    setPast((p) => { const n = [...p, canvasItemsRef.current.map((it) => ({ ...it }))]; return n.length > HISTORY_CAP ? n.slice(-HISTORY_CAP) : n; });
+    setFuture([]);
+  }, []);
+  const commitGestureIfPending = useCallback(() => {
+    const snap = gestureSnapRef.current;
+    if (!snap) return;
+    gestureSnapRef.current = null;
+    setPast((p) => { const n = [...p, snap]; return n.length > HISTORY_CAP ? n.slice(-HISTORY_CAP) : n; });
+    setFuture([]);
+  }, []);
+  const undo = useCallback(() => {
+    const prev = pastRef.current[pastRef.current.length - 1];
+    if (!prev) return;
+    gestureSnapRef.current = null;
+    setFuture((f) => [canvasItemsRef.current.map((it) => ({ ...it })), ...f].slice(0, HISTORY_CAP));
+    setPast((p) => p.slice(0, -1));
+    setCanvasItems(prev);
+    setCanvasSelectedIds(new Set());
+    setEditingTextId(null);
+  }, []);
+  const redo = useCallback(() => {
+    const next = futureRef.current[0];
+    if (!next) return;
+    gestureSnapRef.current = null;
+    setPast((p) => { const n = [...p, canvasItemsRef.current.map((it) => ({ ...it }))]; return n.length > HISTORY_CAP ? n.slice(-HISTORY_CAP) : n; });
+    setFuture((f) => f.slice(1));
+    setCanvasItems(next);
+    setCanvasSelectedIds(new Set());
+    setEditingTextId(null);
+  }, []);
+
+  const addImageToCanvas = useCallback((url: string, sourcePrompt?: string, placement?: { x: number; y: number; width: number }) => {
+    // Probe the image off-DOM to capture its real aspect ratio BEFORE pushing,
+    // so the item has correct geometry on first paint (no onLoad re-render storm,
+    // no rehydrate echo). Already-loaded thumbnails resolve from cache instantly.
+    const place = (aspect: number, aspectLoaded: boolean) => {
+      let x: number, y: number, width: number;
+      if (placement) {
+        // Explicit placement (e.g. an AI-tool result sized to match its source).
+        ({ x, y, width } = placement);
+      } else {
+        const el = canvasRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const off = canvasOffsetRef.current;
+        const zoom = canvasZoomRef.current;
+        const items = canvasItemsRef.current;
+        const cx = (-off.x + rect.width / 2) / zoom;
+        const cy = (-off.y + rect.height / 2) / zoom;
+        const jitter = (items.length % 5) * 40 + 20;
+        x = cx - 150 + jitter;
+        y = cy - 150 + jitter;
+        width = 300;
+      }
+      commitHistory();
+      setCanvasItems((prev) => [...prev, {
+        kind: "image",
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        url, x, y, width, rotation: 0, aspect, aspectLoaded, sourcePrompt,
+      }]);
+    };
+    const probe = new Image();
+    probe.onload = () => place(probe.naturalHeight / probe.naturalWidth || 0.75, true);
+    probe.onerror = () => place(0.75, false);
+    probe.src = url;
+  }, []);
+
+  // AI tool: call endpoint, add result to canvas next to the original
+  // Add-image (bottom toolbar): upload to fal, then drop on the canvas.
+  // Separate from uploadFile (which sets the composer reference image).
+  const addImageToCanvasFromFile = useCallback(async (file: File) => {
+    if (!file.type.startsWith("image/")) { showToast("请上传图片文件"); return; }
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (res.ok && data.url) addImageToCanvas(data.url);
+      else showToast("上传失败");
+    } catch { showToast("上传失败"); }
+  }, [addImageToCanvas]);
+
+  // C3 — transform handles. One callback drives all 8 resize handles + rotation.
+  // Resize: un-rotate the anchor→mouse vector into the item's local frame, derive
+  // the new width (images are aspect-locked, so every handle is a uniform scale),
+  // keep the OPPOSITE corner/edge-midpoint fixed in world space. Rotation: angle
+  // delta about the box center; Shift snaps to 15°. Window-level listeners so the
+  // gesture survives leaving the canvas; one state write per move (item is memoized).
+  const onTransformHandleDown = useCallback((e: React.MouseEvent, id: string, handle: string) => {
+    const it = canvasItemsRef.current.find((i) => i.id === id);
+    if (!it) return;
+    if (it.kind === "text" && (handle === "n" || handle === "s")) return; // text height flows from content
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const zoom = canvasZoomRef.current;
+    const off = canvasOffsetRef.current;
+    const toCanvas = (cx: number, cy: number) => ({ x: (cx - rect.left - off.x) / zoom, y: (cy - rect.top - off.y) / zoom });
+    const startFontSize = it.kind === "text" ? it.fontSize : 0;
+    const aspect = it.kind === "image" ? (it.aspect || 0.75) : itemHeight(it) / it.width;
+    const startW = it.width, startH = startW * aspect;
+    gestureSnapRef.current = canvasItemsRef.current.map((s) => ({ ...s }));
+    const c0 = { x: it.x + startW / 2, y: it.y + startH / 2 };
+    const rot = it.rotation || 0;
+    const rad = (rot * Math.PI) / 180;
+    const m0 = toCanvas(e.clientX, e.clientY);
+
+    if (handle === "rotate") {
+      const a0 = Math.atan2(m0.y - c0.y, m0.x - c0.x);
+      const onMove = (ev: MouseEvent) => {
+        commitGestureIfPending();
+        const m = toCanvas(ev.clientX, ev.clientY);
+        let deg = rot + ((Math.atan2(m.y - c0.y, m.x - c0.x) - a0) * 180) / Math.PI;
+        if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
+        deg = ((deg % 360) + 360) % 360;
+        setCanvasItems((prev) => prev.map((ci) => (ci.id === id ? { ...ci, rotation: deg } : ci)));
+      };
+      const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+      return;
+    }
+
+    const H: Record<string, [number, number]> = { nw: [0, 0], n: [0.5, 0], ne: [1, 0], e: [1, 0.5], se: [1, 1], s: [0.5, 1], sw: [0, 1], w: [0, 0.5] };
+    const [hx, hy] = H[handle] ?? [1, 1];
+    const ax = 1 - hx, ay = 1 - hy; // anchor = opposite point (local fractions)
+    const sxDir = hx === 0.5 ? 0 : hx > ax ? 1 : -1;
+    const syDir = hy === 0.5 ? 0 : hy > ay ? 1 : -1;
+    const isCorner = sxDir !== 0 && syDir !== 0;
+    // anchor in world space (rotate local anchor about the start center)
+    const laX = it.x + ax * startW, laY = it.y + ay * startH;
+    const sinR = Math.sin(rad), cosR = Math.cos(rad);
+    const anchor = { x: c0.x + (laX - c0.x) * cosR - (laY - c0.y) * sinR, y: c0.y + (laX - c0.x) * sinR + (laY - c0.y) * cosR };
+
+    const onMove = (ev: MouseEvent) => {
+      commitGestureIfPending();
+      const m = toCanvas(ev.clientX, ev.clientY);
+      // anchor→mouse, un-rotated into the local frame
+      const wx = m.x - anchor.x, wy = m.y - anchor.y;
+      const vx = wx * cosR + wy * sinR;   // rotate by -rot
+      const vy = -wx * sinR + wy * cosR;
+      // Corner = uniform scale (aspect locked). Edge = stretch/squash that axis
+      // only (updates the item's display aspect); Shift on an edge keeps aspect.
+      let newW: number;
+      let newAspect = aspect;
+      if (isCorner) {
+        newW = Math.max(40, startW * Math.max(Math.abs(vx) / startW, Math.abs(vy) / startH));
+      } else if (sxDir !== 0) {
+        newW = Math.max(40, Math.abs(vx));
+        if (!ev.shiftKey) newAspect = startH / newW;          // height stays → squash/stretch X
+      } else {
+        const desiredH = Math.max(40, Math.abs(vy));
+        if (ev.shiftKey) {
+          newW = Math.max(40, desiredH / aspect);
+        } else {
+          newW = startW;                                      // width stays → squash/stretch Y
+          newAspect = desiredH / startW;
+        }
+      }
+      const newH = newW * newAspect;
+      // new center = anchor + rotate(local center offset)
+      const lx = sxDir === 0 ? 0 : (sxDir * newW) / 2;
+      const ly = syDir === 0 ? 0 : (syDir * newH) / 2;
+      const ncx = anchor.x + lx * cosR - ly * sinR;
+      const ncy = anchor.y + lx * sinR + ly * cosR;
+      setCanvasItems((prev) => prev.map((ci) => {
+        if (ci.id !== id) return ci;
+        const base = { ...ci, x: ncx - newW / 2, y: ncy - newH / 2, width: newW };
+        if (ci.kind === "image") return { ...base, aspect: newAspect };
+        // text: corners scale the font with the box; e/w just re-wraps at the new width
+        return isCorner ? { ...base, fontSize: Math.max(6, startFontSize * (newW / startW)) } : base;
+      }));
+    };
+    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }, []);
+
+  // C5 — text edit session (double-click → textarea; blur/Esc ends).
+  // One history snapshot per edit session, taken at session start.
+  const onStartTextEdit = useCallback((id: string) => { commitHistory(); setEditingTextId(id); }, [commitHistory]);
+  const onEndTextEdit = useCallback(() => setEditingTextId(null), []);
+
+  // C4 — group transform: corner = uniform scale about the OPPOSITE group corner
+  // (members' positions/sizes scale linearly; text scales fontSize); rotate =
+  // each member's center orbits the group center, member rotation += Δ.
+  const onGroupHandleDown = useCallback((e: React.MouseEvent, handle: string) => {
+    e.stopPropagation(); e.preventDefault();
+    const selIds = canvasSelectedRef.current;
+    const members = canvasItemsRef.current.filter((ci) => selIds.has(ci.id) && !ci.hidden);
+    if (members.length < 2) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const zoom = canvasZoomRef.current, off = canvasOffsetRef.current;
+    const toCanvas = (cx: number, cy: number) => ({ x: (cx - rect.left - off.x) / zoom, y: (cy - rect.top - off.y) / zoom });
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const it of members) for (const p of itemCorners(it)) {
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    const W0 = maxX - minX, H0 = maxY - minY;
+    if (W0 <= 0 || H0 <= 0) return;
+    const starts = members.map((m) => ({ id: m.id, kind: m.kind, x: m.x, y: m.y, width: m.width, rotation: m.rotation || 0, fontSize: m.kind === "text" ? m.fontSize : 0, cx: m.x + m.width / 2, cy: m.y + itemHeight(m) / 2 }));
+    const m0 = toCanvas(e.clientX, e.clientY);
+    gestureSnapRef.current = canvasItemsRef.current.map((s) => ({ ...s }));
+
+    if (handle === "rotate") {
+      const C = { x: minX + W0 / 2, y: minY + H0 / 2 };
+      const a0 = Math.atan2(m0.y - C.y, m0.x - C.x);
+      const onMove = (ev: MouseEvent) => {
+        commitGestureIfPending();
+        const m = toCanvas(ev.clientX, ev.clientY);
+        let deg = ((Math.atan2(m.y - C.y, m.x - C.x) - a0) * 180) / Math.PI;
+        if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
+        const r = (deg * Math.PI) / 180, s = Math.sin(r), c = Math.cos(r);
+        setCanvasItems((prev) => prev.map((ci) => {
+          const st = starts.find((ss) => ss.id === ci.id);
+          if (!st) return ci;
+          const ncx = C.x + (st.cx - C.x) * c - (st.cy - C.y) * s;
+          const ncy = C.y + (st.cx - C.x) * s + (st.cy - C.y) * c;
+          const h = itemHeight(ci);
+          return { ...ci, x: ncx - ci.width / 2, y: ncy - h / 2, rotation: (((st.rotation + deg) % 360) + 360) % 360 };
+        }));
+      };
+      const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+      window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
+      return;
+    }
+
+    // corner scale: anchor = opposite AABB corner
+    const A = { nw: { x: maxX, y: maxY }, ne: { x: minX, y: maxY }, se: { x: minX, y: minY }, sw: { x: maxX, y: minY } }[handle];
+    if (!A) return;
+    const onMove = (ev: MouseEvent) => {
+      commitGestureIfPending();
+      const m = toCanvas(ev.clientX, ev.clientY);
+      const s = Math.max(0.05, Math.max(Math.abs(m.x - A.x) / W0, Math.abs(m.y - A.y) / H0));
+      setCanvasItems((prev) => prev.map((ci) => {
+        const st = starts.find((ss) => ss.id === ci.id);
+        if (!st) return ci;
+        const base = { ...ci, x: A.x + (st.x - A.x) * s, y: A.y + (st.y - A.y) * s, width: Math.max(8, st.width * s) };
+        return ci.kind === "text" ? { ...base, fontSize: Math.max(6, st.fontSize * s) } : base;
+      }));
+    };
+    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+    window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
+  }, []);
+
+  // C4 — alignment over the selection's world AABBs (translation only).
+  const alignSelection = useCallback((mode: "left" | "right" | "hcenter" | "top" | "bottom" | "vcenter") => {
+    const selIds = canvasSelectedRef.current;
+    const sel = canvasItemsRef.current.filter((ci) => selIds.has(ci.id) && !ci.hidden);
+    if (sel.length < 2) return;
+    const boxes = sel.map((it) => {
+      const cs = itemCorners(it);
+      const xs = cs.map((p) => p.x), ys = cs.map((p) => p.y);
+      return { id: it.id, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+    });
+    const gMinX = Math.min(...boxes.map((b) => b.minX)), gMaxX = Math.max(...boxes.map((b) => b.maxX));
+    const gMinY = Math.min(...boxes.map((b) => b.minY)), gMaxY = Math.max(...boxes.map((b) => b.maxY));
+    commitHistory();
+    setCanvasItems((prev) => prev.map((ci) => {
+      const b = boxes.find((bb) => bb.id === ci.id);
+      if (!b) return ci;
+      let dx = 0, dy = 0;
+      if (mode === "left") dx = gMinX - b.minX;
+      else if (mode === "right") dx = gMaxX - b.maxX;
+      else if (mode === "hcenter") dx = (gMinX + gMaxX) / 2 - (b.minX + b.maxX) / 2;
+      else if (mode === "top") dy = gMinY - b.minY;
+      else if (mode === "bottom") dy = gMaxY - b.maxY;
+      else dy = (gMinY + gMaxY) / 2 - (b.minY + b.maxY) / 2;
+      return dx || dy ? { ...ci, x: ci.x + dx, y: ci.y + dy } : ci;
+    }));
+  }, []);
+
+  // C4 — 合并图层: server-side sharp composite of the selected images at their
+  // relative geometry; replaces the members with one image item in place.
+  const mergeSelected = useCallback(async () => {
+    const sel = canvasItemsRef.current.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedRef.current.has(ci.id) && !ci.hidden);
+    if (sel.length < 2) { showToast("请选择至少 2 张图片"); return; }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const it of sel) for (const p of itemCorners(it)) {
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    const layers = sel.map((it) => ({ url: it.url, x: it.x - minX, y: it.y - minY, w: it.width, h: itemHeight(it), rotation: it.rotation || 0 }));
+    setAiToolLoading((m) => { const n = { ...m }; sel.forEach((s) => { n[s.id] = "合并图层"; }); return n; });
+    try {
+      const res = await fetch("/api/merge", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ layers, outW: maxX - minX, outH: maxY - minY }),
+      });
+      const data = await res.json();
+      if (data.url) {
+        commitHistory();
+        const ids = new Set(sel.map((s) => s.id));
+        const newItem: CanvasItem = {
+          kind: "image", id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          url: data.url, x: minX, y: minY, width: maxX - minX, rotation: 0,
+          aspect: (maxY - minY) / (maxX - minX), aspectLoaded: true,
+        };
+        setCanvasItems((prev) => [...prev.filter((ci) => !ids.has(ci.id)), newItem]);
+        setCanvasSelectedIds(new Set([newItem.id]));
+      } else showToast(data.error || "合并失败");
+    } catch { showToast("合并失败"); }
+    setAiToolLoading((m) => { const n = { ...m }; sel.forEach((s) => { delete n[s.id]; }); return n; });
+  }, []);
+
+  const applyAITool = useCallback(async (endpoint: string, body: Record<string, unknown>, sourceImg: ImageItem, label: string) => {
+    setAiToolLoading((m) => ({ ...m, [sourceImg.id]: label }));
+    try {
+      const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (data.url) {
+        // Place the result to the right of the source at a MATCHING display size:
+        // for a cut-out, scale to the subject's bbox (so it isn't blown up to the
+        // default 300px); for full-image edits (recolor/scene/upscale), use the
+        // source's own width. Falls back to centered if there's no source geometry.
+        const srcH = sourceImg.width * (sourceImg.aspect || 0.75);
+        const placement = data.bbox && typeof data.bbox.width === "number"
+          ? { x: sourceImg.x + sourceImg.width + 30, y: sourceImg.y + (data.bbox.top ?? 0) * srcH, width: Math.max(40, data.bbox.width * sourceImg.width) }
+          : { x: sourceImg.x + sourceImg.width + 30, y: sourceImg.y, width: sourceImg.width };
+        addImageToCanvas(data.url, undefined, placement);
+      } else {
+        showToast("处理失败");
+      }
+    } catch { showToast("请求失败"); }
+    setAiToolLoading((m) => { const n = { ...m }; delete n[sourceImg.id]; return n; });
+  }, [addImageToCanvas]);
+
+  const orchestrationRef = useRef(orchestration);
+  orchestrationRef.current = orchestration;
+
+  // 重新生成 — re-run the generation that produced this image, using its stored prompt.
+  // imageQuality forced to "medium" (Vercel 60s P0); ratio read from a ref to avoid stale closure.
+  const regenerateCanvasImage = useCallback(async (img: ImageItem) => {
+    if (!img.sourcePrompt || aiToolLoading[img.id]) return;
+    setAiToolLoading((m) => ({ ...m, [img.id]: "重新生成" }));
+    try {
+      const res = await fetch("/api/generate-stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: img.sourcePrompt, ratio: orchestrationRef.current.effectiveRatio, numImages: 1, imageQuality: "medium" }),
+      });
+      if (!res.body) throw new Error("no body");
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let got = false;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const data = JSON.parse(line.slice(6));
+            if (data.event === "result" && data.imageUrls?.[0]) { addImageToCanvas(data.imageUrls[0], img.sourcePrompt); got = true; }
+          } catch { /* skip malformed SSE */ }
+        }
+      }
+      if (!got) showToast("重新生成失败");
+    } catch { showToast("重新生成失败"); }
+    setAiToolLoading((m) => { const n = { ...m }; delete n[img.id]; return n; });
+  }, [addImageToCanvas, aiToolLoading]);
 
   // Close dropdown when clicking outside the console
   useEffect(() => {
@@ -507,6 +1186,7 @@ export default function InspirationPage() {
 
     lastUserTextRef.current = userText;
     if (promptRef.current) promptRef.current.textContent = "";
+    setHasInputText(false);
     setShowParams(false);
     setOpenDropdown(null);
 
@@ -514,6 +1194,17 @@ export default function InspirationPage() {
     const context = contextTrail || (isVideoMode ? "视频生成" : "图片生成");
     const hasImage = !!uploadedImageUrl;
     const modelKey = isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2";
+
+    // If AI optimization is off, skip expand-prompt entirely → direct generation
+    if (!useAIOptimization) {
+      setMessages((prev) => [
+        ...prev,
+        { type: "user", text: userText, context, ratio: effectiveRatio },
+      ]);
+      const rawPrompt = buildCommercialPrompt(userText, orchestration.hiddenPromptTemplate);
+      handleGenerateWithPrompt(rawPrompt, isVideoMode, context, effectiveRatio, false);
+      return;
+    }
 
     const baseBody = {
       userInput: userText,
@@ -565,6 +1256,7 @@ export default function InspirationPage() {
       setEditedStyle0(p1);
       setEditedStyle1(p2);
       setPromptTab(0);
+      setExpandedPromptCards(new Set()); // new round → start expanded
       setMessages((prev) => {
         const without = prev.filter((m) => m.type !== "loading");
         return [...without, { type: "prompt-select", prompts: [p1, p2], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图" }];
@@ -575,6 +1267,7 @@ export default function InspirationPage() {
       setEditedStyle0(fallback);
       setEditedStyle1(fallback);
       setPromptTab(0);
+      setExpandedPromptCards(new Set()); // new round → start expanded
       setMessages((prev) => {
         const without = prev.filter((m) => m.type !== "loading");
         return [...without, { type: "prompt-select", prompts: [fallback, fallback], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图" }];
@@ -615,6 +1308,7 @@ export default function InspirationPage() {
             audience: wf.audience ?? "",
             outputLanguage: outputLang,
             imageModel: isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2",
+            ...(isVideo && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
           }),
         });
         if (res.ok) {
@@ -632,38 +1326,91 @@ export default function InspirationPage() {
       let elapsed = 0;
       videoTimerRef.current = setInterval(() => {
         elapsed++;
+        if (elapsed > 600) return; // safety cap — stop incrementing after 10 min
         setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m)));
       }, 1000);
       try {
-        const res = await fetch(backendRoute, {
+        // Step 1: submit the video generation job (returns immediately with requestId)
+        const submitRes = await fetch(backendRoute, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prompt: finalPrompt, imageUrl: uploadedImageUrl, duration: wf.videoDuration, ratio, resolution: RESOLUTION_MAP[resolution] ?? "720p" }),
         });
-        const data = await res.json();
-        if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-        if (data.videoUrl) {
-          // Apply text overlay if CTA text is set or model is veo3 (auto-subtitle from speech)
-          let finalVideoUrl = data.videoUrl;
-          if (wf.videoModel === "veo3" || wf.videoModel === "seeddance") {
-            setMessages((prev) => prev.map((m) => m.type === "loading" ? { ...m, elapsed: 0 } : m));
-            try {
-              const overlayRes = await fetch("/api/add-overlay", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ videoUrl: data.videoUrl, ctaText: ctaText.trim(), model: wf.videoModel, duration: wf.videoDuration, outputLang, skipSubtitles: false }),
-              });
-              const overlayData = await overlayRes.json();
-              console.log("[overlay]", overlayData);
-              if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
-            } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
+        const submitData = await submitRes.json();
+        if (!submitData.requestId) {
+          throw new Error(submitData.error || "Failed to submit video generation job");
+        }
+        const { requestId, model: falModel } = submitData;
+
+        // Step 2: poll for completion
+        const MAX_POLLS = 120;
+        const POLL_INTERVAL = 5000;
+        const FETCH_TIMEOUT = 15000;
+
+        let videoUrl: string | null = null;
+        for (let i = 0; i < MAX_POLLS; i++) {
+          await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+
+          const ac = new AbortController();
+          const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+          try {
+            const statusRes = await fetch(
+              `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}`,
+              { signal: ac.signal }
+            );
+            clearTimeout(timeoutId);
+
+            if (!statusRes.ok) continue;
+
+            const statusData = await statusRes.json();
+
+            if (statusData.status === "COMPLETED") {
+              if (statusData.videoUrl) {
+                videoUrl = statusData.videoUrl;
+                break;
+              }
+              throw new Error(statusData.error || "Video completed but no URL returned");
+            }
+
+            if (statusData.status === "FAILED") {
+              throw new Error(statusData.error || "Video generation failed");
+            }
+          } catch (pollErr) {
+            clearTimeout(timeoutId);
+            if (pollErr instanceof Error && pollErr.name === "AbortError") continue;
+            throw pollErr;
           }
-          setMessages((prev) => {
-            const without = prev.filter((m) => m.type !== "loading");
-            return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
-          });
-          setSelectedVideo(finalVideoUrl); setSelectedImage(null);
-        } else throw new Error(data.error || "No video URL returned");
+        }
+
+        if (!videoUrl) {
+          throw new Error("Video generation timed out after 10 minutes");
+        }
+
+        if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+
+        // Transition to overlay phase — shows indeterminate progress during subtitle generation
+        setMessages((prev) => prev.map((m) => m.type === "loading" ? { ...m, phase: "overlay" as const } : m));
+
+        // Step 3: apply text overlay if applicable
+        let finalVideoUrl = videoUrl;
+        if (wf.videoModel === "veo3" || wf.videoModel === "seeddance") {
+          try {
+            const overlayRes = await fetch("/api/add-overlay", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ videoUrl, ctaText: ctaText.trim(), model: wf.videoModel, duration: wf.videoDuration, outputLang, skipSubtitles: false }),
+            });
+            const overlayData = await overlayRes.json();
+            console.log("[overlay]", overlayData);
+            if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
+          } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
+        }
+
+        setMessages((prev) => {
+          const without = prev.filter((m) => m.type !== "loading");
+          return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
+        });
+        setSelectedVideo(finalVideoUrl); setSelectedImage(null);
       } catch (err) {
         if (videoTimerRef.current) clearInterval(videoTimerRef.current);
         setMessages((prev) => {
@@ -715,9 +1462,9 @@ export default function InspirationPage() {
               const imageUrls: string[] = data.imageUrls;
               setMessages((prev) => {
                 const without = prev.filter((m) => m.type !== "loading");
-                return [...without, { type: "result", images: imageUrls, context }];
+                return [...without, { type: "result", images: imageUrls, context, prompt: finalPrompt }];
               });
-              if (imageUrls[0]) { setSelectedImage(imageUrls[0]); setSelectedVideo(null); }
+              if (imageUrls[0]) { setSelectedImage(imageUrls[0]); setSelectedVideo(null); imageUrls.forEach((u: string) => addImageToCanvas(u, finalPrompt)); }
             } else if (data.event === "error") {
               setMessages((prev) => {
                 const without = prev.filter((m) => m.type !== "loading");
@@ -784,6 +1531,7 @@ export default function InspirationPage() {
           outputLanguage: outputLang,
           imageUrl: imageToUse,
           videoDuration: wf.videoDuration,
+          ...(wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
         }),
       });
       if (expRes.ok) {
@@ -795,13 +1543,15 @@ export default function InspirationPage() {
     let elapsed = 0;
     videoTimerRef.current = setInterval(() => {
       elapsed++;
+      if (elapsed > 600) return; // safety cap — stop incrementing after 10 min
       setMessages((prev) =>
         prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m))
       );
     }, 1000);
 
     try {
-      const res = await fetch(endpoint, {
+      // Step 1: submit the video generation job (returns immediately with requestId)
+      const submitRes = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -820,32 +1570,85 @@ export default function InspirationPage() {
           resolution: RESOLUTION_MAP[resolution] ?? "720p",
         }),
       });
-      const data = await res.json();
+      const submitData = await submitRes.json();
+      if (!submitData.requestId) {
+        throw new Error(submitData.error || "Failed to submit video generation job");
+      }
+      const { requestId, model: falModel } = submitData;
+
+      // Step 2: poll for completion (with AbortController timeout and max-iteration safety net)
+      const MAX_POLLS = 120;       // 10 minutes at 5s intervals
+      const POLL_INTERVAL = 5000;
+      const FETCH_TIMEOUT = 15000; // per-request timeout
+
+      let videoUrl: string | null = null;
+      for (let i = 0; i < MAX_POLLS; i++) {
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+
+        const ac = new AbortController();
+        const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+        try {
+          const statusRes = await fetch(
+            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}`,
+            { signal: ac.signal }
+          );
+          clearTimeout(timeoutId);
+
+          if (!statusRes.ok) continue; // transient server error, retry
+
+          const statusData = await statusRes.json();
+
+          if (statusData.status === "COMPLETED") {
+            if (statusData.videoUrl) {
+              videoUrl = statusData.videoUrl;
+              break;
+            }
+            // COMPLETED but no URL — treat as error
+            throw new Error(statusData.error || "Video completed but no URL returned");
+          }
+
+          if (statusData.status === "FAILED") {
+            throw new Error(statusData.error || "Video generation failed");
+          }
+
+          // IN_PROGRESS, IN_QUEUE, etc. → continue polling
+        } catch (pollErr) {
+          clearTimeout(timeoutId);
+          if (pollErr instanceof Error && pollErr.name === "AbortError") continue; // fetch timeout, retry
+          throw pollErr; // re-throw real errors (FAILED, network error from submit, etc.)
+        }
+      }
+
+      if (!videoUrl) {
+        throw new Error("Video generation timed out after 10 minutes");
+      }
+
       if (videoTimerRef.current) clearInterval(videoTimerRef.current);
 
-      if (data.videoUrl) {
-        let finalVideoUrl = data.videoUrl;
-        if (wf.videoModel === "veo3" || wf.videoModel === "seeddance") {
-          try {
-            const overlayRes = await fetch("/api/add-overlay", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ videoUrl: data.videoUrl, ctaText: ctaText.trim(), model: wf.videoModel, duration: wf.videoDuration, outputLang, skipSubtitles: false }),
-            });
-            const overlayData = await overlayRes.json();
-            console.log("[overlay]", overlayData);
-            if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
-          } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
-        }
-        setMessages((prev) => {
-          const without = prev.filter((m) => m.type !== "loading");
-          return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
-        });
-        setSelectedVideo(finalVideoUrl);
-        setSelectedImage(null);
-      } else {
-        throw new Error(data.error || "No video URL returned");
+      // Transition to overlay phase — shows indeterminate progress during subtitle generation
+      setMessages((prev) => prev.map((m) => m.type === "loading" ? { ...m, phase: "overlay" as const } : m));
+
+      // Step 3: apply text overlay if applicable
+      let finalVideoUrl = videoUrl;
+      if (wf.videoModel === "veo3" || wf.videoModel === "seeddance") {
+        try {
+          const overlayRes = await fetch("/api/add-overlay", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ videoUrl, ctaText: ctaText.trim(), model: wf.videoModel, duration: wf.videoDuration, outputLang, skipSubtitles: false }),
+          });
+          const overlayData = await overlayRes.json();
+          console.log("[overlay]", overlayData);
+          if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
+        } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
       }
+
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.type !== "loading");
+        return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
+      });
+      setSelectedVideo(finalVideoUrl);
+      setSelectedImage(null);
     } catch (err) {
       if (videoTimerRef.current) clearInterval(videoTimerRef.current);
       setMessages((prev) => {
@@ -1179,6 +1982,7 @@ export default function InspirationPage() {
           flexShrink: 0,
           display: "flex",
           flexDirection: "column",
+          background: "#111118",
           borderRight: "1px solid rgba(255,255,255,0.06)",
           height: "100dvh",
           overflow: leftPanelCollapsed ? "hidden" : "visible",
@@ -1367,18 +2171,23 @@ export default function InspirationPage() {
             }
 
             if (msg.type === "loading") {
+              const isOverlay = msg.phase === "overlay";
               const isThinking = genPhase === "thinking";
-              const estTotal = msg.isVideo ? 240 : imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
+              const estTotal = msg.isVideo ? Math.max(120, (wf.videoDuration || 5) * 15) : imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
               const pct = Math.min(98, Math.round((msg.elapsed / estTotal) * 100));
               const remaining = Math.max(0, estTotal - msg.elapsed);
-              const phaseLabel = isThinking
-                ? "分析优化提示词..."
-                : msg.isVideo ? "视频生成中..." : "AI图片生成中...";
-              const etaLabel = isThinking
-                ? "准备中"
-                : remaining > 0
-                  ? `预计还需 ${remaining}s`
-                  : "即将完成...";
+              const phaseLabel = isOverlay
+                ? "添加字幕中..."
+                : isThinking
+                  ? "分析优化提示词..."
+                  : msg.isVideo ? "视频生成中..." : "AI图片生成中...";
+              const etaLabel = isOverlay
+                ? ""
+                : isThinking
+                  ? "准备中"
+                  : remaining > 0
+                    ? `预计还需 ${remaining}s`
+                    : "即将完成...";
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
                   <div
@@ -1396,18 +2205,27 @@ export default function InspirationPage() {
                       <span style={{ flex: 1, fontSize: 12, fontWeight: 600, background: "linear-gradient(90deg, #c971ff, #d9d2ea)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", fontFamily: "'Noto Sans SC', sans-serif" }}>
                         {phaseLabel}
                       </span>
-                      <span style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                        {msg.elapsed}s
-                      </span>
+                      {!isOverlay && (
+                        <span style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                          {msg.elapsed}s
+                        </span>
+                      )}
                     </div>
                     {/* Progress bar */}
                     <div style={{ height: 3, background: "rgba(255,255,255,0.07)", borderRadius: 99, overflow: "hidden", marginBottom: 6 }}>
-                      <div style={{ height: "100%", width: isThinking ? "15%" : `${pct}%`, background: "linear-gradient(90deg, #6B4EFF, #9B6BFF)", borderRadius: 99, transition: "width 1s linear" }} />
+                      <div style={{
+                        height: "100%",
+                        width: isOverlay ? "70%" : isThinking ? "15%" : `${pct}%`,
+                        background: "linear-gradient(90deg, #6B4EFF, #9B6BFF)",
+                        borderRadius: 99,
+                        transition: isOverlay ? "none" : "width 1s linear",
+                        animation: isOverlay ? "pulse-bar 1.5s ease-in-out infinite" : "none",
+                      }} />
                     </div>
                     {/* ETA */}
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                       <span>{etaLabel}</span>
-                      <span>{isThinking ? "" : `${pct}%`}</span>
+                      <span>{isThinking || isOverlay ? "" : `${pct}%`}</span>
                     </div>
                   </div>
                 </div>
@@ -1416,7 +2234,37 @@ export default function InspirationPage() {
 
             if (msg.type === "prompt-select") {
               const isLatest = i === messages.length - 1;
+              const isCollapsed = !expandedPromptCards.has(i);
               const tabLabels = ["风格一", "风格二", "自定义"];
+
+              // Collapsed strip — compact one-liner to save space
+              if (isCollapsed) {
+                const chosenLabel = promptTab === 2 ? "自定义方案" : tabLabels[promptTab];
+                return (
+                  <div key={i} style={{ marginBottom: 8, maxWidth: 300 }}>
+                    <div
+                      onClick={() => setExpandedPromptCards((prev) => { const n = new Set(prev); n.add(i); return n; })}
+                      style={{
+                        background: "rgba(20,20,42,0.7)",
+                        border: "1px solid rgba(107,78,255,0.12)",
+                        borderRadius: 10,
+                        padding: "7px 12px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        cursor: "pointer",
+                        transition: "all 0.15s",
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.borderColor = "rgba(107,78,255,0.35)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(107,78,255,0.12)"; }}
+                    >
+                      <span style={{ fontSize: 10, color: "rgba(255,255,255,0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>已选</span>
+                      <span style={{ flex: 1, fontSize: 11, fontWeight: 600, color: "rgba(255,255,255,0.55)", fontFamily: "'Noto Sans SC', sans-serif" }}>{chosenLabel}</span>
+                      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.18)" }}>▸</span>
+                    </div>
+                  </div>
+                );
+              }
 
               // Build custom prompt from guided builder fields
               const builtCustomPrompt = (() => {
@@ -1441,8 +2289,20 @@ export default function InspirationPage() {
 
               return (
                 <div key={i} style={{ marginBottom: 12, maxWidth: 300 }}>
-                  <div style={{ fontSize: 9, color: "rgba(255,255,255,0.22)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
-                    AI 准备了 2 种创作风格，选一个或自定义
+                  <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
+                    <span style={{ flex: 1, fontSize: 9, color: "rgba(255,255,255,0.22)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
+                      AI 准备了 2 种创作风格，选一个或自定义
+                    </span>
+                    <button
+                        onClick={() => setExpandedPromptCards((prev) => { const n = new Set(prev); n.delete(i); return n; })}
+                        style={{
+                          background: "none", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 5,
+                          color: "rgba(255,255,255,0.3)", fontSize: 9, cursor: "pointer",
+                          padding: "2px 8px", fontFamily: "'Noto Sans SC', sans-serif",
+                        }}
+                      >
+                        收起 ▲
+                      </button>
                   </div>
                   <div style={{ background: "#14142a", border: "1px solid rgba(107,78,255,0.18)", borderRadius: 14, overflow: "hidden" }}>
 
@@ -1653,7 +2513,7 @@ export default function InspirationPage() {
                         src={msg.images[0]}
                         alt="generated"
                         style={{ width: "100%", display: "block", cursor: "pointer" }}
-                        onClick={() => { if (isMobile) { setMobileModalImage(msg.images[0]); } else { setSelectedImage(msg.images[0]); setSelectedVideo(null); } }}
+                        onClick={() => { if (isMobile) { setMobileModalImage(msg.images[0]); } else { setSelectedImage(msg.images[0]); setSelectedVideo(null); addImageToCanvas(msg.images[0], msg.prompt); } }}
                       />
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 2, padding: 2 }}>
@@ -1671,7 +2531,7 @@ export default function InspirationPage() {
                               borderRadius: 3,
                               border: selectedImage === url ? "2px solid #6B4EFF" : "2px solid transparent",
                             }}
-                            onClick={() => { if (isMobile) { setMobileModalImage(url); } else { setSelectedImage(url); setSelectedVideo(null); } }}
+                            onClick={() => { if (isMobile) { setMobileModalImage(url); } else { setSelectedImage(url); setSelectedVideo(null); addImageToCanvas(url, msg.prompt); } }}
                           />
                         ))}
                       </div>
@@ -2102,6 +2962,56 @@ export default function InspirationPage() {
                     </div>
                   </div>
 
+                  {/* Seedance 风格技能 — only for SeedDance */}
+                  {wf.videoModel === "seeddance" && (
+                    <div style={{ marginBottom: 14 }}>
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        风格技能
+                      </div>
+                      <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                        <button
+                          key="_none"
+                          onClick={() => wf.setSeedanceSkill(null)}
+                          style={{
+                            padding: "5px 11px", borderRadius: 7, fontSize: 11, cursor: "pointer",
+                            fontFamily: "'Noto Sans SC', sans-serif",
+                            background: !wf.seedanceSkill ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)",
+                            border: `1px solid ${!wf.seedanceSkill ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
+                            color: !wf.seedanceSkill ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                            transition: "all 0.12s",
+                          }}
+                        >
+                          默认
+                        </button>
+                        {SEEDANCE_SKILLS.map((skill) => {
+                          const isSelected = wf.seedanceSkill === skill.id;
+                          return (
+                            <button
+                              key={skill.id}
+                              onClick={() => wf.setSeedanceSkill(skill.id)}
+                              title={skill.label}
+                              style={{
+                                padding: "5px 11px", borderRadius: 7, fontSize: 11, cursor: "pointer",
+                                fontFamily: "'Noto Sans SC', sans-serif",
+                                background: isSelected ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)",
+                                border: `1px solid ${isSelected ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
+                                color: isSelected ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                                transition: "all 0.12s",
+                              }}
+                            >
+                              {skill.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {wf.seedanceSkill && (
+                        <div style={{ fontSize: 10, color: "rgba(255,255,255,0.25)", marginTop: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                          已选：{getSkillById(wf.seedanceSkill)?.label} · 将注入专业的镜头、光影、节奏方案
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* 生成方式 */}
                   <div style={{ marginBottom: 14 }}>
                     <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>生成方式</div>
@@ -2357,15 +3267,32 @@ export default function InspirationPage() {
                   }
                   onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
                   onDrop={handleDrop}
+                  onPaste={(e) => {
+                    e.preventDefault();
+                    const text = e.clipboardData?.getData("text/plain") ?? "";
+                    // Insert plain text at cursor — strips invisible rich-text styling from source
+                    const sel = window.getSelection();
+                    if (sel && sel.rangeCount > 0) {
+                      const range = sel.getRangeAt(0);
+                      range.deleteContents();
+                      range.insertNode(document.createTextNode(text));
+                      // Move cursor to end of pasted text
+                      range.collapse(false);
+                      sel.removeAllRanges();
+                      sel.addRange(range);
+                    }
+                  }}
                   style={{
                     flex: 1,
                     minHeight: 46,
+                    maxHeight: 120,
                     outline: "none",
                     color: "#fff",
                     fontSize: 13,
                     lineHeight: 1.55,
                     fontFamily: "'Noto Sans SC', sans-serif",
                     wordBreak: "break-word",
+                    overflowY: "auto",
                     paddingTop: 2,
                   }}
                   onKeyDown={(e) => {
@@ -2374,7 +3301,106 @@ export default function InspirationPage() {
                       handleGenerate();
                     }
                   }}
+                  onInput={() => { setHasInputText(!!promptRef.current?.textContent?.trim()); }}
+                  onFocus={() => { setInputFocused(true); setHasInputText(!!promptRef.current?.textContent?.trim()); }}
+                  onBlur={(e) => {
+                    // Delay to allow button clicks to register before hiding
+                    setTimeout(() => setInputFocused(false), 200);
+                  }}
                 />
+              </div>
+
+              {/* ── AI 优化 toggle + AI 重写 ── */}
+              <div
+                style={{
+                  padding: "0px 12px 4px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <button
+                  onClick={() => setUseAIOptimization(!useAIOptimization)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    background: useAIOptimization ? "rgba(107,78,255,0.15)" : "rgba(255,255,255,0.04)",
+                    border: `1px solid ${useAIOptimization ? "rgba(107,78,255,0.35)" : "rgba(255,255,255,0.1)"}`,
+                    borderRadius: 7,
+                    padding: "4px 9px",
+                    cursor: "pointer",
+                    fontSize: 10,
+                    fontFamily: "'Noto Sans SC', sans-serif",
+                    color: useAIOptimization ? "#c4b5ff" : "rgba(255,255,255,0.35)",
+                    transition: "all 0.12s",
+                  }}
+                >
+                  <span style={{
+                    width: 7, height: 7, borderRadius: "50%",
+                    background: useAIOptimization ? "#6B4EFF" : "rgba(255,255,255,0.2)",
+                    transition: "all 0.12s",
+                  }} />
+                  AI 优化
+                </button>
+                {!useAIOptimization && hasInputText && (
+                  <span style={{ fontSize: 9, color: "rgba(255,255,255,0.22)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    跳过AI优化，直接用原始提示词生成
+                  </span>
+                )}
+                {(useAIOptimization && hasInputText) && (
+                  <button
+                    onClick={async () => {
+                      const text = promptRef.current?.textContent?.trim();
+                      if (!text || aiRewriteLoading) return;
+                      setAiRewriteLoading(true);
+                      try {
+                        const res = await fetch("/api/expand-prompt", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            userInput: text,
+                            deliverable: wf.deliverable ?? "",
+                            platform: wf.platform ?? "",
+                            style: wf.style ?? "",
+                            mood: wf.mood ?? "",
+                            audience: wf.audience ?? "",
+                            ecomType,
+                            outputLanguage: outputLang,
+                            imageModel: orchestration.isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2",
+                            hasReferenceImage: !!uploadedImageUrl,
+                            imageUrl: uploadedImageUrl,
+                            videoDuration: orchestration.isVideoMode ? wf.videoDuration : undefined,
+                            ...(orchestration.isVideoMode && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
+                          }),
+                        });
+                        if (res.ok) {
+                          const d = await res.json();
+                          if (d.expandedPrompt && promptRef.current) {
+                            promptRef.current.textContent = d.expandedPrompt;
+                            setHasInputText(true);
+                          }
+                        }
+                      } catch { /* ignore */ }
+                      setAiRewriteLoading(false);
+                    }}
+                    disabled={aiRewriteLoading}
+                    style={{
+                      background: "rgba(107,78,255,0.12)",
+                      border: "1px solid rgba(107,78,255,0.25)",
+                      borderRadius: 7,
+                      padding: "4px 9px",
+                      cursor: aiRewriteLoading ? "not-allowed" : "pointer",
+                      fontSize: 10,
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                      color: "#b8a8ff",
+                      opacity: aiRewriteLoading ? 0.5 : 1,
+                      transition: "all 0.12s",
+                    }}
+                  >
+                    {aiRewriteLoading ? "优化中..." : "AI 重写 ✦"}
+                  </button>
+                )}
               </div>
 
               {/* ── Dropdown orchestration pills ── */}
@@ -2549,446 +3575,484 @@ export default function InspirationPage() {
         </div>
       </div>
 
-      {/* ════════════════════ RIGHT CANVAS ════════════════════ */}
+      {/* ════════════════════ RIGHT CANVAS — Infinite ════════════════════ */}
       {!isMobile && <div
+        ref={canvasRef}
         style={{
           flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
           position: "relative",
           overflow: "hidden",
           background: "rgb(10,10,17)",
           backgroundImage: "radial-gradient(rgba(255,255,255,0.055) 1px, transparent 1px)",
-          backgroundSize: "22px 22px",
+          backgroundSize: `${22 * canvasZoom}px ${22 * canvasZoom}px`,
+          backgroundPosition: `${canvasOffset.x}px ${canvasOffset.y}px`,
+          cursor: canvasDragRef.current?.type === "pan" ? "grabbing" : (canvasTool === "hand" || spaceHeld) ? "grab" : canvasTool === "text" ? "text" : "default",
         }}
         onClick={() => { setOpenDropdown(null); setShowParams(false); }}
+        onWheel={(e) => {
+          e.preventDefault();
+          const rect = canvasRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          const mouseX = e.clientX - rect.left;
+          const mouseY = e.clientY - rect.top;
+          const delta = e.deltaY > 0 ? 0.9 : 1.1;
+          const newZoom = Math.min(4, Math.max(0.15, canvasZoomRef.current * delta));
+          const scale = newZoom / canvasZoomRef.current;
+          const newX = mouseX - (mouseX - canvasOffsetRef.current.x) * scale;
+          const newY = mouseY - (mouseY - canvasOffsetRef.current.y) * scale;
+          setCanvasZoom(newZoom);
+          setCanvasOffset({ x: newX, y: newY });
+        }}
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          // Never hijack clicks inside a text-edit field
+          const tgt = e.target as HTMLElement;
+          if (tgt.tagName === "TEXTAREA" || tgt.tagName === "INPUT") return;
+          // First left-click after a context menu is open: dismiss only, don't start a drag
+          if (contextMenu) { setContextMenu(null); return; }
+          // Hand tool (or space held): drag anywhere = pan
+          if (canvasToolRef.current === "hand" || spaceHeldRef.current) {
+            canvasDragRef.current = { type: "pan", startMouseX: e.clientX, startMouseY: e.clientY, startOffsetX: canvasOffsetRef.current.x, startOffsetY: canvasOffsetRef.current.y };
+            return;
+          }
+          const target = e.target as HTMLElement;
+          const imgEl = target.closest("[data-canvas-item]") as HTMLElement | null;
+          const shift = e.shiftKey;
+
+          if (imgEl) {
+            const imgId = imgEl.dataset.canvasItem!;
+            if (shift) {
+              // Shift-click toggles membership only — no drag
+              setCanvasSelectedIds((prev) => { const n = new Set(prev); if (n.has(imgId)) n.delete(imgId); else n.add(imgId); return n; });
+              e.stopPropagation();
+              return;
+            }
+            // Clicking a member of a multi-selection keeps the selection (group drag);
+            // clicking an unselected item selects it alone.
+            let sel = canvasSelectedRef.current;
+            if (!sel.has(imgId)) { sel = new Set([imgId]); setCanvasSelectedIds(sel); }
+            const members = canvasItemsRef.current.filter((ci) => sel.has(ci.id)).map((ci) => ({ id: ci.id, x: ci.x, y: ci.y }));
+            gestureSnapRef.current = canvasItemsRef.current.map((it) => ({ ...it }));
+            canvasDragRef.current = { type: "item", startMouseX: e.clientX, startMouseY: e.clientY, startOffsetX: 0, startOffsetY: 0, members };
+            e.stopPropagation();
+            return;
+          }
+
+          // Click on empty canvas
+          const rect = canvasRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          const sx = (e.clientX - rect.left - canvasOffsetRef.current.x) / canvasZoomRef.current;
+          const sy = (e.clientY - rect.top - canvasOffsetRef.current.y) / canvasZoomRef.current;
+          // Text tool: drop a text item at the click point and start editing
+          if (canvasToolRef.current === "text") {
+            const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            commitHistory();
+            setCanvasItems((prev) => [...prev, { kind: "text", id, x: sx, y: sy, width: 280, rotation: 0, text: "双击编辑文字", fontSize: 36, color: "#ffffff" }]);
+            setCanvasSelectedIds(new Set([id]));
+            setEditingTextId(id);
+            setCanvasTool("select");
+            return;
+          }
+          if (!shift) setCanvasSelectedIds(new Set());
+          // Start rubber-band selection
+          canvasDragRef.current = { type: "select", startMouseX: sx, startMouseY: sy, startOffsetX: 0, startOffsetY: 0 };
+          setRubberBand({ startX: sx, startY: sy, curX: sx, curY: sy });
+        }}
+        onMouseMove={(e) => {
+          const d = canvasDragRef.current;
+          if (!d) return;
+          if (d.type === "select") {
+            const rect = canvasRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            const cx = (e.clientX - rect.left - canvasOffsetRef.current.x) / canvasZoomRef.current;
+            const cy = (e.clientY - rect.top - canvasOffsetRef.current.y) / canvasZoomRef.current;
+            setRubberBand({ startX: d.startMouseX, startY: d.startMouseY, curX: cx, curY: cy });
+            return;
+          }
+          const dx = e.clientX - d.startMouseX;
+          const dy = e.clientY - d.startMouseY;
+          if (d.type === "pan") {
+            setCanvasOffset({ x: d.startOffsetX + dx, y: d.startOffsetY + dy });
+          } else if (d.type === "item" && d.members) {
+            commitGestureIfPending();
+            const ddx = dx / canvasZoomRef.current;
+            const ddy = dy / canvasZoomRef.current;
+            setCanvasItems((prev) => prev.map((ci) => {
+              const m = d.members!.find((mm) => mm.id === ci.id);
+              return m ? { ...ci, x: m.x + ddx, y: m.y + ddy } : ci;
+            }));
+          }
+        }}
+        onMouseUp={() => {
+          const d = canvasDragRef.current;
+          if (d?.type === "select" && rubberBand) {
+            // Compute selection rect in canvas-space
+            const rx = Math.min(rubberBand.startX, rubberBand.curX);
+            const ry = Math.min(rubberBand.startY, rubberBand.curY);
+            const rw = Math.abs(rubberBand.curX - rubberBand.startX);
+            const rh = Math.abs(rubberBand.curY - rubberBand.startY);
+            if (rw * canvasZoomRef.current > 5 || rh * canvasZoomRef.current > 5) {
+              const selected = canvasItemsRef.current.filter((it) => !it.hidden && rectIntersectsItem(rx, ry, rw, rh, it));
+              if (selected.length > 0) {
+                setCanvasSelectedIds(new Set(selected.map((s) => s.id)));
+              }
+            }
+          }
+          canvasDragRef.current = null;
+          gestureSnapRef.current = null;
+          setRubberBand(null);
+        }}
+        onMouseLeave={() => { canvasDragRef.current = null; gestureSnapRef.current = null; setRubberBand(null); }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const itemEl = (e.target as HTMLElement).closest("[data-canvas-item]") as HTMLElement | null;
+          if (!itemEl) { setContextMenu(null); return; }
+          const id = itemEl.dataset.canvasItem!;
+          if (!canvasSelectedRef.current.has(id)) setCanvasSelectedIds(new Set([id]));
+          const rect = canvasRef.current?.getBoundingClientRect();
+          setContextMenu({ x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0), id });
+        }}
       >
-        {/* Toast notification */}
+        {/* Toast */}
         {toast && (
-          <div
-            style={{
-              position: "absolute",
-              top: 16,
-              left: "50%",
-              transform: "translateX(-50%)",
-              background: "rgba(20,20,34,0.92)",
-              border: "1px solid rgba(255,255,255,0.1)",
-              color: "rgba(255,255,255,0.8)",
-              padding: "6px 16px",
-              borderRadius: 999,
-              fontSize: 12,
-              zIndex: 400,
-              fontFamily: "'Noto Sans SC', sans-serif",
-              pointerEvents: "none",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {toast}
-          </div>
+          <div style={{
+            position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)",
+            background: "rgba(20,20,34,0.92)", border: "1px solid rgba(255,255,255,0.1)",
+            color: "rgba(255,255,255,0.8)", padding: "6px 16px", borderRadius: 999,
+            fontSize: 12, zIndex: 400, fontFamily: "'Noto Sans SC', sans-serif",
+            pointerEvents: "none", whiteSpace: "nowrap",
+          }}>{toast}</div>
         )}
 
-        {/* ── Video result ── */}
-        {selectedVideo ? (
+        {/* ── Video overlay ── */}
+        {selectedVideo && (
           <>
-            <div style={{ position: "relative", maxWidth: "58%", maxHeight: "72vh" }}>
-              <video
-                src={selectedVideo}
-                style={{
-                  maxWidth: "100%",
-                  maxHeight: "72vh",
-                  display: "block",
-                  borderRadius: 10,
-                  boxShadow: "0 8px 56px rgba(0,0,0,0.7)",
-                  border: "1.5px solid rgba(107,78,255,0.4)",
-                }}
-                controls
-                autoPlay
-                playsInline
-              />
+            <div style={{ position: "absolute", inset: 0, zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)" }}
+              onClick={(e) => e.stopPropagation()}>
+              <div style={{ position: "relative", maxWidth: "58%", maxHeight: "72vh" }}>
+                <video src={selectedVideo} style={{ maxWidth: "100%", maxHeight: "72vh", display: "block", borderRadius: 10, boxShadow: "0 8px 56px rgba(0,0,0,0.7)", border: "1.5px solid rgba(107,78,255,0.4)" }} controls autoPlay playsInline />
+              </div>
             </div>
-            <button
-              onClick={(e) => { e.stopPropagation(); setSelectedVideo(null); }}
-              style={{
-                position: "absolute",
-                top: 16,
-                right: 16,
-                background: "rgba(0,0,0,0.5)",
-                border: "1px solid rgba(255,255,255,0.1)",
-                borderRadius: 8,
-                color: "rgba(255,255,255,0.6)",
-                fontSize: 11,
-                padding: "4px 10px",
-                cursor: "pointer",
-                fontFamily: "'Noto Sans SC', sans-serif",
-              }}
-            >
-              关闭
-            </button>
+            <button onClick={(e) => { e.stopPropagation(); setSelectedVideo(null); }}
+              style={{ position: "absolute", top: 16, right: 16, zIndex: 210, background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 11, padding: "4px 10px", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>关闭</button>
           </>
-        ) : detailSections.length > 0 ? (
+        )}
+
+        {/* ── Detail sections overlay ── */}
+        {!selectedVideo && detailSections.length > 0 && (
           <>
-            {/* ── Detail page sections — vertical scroll ── */}
-            <div
-              style={{
-                position: "absolute", inset: 0, overflowY: "auto",
-                display: "flex", flexDirection: "column", alignItems: "center",
-                padding: "52px 24px 24px",
-                gap: 0,
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
+            <div style={{ position: "absolute", inset: 0, zIndex: 200, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", padding: "52px 24px 24px", gap: 0, background: "rgb(10,10,17)" }}
+              onClick={(e) => e.stopPropagation()}>
               {detailSections.map((s, si) => (
                 <div key={si} style={{ width: "100%", maxWidth: 420, position: "relative" }}>
-                  <img
-                    src={s.url}
-                    alt={s.title}
-                    style={{ width: "100%", display: "block" }}
-                  />
-                  {isDetailGenerating && si === detailSections.length - 1 && (
-                    <div style={{
-                      position: "absolute", bottom: 0, left: 0, right: 0,
-                      background: "linear-gradient(to top, rgba(0,0,0,0.7) 0%, transparent 100%)",
-                      padding: "24px 12px 8px",
-                      textAlign: "center", fontSize: 11,
-                      color: "rgba(255,255,255,0.5)",
-                      fontFamily: "'Noto Sans SC', sans-serif",
-                    }}>
-                      生成中...
-                    </div>
-                  )}
+                  <img src={s.url} alt={s.title} style={{ width: "100%", display: "block" }} />
                 </div>
               ))}
             </div>
-
-            {/* ── Top-right toolbar ── */}
-            <div
-              style={{ position: "absolute", top: 12, right: 12, display: "flex", gap: 8, zIndex: 10 }}
-              onClick={(e) => e.stopPropagation()}
-            >
+            <div style={{ position: "absolute", top: 12, right: 12, display: "flex", gap: 8, zIndex: 210 }} onClick={(e) => e.stopPropagation()}>
               {!isDetailGenerating && (
-                <button
-                  onClick={handleDownloadDetailPage}
-                  style={{
-                    height: 32, padding: "0 12px",
-                    background: "rgba(255,255,255,0.07)",
-                    border: "1px solid rgba(255,255,255,0.12)",
-                    borderRadius: 8, color: "rgba(255,255,255,0.7)",
-                    fontSize: 12, cursor: "pointer",
-                    display: "flex", alignItems: "center", gap: 5,
-                    fontFamily: "'Noto Sans SC', sans-serif",
-                  }}
-                >
-                  <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                    <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
-                  </svg>
+                <button onClick={handleDownloadDetailPage} style={{ height: 32, padding: "0 12px", background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, color: "rgba(255,255,255,0.7)", fontSize: 12, cursor: "pointer", display: "flex", alignItems: "center", gap: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                  <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
                   下载全部
                 </button>
               )}
-              <button
-                onClick={(e) => { e.stopPropagation(); setDetailSections([]); setDetailProductName(""); }}
-                style={{
-                  height: 32, padding: "0 12px",
-                  background: "rgba(0,0,0,0.4)",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 8, color: "rgba(255,255,255,0.5)",
-                  fontSize: 12, cursor: "pointer",
-                  fontFamily: "'Noto Sans SC', sans-serif",
-                }}
-              >
-                关闭
-              </button>
+              <button onClick={(e) => { e.stopPropagation(); setDetailSections([]); setDetailProductName(""); }}
+                style={{ height: 32, padding: "0 12px", background: "rgba(0,0,0,0.4)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.5)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>关闭</button>
             </div>
-
-            {/* ── Top-left: product name ── */}
             {detailProductName && (
-              <div
-                style={{
-                  position: "absolute", top: 16, left: 16,
-                  fontSize: 11, color: "rgba(255,255,255,0.3)",
-                  fontFamily: "'Noto Sans SC', sans-serif",
-                  pointerEvents: "none",
-                  maxWidth: "50%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                }}
-              >
-                {detailProductName} · 详情图
-              </div>
+              <div style={{ position: "absolute", top: 16, left: 16, fontSize: 11, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", pointerEvents: "none", zIndex: 210 }}>{detailProductName} · 详情图</div>
             )}
           </>
-        ) : selectedImage ? (
-          <>
-            {/* ── Image result — centered canvas card ── */}
-            <div style={{ position: "relative", maxWidth: "58%", maxHeight: "64vh" }}>
-              <img
-                src={selectedImage}
-                alt="generated"
-                style={{
-                  maxWidth: "100%",
-                  maxHeight: "64vh",
-                  objectFit: "contain",
-                  display: "block",
-                  borderRadius: 8,
-                  boxShadow: "0 12px 64px rgba(0,0,0,0.8)",
+        )}
+
+        {/* ── Canvas content layer ── */}
+        {!selectedVideo && detailSections.length === 0 && (
+          <div
+            style={{
+              position: "absolute", inset: 0,
+              transform: `translate(${canvasOffset.x}px, ${canvasOffset.y}px) scale(${canvasZoom})`,
+              transformOrigin: "0 0",
+            }}
+          >
+            {canvasItems.map((it) =>
+              it.hidden ? null : (
+                <CanvasItemNode
+                  key={it.id}
+                  item={it}
+                  isSelected={canvasSelectedIds.has(it.id)}
+                  loadingLabel={aiToolLoading[it.id]}
+                  invZoom={canvasSelectedIds.has(it.id) ? 1 / canvasZoom : 1}
+                  isEditing={editingTextId === it.id}
+                  onHandleDown={onTransformHandleDown}
+                  onStartEdit={onStartTextEdit}
+                  onEndEdit={onEndTextEdit}
+                  commitHistory={commitHistory}
+                  setCanvasItems={setCanvasItems}
+                  setCanvasSelectedIds={setCanvasSelectedIds}
+                />
+              )
+            )}
+            {/* ── Group bounding frame + handles (multi-select) ── */}
+            {canvasSelectedIds.size >= 2 && (() => {
+              const sel = canvasItems.filter((ci) => canvasSelectedIds.has(ci.id) && !ci.hidden);
+              if (sel.length < 2) return null;
+              let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+              for (const it of sel) for (const p of itemCorners(it)) {
+                if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+                if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+              }
+              const iz = 1 / canvasZoom;
+              const corner = (key: string, lx: number, ly: number, cursor: string) => (
+                <div key={key}
+                  onMouseDown={(e) => onGroupHandleDown(e, key)}
+                  style={{ position: "absolute", left: `${lx * 100}%`, top: `${ly * 100}%`, width: 12 * iz, height: 12 * iz, transform: "translate(-50%,-50%)", background: "#fff", border: `${1.5 * iz}px solid rgba(0,0,0,0.2)`, borderRadius: "50%", boxShadow: "0 1px 4px rgba(0,0,0,0.35)", cursor, pointerEvents: "auto", zIndex: 20 }} />
+              );
+              return (
+                <div style={{ position: "absolute", left: minX, top: minY, width: maxX - minX, height: maxY - minY, border: `${1.5 * iz}px solid #6B4EFF`, pointerEvents: "none", zIndex: 11 }}>
+                  {corner("nw", 0, 0, "nwse-resize")}
+                  {corner("ne", 1, 0, "nesw-resize")}
+                  {corner("se", 1, 1, "nwse-resize")}
+                  {corner("sw", 0, 1, "nesw-resize")}
+                  <div
+                    onMouseDown={(e) => onGroupHandleDown(e, "rotate")}
+                    style={{ position: "absolute", left: "50%", top: `calc(100% + ${26 * iz}px)`, width: 26 * iz, height: 26 * iz, transform: "translate(-50%,-50%)", background: "#fff", border: `${1.5 * iz}px solid rgba(0,0,0,0.15)`, borderRadius: "50%", boxShadow: "0 1px 5px rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "grab", pointerEvents: "auto", zIndex: 20 }}>
+                    <svg width={14 * iz} height={14 * iz} viewBox="0 0 24 24" fill="none" stroke="#333" strokeWidth="2.2" strokeLinecap="round">
+                      <path d="M21 12a9 9 0 1 1-2.6-6.3" /><path d="M21 3v6h-6" />
+                    </svg>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* ── Rubber-band selection overlay ── */}
+        {rubberBand && (
+          <div style={{
+            position: "absolute", zIndex: 150, pointerEvents: "none",
+            left: canvasOffset.x + Math.min(rubberBand.startX, rubberBand.curX) * canvasZoom,
+            top: canvasOffset.y + Math.min(rubberBand.startY, rubberBand.curY) * canvasZoom,
+            width: Math.abs(rubberBand.curX - rubberBand.startX) * canvasZoom,
+            height: Math.abs(rubberBand.curY - rubberBand.startY) * canvasZoom,
+            background: "rgba(107,78,255,0.12)",
+            border: "1.5px solid rgba(107,78,255,0.5)",
+            borderRadius: 4,
+          }} />
+        )}
+
+        {/* ── Batch bar (multi-select ≥2) ── */}
+        {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size >= 2 && (
+          <div style={{ position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 150, display: "flex", gap: 4, alignItems: "center" }}
+            onClick={(e) => e.stopPropagation()}>
+            <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginRight: 6 }}>已选 {canvasSelectedIds.size} 张</span>
+            {([
+              { label: "✂ 批量抠图", endpoint: "/api/ai-tool/cutout", tool: "AI抠图" },
+              { label: "⬆ 批量放大", endpoint: "/api/ai-tool/upscale", tool: "无损放大" },
+            ] as { label: string; endpoint: string; tool: string; extra?: Record<string, unknown> }[]).map((b) => (
+              <button key={b.label} disabled={Object.keys(aiToolLoading).length > 0}
+                onClick={() => {
+                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
+                  if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量${b.tool}，确定?`)) return;
+                  sel.forEach((img) => applyAITool(b.endpoint, { imageUrl: img.url, ...(b.extra ?? {}) }, img, b.tool));
                 }}
-              />
-              <div style={{ position: "absolute", inset: 0, border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, pointerEvents: "none" }} />
+                style={{ padding: "5px 12px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: Object.keys(aiToolLoading).length > 0 ? 0.5 : 1 }}>{b.label}</button>
+            ))}
+            <button onClick={mergeSelected} disabled={Object.keys(aiToolLoading).length > 0}
+              style={{ padding: "5px 12px", height: 29, background: "rgba(107,78,255,0.18)", border: "1px solid rgba(107,78,255,0.45)", borderRadius: 7, color: "#c4b5ff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: Object.keys(aiToolLoading).length > 0 ? 0.5 : 1 }}>⧉ 合并图层</button>
+            <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 2px" }} />
+            {([
+              ["左对齐", "left"], ["右对齐", "right"], ["水平居中", "hcenter"],
+              ["顶对齐", "top"], ["底对齐", "bottom"], ["垂直居中", "vcenter"],
+            ] as [string, "left" | "right" | "hcenter" | "top" | "bottom" | "vcenter"][]).map(([label, mode]) => (
+              <button key={mode} onClick={() => alignSelection(mode)}
+                style={{ padding: "5px 10px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>{label}</button>
+            ))}
+            <button onClick={() => setCanvasSelectedIds(new Set())}
+              style={{ marginLeft: 4, padding: "5px 8px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 7, color: "rgba(255,255,255,0.3)", fontSize: 10, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>✕</button>
+          </div>
+        )}
+
+        {/* ── Per-image side tool menu (single selection) ── */}
+        {!selectedVideo && detailSections.length === 0 && !contextMenu && canvasSelectedIds.size === 1 && (() => {
+          const selId = [...canvasSelectedIds][0];
+          const img = canvasItems.find((it): it is ImageItem => it.id === selId && it.kind === "image");
+          if (!img) return null;
+          const rightX = canvasOffset.x + (img.x + img.width) * canvasZoom;
+          const leftX = canvasOffset.x + img.x * canvasZoom;
+          const topY = canvasOffset.y + img.y * canvasZoom;
+          const MENU_W = 178, GAP = 12, ROWS = 11, ROW_H = 34;
+          const vpW = canvasRef.current?.clientWidth ?? window.innerWidth;
+          const vpH = canvasRef.current?.clientHeight ?? window.innerHeight;
+          const flipLeft = rightX + GAP + MENU_W > vpW;
+          const menuX = flipLeft ? Math.max(8, leftX - GAP - MENU_W) : rightX + GAP;
+          let menuY = Math.max(8, topY);
+          if (menuY + ROWS * ROW_H > vpH) menuY = Math.max(8, vpH - ROWS * ROW_H - 8);
+          const busy = Object.keys(aiToolLoading).length > 0;
+          const rows: { label: string; cost?: string; soon?: boolean; on?: () => void; reason?: string }[] = [
+            { label: "AI抠图", cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图") },
+            { label: "裁剪", soon: true },
+            { label: "局部重绘", cost: "10", soon: true },
+            { label: "智能延展", cost: "10", soon: true },
+            { label: "无损放大", cost: "10", on: () => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大") },
+            { label: "图片翻译", cost: "5", soon: true },
+            { label: "AI超清", cost: "5", soon: true },
+            { label: "图文分离", cost: "10", soon: true },
+            { label: "重新生成", cost: "30", on: () => regenerateCanvasImage(img), reason: img.sourcePrompt ? "" : "无原始提示词" },
+            { label: "换色", on: () => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); } },
+            { label: "换背景", on: () => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); } },
+          ];
+          return (
+            <div onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
+              style={{ position: "absolute", left: menuX, top: menuY, width: MENU_W, zIndex: 155, padding: 6, background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(12px)", boxShadow: "0 12px 40px rgba(0,0,0,0.5)" }}>
+              {rows.map((r) => {
+                const disabled = !!r.soon || busy || !!r.reason;
+                const dim = !!r.soon || !!r.reason;
+                return (
+                  <button key={r.label} disabled={disabled} title={r.soon ? "即将上线" : r.reason || ""}
+                    onClick={() => { if (!disabled && r.on) r.on(); }}
+                    onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 8, color: dim ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.85)", fontSize: 13, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left" }}>
+                    <span>{r.label}</span>
+                    <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)" }}>{r.soon ? "即将上线" : r.cost ? `${r.cost}算力` : ""}</span>
+                  </button>
+                );
+              })}
             </div>
+          );
+        })()}
 
-            {/* ── Top-right: 导出图片 + 制作视频 ── */}
-            <div
-              style={{ position: "absolute", top: 16, right: 16, display: "flex", gap: 8, alignItems: "center" }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                onClick={handleExport}
-                style={{
-                  height: 34, padding: "0 14px",
-                  background: "rgba(255,255,255,0.07)",
-                  border: "1px solid rgba(255,255,255,0.12)",
-                  borderRadius: 8, color: "rgba(255,255,255,0.7)",
-                  fontSize: 12, cursor: "pointer",
-                  display: "flex", alignItems: "center", gap: 6,
-                  fontFamily: "'Noto Sans SC', sans-serif",
-                }}
-              >
-                <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
-                </svg>
-                导出图片
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); handleMakeVideo(); }}
-                disabled={isGenerating}
-                style={{
-                  height: 34, padding: "0 14px",
-                  background: isGenerating ? "rgba(107,78,255,0.18)" : "linear-gradient(135deg, #6B4EFF 0%, #EE1D52 100%)",
-                  border: "none", borderRadius: 8,
-                  color: "#fff", fontSize: 12, fontWeight: 700,
-                  cursor: isGenerating ? "not-allowed" : "pointer",
-                  display: "flex", alignItems: "center", gap: 6,
-                  boxShadow: isGenerating ? "none" : "0 2px 16px rgba(107,78,255,0.4)",
-                  fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap",
-                }}
-              >
-                <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" />
-                </svg>
-                {isGenerating ? "生成中..." : "制作视频"}
-              </button>
-            </div>
+        {/* ── Scene prompt input ── */}
+        {showSceneInput && canvasSelectedIds.size === 1 && (
+          <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", gap: 6 }}
+            onClick={(e) => e.stopPropagation()}>
+            <input value={scenePrompt} onChange={(e) => setScenePrompt(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); } }}
+              placeholder="描述新背景，如：海边沙滩、城市夜景..."
+              style={{ width: 240, padding: "6px 10px", background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
+            <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); }}
+              style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
+          </div>
+        )}
 
-            {/* ── Right side: post-gen actions ── */}
-            <div
-              style={{
-                position: "absolute", right: 16, top: "50%", transform: "translateY(-50%)",
-                background: "rgba(14,14,22,0.92)", borderRadius: 10,
-                border: "1px solid rgba(255,255,255,0.07)",
-                overflow: "hidden", width: 128,
-                boxShadow: "0 4px 24px rgba(0,0,0,0.5)",
-                backdropFilter: "blur(8px)",
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {POST_ACTIONS.map((a, i) => (
-                <button
-                  key={a.label}
-                  onClick={(e) => { e.stopPropagation(); showToast(`${a.label} 即将上线`); }}
-                  style={{
-                    width: "100%", padding: "9px 12px",
-                    background: "transparent", border: "none",
-                    borderBottom: i < POST_ACTIONS.length - 1 ? "1px solid rgba(255,255,255,0.04)" : "none",
-                    color: "rgba(255,255,255,0.6)", fontSize: 12, cursor: "pointer",
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
-                    fontFamily: "'Noto Sans SC', sans-serif",
-                  }}
-                >
-                  <span>{a.label}</span>
-                  {a.cost !== null && (
-                    <span style={{ fontSize: 10, color: "rgba(255,255,255,0.22)" }}>{a.cost}算力</span>
-                  )}
-                </button>
-              ))}
-            </div>
+        {/* ── Recolor prompt input ── */}
+        {showRecolorInput && canvasSelectedIds.size === 1 && (
+          <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", gap: 6 }}
+            onClick={(e) => e.stopPropagation()}>
+            <input value={recolorPrompt} onChange={(e) => setRecolorPrompt(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); } }}
+              placeholder="描述新颜色，如：红色、深蓝色金属..."
+              style={{ width: 240, padding: "6px 10px", background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
+            <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); }}
+              style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
+          </div>
+        )}
 
-            {/* ── Bottom center: editor toolbar (matches Flyelep exactly) ── */}
-            <div
-              style={{
-                position: "absolute", bottom: 20, left: "50%", transform: "translateX(-50%)",
-                background: "rgba(16,16,26,0.96)", borderRadius: 14,
-                border: "1px solid rgba(255,255,255,0.08)",
-                padding: "0 10px", height: 52,
-                display: "flex", gap: 1, alignItems: "center",
-                boxShadow: "0 4px 24px rgba(0,0,0,0.5)",
-                backdropFilter: "blur(12px)",
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Select (pointer) */}
-              {[
-                { tip: "选择", active: true,  icon: <><path d="M5 3.5L20 12l-7.5 1.2L8 21z" /></> },
-                { tip: "平移", active: false, icon: <><path d="M9 4a1 1 0 012 0v1m0 0a1 1 0 012 0v1m0 0a1 1 0 012 0v2m0 2v3l2 2a3 3 0 010 6H9a5 5 0 01-5-5V9a1 1 0 012 0V7a1 1 0 012 0V5a1 1 0 012 0z" /></> },
-                { tip: "裁剪", active: false, icon: <><path d="M6 2v4M2 6h4M18 2v4M22 6h-4M6 22v-4M2 18h4M18 22v-4M22 18h-4" /><rect x="7" y="7" width="10" height="10" rx="1" /></> },
-                { tip: "文字", active: false, icon: <><path d="M4 7V4h16v3M9 20h6M12 4v16" /></> },
-              ].map(({ tip, active, icon }, idx) => (
-                <button
-                  key={idx}
-                  title={tip}
-                  onClick={(e) => { e.stopPropagation(); showToast("编辑工具即将上线"); }}
-                  style={{
-                    width: 34, height: 34,
-                    background: active ? "rgba(107,78,255,0.2)" : "transparent",
-                    border: active ? "1px solid rgba(107,78,255,0.4)" : "1px solid transparent",
-                    borderRadius: 8, cursor: "pointer",
-                    color: active ? "#b8a8ff" : "rgba(255,255,255,0.45)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    transition: "all 0.12s",
-                  }}
-                >
-                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">{icon}</svg>
-                </button>
-              ))}
-
-              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.08)", margin: "0 4px" }} />
-
-              {/* Undo / Redo */}
-              {[
-                { tip: "撤销", icon: <path d="M3 7v6h6M3.5 13A9 9 0 1021 12" /> },
-                { tip: "重做", icon: <path d="M21 7v6h-6M20.5 13A9 9 0 103 12" /> },
-              ].map(({ tip, icon }, idx) => (
-                <button
-                  key={idx}
-                  title={tip}
-                  onClick={(e) => { e.stopPropagation(); showToast("编辑工具即将上线"); }}
-                  style={{
-                    width: 34, height: 34,
-                    background: "transparent", border: "1px solid transparent",
-                    borderRadius: 8, cursor: "pointer",
-                    color: "rgba(255,255,255,0.4)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    transition: "all 0.12s",
-                  }}
-                >
-                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" viewBox="0 0 24 24">{icon}</svg>
-                </button>
-              ))}
-            </div>
-
-            {/* ── Bottom right: 图层 | 全选 (matches Flyelep) ── */}
-            <div
-              style={{ position: "absolute", bottom: 20, right: 16, display: "flex", gap: 1 }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {["图层", "全选"].map((label, i) => (
-                <button
-                  key={label}
-                  onClick={(e) => { e.stopPropagation(); showToast(`${label} 即将上线`); }}
-                  style={{
-                    padding: "7px 14px",
-                    background: "rgba(16,16,26,0.96)", backdropFilter: "blur(12px)",
-                    border: "1px solid rgba(255,255,255,0.08)",
-                    borderRadius: i === 0 ? "8px 0 0 8px" : "0 8px 8px 0",
-                    color: "rgba(255,255,255,0.55)", fontSize: 12, cursor: "pointer",
-                    fontFamily: "'Noto Sans SC', sans-serif",
-                    borderRight: i === 0 ? "none" : "1px solid rgba(255,255,255,0.08)",
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : (
-          /* ── Empty state — feature cards grid ── */
-          <div style={{ textAlign: "center", maxWidth: 440, padding: "0 16px" }} onClick={(e) => e.stopPropagation()}>
+        {/* ── Empty state ── */}
+        {!selectedVideo && detailSections.length === 0 && canvasItems.length === 0 && (
+          <div style={{ textAlign: "center", maxWidth: 440, padding: "0 16px", position: "absolute" }} onClick={(e) => e.stopPropagation()}>
             <p style={{ color: "rgba(255,255,255,0.18)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 24 }}>
               {orchestration.isVideoMode ? "输入场景描述，生成商业视频" : "选择一种创作模式开始"}
             </p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               {[
-                {
-                  icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>,
-                  title: "爆款图片",
-                  sub: "一键生成爆款主图",
-                  color: "#6B4EFF",
-                  onClick: () => { wf.setDeliverable("产品主图"); },
-                },
-                {
-                  icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" /></svg>,
-                  title: "视频生成",
-                  sub: "商业产品视频",
-                  color: "#EE1D52",
-                  onClick: () => { wf.setEngine("视频生成"); wf.setDeliverable("主图视频"); },
-                },
-                {
-                  icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>,
-                  title: "详情图",
-                  sub: "电商详情页设计",
-                  color: "#3B82F6",
-                  onClick: () => { wf.setDeliverable("详情图"); },
-                },
-                {
-                  icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>,
-                  title: "换背景",
-                  sub: "产品一键换背景",
-                  color: "#10B981",
-                  onClick: () => { wf.setDeliverable("白底主图"); },
-                },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>, title: "爆款图片", sub: "一键生成爆款主图", color: "#6B4EFF", onClick: () => { wf.setDeliverable("产品主图"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" /></svg>, title: "视频生成", sub: "商业产品视频", color: "#EE1D52", onClick: () => { wf.setEngine("视频生成"); wf.setDeliverable("主图视频"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>, title: "详情图", sub: "电商详情页设计", color: "#3B82F6", onClick: () => { wf.setDeliverable("详情图"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>, title: "换背景", sub: "产品一键换背景", color: "#10B981", onClick: () => { wf.setDeliverable("白底主图"); } },
               ].map((card, idx) => (
-                <button
-                  key={idx}
-                  onClick={card.onClick}
-                  style={{
-                    padding: "18px 14px",
-                    background: "rgba(255,255,255,0.03)",
-                    border: "1px solid rgba(255,255,255,0.07)",
-                    borderRadius: 14,
-                    cursor: "pointer",
-                    textAlign: "left",
-                    transition: "background 0.15s, border-color 0.15s",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                  onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.06)";
-                    (e.currentTarget as HTMLButtonElement).style.borderColor = `${card.color}40`;
-                  }}
-                  onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.03)";
-                    (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(255,255,255,0.07)";
-                  }}
-                >
-                  <div style={{ width: 36, height: 36, borderRadius: 10, background: `${card.color}18`, border: `1px solid ${card.color}30`, display: "flex", alignItems: "center", justifyContent: "center", color: card.color }}>
-                    {card.icon}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>{card.title}</div>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>{card.sub}</div>
-                  </div>
+                <button key={idx} onClick={card.onClick}
+                  style={{ padding: "18px 14px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 14, cursor: "pointer", textAlign: "left", transition: "background 0.15s, border-color 0.15s", display: "flex", flexDirection: "column", gap: 8 }}
+                  onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.06)"; (e.currentTarget as HTMLButtonElement).style.borderColor = `${card.color}40`; }}
+                  onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.03)"; (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(255,255,255,0.07)"; }}>
+                  <div style={{ width: 36, height: 36, borderRadius: 10, background: `${card.color}18`, border: `1px solid ${card.color}30`, display: "flex", alignItems: "center", justifyContent: "center", color: card.color }}>{card.icon}</div>
+                  <div><div style={{ fontSize: 13, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>{card.title}</div><div style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>{card.sub}</div></div>
                 </button>
               ))}
             </div>
             {contextTrail && (
-              <div
-                style={{
-                  marginTop: 16,
-                  padding: "8px 12px",
-                  background: "rgba(107,78,255,0.06)",
-                  border: "1px solid rgba(107,78,255,0.11)",
-                  borderRadius: 9,
-                  fontSize: 10,
-                  color: "rgba(107,78,255,0.55)",
-                  fontFamily: "'Noto Sans SC', sans-serif",
-                  textAlign: "left",
-                  lineHeight: 1.6,
-                }}
-              >
-                <div style={{ fontWeight: 600, marginBottom: 3 }}>创作方向已配置</div>
-                <div>{contextTrail}</div>
+              <div style={{ marginTop: 16, padding: "8px 12px", background: "rgba(107,78,255,0.06)", border: "1px solid rgba(107,78,255,0.11)", borderRadius: 9, fontSize: 10, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left", lineHeight: 1.6 }}>
+                <div style={{ fontWeight: 600, marginBottom: 3 }}>创作方向已配置</div><div>{contextTrail}</div>
               </div>
             )}
           </div>
+        )}
+
+        {/* ── Right-click context menu (复制/置顶/置底/删除) ── */}
+        {contextMenu && (
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+            style={{
+              position: "absolute",
+              left: Math.min(contextMenu.x, (canvasRef.current?.clientWidth ?? 9999) - 168),
+              top: Math.min(contextMenu.y, (canvasRef.current?.clientHeight ?? 9999) - 184),
+              zIndex: 170, minWidth: 152, padding: 6,
+              background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.1)",
+              borderRadius: 10, backdropFilter: "blur(12px)", boxShadow: "0 12px 40px rgba(0,0,0,0.5)",
+            }}
+          >
+            {[
+              { label: "复制", onClick: () => { commitHistory(); setCanvasItems((prev) => { const src = prev.find((it) => it.id === contextMenu.id); if (!src) return prev; return [...prev, { ...src, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, x: src.x + 24, y: src.y + 24 }]; }); } },
+              { label: "置顶", onClick: () => { commitHistory(); setCanvasItems((prev) => { const i = prev.findIndex((it) => it.id === contextMenu.id); if (i < 0) return prev; const n = [...prev]; const [it] = n.splice(i, 1); n.push(it); return n; }); } },
+              { label: "置底", onClick: () => { commitHistory(); setCanvasItems((prev) => { const i = prev.findIndex((it) => it.id === contextMenu.id); if (i < 0) return prev; const n = [...prev]; const [it] = n.splice(i, 1); n.unshift(it); return n; }); } },
+              { label: "删除", danger: true, onClick: () => { commitHistory(); setCanvasItems((prev) => prev.filter((it) => it.id !== contextMenu.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(contextMenu.id); return n; }); } },
+            ].map((a) => (
+              <button key={a.label}
+                onClick={() => { a.onClick(); setContextMenu(null); }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.06)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                style={{ display: "flex", alignItems: "center", width: "100%", padding: "9px 12px", background: "transparent", border: "none", borderRadius: 7, color: a.danger ? "#ff6b6b" : "rgba(255,255,255,0.85)", fontSize: 13, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left" }}>
+                {a.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* ── Floating toolbar ── */}
+        {!selectedVideo && detailSections.length === 0 && (
+          <>
+            <input ref={addImageInputRef} type="file" accept="image/*" style={{ display: "none" }}
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) addImageToCanvasFromFile(f); e.target.value = ""; }} />
+
+            {/* center: design-tool pill */}
+            <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 3, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(8px)" }}
+              onClick={(e) => e.stopPropagation()}>
+              {[
+                { key: "select", label: "选择", active: canvasTool === "select" && !spaceHeld, dis: false, onClick: () => setCanvasTool("select") },
+                { key: "hand", label: "抓手", active: canvasTool === "hand" || spaceHeld, dis: false, onClick: () => setCanvasTool("hand") },
+                { key: "add", label: "加图", active: false, dis: false, onClick: () => addImageInputRef.current?.click() },
+                { key: "text", label: "T", active: canvasTool === "text", dis: false, onClick: () => setCanvasTool("text") },
+              ].map((t) => (
+                <button key={t.key} disabled={t.dis} onClick={t.onClick}
+                  style={{ minWidth: 40, height: 30, padding: "0 10px", background: t.active ? "rgba(107,78,255,0.22)" : "transparent", border: "none", borderRadius: 8, color: t.dis ? "rgba(255,255,255,0.28)" : t.active ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: t.dis ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t.label}</button>
+              ))}
+              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 3px" }} />
+              <button disabled={past.length === 0} onClick={undo} title="撤销 (⌘Z)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: past.length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 15, cursor: past.length === 0 ? "not-allowed" : "pointer" }}>↶</button>
+              <button disabled={future.length === 0} onClick={redo} title="重做 (⇧⌘Z)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: future.length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 15, cursor: future.length === 0 ? "not-allowed" : "pointer" }}>↷</button>
+            </div>
+
+            {/* bottom-left: zoom + view */}
+            <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", gap: 6, zIndex: 100 }} onClick={(e) => e.stopPropagation()}>
+              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
+                style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>−</button>
+              <span style={{ width: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 10, fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>{Math.round(canvasZoom * 100)}%</span>
+              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
+                style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>+</button>
+              <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }}
+                style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>重置视图</button>
+              <button disabled={canvasItems.length === 0} onClick={() => { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); }}
+                style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.4)", fontSize: 11, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>清空画布</button>
+            </div>
+
+            {/* bottom-right: 全选 / 取消全选 */}
+            <button
+              disabled={canvasItems.length === 0}
+              onClick={(e) => { e.stopPropagation(); const all = canvasItems.filter((it) => !it.hidden); if (all.length > 0 && canvasSelectedIds.size === all.length) setCanvasSelectedIds(new Set()); else setCanvasSelectedIds(new Set(all.map((it) => it.id))); }}
+              style={{ position: "absolute", bottom: 16, right: 16, height: 36, padding: "0 16px", zIndex: 100, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: canvasItems.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+              {canvasItems.length > 0 && canvasSelectedIds.size === canvasItems.filter((it) => !it.hidden).length ? "取消全选" : "全选"}
+            </button>
+          </>
         )}
       </div>}
 
@@ -3152,6 +4216,8 @@ export default function InspirationPage() {
 
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes canvasDot { 0%, 100% { transform: scale(0.55); } 50% { transform: scale(1); } }
+        @keyframes pulse-bar { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
         [data-placeholder]:empty::before {
           content: attr(data-placeholder);
           color: rgba(255,255,255,0.18);

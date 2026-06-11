@@ -19,7 +19,8 @@ export function useWorkflow() {
   const [numImages, setNumImages] = useState(1)
   const [ratio, setRatio] = useState('智能比例')
   const [videoDuration, setVideoDuration] = useState(5)
-  const [videoModel, setVideoModel] = useState<'seeddance' | 'veo3'>('seeddance')
+  const [videoModel, setVideoModelRaw] = useState<'seeddance' | 'veo3'>('seeddance')
+  const [seedanceSkill, setSeedanceSkill] = useState<string | null>(null)
 
   // Engine switch clears any deliverable that belongs to the wrong mode
   const setEngine = (e: Engine) => {
@@ -31,6 +32,13 @@ export function useWorkflow() {
       if (e === '图片生成' && isVideoDeliverable) return null
       return prev
     })
+    if (e !== '视频生成') setSeedanceSkill(null)
+  }
+
+  // Clear seedance skill when switching to Veo3 (skills only apply to SeedDance)
+  const setVideoModel = (m: 'seeddance' | 'veo3') => {
+    setVideoModelRaw(m)
+    if (m === 'veo3') setSeedanceSkill(null)
   }
 
   // Single-select setters — passing null clears the selection
@@ -54,7 +62,7 @@ export function useWorkflow() {
 
   return {
     engine, deliverable, platform, style, audience, mood,
-    numImages, ratio, videoDuration, videoModel,
+    numImages, ratio, videoDuration, videoModel, seedanceSkill,
     availableDeliverables,
     setEngine,
     setDeliverable,
@@ -66,6 +74,7 @@ export function useWorkflow() {
     setRatio,
     setVideoDuration,
     setVideoModel,
+    setSeedanceSkill,
     orchestration,
     contextTrail,
   }

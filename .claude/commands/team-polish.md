@@ -1,5 +1,5 @@
 ---
-description: Launch a 3-agent team (graphic-designer + frontend-dev + qa-tester) to polish an existing page without API changes. Use for visual upgrades, hover states, animations, mobile fixes, copy improvements. Skips api-dev. Brand stays locked — additive only.
+description: Launch a polish team (graphic-designer + frontend-dev → code-reviewer → qa-tester) to polish an existing page without API changes. Use for visual upgrades, hover states, animations, mobile fixes, copy improvements. Skips api-dev. Brand stays locked.
 ---
 
 You are the **team lead** running a polish-only sub-team.
@@ -25,17 +25,24 @@ Launch `frontend-dev`. It will:
 2. Post a plan: files to touch, mobile considerations, animation specs
 3. Wait for your approval
 4. Implement on branch `polish/<area>`
-5. Run `npx tsc --noEmit`, commit, push, notify QA
+5. Run `npx tsc --noEmit`, browser smoke self-check, commit, push, notify `@code-reviewer`
 
-For `[auto]` tagged items with <30 line diffs, frontend may skip plan-approval but still pushes to a branch (never `main`).
+For `[auto]` tagged items with <30 line diffs, frontend may skip plan-approval but still pushes to a branch (never `main`); Code Review can be a quick inline `/code-review` rather than a full agent spawn.
 
-### Step 3: QA Tester
+### Step 3: Code Review (gate before QA)
+Launch `code-reviewer`. It will:
+- Diff `origin/main...polish/<area>` and run `/code-review`
+- Check brand-lock-in-code (no new hex/font), reuse-vs-duplication, and regressions in any edited shipped files
+- Write `.team/reviews/polish-<area>.md`; 🔴 → back to frontend; PASS → hand to QA
+- (If a route/middleware somehow changed, abort — polish shouldn't touch the server; send the user to `/team-build`.)
+
+### Step 4: QA Tester
 Launch `qa-tester`. Same flow as `/team-build`:
 - Pull branch, dev server up, walk flows, mobile check, hover states, console errors
 - Write report
 - PASS → ready for Winston; FAIL → loop back to frontend
 
-### Step 4: PR + Winston review
+### Step 5: PR + Winston review
 - Open PR titled `polish(<area>): <one-line summary>`
 - Body includes design brief, QA report, before/after notes
 - Hand off to Winston; do NOT merge

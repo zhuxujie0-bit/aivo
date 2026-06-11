@@ -41,6 +41,7 @@ export async function POST(req: NextRequest) {
       ratio,
       ecomType,
       videoDuration,
+      seedanceSkillContext,
     } = await req.json();
 
     if (!userInput?.trim() && !imageUrl) {
@@ -101,6 +102,7 @@ export async function POST(req: NextRequest) {
         audience,
         ecomType,
         duration: videoDuration,
+        seedanceSkillContext,
       });
     } else {
       systemPrompt = buildCOTSystemPrompt({

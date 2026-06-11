@@ -4,9 +4,7 @@ import path from "path";
 import OpenAI from "openai";
 
 let _openai: OpenAI | null = null;
-function getOpenAI() {
-  return (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
-}
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
 
 const KB_PATH = path.join(process.cwd(), "src/lib/knowledge-base-user.json");
 

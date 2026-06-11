@@ -6,9 +6,7 @@ import { PLATFORM_EXAMPLES, PLATFORM_RULES } from "@/lib/knowledge-base";
 import { buildCOTSystemPrompt, buildVideoCOTSystemPrompt } from "@/lib/prompt-framework";
 
 let _openai: OpenAI | null = null;
-function getOpenAI() {
-  return (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
-}
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
 
 const KB_PATH = path.join(process.cwd(), "src/lib/knowledge-base-user.json");
 

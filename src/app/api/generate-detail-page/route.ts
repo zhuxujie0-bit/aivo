@@ -6,9 +6,7 @@ import { DETAIL_PAGE_FORMAT_CHINESE, DETAIL_PAGE_FORMAT_WESTERN } from "@/lib/kn
 export const maxDuration = 300;
 
 let _openai: OpenAI | null = null;
-function getOpenAI() {
-  return (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
-}
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
 fal.config({ credentials: process.env.FAL_KEY });
 
 const SSE_HEADERS = {

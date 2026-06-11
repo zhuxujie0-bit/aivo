@@ -3865,17 +3865,31 @@ export default function InspirationPage() {
         {/* ── Multi-select toolbar (≥2 items) ── */}
         {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size >= 2 && (() => {
           const busy = Object.keys(aiToolLoading).length > 0;
-          const ibtn = (key: string, icon: React.ReactNode, label: string, onClick: () => void, accent?: boolean) => (
-            <button key={key} onClick={onClick} disabled={busy}
-              onMouseEnter={(e) => { if (!busy) e.currentTarget.style.background = accent ? "rgba(107,78,255,0.28)" : "rgba(255,255,255,0.07)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = accent ? "rgba(107,78,255,0.15)" : "transparent"; }}
-              style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 5, padding: "8px 14px", minWidth: 62, flexShrink: 0, background: accent ? "rgba(107,78,255,0.15)" : "transparent", border: accent ? "1px solid rgba(107,78,255,0.35)" : "none", borderRadius: 10, color: accent ? "#c4b5ff" : "rgba(255,255,255,0.78)", fontSize: 11, cursor: busy ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", opacity: busy ? 0.5 : 1, transition: "background 0.15s" }}>
-              {icon}<span style={{ fontSize: 11, lineHeight: 1 }}>{label}</span>
-            </button>
-          );
+          // Compute selection bounding box → screen coords to float toolbar just above
+          const selItems = canvasItems.filter((ci) => canvasSelectedIds.has(ci.id) && !ci.hidden);
+          if (selItems.length < 2) return null;
+          let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity;
+          for (const it of selItems) for (const p of itemCorners(it)) {
+            if (p.x < bMinX) bMinX = p.x; if (p.x > bMaxX) bMaxX = p.x; if (p.y < bMinY) bMinY = p.y;
+          }
+          const screenMidX = canvasOffset.x + (bMinX + bMaxX) / 2 * canvasZoom;
+          const screenTop  = canvasOffset.y + bMinY * canvasZoom;
+          const toolbarTop = Math.max(8, screenTop - 96); // float 96px above selection top
+          // ibtn: alwaysEnabled=true skips the busy-disable (alignment ops don't need it)
+          const ibtn = (key: string, icon: React.ReactNode, label: string, onClick: () => void, accent?: boolean, alwaysEnabled?: boolean) => {
+            const dis = !alwaysEnabled && busy;
+            return (
+              <button key={key} onClick={onClick} disabled={dis}
+                onMouseEnter={(e) => { if (!dis) e.currentTarget.style.background = accent ? "rgba(107,78,255,0.28)" : "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = accent ? "rgba(107,78,255,0.15)" : "transparent"; }}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 5, padding: "8px 14px", minWidth: 62, flexShrink: 0, background: accent ? "rgba(107,78,255,0.15)" : "transparent", border: accent ? "1px solid rgba(107,78,255,0.35)" : "none", borderRadius: 10, color: accent ? "#c4b5ff" : "rgba(255,255,255,0.78)", fontSize: 11, cursor: dis ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", opacity: dis ? 0.5 : 1, transition: "background 0.15s" }}>
+                {icon}<span style={{ fontSize: 11, lineHeight: 1 }}>{label}</span>
+              </button>
+            );
+          };
           const sep = (k: string) => <div key={k} style={{ width: 1, height: 38, background: "rgba(255,255,255,0.1)", margin: "0 4px", flexShrink: 0 }} />;
           return (
-            <div style={{ position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 150, display: "flex", alignItems: "center", gap: 0, background: "rgba(13,13,22,0.96)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 14, padding: "6px 10px", backdropFilter: "blur(20px)", boxShadow: "0 8px 40px rgba(0,0,0,0.6)" }}
+            <div style={{ position: "absolute", top: toolbarTop, left: screenMidX, transform: "translateX(-50%)", zIndex: 150, display: "flex", alignItems: "center", gap: 0, background: "rgba(13,13,22,0.96)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 14, padding: "6px 10px", backdropFilter: "blur(20px)", boxShadow: "0 8px 40px rgba(0,0,0,0.6)" }}
               onClick={(e) => e.stopPropagation()}>
               {ibtn("cutout",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>,
@@ -3898,22 +3912,22 @@ export default function InspirationPage() {
               {sep("s2")}
               {ibtn("left",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="3" x2="3" y2="21"/><rect x="5" y="6" width="9" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="5" y="14" width="13" height="4" rx="1" fill="currentColor" stroke="none"/></svg>,
-                "左对齐", () => alignSelection("left"))}
+                "左对齐", () => alignSelection("left"), undefined, true)}
               {ibtn("right",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="21" y1="3" x2="21" y2="21"/><rect x="10" y="6" width="9" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="6" y="14" width="13" height="4" rx="1" fill="currentColor" stroke="none"/></svg>,
-                "右对齐", () => alignSelection("right"))}
+                "右对齐", () => alignSelection("right"), undefined, true)}
               {ibtn("hcenter",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="12" y1="3" x2="12" y2="21"/><rect x="7" y="6" width="10" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="4" y="14" width="16" height="4" rx="1" fill="currentColor" stroke="none"/></svg>,
-                "水平居中", () => alignSelection("hcenter"))}
+                "水平居中", () => alignSelection("hcenter"), undefined, true)}
               {ibtn("top",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="3" x2="21" y2="3"/><rect x="6" y="5" width="4" height="9" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="13" rx="1" fill="currentColor" stroke="none"/></svg>,
-                "顶对齐", () => alignSelection("top"))}
+                "顶对齐", () => alignSelection("top"), undefined, true)}
               {ibtn("bottom",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="21" x2="21" y2="21"/><rect x="6" y="10" width="4" height="9" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="6" width="4" height="13" rx="1" fill="currentColor" stroke="none"/></svg>,
-                "底对齐", () => alignSelection("bottom"))}
+                "底对齐", () => alignSelection("bottom"), undefined, true)}
               {ibtn("vcenter",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="12" x2="21" y2="12"/><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="7" width="4" height="10" rx="1" fill="currentColor" stroke="none"/></svg>,
-                "垂直居中", () => alignSelection("vcenter"))}
+                "垂直居中", () => alignSelection("vcenter"), undefined, true)}
               {sep("s3")}
               <button onClick={() => setCanvasSelectedIds(new Set())}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}

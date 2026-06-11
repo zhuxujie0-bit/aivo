@@ -8,8 +8,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "ENGINTEL — 超级卖家首选AI设计师",
-  description: "ENGINTEL Agent Platform for e-commerce sellers",
+  title: "Engintel — 超级卖家首选AI设计师",
+  description: "Engintel Agent Platform for e-commerce sellers",
 };
 
 export default function RootLayout({

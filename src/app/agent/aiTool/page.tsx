@@ -233,7 +233,7 @@ export default function AIToolPage() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: isMobile ? "repeat(2, 1fr)" : "repeat(4, 1fr)",
+          gridTemplateColumns: isMobile ? "repeat(2, 1fr)" : "repeat(5, 1fr)",
           gap: isMobile ? 12 : 16,
         }}
       >

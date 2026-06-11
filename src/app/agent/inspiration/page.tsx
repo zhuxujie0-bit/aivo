@@ -748,18 +748,31 @@ export default function InspirationPage() {
       const wx = m.x - anchor.x, wy = m.y - anchor.y;
       const vx = wx * cosR + wy * sinR;   // rotate by -rot
       const vy = -wx * sinR + wy * cosR;
+      // Corner = uniform scale (aspect locked). Edge = stretch/squash that axis
+      // only (updates the item's display aspect); Shift on an edge keeps aspect.
       let newW: number;
-      if (isCorner) newW = startW * Math.max(Math.abs(vx) / startW, Math.abs(vy) / startH);
-      else if (sxDir !== 0) newW = Math.abs(vx);
-      else newW = Math.abs(vy) / aspect;
-      newW = Math.max(40, newW);
-      const newH = newW * aspect;
+      let newAspect = aspect;
+      if (isCorner) {
+        newW = Math.max(40, startW * Math.max(Math.abs(vx) / startW, Math.abs(vy) / startH));
+      } else if (sxDir !== 0) {
+        newW = Math.max(40, Math.abs(vx));
+        if (!ev.shiftKey) newAspect = startH / newW;          // height stays → squash/stretch X
+      } else {
+        const desiredH = Math.max(40, Math.abs(vy));
+        if (ev.shiftKey) {
+          newW = Math.max(40, desiredH / aspect);
+        } else {
+          newW = startW;                                      // width stays → squash/stretch Y
+          newAspect = desiredH / startW;
+        }
+      }
+      const newH = newW * newAspect;
       // new center = anchor + rotate(local center offset)
       const lx = sxDir === 0 ? 0 : (sxDir * newW) / 2;
       const ly = syDir === 0 ? 0 : (syDir * newH) / 2;
       const ncx = anchor.x + lx * cosR - ly * sinR;
       const ncy = anchor.y + lx * sinR + ly * cosR;
-      setCanvasItems((prev) => prev.map((ci) => (ci.id === id ? { ...ci, x: ncx - newW / 2, y: ncy - newH / 2, width: newW } : ci)));
+      setCanvasItems((prev) => prev.map((ci) => (ci.id === id ? { ...ci, x: ncx - newW / 2, y: ncy - newH / 2, width: newW, ...(ci.kind === "image" ? { aspect: newAspect } : {}) } : ci)));
     };
     const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
     window.addEventListener("mousemove", onMove);

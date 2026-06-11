@@ -578,6 +578,8 @@ export default function InspirationPage() {
   const [canvasZoom, setCanvasZoom] = useState(0.55);
   const [canvasSelectedIds, setCanvasSelectedIds] = useState<Set<string>>(new Set());
   const [rubberBand, setRubberBand] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
+  // Smart-alignment guide lines shown while dragging items (canvas-space coords).
+  const [alignGuides, setAlignGuides] = useState<{ v: number[]; h: number[] }>({ v: [], h: [] });
   const [aiToolLoading, setAiToolLoading] = useState<Record<string, string>>({}); // itemId -> tool label (drives the in-place "<label>中..." overlay; map so batch works)
   const [scenePrompt, setScenePrompt] = useState("");
   const [showSceneInput, setShowSceneInput] = useState(false);
@@ -1984,7 +1986,9 @@ export default function InspirationPage() {
           if (data.event === "section") {
             const idx = typeof data.index === "number" ? data.index : accumulated.length;
             accumulated[idx] = { title: data.title as string, url: data.url as string };
-            setDetailSections(accumulated.filter(Boolean) as Array<{ title: string; url: string }>);
+            // NB: do NOT populate detailSections here — that would auto-open the
+            // fullscreen overlay. Sections only drop onto the canvas; the overlay
+            // opens only when the user clicks the chat thumbnail (detail-sections msg).
             // Auto-insert each section into the canvas as it streams in,
             // arranged in a vertical column centred on the current viewport.
             if (data.url && canvasRef.current) {
@@ -4029,8 +4033,47 @@ export default function InspirationPage() {
             setCanvasOffset({ x: d.startOffsetX + dx, y: d.startOffsetY + dy });
           } else if (d.type === "item" && d.members) {
             commitGestureIfPending();
-            const ddx = dx / canvasZoomRef.current;
-            const ddy = dy / canvasZoomRef.current;
+            let ddx = dx / canvasZoomRef.current;
+            let ddy = dy / canvasZoomRef.current;
+
+            // ── smart alignment: snap the moving group's edges/centres to other
+            //    items' edges/centres, and surface guide lines while dragging ──
+            const movingIds = new Set(d.members.map((m) => m.id));
+            const items = canvasItemsRef.current;
+            // moving group's bbox at the proposed (unsnapped) position
+            let mL = Infinity, mR = -Infinity, mT = Infinity, mB = -Infinity;
+            for (const m of d.members) {
+              const it = items.find((i) => i.id === m.id);
+              if (!it || it.hidden) continue;
+              const nx = m.x + ddx, ny = m.y + ddy, h = itemHeight(it);
+              mL = Math.min(mL, nx); mR = Math.max(mR, nx + it.width);
+              mT = Math.min(mT, ny); mB = Math.max(mB, ny + h);
+            }
+            if (mL !== Infinity) {
+              const mCx = (mL + mR) / 2, mCy = (mT + mB) / 2;
+              const TH = 6 / canvasZoomRef.current; // snap threshold in canvas units
+              const vLines: number[] = [], hLines: number[] = [];
+              for (const it of items) {
+                if (it.hidden || movingIds.has(it.id)) continue;
+                const h = itemHeight(it);
+                vLines.push(it.x, it.x + it.width / 2, it.x + it.width);
+                hLines.push(it.y, it.y + h / 2, it.y + h);
+              }
+              let bestDx = TH, snapX: number | null = null, guideV: number | null = null;
+              for (const val of [mL, mCx, mR]) for (const ln of vLines) {
+                const diff = Math.abs(val - ln);
+                if (diff < bestDx) { bestDx = diff; snapX = ln - val; guideV = ln; }
+              }
+              let bestDy = TH, snapY: number | null = null, guideH: number | null = null;
+              for (const val of [mT, mCy, mB]) for (const ln of hLines) {
+                const diff = Math.abs(val - ln);
+                if (diff < bestDy) { bestDy = diff; snapY = ln - val; guideH = ln; }
+              }
+              if (snapX !== null) ddx += snapX;
+              if (snapY !== null) ddy += snapY;
+              setAlignGuides({ v: guideV !== null ? [guideV] : [], h: guideH !== null ? [guideH] : [] });
+            }
+
             setCanvasItems((prev) => prev.map((ci) => {
               const m = d.members!.find((mm) => mm.id === ci.id);
               return m ? { ...ci, x: m.x + ddx, y: m.y + ddy } : ci;
@@ -4055,8 +4098,9 @@ export default function InspirationPage() {
           canvasDragRef.current = null;
           gestureSnapRef.current = null;
           setRubberBand(null);
+          setAlignGuides({ v: [], h: [] });
         }}
-        onMouseLeave={() => { canvasDragRef.current = null; gestureSnapRef.current = null; setRubberBand(null); }}
+        onMouseLeave={() => { canvasDragRef.current = null; gestureSnapRef.current = null; setRubberBand(null); setAlignGuides({ v: [], h: [] }); }}
         onContextMenu={(e) => {
           e.preventDefault();
           const itemEl = (e.target as HTMLElement).closest("[data-canvas-item]") as HTMLElement | null;
@@ -4193,6 +4237,22 @@ export default function InspirationPage() {
             borderRadius: 4,
           }} />
         )}
+
+        {/* ── Smart alignment guide lines (while dragging) ── */}
+        {alignGuides.v.map((vx, i) => (
+          <div key={`gv${i}`} style={{
+            position: "absolute", zIndex: 160, pointerEvents: "none",
+            left: canvasOffset.x + vx * canvasZoom, top: 0, width: 1, height: "100%",
+            background: "#FF3B9A", boxShadow: "0 0 4px rgba(255,59,154,0.6)",
+          }} />
+        ))}
+        {alignGuides.h.map((hy, i) => (
+          <div key={`gh${i}`} style={{
+            position: "absolute", zIndex: 160, pointerEvents: "none",
+            top: canvasOffset.y + hy * canvasZoom, left: 0, height: 1, width: "100%",
+            background: "#FF3B9A", boxShadow: "0 0 4px rgba(255,59,154,0.6)",
+          }} />
+        ))}
 
         {/* ── Multi-select toolbar (≥2 items) ── */}
         {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size >= 2 && (() => {

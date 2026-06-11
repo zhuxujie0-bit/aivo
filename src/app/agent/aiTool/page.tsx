@@ -6,11 +6,11 @@ import QueuePanel from "@/components/QueuePanel";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
 const TOOLS = [
-  { label: "AI抠图", sub: "自动识别前景，精准智能抠图", badge: null, grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout" },
-  { label: "无损放大", sub: "4× 无损放大，保持原图清晰度", badge: null, grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale" },
-  { label: "AI超清", sub: "智能提升画质，让模糊变清晰", badge: null, grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance" },
-  { label: "场景替换", sub: "AI智能替换产品背景场景", badge: null, grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene" },
-  { label: "商品换色", sub: "智能改变产品颜色，保持材质光泽", badge: null, grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor" },
+  { label: "AI抠图", sub: "自动识别前景，精准智能抠图", badge: null, image: "/tool-demos/tool-cutout.jpg", grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout" },
+  { label: "无损放大", sub: "4× 无损放大，保持原图清晰度", badge: null, image: "/tool-demos/tool-upscale.jpg", grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale" },
+  { label: "AI超清", sub: "智能提升画质，让模糊变清晰", badge: null, image: "/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance" },
+  { label: "场景替换", sub: "AI智能替换产品背景场景", badge: null, image: "/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene" },
+  { label: "商品换色", sub: "智能改变产品颜色，保持材质光泽", badge: null, image: "/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor" },
 ];
 
 export default function AIToolPage() {
@@ -71,7 +71,12 @@ export default function AIToolPage() {
               style={{
                 height: 130,
                 borderRadius: 12,
-                background: tool.grad,
+                background: tool.image ? undefined : tool.grad,
+                backgroundImage: tool.image
+                  ? `linear-gradient(to top right, rgba(13,13,26,0.82) 0%, transparent 58%), url('${tool.image}')`
+                  : undefined,
+                backgroundSize: "cover",
+                backgroundPosition: "center",
                 border: "1px solid rgba(255,255,255,0.06)",
                 position: "relative",
                 cursor: "pointer",

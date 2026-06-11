@@ -84,7 +84,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
             }}
           />
           <span style={{ position: 'relative', textAlign: 'center', lineHeight: 1.4 }}>
-            重磅上新 Flyelep AI 视频公测 · 主图 ✦ 种草视频零门槛一键生成
+            重磅上新 ENGINTEL AI 视频公测 · 主图 ✦ 种草视频零门槛一键生成
           </span>
           <button
             type="button"
@@ -149,7 +149,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
               color: 'transparent',
             }}
           >
-            flyelep
+            ENGINTEL
           </span>
           <span
             style={{

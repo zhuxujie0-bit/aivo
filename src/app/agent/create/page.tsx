@@ -51,13 +51,15 @@ export default function CreatePage() {
       <div style={{ height: "100%", overflowY: "auto", overflowX: "hidden" }}>
         <div style={{ maxWidth: 1280, margin: "0 auto", padding: "0 24px 80px" }}>
           <CreateHero mode={mode} onModeChange={setMode} />
-          <div style={{ marginTop: 28 }}>
+          {/* composer sits in a higher stacking context so its dropdown panels
+              overlay the AI工具 gallery / masonry below (not get covered) */}
+          <div style={{ marginTop: 28, position: "relative", zIndex: 30 }}>
             <CreateComposer mode={mode} onGenerate={handleGenerate} />
           </div>
-          <div style={{ marginTop: 56 }}>
+          <div style={{ marginTop: 56, position: "relative", zIndex: 1 }}>
             <AIToolGallery onToolClick={() => router.push("/agent/aiTool")} />
           </div>
-          <div style={{ marginTop: 48 }}>
+          <div style={{ marginTop: 48, position: "relative", zIndex: 1 }}>
             <MasonryShowcase />
           </div>
         </div>

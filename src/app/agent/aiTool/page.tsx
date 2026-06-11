@@ -6,11 +6,11 @@ import QueuePanel from "@/components/QueuePanel";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
 const TOOLS = [
-  { label: "AI抠图", sub: "自动识别前景，精准智能抠图", badge: null, image: "/tool-demos/tool-cutout.jpg", grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout", cardClass: "tool-card-cutout" },
-  { label: "无损放大", sub: "4× 无损放大，保持原图清晰度", badge: null, image: "/tool-demos/tool-upscale.jpg", grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale", cardClass: "tool-card-upscale" },
-  { label: "AI超清", sub: "智能提升画质，让模糊变清晰", badge: null, image: "/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance", cardClass: "tool-card-enhance" },
-  { label: "场景替换", sub: "AI智能替换产品背景场景", badge: null, image: "/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene", cardClass: "tool-card-scene" },
-  { label: "商品换色", sub: "智能改变产品颜色，保持材质光泽", badge: null, image: "/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor", cardClass: "tool-card-recolor" },
+  { label: "AI抠图", sub: "自动识别前景，精准智能抠图", badge: null, image: "/tool-demos/tool-cutout.jpg", grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout", cardClass: "tool-card-cutout", effectOverlayClass: null },
+  { label: "无损放大", sub: "4× 无损放大，保持原图清晰度", badge: null, image: "/tool-demos/tool-upscale.jpg", grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale", cardClass: "tool-card-upscale", effectOverlayClass: null },
+  { label: "AI超清", sub: "智能提升画质，让模糊变清晰", badge: null, image: "/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance", cardClass: "tool-card-enhance", effectOverlayClass: "enhance-blur-overlay" },
+  { label: "场景替换", sub: "AI智能替换产品背景场景", badge: null, image: "/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene", cardClass: "tool-card-scene", effectOverlayClass: "scene-before-overlay" },
+  { label: "商品换色", sub: "智能改变产品颜色，保持材质光泽", badge: null, image: "/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor", cardClass: "tool-card-recolor", effectOverlayClass: null },
 ];
 
 export default function AIToolPage() {
@@ -63,7 +63,7 @@ export default function AIToolPage() {
         .card-overlay {
           position: absolute;
           inset: 0;
-          background: rgba(13, 13, 26, 0.82);
+          background: rgba(13, 13, 26, 0.45);
           pointer-events: none;
           transition: background 0.25s ease;
           z-index: 1;
@@ -73,7 +73,46 @@ export default function AIToolPage() {
         .tool-card-enhance:hover .card-overlay,
         .tool-card-scene:hover .card-overlay,
         .tool-card-recolor:hover .card-overlay {
-          background: rgba(13, 13, 26, 0.55);
+          background: rgba(13, 13, 26, 0.22);
+        }
+
+        /* ─── Blur-peel: synced to scanSweep (1.2s), peels blur from top down ─── */
+        @keyframes blurPeel {
+          0%   { clip-path: inset(0% 0 0 0); }
+          85%  { clip-path: inset(100% 0 0 0); }
+          100% { clip-path: inset(100% 0 0 0); }
+        }
+
+        /* AI超清 — blurry version of photo starts full, peels to reveal sharp below */
+        .enhance-blur-overlay {
+          position: absolute;
+          inset: 0;
+          background-image: url('/tool-demos/tool-enhance.jpg');
+          background-size: cover;
+          background-position: center;
+          filter: blur(7px) brightness(0.6);
+          clip-path: inset(100% 0 0 0);
+          pointer-events: none;
+          z-index: 2;
+        }
+        .tool-card-enhance:hover .enhance-blur-overlay {
+          animation: blurPeel 1.2s linear infinite;
+        }
+
+        /* 场景替换 — warm vintage overlay peels to reveal real AI scene */
+        .scene-before-overlay {
+          position: absolute;
+          inset: 0;
+          background-image: url('/tool-demos/tool-scene.jpg');
+          background-size: cover;
+          background-position: center;
+          filter: sepia(90%) hue-rotate(-20deg) brightness(0.8) saturate(0.7);
+          clip-path: inset(100% 0 0 0);
+          pointer-events: none;
+          z-index: 2;
+        }
+        .tool-card-scene:hover .scene-before-overlay {
+          animation: blurPeel 1.2s linear infinite;
         }
 
         /* ─── Per-card border + glow on hover ─── */
@@ -136,6 +175,11 @@ export default function AIToolPage() {
           }
           .tool-card-recolor:hover {
             animation: none;
+          }
+          .enhance-blur-overlay,
+          .scene-before-overlay {
+            animation: none;
+            clip-path: inset(100% 0 0 0);
           }
           .tool-card-cutout,
           .tool-card-upscale,
@@ -218,6 +262,8 @@ export default function AIToolPage() {
               <div className="card-overlay" />
               {/* Scan bar — animated via .scan-bar CSS class on parent hover */}
               <div className="scan-bar" />
+              {/* Per-card effect overlay (blur-peel for enhance, scene-swap for scene) */}
+              {tool.effectOverlayClass && <div className={tool.effectOverlayClass} />}
               {tool.badge && (
                 <span
                   style={{
@@ -251,7 +297,7 @@ export default function AIToolPage() {
                   zIndex: 2,
                 }}
               />
-              <div style={{ position: "relative", zIndex: 2 }}>
+              <div style={{ position: "relative", zIndex: 4 }}>
                 <p style={{ fontSize: 14, fontWeight: "700", color: "#fff", marginBottom: 3 }}>{tool.label}</p>
                 <p style={{ fontSize: 11, color: "rgba(255,255,255,0.55)" }}>{tool.sub}</p>
               </div>

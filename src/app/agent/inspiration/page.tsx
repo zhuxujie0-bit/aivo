@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect, memo, type Dispatch, type SetStateAction } from "react";
 import { loadConversation, saveConversation } from "@/lib/supabase";
+import { saveGeneration } from "@/lib/supabase-generations";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import VersionModal from "@/components/VersionModal";
@@ -1411,6 +1412,7 @@ export default function InspirationPage() {
           return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
         });
         setSelectedVideo(finalVideoUrl); setSelectedImage(null);
+        saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 20), videoUrl: finalVideoUrl, context }).catch(() => {});
       } catch (err) {
         if (videoTimerRef.current) clearInterval(videoTimerRef.current);
         setMessages((prev) => {
@@ -1464,7 +1466,10 @@ export default function InspirationPage() {
                 const without = prev.filter((m) => m.type !== "loading");
                 return [...without, { type: "result", images: imageUrls, context, prompt: finalPrompt }];
               });
-              if (imageUrls[0]) { setSelectedImage(imageUrls[0]); setSelectedVideo(null); imageUrls.forEach((u: string) => addImageToCanvas(u, finalPrompt)); }
+              if (imageUrls[0]) {
+                setSelectedImage(imageUrls[0]); setSelectedVideo(null); imageUrls.forEach((u: string) => addImageToCanvas(u, finalPrompt));
+                saveGeneration({ thumbnailUrl: imageUrls[0], mediaType: "image", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 20), images: imageUrls, context }).catch(() => {});
+              }
             } else if (data.event === "error") {
               setMessages((prev) => {
                 const without = prev.filter((m) => m.type !== "loading");
@@ -1649,6 +1654,7 @@ export default function InspirationPage() {
       });
       setSelectedVideo(finalVideoUrl);
       setSelectedImage(null);
+      saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 20), videoUrl: finalVideoUrl, context }).catch(() => {});
     } catch (err) {
       if (videoTimerRef.current) clearInterval(videoTimerRef.current);
       setMessages((prev) => {

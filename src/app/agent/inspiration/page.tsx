@@ -64,9 +64,15 @@ type TextItem = BaseCanvasItem & {
 type CanvasItem = ImageItem | TextItem;
 
 // ── Canvas geometry (C3) ─────────────────────────────────────────────────────
-// Image height is always derived from the captured aspect (aspect-locked).
+// Image height derives from the display aspect. Text height is an estimate:
+// CJK glyphs advance ~0.95em, line-height 1.3 (only used for hit-testing /
+// marquee / group boxes — actual rendering flows in the DOM).
 function itemHeight(it: CanvasItem): number {
-  return it.kind === "image" ? it.width * (it.aspect || 0.75) : it.fontSize * 1.3;
+  if (it.kind === "image") return it.width * (it.aspect || 0.75);
+  const cpl = Math.max(1, Math.floor(it.width / (it.fontSize * 0.95)));
+  let lines = 0;
+  for (const seg of it.text.split("\n")) lines += Math.max(1, Math.ceil([...seg].length / cpl));
+  return Math.max(1, lines) * it.fontSize * 1.3;
 }
 
 // The item's 4 corners in canvas space, honoring rotation about the box center.
@@ -116,33 +122,64 @@ const TRANSFORM_HANDLES: { key: string; lx: number; ly: number; cursor: string }
 // delegated to the canvas container via [data-canvas-item], so this node is
 // presentational + its own delete/resize handles.
 const CanvasItemNode = memo(function CanvasItemNode({
-  item, isSelected, loadingLabel, invZoom, onHandleDown, setCanvasItems, setCanvasSelectedIds,
+  item, isSelected, loadingLabel, invZoom, isEditing, onHandleDown, onStartEdit, onEndEdit, setCanvasItems, setCanvasSelectedIds,
 }: {
-  item: ImageItem;
+  item: CanvasItem;
   isSelected: boolean;
   loadingLabel?: string;
   invZoom: number; // 1/canvasZoom when selected (constant screen-size handles); 1 when not (memo bail)
+  isEditing: boolean;
   onHandleDown: (e: React.MouseEvent, id: string, handle: string) => void;
+  onStartEdit: (id: string) => void;
+  onEndEdit: () => void;
   setCanvasItems: Dispatch<SetStateAction<CanvasItem[]>>;
   setCanvasSelectedIds: Dispatch<SetStateAction<Set<string>>>;
 }) {
   const h = itemHeight(item);
+  const isText = item.kind === "text";
   return (
     <div
       data-canvas-item={item.id}
+      onDoubleClick={isText ? (e) => { e.stopPropagation(); onStartEdit(item.id); } : undefined}
       style={{
         position: "absolute", left: item.x, top: item.y, width: item.width, height: h,
         transform: item.rotation ? `rotate(${item.rotation}deg)` : undefined,
         transformOrigin: "center center",
         cursor: isSelected ? "move" : "pointer", userSelect: "none",
-        borderRadius: isSelected ? 6 : 4,
-        boxShadow: isSelected ? "0 0 0 2px #6B4EFF, 0 8px 32px rgba(0,0,0,0.6)" : "0 4px 16px rgba(0,0,0,0.4)",
+        borderRadius: isText ? 0 : isSelected ? 6 : 4,
+        boxShadow: isText
+          ? (isSelected ? "0 0 0 2px #6B4EFF" : "none")
+          : (isSelected ? "0 0 0 2px #6B4EFF, 0 8px 32px rgba(0,0,0,0.6)" : "0 4px 16px rgba(0,0,0,0.4)"),
         zIndex: isSelected ? 10 : 1,
       }}
     >
-      <img src={item.url} alt="" draggable={false}
-        style={{ width: "100%", height: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
-      {isSelected && (
+      {item.kind === "image" ? (
+        <img src={item.url} alt="" draggable={false}
+          style={{ width: "100%", height: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
+      ) : isEditing ? (
+        <textarea
+          autoFocus
+          value={item.text}
+          onChange={(e) => { const v = e.target.value; setCanvasItems((prev) => prev.map((ci) => (ci.id === item.id && ci.kind === "text" ? { ...ci, text: v } : ci))); }}
+          onBlur={onEndEdit}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") (e.target as HTMLTextAreaElement).blur(); }}
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{
+            position: "absolute", inset: 0, width: "100%", height: "100%",
+            background: "transparent", color: item.color, fontSize: item.fontSize,
+            fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.3, fontWeight: 600,
+            border: "none", outline: `${1 * invZoom}px dashed rgba(107,78,255,0.6)`,
+            resize: "none", padding: 0, overflow: "hidden",
+          }}
+        />
+      ) : (
+        <div style={{
+          width: "100%", minHeight: "100%", color: item.color, fontSize: item.fontSize,
+          fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.3, fontWeight: 600,
+          whiteSpace: "pre-wrap", wordBreak: "break-word", pointerEvents: "none",
+        }}>{item.text}</div>
+      )}
+      {isSelected && !isEditing && (
         <>
           <button
             onClick={(e) => { e.stopPropagation(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== item.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(item.id); return n; }); }}
@@ -155,8 +192,8 @@ const CanvasItemNode = memo(function CanvasItemNode({
               zIndex: 21, lineHeight: 1,
             }}
           >×</button>
-          {/* 8-point resize handles — constant screen size via invZoom */}
-          {TRANSFORM_HANDLES.map((hd) => (
+          {/* 8-point resize handles — constant screen size via invZoom (text: no n/s, height flows from content) */}
+          {(isText ? TRANSFORM_HANDLES.filter((hd) => hd.key !== "n" && hd.key !== "s") : TRANSFORM_HANDLES).map((hd) => (
             <div
               key={hd.key}
               onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); onHandleDown(e, item.id, hd.key); }}
@@ -524,9 +561,10 @@ export default function InspirationPage() {
   const [recolorPrompt, setRecolorPrompt] = useState("");
   const [showRecolorInput, setShowRecolorInput] = useState(false);
   // C1 — tool mode (select vs hand/pan), transient space-hand, right-click menu
-  const [canvasTool, setCanvasTool] = useState<"select" | "hand">("select");
+  const [canvasTool, setCanvasTool] = useState<"select" | "hand" | "text">("select");
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const addImageInputRef = useRef<HTMLInputElement>(null);
   const canvasDragRef = useRef<{ type: "pan" | "item" | "select"; startMouseX: number; startMouseY: number; startOffsetX: number; startOffsetY: number; itemId?: string; itemStartX?: number; itemStartY?: number; members?: { id: string; x: number; y: number }[] } | null>(null);
   const [editedStyle0, setEditedStyle0] = useState("");
@@ -703,13 +741,15 @@ export default function InspirationPage() {
   // gesture survives leaving the canvas; one state write per move (item is memoized).
   const onTransformHandleDown = useCallback((e: React.MouseEvent, id: string, handle: string) => {
     const it = canvasItemsRef.current.find((i) => i.id === id);
-    if (!it || it.kind !== "image") return;
+    if (!it) return;
+    if (it.kind === "text" && (handle === "n" || handle === "s")) return; // text height flows from content
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     const zoom = canvasZoomRef.current;
     const off = canvasOffsetRef.current;
     const toCanvas = (cx: number, cy: number) => ({ x: (cx - rect.left - off.x) / zoom, y: (cy - rect.top - off.y) / zoom });
-    const aspect = it.aspect || 0.75;
+    const startFontSize = it.kind === "text" ? it.fontSize : 0;
+    const aspect = it.kind === "image" ? (it.aspect || 0.75) : itemHeight(it) / it.width;
     const startW = it.width, startH = startW * aspect;
     const c0 = { x: it.x + startW / 2, y: it.y + startH / 2 };
     const rot = it.rotation || 0;
@@ -772,12 +812,22 @@ export default function InspirationPage() {
       const ly = syDir === 0 ? 0 : (syDir * newH) / 2;
       const ncx = anchor.x + lx * cosR - ly * sinR;
       const ncy = anchor.y + lx * sinR + ly * cosR;
-      setCanvasItems((prev) => prev.map((ci) => (ci.id === id ? { ...ci, x: ncx - newW / 2, y: ncy - newH / 2, width: newW, ...(ci.kind === "image" ? { aspect: newAspect } : {}) } : ci)));
+      setCanvasItems((prev) => prev.map((ci) => {
+        if (ci.id !== id) return ci;
+        const base = { ...ci, x: ncx - newW / 2, y: ncy - newH / 2, width: newW };
+        if (ci.kind === "image") return { ...base, aspect: newAspect };
+        // text: corners scale the font with the box; e/w just re-wraps at the new width
+        return isCorner ? { ...base, fontSize: Math.max(6, startFontSize * (newW / startW)) } : base;
+      }));
     };
     const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   }, []);
+
+  // C5 — text edit session (double-click → textarea; blur/Esc ends)
+  const onStartTextEdit = useCallback((id: string) => setEditingTextId(id), []);
+  const onEndTextEdit = useCallback(() => setEditingTextId(null), []);
 
   // C4 — group transform: corner = uniform scale about the OPPOSITE group corner
   // (members' positions/sizes scale linearly; text scales fontSize); rotate =
@@ -3472,7 +3522,7 @@ export default function InspirationPage() {
           backgroundImage: "radial-gradient(rgba(255,255,255,0.055) 1px, transparent 1px)",
           backgroundSize: `${22 * canvasZoom}px ${22 * canvasZoom}px`,
           backgroundPosition: `${canvasOffset.x}px ${canvasOffset.y}px`,
-          cursor: canvasDragRef.current?.type === "pan" ? "grabbing" : (canvasTool === "hand" || spaceHeld) ? "grab" : "default",
+          cursor: canvasDragRef.current?.type === "pan" ? "grabbing" : (canvasTool === "hand" || spaceHeld) ? "grab" : canvasTool === "text" ? "text" : "default",
         }}
         onClick={() => { setOpenDropdown(null); setShowParams(false); }}
         onWheel={(e) => {
@@ -3491,6 +3541,9 @@ export default function InspirationPage() {
         }}
         onMouseDown={(e) => {
           if (e.button !== 0) return;
+          // Never hijack clicks inside a text-edit field
+          const tgt = e.target as HTMLElement;
+          if (tgt.tagName === "TEXTAREA" || tgt.tagName === "INPUT") return;
           // First left-click after a context menu is open: dismiss only, don't start a drag
           if (contextMenu) { setContextMenu(null); return; }
           // Hand tool (or space held): drag anywhere = pan
@@ -3521,12 +3574,21 @@ export default function InspirationPage() {
           }
 
           // Click on empty canvas
-          if (!shift) setCanvasSelectedIds(new Set());
-          // Start rubber-band selection
           const rect = canvasRef.current?.getBoundingClientRect();
           if (!rect) return;
           const sx = (e.clientX - rect.left - canvasOffsetRef.current.x) / canvasZoomRef.current;
           const sy = (e.clientY - rect.top - canvasOffsetRef.current.y) / canvasZoomRef.current;
+          // Text tool: drop a text item at the click point and start editing
+          if (canvasToolRef.current === "text") {
+            const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            setCanvasItems((prev) => [...prev, { kind: "text", id, x: sx, y: sy, width: 280, rotation: 0, text: "双击编辑文字", fontSize: 36, color: "#ffffff" }]);
+            setCanvasSelectedIds(new Set([id]));
+            setEditingTextId(id);
+            setCanvasTool("select");
+            return;
+          }
+          if (!shift) setCanvasSelectedIds(new Set());
+          // Start rubber-band selection
           canvasDragRef.current = { type: "select", startMouseX: sx, startMouseY: sy, startOffsetX: 0, startOffsetY: 0 };
           setRubberBand({ startX: sx, startY: sy, curX: sx, curY: sy });
         }}
@@ -3645,18 +3707,21 @@ export default function InspirationPage() {
             }}
           >
             {canvasItems.map((it) =>
-              it.kind === "image" ? (
+              it.hidden ? null : (
                 <CanvasItemNode
                   key={it.id}
                   item={it}
                   isSelected={canvasSelectedIds.has(it.id)}
                   loadingLabel={aiToolLoading[it.id]}
                   invZoom={canvasSelectedIds.has(it.id) ? 1 / canvasZoom : 1}
+                  isEditing={editingTextId === it.id}
                   onHandleDown={onTransformHandleDown}
+                  onStartEdit={onStartTextEdit}
+                  onEndEdit={onEndTextEdit}
                   setCanvasItems={setCanvasItems}
                   setCanvasSelectedIds={setCanvasSelectedIds}
                 />
-              ) : null
+              )
             )}
             {/* ── Group bounding frame + handles (multi-select) ── */}
             {canvasSelectedIds.size >= 2 && (() => {
@@ -3888,7 +3953,7 @@ export default function InspirationPage() {
                 { key: "select", label: "选择", active: canvasTool === "select" && !spaceHeld, dis: false, onClick: () => setCanvasTool("select") },
                 { key: "hand", label: "抓手", active: canvasTool === "hand" || spaceHeld, dis: false, onClick: () => setCanvasTool("hand") },
                 { key: "add", label: "加图", active: false, dis: false, onClick: () => addImageInputRef.current?.click() },
-                { key: "text", label: "T", active: false, dis: true, onClick: () => {} },
+                { key: "text", label: "T", active: canvasTool === "text", dis: false, onClick: () => setCanvasTool("text") },
               ].map((t) => (
                 <button key={t.key} disabled={t.dis} onClick={t.onClick}
                   style={{ minWidth: 40, height: 30, padding: "0 10px", background: t.active ? "rgba(107,78,255,0.22)" : "transparent", border: "none", borderRadius: 8, color: t.dis ? "rgba(255,255,255,0.28)" : t.active ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: t.dis ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t.label}</button>

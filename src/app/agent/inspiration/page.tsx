@@ -697,24 +697,40 @@ export default function InspirationPage() {
     handoffConsumed.current = true;
     let prompt = params.get("prompt") || "";
     let m = params.get("mode") || "image";
+    let payload: Record<string, unknown> = {};
     try {
       const raw = sessionStorage.getItem("szyqai_pending_generation");
-      if (raw) {
-        const p = JSON.parse(raw) as { prompt?: string; mode?: string };
-        if (typeof p.prompt === "string" && p.prompt) prompt = p.prompt;
-        if (p.mode) m = p.mode;
-      }
+      if (raw) payload = JSON.parse(raw) as Record<string, unknown>;
       sessionStorage.removeItem("szyqai_pending_generation");
     } catch {}
+    if (typeof payload.prompt === "string" && payload.prompt) prompt = payload.prompt;
+    if (typeof payload.mode === "string") m = payload.mode;
+
+    // ── apply the carried 创意 parameters into the workspace ──────────────────
     wf.setEngine(m === "video" ? "视频生成" : "图片生成");
+    if (typeof payload.deliverable === "string") wf.setDeliverable(payload.deliverable as Deliverable);
+    if (typeof payload.platform === "string" && ALL_PLATFORMS.includes(payload.platform as Platform)) {
+      wf.setPlatform(payload.platform as Platform);
+    }
+    if (typeof payload.ecomType === "string") {
+      const intl = payload.ecomType === "跨境设计" || payload.ecomType === "国际电商";
+      setEcomType(intl ? "international" : "domestic");
+    }
+    // carried reference material (uploaded product image → image-to-image)
+    if (typeof payload.uploadedImageUrl === "string" && payload.uploadedImageUrl) {
+      setUploadedImageUrl(payload.uploadedImageUrl);
+      setUploadedPreview(payload.uploadedImageUrl);
+    }
+
     if (prompt && promptRef.current) {
       promptRef.current.textContent = prompt;
       lastUserTextRef.current = prompt;
       setHasInputText(true);
       promptRef.current.focus();
       // 1:1 with Flyelep — the landing's 生成 directly triggers image generation
-      // in the workspace (direct mode skips the variant picker).
-      setTimeout(() => handleGenerateRef.current(true), 300);
+      // in the workspace (direct mode skips the variant picker). The delay lets
+      // the engine/deliverable/image state settle so generation uses them.
+      setTimeout(() => handleGenerateRef.current(true), 400);
     }
     try { window.history.replaceState({}, "", "/agent/inspiration"); } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps

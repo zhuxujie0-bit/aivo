@@ -225,6 +225,30 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const [vidRatio, setVidRatio] = useState<string>('智能比例');
   const [refStyle, setRefStyle] = useState<string>('自定义风格');
 
+  // uploaded reference material(s) — each gets a local preview + a fal CDN url
+  const [uploads, setUploads] = useState<{ preview: string; url: string | null; uploading: boolean }[]>([]);
+  const handleFiles = useCallback(async (files: FileList | null) => {
+    if (!files || !files.length) return;
+    const max = 6;
+    const list = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, max);
+    for (const file of list) {
+      const preview = URL.createObjectURL(file);
+      setUploads((u) => [...u, { preview, url: null, uploading: true }].slice(0, max));
+      try {
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await fetch('/api/upload', { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        setUploads((u) => u.map((x) => (x.preview === preview ? { ...x, url: data.url ?? null, uploading: false } : x)));
+      } catch {
+        setUploads((u) => u.map((x) => (x.preview === preview ? { ...x, uploading: false } : x)));
+      }
+    }
+  }, []);
+  const removeUpload = (preview: string) =>
+    setUploads((u) => u.filter((x) => x.preview !== preview));
+  const uploadedUrls = uploads.map((u) => u.url).filter((u): u is string => !!u);
+
   const deliverable = mode === 'image' ? '产品主图' : '主图视频';
   const ratio = mode === 'image' ? imgRatio : vidRatio;
   const cost = mode === 'image' ? 30 : 255;
@@ -266,13 +290,15 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
       ecomContent: ecom,
       ecomType,
       language,
+      uploadedImageUrl: uploadedUrls[0] ?? null,
+      uploadedImageUrls: uploadedUrls,
       ...(mode === 'image'
         ? { imageCount: imgCount, imageText: imgText }
         : { videoDuration: vidDuration, generateMethod: vidMethod, resolution }),
       referenceStyle: refStyle,
     });
   }, [mode, deliverable, ratio, platform, ecom, ecomType, language, imgCount,
-    imgText, vidDuration, vidMethod, resolution, refStyle, onGenerate]);
+    imgText, vidDuration, vidMethod, resolution, refStyle, uploadedUrls, onGenerate]);
 
   /* ---- pill primitive ---*/
   const pillBase: React.CSSProperties = {
@@ -327,6 +353,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
         @keyframes ccPanelIn { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:translateY(0); } }
         @keyframes ccModalIn { from { opacity:0; transform:translateY(8px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
         @keyframes ccFadeIn { from { opacity:0; } to { opacity:1; } }
+        @keyframes ccSpin { to { transform: rotate(360deg); } }
         .cc-panel { animation: ccPanelIn .18s cubic-bezier(.4,0,.2,1); }
         .cc-modal-overlay { animation: ccFadeIn .18s ease; }
         .cc-modal { animation: ccModalIn .22s cubic-bezier(.4,0,.2,1); }
@@ -359,19 +386,37 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
         </button>
 
         {/* upload block + editor row */}
-        <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-          <label style={{
-            width: 87, height: 87, flexShrink: 0, borderRadius: 14,
-            background: 'rgba(255,255,255,.05)', border: '1px dashed rgba(255,255,255,.18)',
-            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-            gap: 6, cursor: 'pointer', color: 'rgba(255,255,255,.55)',
-          }}>
-            <input type="file" accept="image/*" multiple style={{ display: 'none' }} />
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            <span style={{ fontSize: 11, fontWeight: 300 }}>{mode === 'image' ? '产品图' : '文件'}</span>
-          </label>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          {/* uploaded thumbnails */}
+          {uploads.map((u) => (
+            <div key={u.preview} style={{ position: 'relative', width: 87, height: 87, flexShrink: 0, borderRadius: 14, overflow: 'hidden', border: '1px solid rgba(255,255,255,.12)' }}>
+              <img src={u.preview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: u.uploading ? 0.5 : 1 }} />
+              {u.uploading && (
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <span style={{ width: 18, height: 18, border: '2px solid rgba(255,255,255,.3)', borderTopColor: PURPLE, borderRadius: '50%', animation: 'ccSpin .8s linear infinite' }} />
+                </div>
+              )}
+              <button type="button" onClick={() => removeUpload(u.preview)}
+                style={{ position: 'absolute', top: 3, right: 3, width: 18, height: 18, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,.6)', color: '#fff', fontSize: 12, lineHeight: '18px', cursor: 'pointer', padding: 0 }}>×</button>
+            </div>
+          ))}
+          {/* upload trigger (hidden until 6 reached) */}
+          {uploads.length < 6 && (
+            <label style={{
+              width: 87, height: 87, flexShrink: 0, borderRadius: 14,
+              background: 'rgba(255,255,255,.05)', border: '1px dashed rgba(255,255,255,.18)',
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+              gap: 6, cursor: 'pointer', color: 'rgba(255,255,255,.55)',
+            }}>
+              <input type="file" accept="image/*" multiple
+                onChange={(e) => { handleFiles(e.target.files); e.target.value = ''; }}
+                style={{ display: 'none' }} />
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span style={{ fontSize: 11, fontWeight: 300 }}>{mode === 'image' ? '产品图' : '文件'}</span>
+            </label>
+          )}
 
           <div
             ref={editorRef}
@@ -549,7 +594,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             <label style={{ ...pillBase }}
               onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,.16)')}
               onMouseLeave={(e) => (e.currentTarget.style.background = PILL_BG)}>
-              <input type="file" multiple style={{ display: 'none' }} />
+              <input type="file" accept="image/*" multiple
+                onChange={(e) => { handleFiles(e.target.files); e.target.value = ''; }}
+                style={{ display: 'none' }} />
               <span style={{ display: 'inline-flex', opacity: .85 }}>{IconUpload}</span>
               <span>上传文件</span>
             </label>

@@ -180,7 +180,6 @@ type PanelKey =
 export default function CreateComposer({ mode, onGenerate }: CreateComposerProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const [empty, setEmpty] = useState(true);
 
   const [openPanel, setOpenPanel] = useState<PanelKey>(null);
   const [faceModal, setFaceModal] = useState(false);
@@ -188,6 +187,8 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   // selections
   const [ecom, setEcom] = useState<string>('电商内容');
   const [ecomType, setEcomType] = useState<string>(mode === 'image' ? '跨境设计' : '国际电商');
+  // keep the 电商类型 selection valid when the user toggles image↔video mode
+  useEffect(() => { setEcomType(mode === 'image' ? '跨境设计' : '国际电商'); }, [mode]);
   const [language] = useState<string>('英文');
   const [platform, setPlatform] = useState<string>('Amazon');
   const [imgCount, setImgCount] = useState<number>(1);
@@ -374,7 +375,6 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             contentEditable
             suppressContentEditableWarning
             data-ph={placeholder}
-            onInput={(e) => setEmpty(!(e.currentTarget.innerText.trim()))}
             style={{
               flex: 1, minHeight: 87, paddingTop: 4, paddingRight: 80,
               outline: 'none', color: '#fff', fontSize: 14, fontWeight: 300,

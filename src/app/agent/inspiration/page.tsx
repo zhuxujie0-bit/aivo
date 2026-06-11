@@ -670,6 +670,37 @@ export default function InspirationPage() {
     projectResolved.current = true;
   }, [loadProjectIntoState]);
 
+  // Consume the handoff from the 创意 landing (/agent/create): pre-fill the
+  // composer with the carried prompt + engine so the brief continues seamlessly
+  // (the landing's 生成 navigates here with ?from=create + a sessionStorage blob).
+  const handoffConsumed = useRef(false);
+  useEffect(() => {
+    if (handoffConsumed.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("from") !== "create") return;
+    handoffConsumed.current = true;
+    let prompt = params.get("prompt") || "";
+    let m = params.get("mode") || "image";
+    try {
+      const raw = sessionStorage.getItem("szyqai_pending_generation");
+      if (raw) {
+        const p = JSON.parse(raw) as { prompt?: string; mode?: string };
+        if (typeof p.prompt === "string" && p.prompt) prompt = p.prompt;
+        if (p.mode) m = p.mode;
+      }
+      sessionStorage.removeItem("szyqai_pending_generation");
+    } catch {}
+    wf.setEngine(m === "video" ? "视频生成" : "图片生成");
+    if (prompt && promptRef.current) {
+      promptRef.current.textContent = prompt;
+      lastUserTextRef.current = prompt;
+      setHasInputText(true);
+      promptRef.current.focus();
+    }
+    try { window.history.replaceState({}, "", "/agent/inspiration"); } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Debounced write of the flat working-copy keys on every change.
   useEffect(() => {
     try { localStorage.setItem("szyqai_messages", JSON.stringify(messages)); } catch {}

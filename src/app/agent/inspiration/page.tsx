@@ -620,6 +620,34 @@ export default function InspirationPage() {
     }, 1500);
   }, [messages, selectedImage, selectedVideo]);
 
+  // ── C8: canvas persistence (localStorage only, desktop only) ──────────────────
+  // The canvas isn't rendered on mobile, and the Supabase `conversations` table
+  // has no canvas column — adding it to the upsert would error the whole save and
+  // break message sync. So canvas state lives only in localStorage.
+  const canvasHydrated = useRef(false);
+  useEffect(() => {
+    if (isMobile) { canvasHydrated.current = true; return; }
+    try {
+      const raw = localStorage.getItem("szyqai_canvas");
+      if (raw) {
+        const saved = JSON.parse(raw) as { items?: CanvasItem[]; offset?: { x: number; y: number }; zoom?: number };
+        if (Array.isArray(saved.items)) setCanvasItems(saved.items);
+        if (saved.offset && typeof saved.offset.x === "number") setCanvasOffset(saved.offset);
+        if (typeof saved.zoom === "number") setCanvasZoom(saved.zoom);
+      }
+    } catch {}
+    canvasHydrated.current = true;
+  }, [isMobile]);
+
+  const canvasSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (isMobile || !canvasHydrated.current) return; // don't clobber before hydration
+    if (canvasSaveTimer.current) clearTimeout(canvasSaveTimer.current);
+    canvasSaveTimer.current = setTimeout(() => {
+      try { localStorage.setItem("szyqai_canvas", JSON.stringify({ items: canvasItems, offset: canvasOffset, zoom: canvasZoom })); } catch {}
+    }, 600);
+  }, [canvasItems, canvasOffset, canvasZoom, isMobile]);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLDivElement>(null);
@@ -2031,28 +2059,28 @@ export default function InspirationPage() {
       {!isMobile && leftPanelCollapsed && (
         <button
           onClick={() => setLeftPanelCollapsed(false)}
+          title="展开面板"
           style={{
             position: "absolute",
             left: 0,
             top: "50%",
             transform: "translateY(-50%)",
             zIndex: 50,
-            width: 18,
-            height: 56,
+            width: 22,
+            height: 60,
             background: "#1a1a2e",
             border: "1px solid rgba(255,255,255,0.1)",
             borderLeft: "none",
-            borderRadius: "0 8px 8px 0",
+            borderRadius: "0 10px 10px 0",
             cursor: "pointer",
             color: "rgba(255,255,255,0.5)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: 12,
             padding: 0,
           }}
         >
-          ›
+          <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /><line x1="21" y1="4" x2="21" y2="20" /></svg>
         </button>
       )}
 
@@ -2094,7 +2122,6 @@ export default function InspirationPage() {
           </span>
           {[
             { label: "历史", d: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></>, onClick: () => showToast("历史记录即将上线") },
-            ...(!isMobile ? [{ label: "收起", d: <path d="M19 9l-7 7-7-7" />, onClick: () => setLeftPanelCollapsed(true) }] : []),
           ].map(({ label, d, onClick }) => (
             <button
               key={label}
@@ -2173,6 +2200,18 @@ export default function InspirationPage() {
               邀请好友
             </button>
           </Link>
+          <button
+            onClick={() => setLeftPanelCollapsed(true)}
+            title="收起面板"
+            style={{
+              marginLeft: 6, width: 28, height: 28, flexShrink: 0,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              background: "#1a1a28", border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: 8, color: "rgba(255,255,255,0.5)", cursor: "pointer",
+            }}
+          >
+            <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /><line x1="3" y1="4" x2="3" y2="20" /></svg>
+          </button>
             </>
           )}
         </div>
@@ -4152,6 +4191,66 @@ export default function InspirationPage() {
                 导出图片
               </button>
             </div>
+
+            {/* ── Layer panel (front → back) ── */}
+            {showLayerPanel && (
+              <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}
+                style={{ position: "absolute", top: 60, right: 16, width: 248, maxHeight: "calc(100% - 140px)", display: "flex", flexDirection: "column", zIndex: 118, background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)", overflow: "hidden" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.82)", fontFamily: "'Noto Sans SC', sans-serif" }}>图层 ({canvasItems.length})</span>
+                  <button onClick={() => setShowLayerPanel(false)} style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.4)", fontSize: 13, cursor: "pointer" }}>✕</button>
+                </div>
+                <div style={{ overflowY: "auto", padding: 6 }}>
+                  {canvasItems.length === 0 && (
+                    <div style={{ padding: "20px 12px", textAlign: "center", fontSize: 11, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>画布为空</div>
+                  )}
+                  {canvasItems.map((_unused, ri) => {
+                    // Display front → back: front-most (last in array) at the top.
+                    const arrIdx = canvasItems.length - 1 - ri;
+                    const it = canvasItems[arrIdx];
+                    const sel = canvasSelectedIds.has(it.id);
+                    const name = it.kind === "text" ? (it.text || "文字").slice(0, 14) : (it.sourcePrompt ? it.sourcePrompt.slice(0, 14) : `图层 ${arrIdx + 1}`);
+                    const isFront = arrIdx === canvasItems.length - 1;
+                    const isBack = arrIdx === 0;
+                    return (
+                      <div key={it.id}
+                        onClick={() => setCanvasSelectedIds(new Set([it.id]))}
+                        style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 7px", marginBottom: 3, borderRadius: 8, cursor: "pointer", background: sel ? "rgba(107,78,255,0.2)" : "transparent", border: sel ? "1px solid rgba(107,78,255,0.4)" : "1px solid transparent" }}
+                        onMouseEnter={(e) => { if (!sel) e.currentTarget.style.background = "rgba(255,255,255,0.05)"; }}
+                        onMouseLeave={(e) => { if (!sel) e.currentTarget.style.background = "transparent"; }}>
+                        {/* thumbnail */}
+                        <div style={{ width: 30, height: 30, borderRadius: 5, flexShrink: 0, overflow: "hidden", background: "rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "center", opacity: it.hidden ? 0.35 : 1 }}>
+                          {it.kind === "image"
+                            ? <img src={it.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            : <span style={{ fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,0.6)" }}>T</span>}
+                        </div>
+                        <span style={{ flex: 1, fontSize: 11, color: it.hidden ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.78)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
+                        {/* visibility */}
+                        <button title={it.hidden ? "显示" : "隐藏"}
+                          onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.map((ci) => ci.id === it.id ? { ...ci, hidden: !ci.hidden } : ci)); }}
+                          style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 5, color: "rgba(255,255,255,0.5)", cursor: "pointer", flexShrink: 0 }}>
+                          {it.hidden
+                            ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                            : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>}
+                        </button>
+                        {/* bring forward (↑) */}
+                        <button title="上移一层" disabled={isFront}
+                          onClick={(e) => { e.stopPropagation(); if (isFront) return; commitHistory(); setCanvasItems((prev) => { const n = [...prev]; [n[arrIdx], n[arrIdx + 1]] = [n[arrIdx + 1], n[arrIdx]]; return n; }); }}
+                          style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isFront ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.5)", cursor: isFront ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↑</button>
+                        {/* send backward (↓) */}
+                        <button title="下移一层" disabled={isBack}
+                          onClick={(e) => { e.stopPropagation(); if (isBack) return; commitHistory(); setCanvasItems((prev) => { const n = [...prev]; [n[arrIdx], n[arrIdx - 1]] = [n[arrIdx - 1], n[arrIdx]]; return n; }); }}
+                          style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isBack ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.5)", cursor: isBack ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↓</button>
+                        {/* delete */}
+                        <button title="删除"
+                          onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== it.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(it.id); return n; }); }}
+                          style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: "rgba(255,120,120,0.5)", cursor: "pointer", flexShrink: 0, fontSize: 11 }}>✕</button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* center: design-tool pill */}
             <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 3, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(8px)" }}

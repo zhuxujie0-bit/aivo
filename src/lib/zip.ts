@@ -26,6 +26,9 @@ function crc32(buf: Uint8Array): number {
 // avoided so output is deterministic; 1980-01-01 00:00:00 is the ZIP epoch).
 const DOS_TIME = 0;
 const DOS_DATE = 0x0021; // (1980-1980)<<9 | 1<<5 | 1
+// General-purpose flag bit 11 = filenames are UTF-8. Without it, unzip mojibakes
+// non-ASCII names (e.g. 图层-01.jpg) even though the bytes are already UTF-8.
+const FLAG_UTF8 = 0x0800;
 
 interface ZipEntry {
   name: string;
@@ -54,7 +57,7 @@ export function makeZip(files: { name: string; data: Uint8Array }[]): Uint8Array
     const dv = new DataView(header.buffer);
     dv.setUint32(0, 0x04034b50, true);      // local file header signature
     dv.setUint16(4, 20, true);              // version needed
-    dv.setUint16(6, 0, true);               // flags
+    dv.setUint16(6, FLAG_UTF8, true);       // flags (UTF-8 names)
     dv.setUint16(8, 0, true);               // compression = 0 (store)
     dv.setUint16(10, DOS_TIME, true);
     dv.setUint16(12, DOS_DATE, true);
@@ -81,7 +84,7 @@ export function makeZip(files: { name: string; data: Uint8Array }[]): Uint8Array
     dv.setUint32(0, 0x02014b50, true);      // central dir signature
     dv.setUint16(4, 20, true);              // version made by
     dv.setUint16(6, 20, true);              // version needed
-    dv.setUint16(8, 0, true);               // flags
+    dv.setUint16(8, FLAG_UTF8, true);       // flags (UTF-8 names)
     dv.setUint16(10, 0, true);              // compression
     dv.setUint16(12, DOS_TIME, true);
     dv.setUint16(14, DOS_DATE, true);

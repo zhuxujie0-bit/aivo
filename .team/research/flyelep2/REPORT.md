@@ -215,6 +215,41 @@ Flyelep 是 **Vue3 + Vite SPA**（单 bundle `assets/js/index.a0373d19.js` ≈1.
 - **瀑布流卡**：图片 + 文案叠加，hover 大概率有遮罩/放大（待二次确认）。
 - **顶部促销条**：多条轮播（视频公测 / 新用户领算力 / 爆款复刻上线…）。
 
+## 3.11 AI工具卡 & 图片/视频 Tab 的 hover 特效（从源码 CSS 实测解出）
+
+类名：卡片 `.home-list-item`（容器 `.home-list-page`）；过滤 Tab `.type-item` / 选中 `.active-type-item`。
+
+### AI工具卡 hover（6 张横滑卡）—— 关键："hover 揭示描述文案"
+卡片基样式：`aspect-ratio:340/125 · min-height:125 · padding:29 19 27.5 · bg rgb(24,24,27) · border-radius(var) · 1px 边`。hover 触发**JS 加 `.hover` 类**（非纯 CSS :hover，可用 mouseenter 触发），动效叠加：
+
+1. **边框提亮 + 抬升投影**：`:hover → border-color rgba(255,255,255,.3); box-shadow 0 8px 24px rgba(0,0,0,.3)`
+2. **背景实拍图淡入**：`.bg-layer { transition: opacity .5s ease-in-out }` —— 悬浮时底图更清晰/提亮（0.5s 缓动）
+3. **标题上移 + 描述淡入上滑（核心特效）**：
+   - `.bottom-title` 常态略向下偏移，hover → `transform: translateY(0)`（上移让位）
+   - `.bottom-content` 常态 `opacity:0` + 下偏移，hover → `opacity:1; transform:translateY(0)`（**一行描述文案淡入并上滑出现**）
+   - 各卡揭示的描述：
+     | 工具 | 角标 | hover 描述 |
+     |------|------|-----------|
+     | 爆款图片复刻 | New | 一键复刻爆款图片 |
+     | 爆款视频复刻 | New | 一键复刻爆款视频 |
+     | 场景替换 | — | AI智能替换产品场景，快速生成不同场景展示效果 |
+     | 局部重绘 | — | 二次编辑调整、灵活修改内容 |
+     | 商品替换 | — | AI智能替换图片中的商品主体，保持背景和布局不变 |
+     | AI抠图 | — | 手动标记区域、精准智能抠图 |
+4. **"New" 角标常驻流光动画**：`.new-badge-span`（35×17，圆角 50px，top:-14 right:-10）的 `::before` 为 `linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent)`，`animation: 3s cubic-bezier(.4,0,.2,1) infinite`（每 3 秒一道白色高光横扫过角标）。
+5. **"批量操作" 角标**：图上右侧深色半透明小标（常驻，非 hover）。
+
+> 复刻要点：卡片默认只显示**图标+标题**；hover 时**底图提亮 + 标题上移 + 描述行淡入上滑 + 边框提亮 + 抬升阴影**；New 角标自带 3s 循环流光。截图 `card-hover.jpeg`（场景替换 卡 hover 态可见描述行）。
+
+### 图片/视频 过滤 Tab hover
+- `.type-item:hover { color: #FFFFFF }`（文字提亮到纯白）。
+- 选中态 `.active-type-item`：白字 + 选中底（胶囊高亮），未选中为灰字。
+- 切换 = 重新筛选下方瀑布流（图片墙 / 视频墙）。
+
+### 其它已确认的页面级特效元素
+- `.rainbow-bg-layer`（Hero 彩虹光带）：`width:120% · position:absolute · top:-140px · z-index:-1 · 居中`，铺在合成器后方做发光底。
+- 合成器 pills 的下拉面板：淡入 + 轻微位移出现（`.generate-type-item { transition }`）。
+
 ## 4. 仍需实测确认的点（本轮被限制/未覆盖）
 
 1. **跳转精确载荷**：点【生成】后 `router.push` 到 posterGeneration 携带了什么 query/store 字段。

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch, type SetStateAction } from "react";
-import { loadConversation, saveConversation } from "@/lib/supabase";
+import { listProjects, getProject, saveProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectMeta } from "@/lib/projects";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import VersionModal from "@/components/VersionModal";
@@ -509,6 +509,19 @@ function DropdownPill({
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+// Relative time label for project cards (今天/昨天/N天前/date).
+function relativeTime(ts: number): string {
+  const diff = Date.now() - ts;
+  const day = 86400000;
+  if (diff < 60000) return "刚刚";
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`;
+  if (diff < day) return `${Math.floor(diff / 3600000)}小时前`;
+  if (diff < 2 * day) return "昨天";
+  if (diff < 7 * day) return `${Math.floor(diff / day)}天前`;
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
 export default function InspirationPage() {
   const wf = useWorkflow();
   const { orchestration, contextTrail } = wf;
@@ -525,6 +538,13 @@ export default function InspirationPage() {
   const [selectedVideo, setSelectedVideo] = useState<string | null>(() => {
     try { return localStorage.getItem("szyqai_selectedVideo"); } catch { return null; }
   });
+  // Active project (one conversation = one project). The flat szyqai_* keys hold
+  // the live working copy; on every change it's also snapshotted into this project.
+  const [currentProjectId, setCurrentProjectId] = useState<string>("");
+  const currentProjectIdRef = useRef("");
+  currentProjectIdRef.current = currentProjectId;
+  const [showHistory, setShowHistory] = useState(false);
+  const [projectList, setProjectList] = useState<ProjectMeta[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [showParams, setShowParams] = useState(false);
   const [showKBModal, setShowKBModal] = useState(false);
@@ -600,27 +620,80 @@ export default function InspirationPage() {
   const [mobileModalImage, setMobileModalImage] = useState<string | null>(null);
   const [mobileModalVideo, setMobileModalVideo] = useState<string | null>(null);
 
-  // Load from Supabase on mount (localStorage gives instant first paint, Supabase syncs after)
-  useEffect(() => {
-    loadConversation().then((data) => {
-      if (!data) return;
-      if (data.messages?.length) setMessages(data.messages as Message[]);
-      if (data.selected_image) setSelectedImage(data.selected_image);
-      if (data.selected_video) setSelectedVideo(data.selected_video);
-    });
+  // Write a project's stored snapshot into live state + the flat working-copy keys.
+  const loadProjectIntoState = useCallback((id: string) => {
+    const data = getProject(id);
+    if (!data) return;
+    const msgs = (data.messages as Message[]) ?? [];
+    setMessages(msgs);
+    setSelectedImage(data.selectedImage ?? null);
+    setSelectedVideo(data.selectedVideo ?? null);
+    if (data.canvas) {
+      setCanvasItems((data.canvas.items as CanvasItem[]) ?? []);
+      setCanvasOffset(data.canvas.offset ?? { x: 0, y: 0 });
+      setCanvasZoom(typeof data.canvas.zoom === "number" ? data.canvas.zoom : 0.55);
+    } else {
+      setCanvasItems([]);
+    }
+    setCanvasSelectedIds(new Set());
+    setDetailSections([]);
+    setExpandedPromptCards(new Set());
+    // Reset the prompt-variant editors so the seed effect re-fills them from this
+    // project's latest prompt-select message.
+    setEditedStyle0(""); setEditedStyle1(""); setPromptDraft("");
+    promptsSeeded.current = false;
+    try {
+      localStorage.setItem("szyqai_messages", JSON.stringify(msgs));
+      if (data.selectedImage) localStorage.setItem("szyqai_selectedImage", data.selectedImage); else localStorage.removeItem("szyqai_selectedImage");
+      if (data.selectedVideo) localStorage.setItem("szyqai_selectedVideo", data.selectedVideo); else localStorage.removeItem("szyqai_selectedVideo");
+      localStorage.setItem("szyqai_canvas", JSON.stringify(data.canvas ?? { items: [], offset: { x: 0, y: 0 }, zoom: 0.55 }));
+    } catch {}
   }, []);
 
-  // Debounced save to Supabase + localStorage on every change
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Resolve the active project on mount: ?project=<id> opens that conversation,
+  // otherwise resume the last project (whose working copy is already loaded from
+  // the flat keys by the useState initializers above).
+  const projectResolved = useRef(false);
+  useEffect(() => {
+    if (projectResolved.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get("project");
+    if (requested && getProject(requested)) {
+      loadProjectIntoState(requested);
+      setCurrentProjectId(requested);
+      setLastProjectId(requested);
+    } else {
+      const id = getLastProjectId() || newProjectId();
+      setCurrentProjectId(id);
+      setLastProjectId(id);
+    }
+    projectResolved.current = true;
+  }, [loadProjectIntoState]);
+
+  // Debounced write of the flat working-copy keys on every change.
   useEffect(() => {
     try { localStorage.setItem("szyqai_messages", JSON.stringify(messages)); } catch {}
     try { if (selectedImage) localStorage.setItem("szyqai_selectedImage", selectedImage); else localStorage.removeItem("szyqai_selectedImage"); } catch {}
     try { if (selectedVideo) localStorage.setItem("szyqai_selectedVideo", selectedVideo); else localStorage.removeItem("szyqai_selectedVideo"); } catch {}
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      saveConversation({ messages, selected_image: selectedImage, selected_video: selectedVideo });
-    }, 1500);
   }, [messages, selectedImage, selectedVideo]);
+
+  // Re-seed the prompt-variant editors from the latest prompt-select message after
+  // a reload. editedStyle0/1 + promptDraft are ephemeral, but the message (with its
+  // prompts) persists — without this the 风格 textareas come back empty.
+  const promptsSeeded = useRef(false);
+  useEffect(() => {
+    if (promptsSeeded.current || !messages.length) return;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.type === "prompt-select") {
+        if (!editedStyle0) setEditedStyle0(m.prompts[0]);
+        if (!editedStyle1) setEditedStyle1(m.prompts[1]);
+        if (!promptDraft) setPromptDraft(m.prompts[0]);
+        promptsSeeded.current = true;
+        break;
+      }
+    }
+  }, [messages, editedStyle0, editedStyle1, promptDraft]);
 
   // ── C8: canvas persistence (localStorage only, desktop only) ──────────────────
   // The canvas isn't rendered on mobile, and the Supabase `conversations` table
@@ -649,6 +722,80 @@ export default function InspirationPage() {
       try { localStorage.setItem("szyqai_canvas", JSON.stringify({ items: canvasItems, offset: canvasOffset, zoom: canvasZoom })); } catch {}
     }, 600);
   }, [canvasItems, canvasOffset, canvasZoom, isMobile]);
+
+  // Snapshot the working copy into the active project (debounced). Empty projects
+  // are skipped so a freshly-opened blank conversation never clutters 我的项目.
+  const projectSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!currentProjectId || !projectResolved.current) return;
+    if (messages.length === 0 && canvasItems.length === 0) return;
+    if (projectSaveTimer.current) clearTimeout(projectSaveTimer.current);
+    projectSaveTimer.current = setTimeout(() => {
+      saveProject(currentProjectId, {
+        messages, selectedImage, selectedVideo,
+        canvas: { items: canvasItems, offset: canvasOffset, zoom: canvasZoom },
+      });
+    }, 800);
+  }, [messages, selectedImage, selectedVideo, canvasItems, canvasOffset, canvasZoom, currentProjectId]);
+
+  // Flush the active project a final time before unload / tab close.
+  useEffect(() => {
+    const flush = () => {
+      const id = currentProjectIdRef.current;
+      if (!id || (messagesRef.current.length === 0 && canvasItemsRef.current.length === 0)) return;
+      saveProject(id, {
+        messages: messagesRef.current,
+        selectedImage: selectedImageRef.current,
+        selectedVideo: selectedVideoRef.current,
+        canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
+      });
+    };
+    window.addEventListener("beforeunload", flush);
+    return () => window.removeEventListener("beforeunload", flush);
+  }, []);
+
+  // New conversation = new project: flush current, reset all state, fresh id.
+  const handleNewProject = useCallback(() => {
+    const id = currentProjectIdRef.current;
+    if (id && (messagesRef.current.length || canvasItemsRef.current.length)) {
+      saveProject(id, {
+        messages: messagesRef.current, selectedImage: selectedImageRef.current, selectedVideo: selectedVideoRef.current,
+        canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
+      });
+    }
+    const nid = newProjectId();
+    setCurrentProjectId(nid);
+    setLastProjectId(nid);
+    setMessages([]); setSelectedImage(null); setSelectedVideo(null);
+    setCanvasItems([]); setCanvasSelectedIds(new Set()); setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55);
+    setDetailSections([]); setExpandedPromptCards(new Set());
+    setEditedStyle0(""); setEditedStyle1(""); setPromptDraft("");
+    promptsSeeded.current = false;
+    try {
+      localStorage.removeItem("szyqai_messages");
+      localStorage.removeItem("szyqai_selectedImage");
+      localStorage.removeItem("szyqai_selectedVideo");
+      localStorage.removeItem("szyqai_canvas");
+    } catch {}
+    setShowHistory(false);
+    showToast("已新建对话");
+  }, []);
+
+  // Open an existing project: flush current, load target into state.
+  const openProject = useCallback((id: string) => {
+    if (id === currentProjectIdRef.current) { setShowHistory(false); return; }
+    const cur = currentProjectIdRef.current;
+    if (cur && (messagesRef.current.length || canvasItemsRef.current.length)) {
+      saveProject(cur, {
+        messages: messagesRef.current, selectedImage: selectedImageRef.current, selectedVideo: selectedVideoRef.current,
+        canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
+      });
+    }
+    loadProjectIntoState(id);
+    setCurrentProjectId(id);
+    setLastProjectId(id);
+    setShowHistory(false);
+  }, [loadProjectIntoState]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -721,6 +868,13 @@ export default function InspirationPage() {
   canvasZoomRef.current = canvasZoom;
   const canvasItemsRef = useRef(canvasItems);
   canvasItemsRef.current = canvasItems;
+  // Sync refs for project flush (read latest in unload/new/open handlers).
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const selectedImageRef = useRef(selectedImage);
+  selectedImageRef.current = selectedImage;
+  const selectedVideoRef = useRef(selectedVideo);
+  selectedVideoRef.current = selectedVideo;
   const canvasSelectedRef = useRef(canvasSelectedIds);
   canvasSelectedRef.current = canvasSelectedIds;
   const canvasToolRef = useRef(canvasTool);
@@ -2111,44 +2265,77 @@ export default function InspirationPage() {
             flexShrink: 0,
           }}
         >
-          <span
+          {/* New conversation = new project */}
+          <button
+            onClick={handleNewProject}
+            title="新建对话（新项目）"
             style={{
-              color: "#fff",
-              fontSize: 13,
-              fontWeight: 600,
+              height: 30, padding: "0 12px",
+              display: "flex", alignItems: "center", gap: 6,
+              background: "rgba(107,78,255,0.14)",
+              border: "1px solid rgba(107,78,255,0.4)",
+              borderRadius: 999,
+              color: "#c4b5ff",
+              fontSize: 12, fontWeight: 600, cursor: "pointer",
               fontFamily: "'Noto Sans SC', sans-serif",
-              marginRight: 4,
-              whiteSpace: "nowrap",
-              flexShrink: 0,
+              whiteSpace: "nowrap", flexShrink: 0,
             }}
           >
+            <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
             新对话
-          </span>
-          {[
-            { label: "历史", d: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></>, onClick: () => showToast("历史记录即将上线") },
-          ].map(({ label, d, onClick }) => (
+          </button>
+          {/* History flyout — lists projects, click to reopen */}
+          <div style={{ position: "relative", flexShrink: 0 }}>
             <button
-              key={label}
-              onClick={onClick}
+              onClick={() => { if (!showHistory) setProjectList(listProjects()); setShowHistory((v) => !v); }}
+              title="历史记录"
               style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: 2,
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                color: "rgba(255,255,255,0.32)",
-                padding: "8px 10px",
-                minWidth: 44,
-                minHeight: 44,
-                justifyContent: "center",
+                height: 30, padding: "0 11px",
+                display: "flex", alignItems: "center", gap: 5,
+                background: showHistory ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.04)",
+                border: "1px solid rgba(255,255,255,0.09)",
+                borderRadius: 999,
+                color: "rgba(255,255,255,0.7)",
+                fontSize: 12, cursor: "pointer",
+                fontFamily: "'Noto Sans SC', sans-serif",
+                whiteSpace: "nowrap",
               }}
             >
-              <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">{d}</svg>
-              <span style={{ fontSize: 9, fontFamily: "'Noto Sans SC', sans-serif" }}>{label}</span>
+              <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
+              历史
             </button>
-          ))}
+            {showHistory && (
+              <>
+                <div onClick={() => setShowHistory(false)} style={{ position: "fixed", inset: 0, zIndex: 130 }} />
+                <div style={{ position: "absolute", top: 38, left: 0, width: 300, maxHeight: 420, overflowY: "auto", zIndex: 131, background: "rgba(16,16,26,0.98)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(16px)", boxShadow: "0 16px 50px rgba(0,0,0,0.6)", padding: 6 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 8px 8px" }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.8)", fontFamily: "'Noto Sans SC', sans-serif" }}>历史对话</span>
+                    <Link href="/agent/asset" style={{ textDecoration: "none" }}>
+                      <span style={{ fontSize: 10, color: "#9B6BFF", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>我的项目 ›</span>
+                    </Link>
+                  </div>
+                  {projectList.length === 0 && (
+                    <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 11, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>暂无历史对话</div>
+                  )}
+                  {projectList.map((p) => (
+                    <button key={p.id} onClick={() => openProject(p.id)}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(107,78,255,0.12)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = p.id === currentProjectId ? "rgba(107,78,255,0.08)" : "transparent"; }}
+                      style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "8px", background: p.id === currentProjectId ? "rgba(107,78,255,0.08)" : "transparent", border: "none", borderRadius: 9, cursor: "pointer", textAlign: "left", transition: "background 0.12s" }}>
+                      <div style={{ width: 40, height: 40, borderRadius: 7, flexShrink: 0, overflow: "hidden", background: "rgba(255,255,255,0.05)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        {p.thumbnail ? <img src={p.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <svg width="16" height="16" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="1.6" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 12, color: "rgba(255,255,255,0.85)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
+                        <div style={{ fontSize: 9, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{relativeTime(p.updatedAt)}</div>
+                      </div>
+                      {p.id === currentProjectId && <span style={{ fontSize: 9, color: "#9B6BFF", flexShrink: 0 }}>当前</span>}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
           <div style={{ flex: 1 }} />
           {!isMobile && (
             <>
@@ -2159,7 +2346,7 @@ export default function InspirationPage() {
               setKbEntries(kb);
             }}
             style={{
-              height: 28, padding: "0 10px", marginRight: 6,
+              height: 28, padding: "0 10px",
               display: "flex", alignItems: "center", gap: 5,
               background: "rgba(107,78,255,0.12)",
               border: "1px solid rgba(107,78,255,0.35)",
@@ -2173,46 +2360,6 @@ export default function InspirationPage() {
             <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20M4 19.5A2.5 2.5 0 006.5 22H20V2H6.5A2.5 2.5 0 004 4.5v15z" /></svg>
             知识库
           </button>
-          <div style={{ position: "relative" }}>
-            <button
-              onClick={() => setShowQueuePanel(!showQueuePanel)}
-              style={{
-                height: 28, padding: "0 10px",
-                display: "flex", alignItems: "center", gap: 5,
-                background: "rgba(255,255,255,0.04)",
-                border: "1px solid rgba(255,255,255,0.09)",
-                borderRadius: 999,
-                color: "rgba(255,255,255,0.7)",
-                fontSize: 11,
-                cursor: "pointer",
-                fontFamily: "'Noto Sans SC', sans-serif",
-                whiteSpace: "nowrap", flexShrink: 0,
-              }}
-            >
-              <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
-              队列任务
-            </button>
-            {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
-          </div>
-          <Link href="/agent/invite" style={{ textDecoration: "none" }}>
-            <button
-              style={{
-                height: 28, padding: "0 10px",
-                display: "flex", alignItems: "center", gap: 5,
-                background: "rgba(255,255,255,0.04)",
-                border: "1px solid rgba(255,255,255,0.09)",
-                borderRadius: 999,
-                color: "rgba(255,255,255,0.7)",
-                fontSize: 11,
-                cursor: "pointer",
-                fontFamily: "'Noto Sans SC', sans-serif",
-                whiteSpace: "nowrap", flexShrink: 0,
-              }}
-            >
-              <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM19 8v6M22 11h-6" /></svg>
-              邀请好友
-            </button>
-          </Link>
           <button
             onClick={() => setLeftPanelCollapsed(true)}
             title="收起面板"
@@ -4234,8 +4381,23 @@ export default function InspirationPage() {
             <input ref={addImageInputRef} type="file" accept="image/*" style={{ display: "none" }}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) addImageToCanvasFromFile(f); e.target.value = ""; }} />
 
-            {/* top-right: canvas actions (图层 / 导出图片) */}
+            {/* top-right: canvas actions (队列任务 / 邀请好友 / 图层 / 导出图片) */}
             <div style={{ position: "absolute", top: 16, right: 16, display: "flex", gap: 8, zIndex: 120 }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ position: "relative" }}>
+                <button onClick={() => setShowQueuePanel(!showQueuePanel)} title="队列任务"
+                  style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: showQueuePanel ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.92)", border: showQueuePanel ? "1px solid rgba(107,78,255,0.4)" : "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: showQueuePanel ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
+                  队列任务
+                </button>
+                {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
+              </div>
+              <Link href="/agent/invite" style={{ textDecoration: "none" }}>
+                <button title="邀请好友"
+                  style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM19 8v6M22 11h-6" /></svg>
+                  邀请好友
+                </button>
+              </Link>
               <button onClick={() => setShowLayerPanel((v) => !v)}
                 style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: showLayerPanel ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.92)", border: showLayerPanel ? "1px solid rgba(107,78,255,0.4)" : "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: showLayerPanel ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>

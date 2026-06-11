@@ -1,16 +1,46 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { listProjects, deleteProject, newProjectId, type ProjectMeta } from "@/lib/projects";
+
+function relativeTime(ts: number): string {
+  const diff = Date.now() - ts;
+  const day = 86400000;
+  if (diff < 60000) return "刚刚";
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`;
+  if (diff < day) return `${Math.floor(diff / 3600000)}小时前`;
+  if (diff < 2 * day) return "昨天";
+  if (diff < 7 * day) return `${Math.floor(diff / day)}天前`;
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}月${d.getDate()}日`;
+}
 
 export default function AssetPage() {
   const router = useRouter();
   const [tab, setTab] = useState<"projects" | "favorites">("projects");
   const [favTab, setFavTab] = useState<"project" | "case">("project");
   const [search, setSearch] = useState("");
+  const [projects, setProjects] = useState<ProjectMeta[]>([]);
+  const [menuId, setMenuId] = useState<string | null>(null);
+
+  const refresh = useCallback(() => setProjects(listProjects()), []);
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const openProject = (id: string) => router.push(`/agent/inspiration?project=${id}`);
+  const createProject = () => router.push(`/agent/inspiration?project=${newProjectId()}`);
+  const removeProject = (id: string) => {
+    if (!window.confirm("删除该项目？此操作不可撤销。")) return;
+    deleteProject(id);
+    setMenuId(null);
+    refresh();
+  };
+
+  const filtered = projects.filter((p) => p.title.toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0d0d1a", padding: "32px 32px 48px" }}>
+    <div style={{ minHeight: "100vh", background: "#0d0d1a", padding: "32px 32px 48px" }}
+      onClick={() => setMenuId(null)}>
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 28 }}>
         <h1 style={{ fontSize: 24, fontWeight: "700", color: "#fff" }}>我的资产</h1>
@@ -70,83 +100,115 @@ export default function AssetPage() {
             }}
           />
         </div>
-        <button
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 14px",
-            background: "#1a1a2e",
-            border: "1px solid rgba(255,255,255,0.08)",
-            borderRadius: 999,
-            color: "rgba(255,255,255,0.6)",
-            fontSize: 13,
-            cursor: "pointer",
-          }}
-        >
-          <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-          </svg>
-          时间筛选
-        </button>
-        <span style={{ marginLeft: "auto", fontSize: 12, color: "rgba(255,255,255,0.3)" }}>0 条</span>
+        <span style={{ marginLeft: "auto", fontSize: 12, color: "rgba(255,255,255,0.3)" }}>{filtered.length} 条</span>
       </div>
 
       {/* Content */}
       {tab === "projects" ? (
-        <div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+            gap: 16,
+          }}
+        >
+          {/* New Project Card */}
           <div
+            onClick={createProject}
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-              gap: 16,
+              height: 220,
+              borderRadius: 14,
+              background: "#1a1a2e",
+              border: "1px dashed rgba(255,255,255,0.15)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              gap: 10,
+              transition: "border-color 0.2s, background 0.2s",
             }}
+            onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.5)"; (e.currentTarget as HTMLDivElement).style.background = "rgba(107,78,255,0.06)"; }}
+            onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.15)"; (e.currentTarget as HTMLDivElement).style.background = "#1a1a2e"; }}
           >
-            {/* New Project Card */}
             <div
-              onClick={() => router.push("/agent/inspiration")}
               style={{
-                height: 200,
-                borderRadius: 12,
-                background: "#1a1a2e",
-                border: "1px dashed rgba(255,255,255,0.15)",
+                width: 46,
+                height: 46,
+                borderRadius: "50%",
+                background: "rgba(107,78,255,0.15)",
                 display: "flex",
-                flexDirection: "column",
                 alignItems: "center",
                 justifyContent: "center",
-                cursor: "pointer",
-                gap: 10,
-                transition: "border-color 0.2s",
               }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.5)")}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.15)")}
             >
-              <div
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: "50%",
-                  background: "rgba(107,78,255,0.15)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <svg width="20" height="20" fill="none" stroke="#9B6BFF" strokeWidth="2.5" viewBox="0 0 24 24">
-                  <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
-              </div>
-              <span style={{ fontSize: 14, color: "rgba(255,255,255,0.5)" }}>新建项目</span>
+              <svg width="20" height="20" fill="none" stroke="#9B6BFF" strokeWidth="2.5" viewBox="0 0 24 24">
+                <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
             </div>
+            <span style={{ fontSize: 14, color: "rgba(255,255,255,0.5)" }}>新建项目</span>
           </div>
 
-          {/* Empty State */}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 80, gap: 12 }}>
-            <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>
-              ENGINTEL
-            </span>
-            <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无项目~</span>
-          </div>
+          {/* Project cards */}
+          {filtered.map((p) => (
+            <div
+              key={p.id}
+              onClick={() => openProject(p.id)}
+              style={{
+                position: "relative",
+                height: 220,
+                borderRadius: 14,
+                overflow: "hidden",
+                background: "#1a1a2e",
+                border: "1px solid rgba(255,255,255,0.07)",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                transition: "transform 0.18s, box-shadow 0.18s, border-color 0.18s",
+              }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(-3px)"; (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.4)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 14px 36px rgba(0,0,0,0.5)"; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)"; (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.07)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "none"; }}
+            >
+              {/* Cover */}
+              <div style={{ flex: 1, background: "rgba(255,255,255,0.03)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                {p.thumbnail ? (
+                  <img src={p.thumbnail} alt={p.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                ) : (
+                  <svg width="38" height="38" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="1.4" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
+                )}
+              </div>
+              {/* Meta */}
+              <div style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, color: "#fff", fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
+                  <div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginTop: 3 }}>{relativeTime(p.updatedAt)}</div>
+                </div>
+                {/* ⋮ menu */}
+                <div style={{ position: "relative", flexShrink: 0 }}>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setMenuId(menuId === p.id ? null : p.id); }}
+                    style={{ width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.5)", cursor: "pointer" }}
+                  >
+                    <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
+                  </button>
+                  {menuId === p.id && (
+                    <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", bottom: 30, right: 0, width: 120, zIndex: 10, background: "rgba(20,20,32,0.98)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 9, boxShadow: "0 10px 30px rgba(0,0,0,0.55)", padding: 4 }}>
+                      <button onClick={() => openProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.8)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>打开</button>
+                      <button onClick={() => removeProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "#ff6b6b", fontSize: 12, cursor: "pointer", textAlign: "left" }}>删除</button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {/* Empty hint when no projects (full-width row) */}
+          {projects.length === 0 && (
+            <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 60, gap: 12 }}>
+              <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
+              <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无项目，点击「新建项目」开始创作~</span>
+            </div>
+          )}
         </div>
       ) : (
         <div>

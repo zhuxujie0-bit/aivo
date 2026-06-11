@@ -1722,6 +1722,27 @@ export default function InspirationPage() {
             const idx = typeof data.index === "number" ? data.index : accumulated.length;
             accumulated[idx] = { title: data.title as string, url: data.url as string };
             setDetailSections(accumulated.filter(Boolean) as Array<{ title: string; url: string }>);
+            // Auto-insert each section into the canvas as it streams in,
+            // arranged in a vertical column centred on the current viewport.
+            if (data.url && canvasRef.current) {
+              const el = canvasRef.current;
+              const rect = el.getBoundingClientRect();
+              const off = canvasOffsetRef.current;
+              const zoom = canvasZoomRef.current;
+              const cx = (-off.x + rect.width / 2) / zoom;
+              const cy = (-off.y + rect.height / 2) / zoom;
+              const SLOT_W = 360;
+              const SLOT_H = 540; // 1024×1536 portrait → aspect ~1.5
+              const GAP = 20;
+              const numSections = ecomType === "domestic" ? 8 : 6;
+              const totalH = numSections * (SLOT_H + GAP) - GAP;
+              const startY = cy - totalH / 2;
+              addImageToCanvas(
+                data.url as string,
+                data.title as string,
+                { x: cx - SLOT_W / 2, y: startY + idx * (SLOT_H + GAP), width: SLOT_W },
+              );
+            }
           }
 
           if (data.event === "done") {

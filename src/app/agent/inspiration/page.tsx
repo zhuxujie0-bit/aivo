@@ -528,7 +528,7 @@ export default function InspirationPage() {
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const addImageInputRef = useRef<HTMLInputElement>(null);
-  const canvasDragRef = useRef<{ type: "pan" | "item" | "select"; startMouseX: number; startMouseY: number; startOffsetX: number; startOffsetY: number; itemId?: string; itemStartX?: number; itemStartY?: number } | null>(null);
+  const canvasDragRef = useRef<{ type: "pan" | "item" | "select"; startMouseX: number; startMouseY: number; startOffsetX: number; startOffsetY: number; itemId?: string; itemStartX?: number; itemStartY?: number; members?: { id: string; x: number; y: number }[] } | null>(null);
   const [editedStyle0, setEditedStyle0] = useState("");
   const [editedStyle1, setEditedStyle1] = useState("");
   const [customStyle, setCustomStyle] = useState("");
@@ -777,6 +777,125 @@ export default function InspirationPage() {
     const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+  }, []);
+
+  // C4 — group transform: corner = uniform scale about the OPPOSITE group corner
+  // (members' positions/sizes scale linearly; text scales fontSize); rotate =
+  // each member's center orbits the group center, member rotation += Δ.
+  const onGroupHandleDown = useCallback((e: React.MouseEvent, handle: string) => {
+    e.stopPropagation(); e.preventDefault();
+    const selIds = canvasSelectedRef.current;
+    const members = canvasItemsRef.current.filter((ci) => selIds.has(ci.id) && !ci.hidden);
+    if (members.length < 2) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const zoom = canvasZoomRef.current, off = canvasOffsetRef.current;
+    const toCanvas = (cx: number, cy: number) => ({ x: (cx - rect.left - off.x) / zoom, y: (cy - rect.top - off.y) / zoom });
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const it of members) for (const p of itemCorners(it)) {
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    const W0 = maxX - minX, H0 = maxY - minY;
+    if (W0 <= 0 || H0 <= 0) return;
+    const starts = members.map((m) => ({ id: m.id, kind: m.kind, x: m.x, y: m.y, width: m.width, rotation: m.rotation || 0, fontSize: m.kind === "text" ? m.fontSize : 0, cx: m.x + m.width / 2, cy: m.y + itemHeight(m) / 2 }));
+    const m0 = toCanvas(e.clientX, e.clientY);
+
+    if (handle === "rotate") {
+      const C = { x: minX + W0 / 2, y: minY + H0 / 2 };
+      const a0 = Math.atan2(m0.y - C.y, m0.x - C.x);
+      const onMove = (ev: MouseEvent) => {
+        const m = toCanvas(ev.clientX, ev.clientY);
+        let deg = ((Math.atan2(m.y - C.y, m.x - C.x) - a0) * 180) / Math.PI;
+        if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
+        const r = (deg * Math.PI) / 180, s = Math.sin(r), c = Math.cos(r);
+        setCanvasItems((prev) => prev.map((ci) => {
+          const st = starts.find((ss) => ss.id === ci.id);
+          if (!st) return ci;
+          const ncx = C.x + (st.cx - C.x) * c - (st.cy - C.y) * s;
+          const ncy = C.y + (st.cx - C.x) * s + (st.cy - C.y) * c;
+          const h = itemHeight(ci);
+          return { ...ci, x: ncx - ci.width / 2, y: ncy - h / 2, rotation: (((st.rotation + deg) % 360) + 360) % 360 };
+        }));
+      };
+      const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+      window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
+      return;
+    }
+
+    // corner scale: anchor = opposite AABB corner
+    const A = { nw: { x: maxX, y: maxY }, ne: { x: minX, y: maxY }, se: { x: minX, y: minY }, sw: { x: maxX, y: minY } }[handle];
+    if (!A) return;
+    const onMove = (ev: MouseEvent) => {
+      const m = toCanvas(ev.clientX, ev.clientY);
+      const s = Math.max(0.05, Math.max(Math.abs(m.x - A.x) / W0, Math.abs(m.y - A.y) / H0));
+      setCanvasItems((prev) => prev.map((ci) => {
+        const st = starts.find((ss) => ss.id === ci.id);
+        if (!st) return ci;
+        const base = { ...ci, x: A.x + (st.x - A.x) * s, y: A.y + (st.y - A.y) * s, width: Math.max(8, st.width * s) };
+        return ci.kind === "text" ? { ...base, fontSize: Math.max(6, st.fontSize * s) } : base;
+      }));
+    };
+    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+    window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
+  }, []);
+
+  // C4 — alignment over the selection's world AABBs (translation only).
+  const alignSelection = useCallback((mode: "left" | "right" | "hcenter" | "top" | "bottom" | "vcenter") => {
+    const selIds = canvasSelectedRef.current;
+    const sel = canvasItemsRef.current.filter((ci) => selIds.has(ci.id) && !ci.hidden);
+    if (sel.length < 2) return;
+    const boxes = sel.map((it) => {
+      const cs = itemCorners(it);
+      const xs = cs.map((p) => p.x), ys = cs.map((p) => p.y);
+      return { id: it.id, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+    });
+    const gMinX = Math.min(...boxes.map((b) => b.minX)), gMaxX = Math.max(...boxes.map((b) => b.maxX));
+    const gMinY = Math.min(...boxes.map((b) => b.minY)), gMaxY = Math.max(...boxes.map((b) => b.maxY));
+    setCanvasItems((prev) => prev.map((ci) => {
+      const b = boxes.find((bb) => bb.id === ci.id);
+      if (!b) return ci;
+      let dx = 0, dy = 0;
+      if (mode === "left") dx = gMinX - b.minX;
+      else if (mode === "right") dx = gMaxX - b.maxX;
+      else if (mode === "hcenter") dx = (gMinX + gMaxX) / 2 - (b.minX + b.maxX) / 2;
+      else if (mode === "top") dy = gMinY - b.minY;
+      else if (mode === "bottom") dy = gMaxY - b.maxY;
+      else dy = (gMinY + gMaxY) / 2 - (b.minY + b.maxY) / 2;
+      return dx || dy ? { ...ci, x: ci.x + dx, y: ci.y + dy } : ci;
+    }));
+  }, []);
+
+  // C4 — 合并图层: server-side sharp composite of the selected images at their
+  // relative geometry; replaces the members with one image item in place.
+  const mergeSelected = useCallback(async () => {
+    const sel = canvasItemsRef.current.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedRef.current.has(ci.id) && !ci.hidden);
+    if (sel.length < 2) { showToast("请选择至少 2 张图片"); return; }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const it of sel) for (const p of itemCorners(it)) {
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    const layers = sel.map((it) => ({ url: it.url, x: it.x - minX, y: it.y - minY, w: it.width, h: itemHeight(it), rotation: it.rotation || 0 }));
+    setAiToolLoading((m) => { const n = { ...m }; sel.forEach((s) => { n[s.id] = "合并图层"; }); return n; });
+    try {
+      const res = await fetch("/api/merge", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ layers, outW: maxX - minX, outH: maxY - minY }),
+      });
+      const data = await res.json();
+      if (data.url) {
+        const ids = new Set(sel.map((s) => s.id));
+        const newItem: CanvasItem = {
+          kind: "image", id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          url: data.url, x: minX, y: minY, width: maxX - minX, rotation: 0,
+          aspect: (maxY - minY) / (maxX - minX), aspectLoaded: true,
+        };
+        setCanvasItems((prev) => [...prev.filter((ci) => !ids.has(ci.id)), newItem]);
+        setCanvasSelectedIds(new Set([newItem.id]));
+      } else showToast(data.error || "合并失败");
+    } catch { showToast("合并失败"); }
+    setAiToolLoading((m) => { const n = { ...m }; sel.forEach((s) => { delete n[s.id]; }); return n; });
   }, []);
 
   const applyAITool = useCallback(async (endpoint: string, body: Record<string, unknown>, sourceImg: ImageItem, label: string) => {
@@ -3386,15 +3505,17 @@ export default function InspirationPage() {
           if (imgEl) {
             const imgId = imgEl.dataset.canvasItem!;
             if (shift) {
-              // Toggle this image in/out of selection
+              // Shift-click toggles membership only — no drag
               setCanvasSelectedIds((prev) => { const n = new Set(prev); if (n.has(imgId)) n.delete(imgId); else n.add(imgId); return n; });
-            } else {
-              setCanvasSelectedIds(new Set([imgId]));
+              e.stopPropagation();
+              return;
             }
-            const img = canvasItemsRef.current.find((ci) => ci.id === imgId);
-            if (img) {
-              canvasDragRef.current = { type: "item", startMouseX: e.clientX, startMouseY: e.clientY, startOffsetX: canvasOffsetRef.current.x, startOffsetY: canvasOffsetRef.current.y, itemId: imgId, itemStartX: img.x, itemStartY: img.y };
-            }
+            // Clicking a member of a multi-selection keeps the selection (group drag);
+            // clicking an unselected item selects it alone.
+            let sel = canvasSelectedRef.current;
+            if (!sel.has(imgId)) { sel = new Set([imgId]); setCanvasSelectedIds(sel); }
+            const members = canvasItemsRef.current.filter((ci) => sel.has(ci.id)).map((ci) => ({ id: ci.id, x: ci.x, y: ci.y }));
+            canvasDragRef.current = { type: "item", startMouseX: e.clientX, startMouseY: e.clientY, startOffsetX: 0, startOffsetY: 0, members };
             e.stopPropagation();
             return;
           }
@@ -3424,10 +3545,13 @@ export default function InspirationPage() {
           const dy = e.clientY - d.startMouseY;
           if (d.type === "pan") {
             setCanvasOffset({ x: d.startOffsetX + dx, y: d.startOffsetY + dy });
-          } else if (d.type === "item" && d.itemId) {
-            const newImgX = (d.itemStartX ?? 0) + dx / canvasZoomRef.current;
-            const newImgY = (d.itemStartY ?? 0) + dy / canvasZoomRef.current;
-            setCanvasItems((prev) => prev.map((img) => img.id === d.itemId ? { ...img, x: newImgX, y: newImgY } : img));
+          } else if (d.type === "item" && d.members) {
+            const ddx = dx / canvasZoomRef.current;
+            const ddy = dy / canvasZoomRef.current;
+            setCanvasItems((prev) => prev.map((ci) => {
+              const m = d.members!.find((mm) => mm.id === ci.id);
+              return m ? { ...ci, x: m.x + ddx, y: m.y + ddy } : ci;
+            }));
           }
         }}
         onMouseUp={() => {
@@ -3534,6 +3658,37 @@ export default function InspirationPage() {
                 />
               ) : null
             )}
+            {/* ── Group bounding frame + handles (multi-select) ── */}
+            {canvasSelectedIds.size >= 2 && (() => {
+              const sel = canvasItems.filter((ci) => canvasSelectedIds.has(ci.id) && !ci.hidden);
+              if (sel.length < 2) return null;
+              let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+              for (const it of sel) for (const p of itemCorners(it)) {
+                if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+                if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+              }
+              const iz = 1 / canvasZoom;
+              const corner = (key: string, lx: number, ly: number, cursor: string) => (
+                <div key={key}
+                  onMouseDown={(e) => onGroupHandleDown(e, key)}
+                  style={{ position: "absolute", left: `${lx * 100}%`, top: `${ly * 100}%`, width: 12 * iz, height: 12 * iz, transform: "translate(-50%,-50%)", background: "#fff", border: `${1.5 * iz}px solid rgba(0,0,0,0.2)`, borderRadius: "50%", boxShadow: "0 1px 4px rgba(0,0,0,0.35)", cursor, pointerEvents: "auto", zIndex: 20 }} />
+              );
+              return (
+                <div style={{ position: "absolute", left: minX, top: minY, width: maxX - minX, height: maxY - minY, border: `${1.5 * iz}px solid #6B4EFF`, pointerEvents: "none", zIndex: 11 }}>
+                  {corner("nw", 0, 0, "nwse-resize")}
+                  {corner("ne", 1, 0, "nesw-resize")}
+                  {corner("se", 1, 1, "nwse-resize")}
+                  {corner("sw", 0, 1, "nesw-resize")}
+                  <div
+                    onMouseDown={(e) => onGroupHandleDown(e, "rotate")}
+                    style={{ position: "absolute", left: "50%", top: `calc(100% + ${26 * iz}px)`, width: 26 * iz, height: 26 * iz, transform: "translate(-50%,-50%)", background: "#fff", border: `${1.5 * iz}px solid rgba(0,0,0,0.15)`, borderRadius: "50%", boxShadow: "0 1px 5px rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "grab", pointerEvents: "auto", zIndex: 20 }}>
+                    <svg width={14 * iz} height={14 * iz} viewBox="0 0 24 24" fill="none" stroke="#333" strokeWidth="2.2" strokeLinecap="round">
+                      <path d="M21 12a9 9 0 1 1-2.6-6.3" /><path d="M21 3v6h-6" />
+                    </svg>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
 
@@ -3567,6 +3722,16 @@ export default function InspirationPage() {
                   sel.forEach((img) => applyAITool(b.endpoint, { imageUrl: img.url, ...(b.extra ?? {}) }, img, b.tool));
                 }}
                 style={{ padding: "5px 12px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: Object.keys(aiToolLoading).length > 0 ? 0.5 : 1 }}>{b.label}</button>
+            ))}
+            <button onClick={mergeSelected} disabled={Object.keys(aiToolLoading).length > 0}
+              style={{ padding: "5px 12px", height: 29, background: "rgba(107,78,255,0.18)", border: "1px solid rgba(107,78,255,0.45)", borderRadius: 7, color: "#c4b5ff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: Object.keys(aiToolLoading).length > 0 ? 0.5 : 1 }}>⧉ 合并图层</button>
+            <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 2px" }} />
+            {([
+              ["左对齐", "left"], ["右对齐", "right"], ["水平居中", "hcenter"],
+              ["顶对齐", "top"], ["底对齐", "bottom"], ["垂直居中", "vcenter"],
+            ] as [string, "left" | "right" | "hcenter" | "top" | "bottom" | "vcenter"][]).map(([label, mode]) => (
+              <button key={mode} onClick={() => alignSelection(mode)}
+                style={{ padding: "5px 10px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>{label}</button>
             ))}
             <button onClick={() => setCanvasSelectedIds(new Set())}
               style={{ marginLeft: 4, padding: "5px 8px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 7, color: "rgba(255,255,255,0.3)", fontSize: 10, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>✕</button>

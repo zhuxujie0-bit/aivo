@@ -172,6 +172,31 @@ function Slider({
   );
 }
 
+/* dropdown wrapper — module-level so it keeps a stable identity across renders
+   (defining it inside the component remounts the panel on every select → the
+   ccPanelIn animation restarts → visible flicker). */
+function Dropdown({
+  width = 380, children, narrow,
+}: { width?: number; children: React.ReactNode; narrow?: boolean }) {
+  return (
+    <div
+      className="cc-panel"
+      style={{
+        position: 'absolute', top: 'calc(100% + 8px)', left: 0, zIndex: 60,
+        width: narrow ? 160 : width, maxWidth: '92vw',
+        background: PANEL_BG, borderRadius: 12,
+        border: '1px solid rgba(255,255,255,.08)',
+        boxShadow: '0 16px 40px rgba(0,0,0,.5)',
+        padding: narrow ? 6 : 18, fontFamily: FONT,
+        maxHeight: 420, overflowY: 'auto',
+      }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      {children}
+    </div>
+  );
+}
+
 /* ---- main component ------------------------------------------------------*/
 
 type PanelKey =
@@ -294,27 +319,6 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
       </button>
     );
   };
-
-  /* ---- dropdown wrapper ---*/
-  const Dropdown = ({
-    width = 380, children, narrow,
-  }: { width?: number; children: React.ReactNode; narrow?: boolean }) => (
-    <div
-      className="cc-panel"
-      style={{
-        position: 'absolute', top: 'calc(100% + 8px)', left: 0, zIndex: 60,
-        width: narrow ? 160 : width, maxWidth: '92vw',
-        background: PANEL_BG, borderRadius: 12,
-        border: '1px solid rgba(255,255,255,.08)',
-        boxShadow: '0 16px 40px rgba(0,0,0,.5)',
-        padding: narrow ? 6 : 18, fontFamily: FONT,
-        maxHeight: 420, overflowY: 'auto',
-      }}
-      onMouseDown={(e) => e.stopPropagation()}
-    >
-      {children}
-    </div>
-  );
 
   return (
     <div ref={rootRef} style={{ width: '100%', maxWidth: 1108, margin: '0 auto', fontFamily: FONT }}>

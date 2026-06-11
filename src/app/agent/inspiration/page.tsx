@@ -658,10 +658,25 @@ export default function InspirationPage() {
     if (projectResolved.current) return;
     const params = new URLSearchParams(window.location.search);
     const requested = params.get("project");
+    const fromCreate = params.get("from") === "create";
     if (requested && getProject(requested)) {
       loadProjectIntoState(requested);
       setCurrentProjectId(requested);
       setLastProjectId(requested);
+    } else if (fromCreate) {
+      // Arriving from the 创意 landing with a fresh brief → start a blank project
+      // so the new generation never mixes into the previously-resumed conversation.
+      const id = newProjectId();
+      setCurrentProjectId(id);
+      setLastProjectId(id);
+      setMessages([]); setSelectedImage(null); setSelectedVideo(null);
+      setCanvasItems([]); setCanvasSelectedIds(new Set()); setDetailSections([]);
+      try {
+        localStorage.removeItem("szyqai_messages");
+        localStorage.removeItem("szyqai_selectedImage");
+        localStorage.removeItem("szyqai_selectedVideo");
+        localStorage.removeItem("szyqai_canvas");
+      } catch {}
     } else {
       const id = getLastProjectId() || newProjectId();
       setCurrentProjectId(id);
@@ -674,6 +689,7 @@ export default function InspirationPage() {
   // composer with the carried prompt + engine so the brief continues seamlessly
   // (the landing's 生成 navigates here with ?from=create + a sessionStorage blob).
   const handoffConsumed = useRef(false);
+  const handleGenerateRef = useRef<(direct?: boolean) => void>(() => {});
   useEffect(() => {
     if (handoffConsumed.current) return;
     const params = new URLSearchParams(window.location.search);
@@ -696,6 +712,9 @@ export default function InspirationPage() {
       lastUserTextRef.current = prompt;
       setHasInputText(true);
       promptRef.current.focus();
+      // 1:1 with Flyelep — the landing's 生成 directly triggers image generation
+      // in the workspace (direct mode skips the variant picker).
+      setTimeout(() => handleGenerateRef.current(true), 300);
     }
     try { window.history.replaceState({}, "", "/agent/inspiration"); } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1401,7 +1420,9 @@ export default function InspirationPage() {
   }, [uploadFile]);
 
   // ── Phase 1: expand prompt → show 3-option selection card ──────────────────
-  const handleGenerate = async () => {
+  // directOverride=true (used by the 创意 handoff) skips the variant picker and
+  // generates the image directly — 1:1 with Flyelep's submit→photo flow.
+  const handleGenerate = async (directOverride?: boolean) => {
     const userText = promptRef.current?.textContent?.trim() ?? "";
     if (!userText) { showToast("请输入内容后再生成"); return; }
     if (isGenerating) return;
@@ -1417,8 +1438,9 @@ export default function InspirationPage() {
     const hasImage = !!uploadedImageUrl;
     const modelKey = isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2";
 
-    // If AI optimization is off, skip expand-prompt entirely → direct generation
-    if (!useAIOptimization) {
+    // If AI optimization is off (or the 创意 handoff requested direct mode),
+    // skip expand-prompt entirely → direct generation.
+    if (!useAIOptimization || directOverride) {
       setMessages((prev) => [
         ...prev,
         { type: "user", text: userText, context, ratio: effectiveRatio },
@@ -1498,6 +1520,8 @@ export default function InspirationPage() {
       setIsGenerating(false); setGenPhase("idle");
     }
   };
+  // keep the handoff auto-trigger pointed at the latest handleGenerate
+  handleGenerateRef.current = handleGenerate;
 
   // ── Phase 2: generate with chosen prompt ────────────────────────────────────
   const handleGenerateWithPrompt = async (chosenPrompt: string, isVideo: boolean, context: string, _ratioSnapshot: string, expandFirst?: boolean) => {
@@ -3840,7 +3864,7 @@ export default function InspirationPage() {
 
                 {/* Generate button */}
                 <button
-                  onClick={handleGenerate}
+                  onClick={() => handleGenerate()}
                   disabled={isGenerating}
                   style={{
                     height: 34,

@@ -1,13 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { loadGenerations, type Generation } from "@/lib/supabase-generations";
 
 export default function AssetPage() {
   const router = useRouter();
   const [tab, setTab] = useState<"projects" | "favorites">("projects");
   const [favTab, setFavTab] = useState<"project" | "case">("project");
   const [search, setSearch] = useState("");
+  const [favProjects, setFavProjects] = useState<Generation[]>([]);
+  const [loadingFav, setLoadingFav] = useState(false);
+
+  useEffect(() => {
+    if (tab === "favorites" && favTab === "project") {
+      setLoadingFav(true);
+      loadGenerations().then((data) => {
+        setFavProjects(data);
+        setLoadingFav(false);
+      });
+    }
+  }, [tab, favTab]);
+
+  const filtered = favProjects.filter((g) =>
+    search ? g.prompt_preview.includes(search) : true
+  );
 
   return (
     <div style={{ minHeight: "100vh", background: "#0d0d1a", padding: "32px 32px 48px" }}>
@@ -89,19 +106,15 @@ export default function AssetPage() {
           </svg>
           时间筛选
         </button>
-        <span style={{ marginLeft: "auto", fontSize: 12, color: "rgba(255,255,255,0.3)" }}>0 条</span>
+        <span style={{ marginLeft: "auto", fontSize: 12, color: "rgba(255,255,255,0.3)" }}>
+          {tab === "favorites" && favTab === "project" ? `${filtered.length} 条` : "0 条"}
+        </span>
       </div>
 
       {/* Content */}
       {tab === "projects" ? (
         <div>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-              gap: 16,
-            }}
-          >
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 16 }}>
             {/* New Project Card */}
             <div
               onClick={() => router.push("/agent/inspiration")}
@@ -121,17 +134,7 @@ export default function AssetPage() {
               onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.5)")}
               onMouseLeave={(e) => ((e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.15)")}
             >
-              <div
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: "50%",
-                  background: "rgba(107,78,255,0.15)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
+              <div style={{ width: 44, height: 44, borderRadius: "50%", background: "rgba(107,78,255,0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <svg width="20" height="20" fill="none" stroke="#9B6BFF" strokeWidth="2.5" viewBox="0 0 24 24">
                   <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
@@ -142,9 +145,7 @@ export default function AssetPage() {
 
           {/* Empty State */}
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 80, gap: 12 }}>
-            <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>
-              ENGINTEL
-            </span>
+            <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
             <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无项目~</span>
           </div>
         </div>
@@ -172,13 +173,58 @@ export default function AssetPage() {
             ))}
           </div>
 
-          {/* Empty State */}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 100, gap: 12 }}>
-            <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>
-              ENGINTEL
-            </span>
-            <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无内容~</span>
-          </div>
+          {/* 项目 sub-tab — shows saved generations from Supabase */}
+          {favTab === "project" ? (
+            loadingFav ? (
+              <div style={{ textAlign: "center", paddingTop: 80, color: "rgba(255,255,255,0.3)", fontSize: 14 }}>加载中…</div>
+            ) : filtered.length === 0 ? (
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 100, gap: 12 }}>
+                <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
+                <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无内容~</span>
+              </div>
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16 }}>
+                {filtered.map((gen) => (
+                  <div
+                    key={gen.id}
+                    style={{ borderRadius: 10, overflow: "hidden", background: "#1a1a2e", position: "relative", cursor: "pointer", border: "1px solid rgba(255,255,255,0.06)" }}
+                    onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.35)")}
+                    onMouseLeave={(e) => ((e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.06)")}
+                  >
+                    {gen.media_type === "video" ? (
+                      <video
+                        src={gen.video_url!}
+                        style={{ width: "100%", height: 160, objectFit: "cover", display: "block" }}
+                        muted
+                        playsInline
+                        onMouseEnter={(e) => (e.currentTarget as HTMLVideoElement).play()}
+                        onMouseLeave={(e) => (e.currentTarget as HTMLVideoElement).pause()}
+                      />
+                    ) : (
+                      <img
+                        src={gen.thumbnail_url}
+                        alt={gen.prompt_preview}
+                        style={{ width: "100%", height: 160, objectFit: "cover", display: "block" }}
+                      />
+                    )}
+                    <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "20px 12px 10px", background: "linear-gradient(transparent, rgba(0,0,0,0.8))" }}>
+                      <p style={{ fontSize: 12, fontWeight: 600, color: "#fff", marginBottom: 2, lineHeight: 1.3 }}>{gen.prompt_preview}…</p>
+                      <p style={{ fontSize: 10, color: "rgba(255,255,255,0.45)" }}>{gen.context}</p>
+                    </div>
+                    {gen.media_type === "video" && (
+                      <div style={{ position: "absolute", top: 8, right: 8, background: "rgba(0,0,0,0.6)", borderRadius: 4, padding: "2px 6px", fontSize: 10, color: "#fff" }}>视频</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )
+          ) : (
+            /* 案例 sub-tab — empty for now */
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 100, gap: 12 }}>
+              <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
+              <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无内容~</span>
+            </div>
+          )}
         </div>
       )}
     </div>

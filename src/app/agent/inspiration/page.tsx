@@ -4146,11 +4146,46 @@ export default function InspirationPage() {
                 { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>, title: "换背景", sub: "产品一键换背景", color: "#10B981", onClick: () => { wf.setDeliverable("白底主图"); } },
               ].map((card, idx) => (
                 <button key={idx} onClick={card.onClick}
-                  style={{ padding: "18px 14px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 14, cursor: "pointer", textAlign: "left", transition: "background 0.15s, border-color 0.15s", display: "flex", flexDirection: "column", gap: 8 }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.06)"; (e.currentTarget as HTMLButtonElement).style.borderColor = `${card.color}40`; }}
-                  onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.03)"; (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(255,255,255,0.07)"; }}>
-                  <div style={{ width: 36, height: 36, borderRadius: 10, background: `${card.color}18`, border: `1px solid ${card.color}30`, display: "flex", alignItems: "center", justifyContent: "center", color: card.color }}>{card.icon}</div>
-                  <div><div style={{ fontSize: 13, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>{card.title}</div><div style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>{card.sub}</div></div>
+                  style={{
+                    position: "relative", overflow: "hidden",
+                    padding: "18px 14px",
+                    background: "linear-gradient(145deg, rgba(255,255,255,0.045) 0%, rgba(255,255,255,0.015) 100%)",
+                    border: "1px solid rgba(255,255,255,0.07)", borderRadius: 16,
+                    cursor: "pointer", textAlign: "left",
+                    transition: "transform 0.22s cubic-bezier(0.2,0.8,0.3,1), box-shadow 0.22s, border-color 0.22s, background 0.22s",
+                    display: "flex", flexDirection: "column", gap: 10,
+                    boxShadow: "0 2px 10px rgba(0,0,0,0.25)",
+                  }}
+                  onMouseEnter={(e) => {
+                    const el = e.currentTarget as HTMLButtonElement;
+                    el.style.transform = "translateY(-3px)";
+                    el.style.background = `linear-gradient(145deg, ${card.color}14 0%, rgba(255,255,255,0.02) 60%)`;
+                    el.style.borderColor = `${card.color}55`;
+                    el.style.boxShadow = `0 12px 32px rgba(0,0,0,0.45), 0 0 24px ${card.color}26`;
+                    const chip = el.querySelector("[data-chip]") as HTMLElement | null;
+                    if (chip) { chip.style.boxShadow = `0 0 20px ${card.color}50`; chip.style.background = `${card.color}28`; }
+                    const arrow = el.querySelector("[data-arrow]") as HTMLElement | null;
+                    if (arrow) { arrow.style.opacity = "1"; arrow.style.transform = "translateX(0)"; }
+                  }}
+                  onMouseLeave={(e) => {
+                    const el = e.currentTarget as HTMLButtonElement;
+                    el.style.transform = "translateY(0)";
+                    el.style.background = "linear-gradient(145deg, rgba(255,255,255,0.045) 0%, rgba(255,255,255,0.015) 100%)";
+                    el.style.borderColor = "rgba(255,255,255,0.07)";
+                    el.style.boxShadow = "0 2px 10px rgba(0,0,0,0.25)";
+                    const chip = el.querySelector("[data-chip]") as HTMLElement | null;
+                    if (chip) { chip.style.boxShadow = "none"; chip.style.background = `${card.color}18`; }
+                    const arrow = el.querySelector("[data-arrow]") as HTMLElement | null;
+                    if (arrow) { arrow.style.opacity = "0"; arrow.style.transform = "translateX(-4px)"; }
+                  }}>
+                  <div data-chip style={{ width: 38, height: 38, borderRadius: 11, background: `${card.color}18`, border: `1px solid ${card.color}30`, display: "flex", alignItems: "center", justifyContent: "center", color: card.color, transition: "box-shadow 0.22s, background 0.22s" }}>{card.icon}</div>
+                  <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>{card.title}</div>
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>{card.sub}</div>
+                    </div>
+                    <span data-arrow style={{ color: card.color, fontSize: 14, opacity: 0, transform: "translateX(-4px)", transition: "opacity 0.22s, transform 0.22s", flexShrink: 0 }}>›</span>
+                  </div>
                 </button>
               ))}
             </div>

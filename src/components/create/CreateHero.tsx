@@ -33,6 +33,14 @@ const KEYFRAMES = `
   0%, 100% { opacity: .7; transform: translateX(-50%) scaleX(.96); }
   50%      { opacity: 1;  transform: translateX(-50%) scaleX(1); }
 }
+@keyframes heroBrandFlow { to { background-position: 300% 50%; } }
+.hero-brand {
+  background: linear-gradient(90deg,#7b5aff 0%,#22d3ee 22%,#a855f7 45%,#ff6bd6 65%,#7b5aff 100%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+  animation: heroBrandFlow 6s linear infinite;
+}
 `;
 
 // A few star/particle dots scattered across the rainbow band.
@@ -142,15 +150,11 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
           }}
         >
           <span
+            className="hero-brand"
             style={{
               fontSize: 44,
               fontWeight: 300,
               letterSpacing: '-0.5px',
-              background: 'linear-gradient(135deg,#cfc8ff,#9B6BFF 55%,#6B4EFF)',
-              WebkitBackgroundClip: 'text',
-              backgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-              color: 'transparent',
             }}
           >
             ENGINTEL

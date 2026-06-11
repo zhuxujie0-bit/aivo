@@ -200,7 +200,7 @@ function Dropdown({
 /* ---- main component ------------------------------------------------------*/
 
 type PanelKey =
-  | 'ecom' | 'cross' | 'imgParam' | 'vidParam' | 'refStyle' | null;
+  | 'ecom' | 'deliv' | 'cross' | 'imgParam' | 'vidParam' | 'refStyle' | null;
 
 export default function CreateComposer({ mode, onGenerate }: CreateComposerProps) {
   const editorRef = useRef<HTMLDivElement>(null);
@@ -249,9 +249,22 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
     setUploads((u) => u.filter((x) => x.preview !== preview));
   const uploadedUrls = uploads.map((u) => u.url).filter((u): u is string => !!u);
 
-  const deliverable = mode === 'image' ? '产品主图' : '主图视频';
+  // deliverable type + model (the clickable 产品主图/主图视频 selector)
+  const [deliverable, setDeliverable] = useState<string>(mode === 'image' ? '产品主图' : '主图视频');
+  const [model, setModel] = useState<string>('ENGINTEL Image 2');
+  useEffect(() => { setDeliverable(mode === 'image' ? '产品主图' : '主图视频'); }, [mode]);
+  const IMAGE_TYPES = ['详情图', '白底主图', '产品单图', '产品主图'];
+  const VIDEO_TYPES = ['主图视频', '种草视频', '品牌宣传'];
+  const MODELS = mode === 'image'
+    ? ['ENGINTEL Image 2', 'ENGINTEL 3.0', 'ENGINTEL 2.0']
+    : ['ENGINTEL Video 1', 'ENGINTEL Video Pro'];
+
+  // generate enabled only when the editor has text (Flyelep parity)
+  const [hasText, setHasText] = useState(false);
+
+  // per-deliverable cost (详情图 is heavier)
+  const cost = mode === 'video' ? 255 : deliverable === '详情图' ? 80 : 30;
   const ratio = mode === 'image' ? imgRatio : vidRatio;
-  const cost = mode === 'image' ? 30 : 255;
   const crossLabel = mode === 'image' ? '跨境设计' : '国际电商';
   const crossTypeOptions = mode === 'image' ? ['跨境设计', '中文电商'] : ['国际电商', '国内电商'];
 
@@ -290,6 +303,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
       ecomContent: ecom,
       ecomType,
       language,
+      model,
       uploadedImageUrl: uploadedUrls[0] ?? null,
       uploadedImageUrls: uploadedUrls,
       ...(mode === 'image'
@@ -297,7 +311,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
         : { videoDuration: vidDuration, generateMethod: vidMethod, resolution }),
       referenceStyle: refStyle,
     });
-  }, [mode, deliverable, ratio, platform, ecom, ecomType, language, imgCount,
+  }, [mode, deliverable, model, ratio, platform, ecom, ecomType, language, imgCount,
     imgText, vidDuration, vidMethod, resolution, refStyle, uploadedUrls, onGenerate]);
 
   /* ---- pill primitive ---*/
@@ -355,6 +369,14 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
         @keyframes ccFadeIn { from { opacity:0; } to { opacity:1; } }
         @keyframes ccSpin { to { transform: rotate(360deg); } }
         .cc-panel { animation: ccPanelIn .18s cubic-bezier(.4,0,.2,1); }
+        /* stacked uploads — overlap by default, spread on hover (Flyelep behaviour) */
+        .cc-uploads { display: flex; align-items: flex-start; }
+        .cc-uploads .cc-up { margin-left: -64px; transition: margin-left .3s cubic-bezier(.4,0,.2,1), transform .3s; box-shadow: -5px 0 14px rgba(0,0,0,.45); }
+        .cc-uploads .cc-up:first-child { margin-left: 0; box-shadow: none; }
+        .cc-uploads:hover .cc-up { margin-left: 10px; }
+        .cc-uploads:hover .cc-up:first-child { margin-left: 0; }
+        .cc-up .cc-up-x { opacity: 0; transition: opacity .15s; }
+        .cc-up:hover .cc-up-x { opacity: 1; }
         .cc-modal-overlay { animation: ccFadeIn .18s ease; }
         .cc-modal { animation: ccModalIn .22s cubic-bezier(.4,0,.2,1); }
         .cc-editor:empty:before { content: attr(data-ph); color: rgba(255,255,255,.4); pointer-events:none; }
@@ -386,20 +408,24 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
         </button>
 
         {/* upload block + editor row */}
-        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          {/* uploaded thumbnails */}
-          {uploads.map((u) => (
-            <div key={u.preview} style={{ position: 'relative', width: 87, height: 87, flexShrink: 0, borderRadius: 14, overflow: 'hidden', border: '1px solid rgba(255,255,255,.12)' }}>
-              <img src={u.preview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: u.uploading ? 0.5 : 1 }} />
-              {u.uploading && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <span style={{ width: 18, height: 18, border: '2px solid rgba(255,255,255,.3)', borderTopColor: PURPLE, borderRadius: '50%', animation: 'ccSpin .8s linear infinite' }} />
+        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+          {/* uploaded thumbnails — stacked, spread on hover */}
+          {uploads.length > 0 && (
+            <div className="cc-uploads" style={{ flexShrink: 0 }}>
+              {uploads.map((u) => (
+                <div key={u.preview} className="cc-up" style={{ position: 'relative', width: 87, height: 87, flexShrink: 0, borderRadius: 14, overflow: 'hidden', border: '1px solid rgba(255,255,255,.18)' }}>
+                  <img src={u.preview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: u.uploading ? 0.5 : 1 }} />
+                  {u.uploading && (
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <span style={{ width: 18, height: 18, border: '2px solid rgba(255,255,255,.3)', borderTopColor: PURPLE, borderRadius: '50%', animation: 'ccSpin .8s linear infinite' }} />
+                    </div>
+                  )}
+                  <button type="button" className="cc-up-x" onClick={() => removeUpload(u.preview)}
+                    style={{ position: 'absolute', top: 3, right: 3, width: 18, height: 18, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,.6)', color: '#fff', fontSize: 12, lineHeight: '18px', cursor: 'pointer', padding: 0, zIndex: 2 }}>×</button>
                 </div>
-              )}
-              <button type="button" onClick={() => removeUpload(u.preview)}
-                style={{ position: 'absolute', top: 3, right: 3, width: 18, height: 18, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,.6)', color: '#fff', fontSize: 12, lineHeight: '18px', cursor: 'pointer', padding: 0 }}>×</button>
+              ))}
             </div>
-          ))}
+          )}
           {/* upload trigger (hidden until 6 reached) */}
           {uploads.length < 6 && (
             <label style={{
@@ -424,6 +450,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             contentEditable
             suppressContentEditableWarning
             data-ph={placeholder}
+            onInput={() => setHasText(!!(editorRef.current?.innerText || '').trim())}
             style={{
               flex: 1, minHeight: 87, paddingTop: 4, paddingRight: 80,
               outline: 'none', color: '#fff', fontSize: 14, fontWeight: 300,
@@ -466,19 +493,48 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             )}
           </span>
 
-          {/* 产品主图 / 主图视频 — read-only indicator */}
-          <span style={{
-            ...pillBase, cursor: 'default', background: 'rgba(255,255,255,.06)',
-          }}>
-            <span style={{
-              position: 'absolute', top: -9, left: 10,
-              background: '#ff4d4f', color: '#fff', fontSize: 9, lineHeight: '14px',
-              padding: '0 6px', borderRadius: 7, whiteSpace: 'nowrap',
-            }}>
-              {mode === 'image' ? 'Image 2' : '视频上新'}
-            </span>
-            <span style={{ display: 'inline-flex', opacity: .85 }}>{mode === 'image' ? IconImage : IconVideo}</span>
-            <span>{deliverable}</span>
+          {/* 产品主图 / 主图视频 — clickable type + model selector */}
+          <span style={{ position: 'relative' }}>
+            <button type="button" onClick={() => togglePanel('deliv')}
+              style={{ ...pillBase, background: openPanel === 'deliv' ? 'rgba(107,78,255,.22)' : 'rgba(255,255,255,.06)' }}
+              onMouseEnter={(e) => { if (openPanel !== 'deliv') e.currentTarget.style.background = 'rgba(255,255,255,.16)'; }}
+              onMouseLeave={(e) => { if (openPanel !== 'deliv') e.currentTarget.style.background = 'rgba(255,255,255,.06)'; }}>
+              <span style={{
+                position: 'absolute', top: -9, left: 10,
+                background: '#ff4d4f', color: '#fff', fontSize: 9, lineHeight: '14px',
+                padding: '0 6px', borderRadius: 7, whiteSpace: 'nowrap',
+              }}>
+                {mode === 'image' ? 'Image 2' : '视频上新'}
+              </span>
+              <span style={{ display: 'inline-flex', opacity: .85 }}>{mode === 'image' ? IconImage : IconVideo}</span>
+              <span>{deliverable}</span>
+            </button>
+            {openPanel === 'deliv' && (
+              <Dropdown width={420}>
+                <Section>
+                  <PanelLabel>{mode === 'image' ? '图片类型' : '视频类型'}</PanelLabel>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {(mode === 'image' ? IMAGE_TYPES : VIDEO_TYPES).map((t) => (
+                      <Chip key={t} label={t} active={deliverable === t}
+                        onClick={() => setDeliverable(t)} />
+                    ))}
+                  </div>
+                </Section>
+                <Section last>
+                  <PanelLabel>模型</PanelLabel>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {MODELS.map((mName, i) => (
+                      <span key={mName} style={{ position: 'relative' }}>
+                        {i === 0 && (
+                          <span style={{ position: 'absolute', top: -8, left: '50%', transform: 'translateX(-50%)', background: '#ff4d4f', color: '#fff', fontSize: 8, lineHeight: '13px', padding: '0 5px', borderRadius: 6, whiteSpace: 'nowrap', zIndex: 1 }}>New</span>
+                        )}
+                        <Chip label={mName} active={model === mName} onClick={() => setModel(mName)} />
+                      </span>
+                    ))}
+                  </div>
+                </Section>
+              </Dropdown>
+            )}
           </span>
 
           {/* 跨境设计 / 国际电商 */}
@@ -602,17 +658,18 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             </label>
           )}
 
-          {/* generate button — pushed right */}
-          <button type="button" onClick={handleGenerate}
+          {/* generate button — disabled until the editor has text (Flyelep parity) */}
+          <button type="button" onClick={handleGenerate} disabled={!hasText}
             style={{
               marginLeft: 'auto', minWidth: 119, height: 34, padding: '0 16px',
-              borderRadius: 999, border: 'none', cursor: 'pointer',
-              background: GRADIENT, color: '#fff', fontFamily: FONT,
+              borderRadius: 999, border: 'none', cursor: hasText ? 'pointer' : 'not-allowed',
+              background: hasText ? GRADIENT : 'rgba(255,255,255,.08)',
+              color: hasText ? '#fff' : 'rgba(255,255,255,.35)', fontFamily: FONT,
               display: 'inline-flex', alignItems: 'center', gap: 7,
-              boxShadow: '0 4px 16px rgba(107,78,255,.35)',
-              transition: 'filter .16s ease',
+              boxShadow: hasText ? '0 4px 16px rgba(107,78,255,.35)' : 'none',
+              transition: 'filter .16s ease, background .16s ease, color .16s ease',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.filter = 'brightness(1.08)')}
+            onMouseEnter={(e) => { if (hasText) e.currentTarget.style.filter = 'brightness(1.08)'; }}
             onMouseLeave={(e) => (e.currentTarget.style.filter = 'none')}
           >
             <span style={{ display: 'inline-flex' }}>{IconSparkle}</span>

@@ -122,7 +122,7 @@ const TRANSFORM_HANDLES: { key: string; lx: number; ly: number; cursor: string }
 // delegated to the canvas container via [data-canvas-item], so this node is
 // presentational + its own delete/resize handles.
 const CanvasItemNode = memo(function CanvasItemNode({
-  item, isSelected, loadingLabel, invZoom, isEditing, onHandleDown, onStartEdit, onEndEdit, setCanvasItems, setCanvasSelectedIds,
+  item, isSelected, loadingLabel, invZoom, isEditing, onHandleDown, onStartEdit, onEndEdit, commitHistory, setCanvasItems, setCanvasSelectedIds,
 }: {
   item: CanvasItem;
   isSelected: boolean;
@@ -132,6 +132,7 @@ const CanvasItemNode = memo(function CanvasItemNode({
   onHandleDown: (e: React.MouseEvent, id: string, handle: string) => void;
   onStartEdit: (id: string) => void;
   onEndEdit: () => void;
+  commitHistory: () => void;
   setCanvasItems: Dispatch<SetStateAction<CanvasItem[]>>;
   setCanvasSelectedIds: Dispatch<SetStateAction<Set<string>>>;
 }) {
@@ -182,7 +183,7 @@ const CanvasItemNode = memo(function CanvasItemNode({
       {isSelected && !isEditing && (
         <>
           <button
-            onClick={(e) => { e.stopPropagation(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== item.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(item.id); return n; }); }}
+            onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== item.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(item.id); return n; }); }}
             onMouseDown={(e) => e.stopPropagation()}
             style={{
               position: "absolute", top: -14 * invZoom, right: -14 * invZoom, width: 22 * invZoom, height: 22 * invZoom,
@@ -636,9 +637,16 @@ export default function InspirationPage() {
       if (e.key === "Delete" || e.key === "Backspace") {
         if (canvasSelectedRef.current.size > 0) {
           const ids = canvasSelectedRef.current;
+          commitHistory();
           setCanvasItems((prev) => prev.filter((img) => !ids.has(img.id)));
           setCanvasSelectedIds(new Set());
         }
+      } else if ((e.key === "z" || e.key === "Z") && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        if (e.shiftKey) redo(); else undo();
+      } else if (e.key === "y" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        redo();
       } else if (e.key === "a" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         setCanvasSelectedIds(new Set(canvasItems.map((img) => img.id)));
@@ -683,6 +691,52 @@ export default function InspirationPage() {
   const spaceHeldRef = useRef(spaceHeld);
   spaceHeldRef.current = spaceHeld;
 
+  // ── C6 — undo/redo ───────────────────────────────────────────────────────
+  // Snapshots of canvasItems, committed at operation START (so undo restores the
+  // pre-op state). Gestures (move/resize/rotate) park a snapshot in a ref and
+  // only push it on the first actual movement — a click without a drag costs
+  // nothing. Viewport (offset/zoom) and selection are not part of history.
+  const HISTORY_CAP = 50;
+  const [past, setPast] = useState<CanvasItem[][]>([]);
+  const [future, setFuture] = useState<CanvasItem[][]>([]);
+  const pastRef = useRef(past);
+  pastRef.current = past;
+  const futureRef = useRef(future);
+  futureRef.current = future;
+  const gestureSnapRef = useRef<CanvasItem[] | null>(null);
+
+  const commitHistory = useCallback(() => {
+    setPast((p) => { const n = [...p, canvasItemsRef.current.map((it) => ({ ...it }))]; return n.length > HISTORY_CAP ? n.slice(-HISTORY_CAP) : n; });
+    setFuture([]);
+  }, []);
+  const commitGestureIfPending = useCallback(() => {
+    const snap = gestureSnapRef.current;
+    if (!snap) return;
+    gestureSnapRef.current = null;
+    setPast((p) => { const n = [...p, snap]; return n.length > HISTORY_CAP ? n.slice(-HISTORY_CAP) : n; });
+    setFuture([]);
+  }, []);
+  const undo = useCallback(() => {
+    const prev = pastRef.current[pastRef.current.length - 1];
+    if (!prev) return;
+    gestureSnapRef.current = null;
+    setFuture((f) => [canvasItemsRef.current.map((it) => ({ ...it })), ...f].slice(0, HISTORY_CAP));
+    setPast((p) => p.slice(0, -1));
+    setCanvasItems(prev);
+    setCanvasSelectedIds(new Set());
+    setEditingTextId(null);
+  }, []);
+  const redo = useCallback(() => {
+    const next = futureRef.current[0];
+    if (!next) return;
+    gestureSnapRef.current = null;
+    setPast((p) => { const n = [...p, canvasItemsRef.current.map((it) => ({ ...it }))]; return n.length > HISTORY_CAP ? n.slice(-HISTORY_CAP) : n; });
+    setFuture((f) => f.slice(1));
+    setCanvasItems(next);
+    setCanvasSelectedIds(new Set());
+    setEditingTextId(null);
+  }, []);
+
   const addImageToCanvas = useCallback((url: string, sourcePrompt?: string, placement?: { x: number; y: number; width: number }) => {
     // Probe the image off-DOM to capture its real aspect ratio BEFORE pushing,
     // so the item has correct geometry on first paint (no onLoad re-render storm,
@@ -706,6 +760,7 @@ export default function InspirationPage() {
         y = cy - 150 + jitter;
         width = 300;
       }
+      commitHistory();
       setCanvasItems((prev) => [...prev, {
         kind: "image",
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -751,6 +806,7 @@ export default function InspirationPage() {
     const startFontSize = it.kind === "text" ? it.fontSize : 0;
     const aspect = it.kind === "image" ? (it.aspect || 0.75) : itemHeight(it) / it.width;
     const startW = it.width, startH = startW * aspect;
+    gestureSnapRef.current = canvasItemsRef.current.map((s) => ({ ...s }));
     const c0 = { x: it.x + startW / 2, y: it.y + startH / 2 };
     const rot = it.rotation || 0;
     const rad = (rot * Math.PI) / 180;
@@ -759,6 +815,7 @@ export default function InspirationPage() {
     if (handle === "rotate") {
       const a0 = Math.atan2(m0.y - c0.y, m0.x - c0.x);
       const onMove = (ev: MouseEvent) => {
+        commitGestureIfPending();
         const m = toCanvas(ev.clientX, ev.clientY);
         let deg = rot + ((Math.atan2(m.y - c0.y, m.x - c0.x) - a0) * 180) / Math.PI;
         if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
@@ -783,6 +840,7 @@ export default function InspirationPage() {
     const anchor = { x: c0.x + (laX - c0.x) * cosR - (laY - c0.y) * sinR, y: c0.y + (laX - c0.x) * sinR + (laY - c0.y) * cosR };
 
     const onMove = (ev: MouseEvent) => {
+      commitGestureIfPending();
       const m = toCanvas(ev.clientX, ev.clientY);
       // anchor→mouse, un-rotated into the local frame
       const wx = m.x - anchor.x, wy = m.y - anchor.y;
@@ -825,8 +883,9 @@ export default function InspirationPage() {
     window.addEventListener("mouseup", onUp);
   }, []);
 
-  // C5 — text edit session (double-click → textarea; blur/Esc ends)
-  const onStartTextEdit = useCallback((id: string) => setEditingTextId(id), []);
+  // C5 — text edit session (double-click → textarea; blur/Esc ends).
+  // One history snapshot per edit session, taken at session start.
+  const onStartTextEdit = useCallback((id: string) => { commitHistory(); setEditingTextId(id); }, [commitHistory]);
   const onEndTextEdit = useCallback(() => setEditingTextId(null), []);
 
   // C4 — group transform: corner = uniform scale about the OPPOSITE group corner
@@ -850,11 +909,13 @@ export default function InspirationPage() {
     if (W0 <= 0 || H0 <= 0) return;
     const starts = members.map((m) => ({ id: m.id, kind: m.kind, x: m.x, y: m.y, width: m.width, rotation: m.rotation || 0, fontSize: m.kind === "text" ? m.fontSize : 0, cx: m.x + m.width / 2, cy: m.y + itemHeight(m) / 2 }));
     const m0 = toCanvas(e.clientX, e.clientY);
+    gestureSnapRef.current = canvasItemsRef.current.map((s) => ({ ...s }));
 
     if (handle === "rotate") {
       const C = { x: minX + W0 / 2, y: minY + H0 / 2 };
       const a0 = Math.atan2(m0.y - C.y, m0.x - C.x);
       const onMove = (ev: MouseEvent) => {
+        commitGestureIfPending();
         const m = toCanvas(ev.clientX, ev.clientY);
         let deg = ((Math.atan2(m.y - C.y, m.x - C.x) - a0) * 180) / Math.PI;
         if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
@@ -877,6 +938,7 @@ export default function InspirationPage() {
     const A = { nw: { x: maxX, y: maxY }, ne: { x: minX, y: maxY }, se: { x: minX, y: minY }, sw: { x: maxX, y: minY } }[handle];
     if (!A) return;
     const onMove = (ev: MouseEvent) => {
+      commitGestureIfPending();
       const m = toCanvas(ev.clientX, ev.clientY);
       const s = Math.max(0.05, Math.max(Math.abs(m.x - A.x) / W0, Math.abs(m.y - A.y) / H0));
       setCanvasItems((prev) => prev.map((ci) => {
@@ -902,6 +964,7 @@ export default function InspirationPage() {
     });
     const gMinX = Math.min(...boxes.map((b) => b.minX)), gMaxX = Math.max(...boxes.map((b) => b.maxX));
     const gMinY = Math.min(...boxes.map((b) => b.minY)), gMaxY = Math.max(...boxes.map((b) => b.maxY));
+    commitHistory();
     setCanvasItems((prev) => prev.map((ci) => {
       const b = boxes.find((bb) => bb.id === ci.id);
       if (!b) return ci;
@@ -935,6 +998,7 @@ export default function InspirationPage() {
       });
       const data = await res.json();
       if (data.url) {
+        commitHistory();
         const ids = new Set(sel.map((s) => s.id));
         const newItem: CanvasItem = {
           kind: "image", id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -3568,6 +3632,7 @@ export default function InspirationPage() {
             let sel = canvasSelectedRef.current;
             if (!sel.has(imgId)) { sel = new Set([imgId]); setCanvasSelectedIds(sel); }
             const members = canvasItemsRef.current.filter((ci) => sel.has(ci.id)).map((ci) => ({ id: ci.id, x: ci.x, y: ci.y }));
+            gestureSnapRef.current = canvasItemsRef.current.map((it) => ({ ...it }));
             canvasDragRef.current = { type: "item", startMouseX: e.clientX, startMouseY: e.clientY, startOffsetX: 0, startOffsetY: 0, members };
             e.stopPropagation();
             return;
@@ -3581,6 +3646,7 @@ export default function InspirationPage() {
           // Text tool: drop a text item at the click point and start editing
           if (canvasToolRef.current === "text") {
             const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            commitHistory();
             setCanvasItems((prev) => [...prev, { kind: "text", id, x: sx, y: sy, width: 280, rotation: 0, text: "双击编辑文字", fontSize: 36, color: "#ffffff" }]);
             setCanvasSelectedIds(new Set([id]));
             setEditingTextId(id);
@@ -3608,6 +3674,7 @@ export default function InspirationPage() {
           if (d.type === "pan") {
             setCanvasOffset({ x: d.startOffsetX + dx, y: d.startOffsetY + dy });
           } else if (d.type === "item" && d.members) {
+            commitGestureIfPending();
             const ddx = dx / canvasZoomRef.current;
             const ddy = dy / canvasZoomRef.current;
             setCanvasItems((prev) => prev.map((ci) => {
@@ -3632,9 +3699,10 @@ export default function InspirationPage() {
             }
           }
           canvasDragRef.current = null;
+          gestureSnapRef.current = null;
           setRubberBand(null);
         }}
-        onMouseLeave={() => { canvasDragRef.current = null; setRubberBand(null); }}
+        onMouseLeave={() => { canvasDragRef.current = null; gestureSnapRef.current = null; setRubberBand(null); }}
         onContextMenu={(e) => {
           e.preventDefault();
           const itemEl = (e.target as HTMLElement).closest("[data-canvas-item]") as HTMLElement | null;
@@ -3718,6 +3786,7 @@ export default function InspirationPage() {
                   onHandleDown={onTransformHandleDown}
                   onStartEdit={onStartTextEdit}
                   onEndEdit={onEndTextEdit}
+                  commitHistory={commitHistory}
                   setCanvasItems={setCanvasItems}
                   setCanvasSelectedIds={setCanvasSelectedIds}
                 />
@@ -3924,10 +3993,10 @@ export default function InspirationPage() {
             }}
           >
             {[
-              { label: "复制", onClick: () => setCanvasItems((prev) => { const src = prev.find((it) => it.id === contextMenu.id); if (!src) return prev; return [...prev, { ...src, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, x: src.x + 24, y: src.y + 24 }]; }) },
-              { label: "置顶", onClick: () => setCanvasItems((prev) => { const i = prev.findIndex((it) => it.id === contextMenu.id); if (i < 0) return prev; const n = [...prev]; const [it] = n.splice(i, 1); n.push(it); return n; }) },
-              { label: "置底", onClick: () => setCanvasItems((prev) => { const i = prev.findIndex((it) => it.id === contextMenu.id); if (i < 0) return prev; const n = [...prev]; const [it] = n.splice(i, 1); n.unshift(it); return n; }) },
-              { label: "删除", danger: true, onClick: () => { setCanvasItems((prev) => prev.filter((it) => it.id !== contextMenu.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(contextMenu.id); return n; }); } },
+              { label: "复制", onClick: () => { commitHistory(); setCanvasItems((prev) => { const src = prev.find((it) => it.id === contextMenu.id); if (!src) return prev; return [...prev, { ...src, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, x: src.x + 24, y: src.y + 24 }]; }); } },
+              { label: "置顶", onClick: () => { commitHistory(); setCanvasItems((prev) => { const i = prev.findIndex((it) => it.id === contextMenu.id); if (i < 0) return prev; const n = [...prev]; const [it] = n.splice(i, 1); n.push(it); return n; }); } },
+              { label: "置底", onClick: () => { commitHistory(); setCanvasItems((prev) => { const i = prev.findIndex((it) => it.id === contextMenu.id); if (i < 0) return prev; const n = [...prev]; const [it] = n.splice(i, 1); n.unshift(it); return n; }); } },
+              { label: "删除", danger: true, onClick: () => { commitHistory(); setCanvasItems((prev) => prev.filter((it) => it.id !== contextMenu.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(contextMenu.id); return n; }); } },
             ].map((a) => (
               <button key={a.label}
                 onClick={() => { a.onClick(); setContextMenu(null); }}
@@ -3959,8 +4028,8 @@ export default function InspirationPage() {
                   style={{ minWidth: 40, height: 30, padding: "0 10px", background: t.active ? "rgba(107,78,255,0.22)" : "transparent", border: "none", borderRadius: 8, color: t.dis ? "rgba(255,255,255,0.28)" : t.active ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: t.dis ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t.label}</button>
               ))}
               <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 3px" }} />
-              <button disabled title="撤销 (即将上线)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.28)", fontSize: 15, cursor: "not-allowed" }}>↶</button>
-              <button disabled title="重做 (即将上线)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.28)", fontSize: 15, cursor: "not-allowed" }}>↷</button>
+              <button disabled={past.length === 0} onClick={undo} title="撤销 (⌘Z)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: past.length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 15, cursor: past.length === 0 ? "not-allowed" : "pointer" }}>↶</button>
+              <button disabled={future.length === 0} onClick={redo} title="重做 (⇧⌘Z)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: future.length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 15, cursor: future.length === 0 ? "not-allowed" : "pointer" }}>↷</button>
             </div>
 
             {/* bottom-left: zoom + view */}
@@ -3972,7 +4041,7 @@ export default function InspirationPage() {
                 style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>+</button>
               <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }}
                 style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>重置视图</button>
-              <button disabled={canvasItems.length === 0} onClick={() => { setCanvasItems([]); setCanvasSelectedIds(new Set()); }}
+              <button disabled={canvasItems.length === 0} onClick={() => { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); }}
                 style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.4)", fontSize: 11, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>清空画布</button>
             </div>
 

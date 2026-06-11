@@ -6,11 +6,11 @@ import QueuePanel from "@/components/QueuePanel";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
 const TOOLS = [
-  { label: "AI抠图", sub: "自动识别前景，精准智能抠图", badge: null, image: "/tool-demos/tool-cutout.jpg", grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout" },
-  { label: "无损放大", sub: "4× 无损放大，保持原图清晰度", badge: null, image: "/tool-demos/tool-upscale.jpg", grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale" },
-  { label: "AI超清", sub: "智能提升画质，让模糊变清晰", badge: null, image: "/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance" },
-  { label: "场景替换", sub: "AI智能替换产品背景场景", badge: null, image: "/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene" },
-  { label: "商品换色", sub: "智能改变产品颜色，保持材质光泽", badge: null, image: "/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor" },
+  { label: "AI抠图", sub: "自动识别前景，精准智能抠图", badge: null, image: "/tool-demos/tool-cutout.jpg", grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout", cardClass: "tool-card-cutout" },
+  { label: "无损放大", sub: "4× 无损放大，保持原图清晰度", badge: null, image: "/tool-demos/tool-upscale.jpg", grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale", cardClass: "tool-card-upscale" },
+  { label: "AI超清", sub: "智能提升画质，让模糊变清晰", badge: null, image: "/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance", cardClass: "tool-card-enhance" },
+  { label: "场景替换", sub: "AI智能替换产品背景场景", badge: null, image: "/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene", cardClass: "tool-card-scene" },
+  { label: "商品换色", sub: "智能改变产品颜色，保持材质光泽", badge: null, image: "/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor", cardClass: "tool-card-recolor" },
 ];
 
 export default function AIToolPage() {
@@ -19,6 +19,134 @@ export default function AIToolPage() {
 
   return (
     <div style={{ minHeight: "100dvh", background: "#0d0d1a", padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}>
+      <style>{`
+        /* ─── Scan bar sweep ─── */
+        @keyframes scanSweep {
+          0%   { top: -4px; opacity: 1; }
+          85%  { top: 100%;  opacity: 1; }
+          100% { top: 100%;  opacity: 0; }
+        }
+
+        .scan-bar {
+          position: absolute;
+          left: 0;
+          width: 100%;
+          height: 3px;
+          background: rgba(107, 78, 255, 0.6);
+          box-shadow: 0 0 8px 3px rgba(107, 78, 255, 0.5), 0 0 2px 1px rgba(255, 255, 255, 0.4);
+          pointer-events: none;
+          opacity: 0;
+          top: -4px;
+          border-radius: 2px;
+          z-index: 3;
+        }
+
+        /* Card wraps — base transition (transform + border-color) */
+        .tool-card-cutout,
+        .tool-card-upscale,
+        .tool-card-enhance,
+        .tool-card-scene,
+        .tool-card-recolor {
+          transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+        }
+
+        /* ─── Trigger scan bar on card hover ─── */
+        .tool-card-cutout:hover .scan-bar,
+        .tool-card-upscale:hover .scan-bar,
+        .tool-card-enhance:hover .scan-bar,
+        .tool-card-scene:hover .scan-bar,
+        .tool-card-recolor:hover .scan-bar {
+          animation: scanSweep 1.2s linear infinite;
+        }
+
+        /* ─── Overlay fade layer (lightens on hover) ─── */
+        .card-overlay {
+          position: absolute;
+          inset: 0;
+          background: rgba(13, 13, 26, 0.82);
+          pointer-events: none;
+          transition: background 0.25s ease;
+          z-index: 1;
+        }
+        .tool-card-cutout:hover .card-overlay,
+        .tool-card-upscale:hover .card-overlay,
+        .tool-card-enhance:hover .card-overlay,
+        .tool-card-scene:hover .card-overlay,
+        .tool-card-recolor:hover .card-overlay {
+          background: rgba(13, 13, 26, 0.55);
+        }
+
+        /* ─── Per-card border + glow on hover ─── */
+
+        /* AI抠图 — sharp clean white flash */
+        .tool-card-cutout:hover {
+          transform: translateY(-2px);
+          border-color: rgba(255, 255, 255, 0.5) !important;
+          box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
+        }
+
+        /* 无损放大 — zoom + blue glow */
+        .tool-card-upscale:hover {
+          transform: scale(1.03) translateY(-2px);
+          border-color: rgba(59, 130, 246, 0.5) !important;
+          box-shadow: 0 4px 20px rgba(59, 130, 246, 0.2);
+        }
+
+        /* AI超清 — cyan clarity glow */
+        .tool-card-enhance:hover {
+          transform: translateY(-2px);
+          border-color: rgba(95, 223, 223, 0.5) !important;
+          box-shadow: 0 4px 20px rgba(95, 223, 223, 0.18);
+        }
+
+        /* 场景替换 — warm golden glow */
+        .tool-card-scene:hover {
+          transform: translateY(-2px);
+          border-color: rgba(251, 191, 36, 0.4) !important;
+          box-shadow: 0 4px 20px rgba(251, 191, 36, 0.15);
+        }
+
+        /* 商品换色 — rainbow shimmer border via animated pseudo-element ring */
+        @keyframes rainbowRing {
+          0%   { border-color: rgba(107, 78, 255, 0.7); }
+          16%  { border-color: rgba(59, 130, 246, 0.7);  }
+          33%  { border-color: rgba(95, 223, 223, 0.7);  }
+          50%  { border-color: rgba(52, 211, 153, 0.7);  }
+          66%  { border-color: rgba(251, 191, 36, 0.7);  }
+          83%  { border-color: rgba(239, 68, 68, 0.7);   }
+          100% { border-color: rgba(107, 78, 255, 0.7);  }
+        }
+
+        .tool-card-recolor:hover {
+          transform: translateY(-2px);
+          animation: rainbowRing 2s linear infinite;
+          box-shadow: 0 4px 20px rgba(107, 78, 255, 0.2);
+        }
+
+        /* Accessibility: disable animations for users who prefer reduced motion */
+        @media (prefers-reduced-motion: reduce) {
+          .scan-bar,
+          .tool-card-cutout:hover .scan-bar,
+          .tool-card-upscale:hover .scan-bar,
+          .tool-card-enhance:hover .scan-bar,
+          .tool-card-scene:hover .scan-bar,
+          .tool-card-recolor:hover .scan-bar {
+            animation: none;
+            opacity: 0;
+          }
+          .tool-card-recolor:hover {
+            animation: none;
+          }
+          .tool-card-cutout,
+          .tool-card-upscale,
+          .tool-card-enhance,
+          .tool-card-scene,
+          .tool-card-recolor {
+            transition: none;
+          }
+        }
+      `}</style>
+
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 32 }}>
         <div>
@@ -68,13 +196,12 @@ export default function AIToolPage() {
         {TOOLS.map((tool) => (
           <Link key={tool.label} href={tool.href} style={{ textDecoration: "none" }}>
             <div
+              className={tool.cardClass}
               style={{
                 height: 130,
                 borderRadius: 12,
                 background: tool.image ? undefined : tool.grad,
-                backgroundImage: tool.image
-                  ? `linear-gradient(to top right, rgba(13,13,26,0.82) 0%, transparent 58%), url('${tool.image}')`
-                  : undefined,
+                backgroundImage: tool.image ? `url('${tool.image}')` : undefined,
                 backgroundSize: "cover",
                 backgroundPosition: "center",
                 border: "1px solid rgba(255,255,255,0.06)",
@@ -85,17 +212,12 @@ export default function AIToolPage() {
                 flexDirection: "column",
                 justifyContent: "flex-end",
                 padding: 14,
-                transition: "transform 0.15s, border-color 0.15s",
-              }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLDivElement).style.transform = "translateY(-2px)";
-                (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.4)";
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)";
-                (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.06)";
               }}
             >
+              {/* Overlay fade — transitions on hover via .card-overlay CSS class */}
+              <div className="card-overlay" />
+              {/* Scan bar — animated via .scan-bar CSS class on parent hover */}
+              <div className="scan-bar" />
               {tool.badge && (
                 <span
                   style={{
@@ -109,7 +231,9 @@ export default function AIToolPage() {
                     fontWeight: "700",
                     color: "#fff",
                     border: tool.badge !== "New" ? "1px solid rgba(255,255,255,0.2)" : "none",
-                  }}
+                    zIndex: 2,
+                    position: "relative",
+                  } as React.CSSProperties}
                 >
                   {tool.badge}
                 </span>
@@ -124,9 +248,10 @@ export default function AIToolPage() {
                   height: 80,
                   borderRadius: "50%",
                   background: "rgba(255,255,255,0.05)",
+                  zIndex: 2,
                 }}
               />
-              <div>
+              <div style={{ position: "relative", zIndex: 2 }}>
                 <p style={{ fontSize: 14, fontWeight: "700", color: "#fff", marginBottom: 3 }}>{tool.label}</p>
                 <p style={{ fontSize: 11, color: "rgba(255,255,255,0.55)" }}>{tool.sub}</p>
               </div>

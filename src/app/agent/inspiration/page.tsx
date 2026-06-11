@@ -3950,7 +3950,7 @@ export default function InspirationPage() {
 
         {/* ── Empty state ── */}
         {!selectedVideo && detailSections.length === 0 && canvasItems.length === 0 && (
-          <div style={{ textAlign: "center", maxWidth: 440, padding: "0 16px", position: "absolute" }} onClick={(e) => e.stopPropagation()}>
+          <div style={{ textAlign: "center", width: 440, maxWidth: "calc(100% - 32px)", padding: "0 16px", position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)" }} onClick={(e) => e.stopPropagation()}>
             <p style={{ color: "rgba(255,255,255,0.18)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 24 }}>
               {orchestration.isVideoMode ? "输入场景描述，生成商业视频" : "选择一种创作模式开始"}
             </p>

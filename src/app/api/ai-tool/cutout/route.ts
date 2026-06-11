@@ -5,7 +5,8 @@ import OpenAI from "openai";
 import { isAllowedImageHost } from "@/lib/url-allowlist";
 
 fal.config({ credentials: process.env.FAL_KEY });
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+let _openai: OpenAI | null = null;
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
 export const maxDuration = 120;
 
 // EVF-SAM needs a CONCRETE noun — vague prompts ("the main product") return an
@@ -13,7 +14,7 @@ export const maxDuration = 120;
 // prompt is always specific.
 async function nameMainSubject(imageUrl: string): Promise<string> {
   try {
-    const r = await openai.chat.completions.create({
+    const r = await getOpenAI().chat.completions.create({
       model: "gpt-4o-mini",
       max_tokens: 30,
       messages: [{

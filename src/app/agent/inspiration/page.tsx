@@ -6,6 +6,8 @@ import { saveGeneration } from "@/lib/supabase-generations";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import VersionModal from "@/components/VersionModal";
+import CropOverlay from "@/components/canvas/CropOverlay";
+import MaskBrush from "@/components/canvas/MaskBrush";
 import { useWorkflow } from "@/hooks/useWorkflow";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { SEEDANCE_SKILLS, getSkillById, CATEGORY_LABELS } from "@/lib/seedance-skills";
@@ -586,6 +588,14 @@ export default function InspirationPage() {
   const [showSceneInput, setShowSceneInput] = useState(false);
   const [recolorPrompt, setRecolorPrompt] = useState("");
   const [showRecolorInput, setShowRecolorInput] = useState(false);
+  // new AI-tool UIs (translate / outpaint panels + crop / inpaint overlays)
+  const [showTranslateInput, setShowTranslateInput] = useState(false);
+  const [showOutpaintPanel, setShowOutpaintPanel] = useState(false);
+  const [outpaintDir, setOutpaintDir] = useState<"up" | "down" | "left" | "right" | "all">("all");
+  const [outpaintAmount, setOutpaintAmount] = useState(256);
+  const [cropTarget, setCropTarget] = useState<ImageItem | null>(null);
+  const [inpaintTarget, setInpaintTarget] = useState<ImageItem | null>(null);
+  const [inpaintPrompt, setInpaintPrompt] = useState("");
   // C1 — tool mode (select vs hand/pan), transient space-hand, right-click menu
   const [canvasTool, setCanvasTool] = useState<"select" | "hand" | "text">("select");
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -907,6 +917,10 @@ export default function InspirationPage() {
         setCanvasSelectedIds(new Set());
         setShowSceneInput(false);
         setShowRecolorInput(false);
+        setShowTranslateInput(false);
+        setShowOutpaintPanel(false);
+        setCropTarget(null);
+        setInpaintTarget(null);
         setContextMenu(null);
       }
     };
@@ -1124,7 +1138,41 @@ export default function InspirationPage() {
           newAspect = desiredH / startW;
         }
       }
-      const newH = newW * newAspect;
+      let newH = newW * newAspect;
+
+      // ── smart alignment while resizing: snap the moving edge/corner to other
+      //    items' edges/centres + show guide lines (axis-aligned items only) ──
+      if (rot === 0) {
+        const TH = 6 / zoom;
+        const others = canvasItemsRef.current.filter((o) => o.id !== id && !o.hidden);
+        const vLines: number[] = [], hLines: number[] = [];
+        for (const o of others) {
+          const cs = itemCorners(o);
+          const xs = cs.map((p) => p.x), ys = cs.map((p) => p.y);
+          const oL = Math.min(...xs), oR = Math.max(...xs), oT = Math.min(...ys), oB = Math.max(...ys);
+          vLines.push(oL, (oL + oR) / 2, oR);
+          hLines.push(oT, (oT + oB) / 2, oB);
+        }
+        let guideV: number | null = null, guideH: number | null = null;
+        if (isCorner) {
+          const ex = anchor.x + sxDir * newW, ey = anchor.y + syDir * newH;
+          let bx = TH, lnx: number | null = null; for (const ln of vLines) { const d = Math.abs(ex - ln); if (d < bx) { bx = d; lnx = ln; } }
+          let by = TH, lny: number | null = null; for (const ln of hLines) { const d = Math.abs(ey - ln); if (d < by) { by = d; lny = ln; } }
+          if (lnx !== null && (lny === null || bx <= by)) { newW = Math.max(40, sxDir * (lnx - anchor.x)); guideV = lnx; }
+          else if (lny !== null) { newW = Math.max(40, (syDir * (lny - anchor.y)) / aspect); guideH = lny; }
+          newH = newW * newAspect;
+        } else if (sxDir !== 0) {
+          const ex = anchor.x + sxDir * newW;
+          let b = TH, ln: number | null = null; for (const l of vLines) { const d = Math.abs(ex - l); if (d < b) { b = d; ln = l; } }
+          if (ln !== null) { newW = Math.max(40, sxDir * (ln - anchor.x)); if (!ev.shiftKey) newAspect = startH / newW; newH = newW * newAspect; guideV = ln; }
+        } else if (syDir !== 0) {
+          const ey = anchor.y + syDir * newH;
+          let b = TH, ln: number | null = null; for (const l of hLines) { const d = Math.abs(ey - l); if (d < b) { b = d; ln = l; } }
+          if (ln !== null) { const nh = Math.max(40, syDir * (ln - anchor.y)); if (ev.shiftKey) { newW = Math.max(40, nh / aspect); } else { newAspect = nh / newW; } newH = newW * newAspect; guideH = ln; }
+        }
+        setAlignGuides({ v: guideV !== null ? [guideV] : [], h: guideH !== null ? [guideH] : [] });
+      }
+
       // new center = anchor + rotate(local center offset)
       const lx = sxDir === 0 ? 0 : (sxDir * newW) / 2;
       const ly = syDir === 0 ? 0 : (syDir * newH) / 2;
@@ -1138,7 +1186,7 @@ export default function InspirationPage() {
         return isCorner ? { ...base, fontSize: Math.max(6, startFontSize * (newW / startW)) } : base;
       }));
     };
-    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); setAlignGuides({ v: [], h: [] }); };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   }, []);
@@ -1292,6 +1340,33 @@ export default function InspirationPage() {
       }
     } catch { showToast("请求失败"); }
     setAiToolLoading((m) => { const n = { ...m }; delete n[sourceImg.id]; return n; });
+  }, [addImageToCanvas]);
+
+  // Viewport-space rect of an image item (for the crop / mask overlays which
+  // render with position:fixed). Uses the AABB — overlays target unrotated items.
+  const screenRectOf = useCallback((it: ImageItem) => {
+    const z = canvasZoomRef.current, off = canvasOffsetRef.current;
+    const r = canvasRef.current?.getBoundingClientRect();
+    const bx = r?.left ?? 0, by = r?.top ?? 0;
+    return { left: bx + off.x + it.x * z, top: by + off.y + it.y * z, width: it.width * z, height: it.width * (it.aspect || 0.75) * z };
+  }, []);
+
+  // 局部重绘: paint a mask → upload it → FLUX Fill inpaint with the prompt.
+  const runInpaint = useCallback(async (target: ImageItem, maskBlob: Blob, prompt: string) => {
+    setInpaintTarget(null);
+    setAiToolLoading((m) => ({ ...m, [target.id]: "局部重绘" }));
+    try {
+      const fd = new FormData();
+      fd.append("file", new File([maskBlob], "mask.png", { type: "image/png" }));
+      const up = await fetch("/api/upload", { method: "POST", body: fd });
+      const upData = await up.json();
+      if (!upData.url) throw new Error("mask upload failed");
+      const res = await fetch("/api/ai-tool/inpaint", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ imageUrl: target.url, maskUrl: upData.url, prompt }) });
+      const data = await res.json();
+      if (data.url) addImageToCanvas(data.url, undefined, { x: target.x + target.width + 30, y: target.y, width: target.width });
+      else showToast("局部重绘失败");
+    } catch { showToast("局部重绘请求失败"); }
+    setAiToolLoading((m) => { const n = { ...m }; delete n[target.id]; return n; });
   }, [addImageToCanvas]);
 
   const orchestrationRef = useRef(orchestration);
@@ -4354,13 +4429,13 @@ export default function InspirationPage() {
           const I = (d: string) => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d={d} /></svg>;
           const rows: { label: string; icon: React.ReactNode; cost?: string; soon?: boolean; on?: () => void; reason?: string; divider?: boolean }[] = [
             { label: "AI抠图", icon: I("M6 9a3 3 0 100-6 3 3 0 000 6zm0 12a3 3 0 100-6 3 3 0 000 6zM20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"), cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图") },
-            { label: "裁剪", icon: I("M6 2v14a2 2 0 002 2h14M18 22V8a2 2 0 00-2-2H2"), soon: true },
-            { label: "局部重绘", icon: I("M12 19l7-7 3 3-7 7-3-3zM18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5zM2 2l7.586 7.586M11 13a2 2 0 100-4 2 2 0 000 4z"), cost: "10", soon: true },
-            { label: "智能延展", icon: I("M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"), cost: "10", soon: true },
+            { label: "裁剪", icon: I("M6 2v14a2 2 0 002 2h14M18 22V8a2 2 0 00-2-2H2"), cost: "0", on: () => { setCropTarget(img); } },
+            { label: "局部重绘", icon: I("M12 19l7-7 3 3-7 7-3-3zM18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5zM2 2l7.586 7.586M11 13a2 2 0 100-4 2 2 0 000 4z"), cost: "10", on: () => { setInpaintTarget(img); setInpaintPrompt(""); } },
+            { label: "智能延展", icon: I("M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"), cost: "10", on: () => { setShowOutpaintPanel((v) => !v); setShowSceneInput(false); setShowRecolorInput(false); setShowTranslateInput(false); } },
             { label: "无损放大", icon: I("M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"), cost: "10", on: () => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大") },
-            { label: "图片翻译", icon: I("M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"), cost: "5", soon: true },
-            { label: "AI超清", icon: I("M12 3l1.9 5.7a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"), cost: "5", soon: true },
-            { label: "图文分离", icon: I("M16 4h4v4M8 20H4v-4M20 4l-6 6M4 20l6-6M14 14h6v6h-6zM4 4h6v6H4z"), cost: "10", soon: true },
+            { label: "图片翻译", icon: I("M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"), cost: "5", on: () => { setShowTranslateInput((v) => !v); setShowSceneInput(false); setShowRecolorInput(false); setShowOutpaintPanel(false); } },
+            { label: "AI超清", icon: I("M12 3l1.9 5.7a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"), cost: "5", on: () => applyAITool("/api/ai-tool/enhance", { imageUrl: img.url }, img, "AI超清") },
+            { label: "图文分离", icon: I("M16 4h4v4M8 20H4v-4M20 4l-6 6M4 20l6-6M14 14h6v6h-6zM4 4h6v6H4z"), cost: "10", on: () => applyAITool("/api/ai-tool/text-removal", { imageUrl: img.url }, img, "图文分离") },
             { label: "重新生成", icon: I("M21 12a9 9 0 11-2.6-6.3M21 3v6h-6"), cost: "30", on: () => regenerateCanvasImage(img), reason: img.sourcePrompt ? "" : "无原始提示词", divider: true },
             { label: "换色", icon: I("M12 22a7 7 0 007-7c0-2-1-3.9-2-5.5S14.5 6 12 2C9.5 6 8 7.9 7 9.5S5 13 5 15a7 7 0 007 7z"), on: () => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); } },
             { label: "换背景", icon: I("M3 5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5zM3 16l5-5 4 4M14 14l2-2 5 5M8.5 9.5a1 1 0 100-2 1 1 0 000 2z"), on: () => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); } },
@@ -4414,6 +4489,72 @@ export default function InspirationPage() {
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); }}
               style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
+        )}
+
+        {/* ── 图片翻译: target-language picker ── */}
+        {showTranslateInput && canvasSelectedIds.size === 1 && (() => {
+          const id = [...canvasSelectedIds][0];
+          const img = canvasItems.find((ci): ci is ImageItem => ci.id === id && ci.kind === "image");
+          if (!img) return null;
+          const LANGS = ["英文", "日文", "中文", "西班牙文", "法文", "德文", "韩文", "阿拉伯文"];
+          return (
+            <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", flexWrap: "wrap", gap: 6, maxWidth: 360, padding: 10, background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 10, backdropFilter: "blur(12px)" }} onClick={(e) => e.stopPropagation()}>
+              <span style={{ width: "100%", fontSize: 10, color: "rgba(255,255,255,0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>把图中文字翻译为：</span>
+              {LANGS.map((l) => (
+                <button key={l} onClick={() => { applyAITool("/api/ai-tool/translate", { imageUrl: img.url, targetLang: l }, img, "图片翻译"); setShowTranslateInput(false); }}
+                  style={{ padding: "5px 12px", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{l}</button>
+              ))}
+            </div>
+          );
+        })()}
+
+        {/* ── 智能延展: direction + amount ── */}
+        {showOutpaintPanel && canvasSelectedIds.size === 1 && (() => {
+          const id = [...canvasSelectedIds][0];
+          const img = canvasItems.find((ci): ci is ImageItem => ci.id === id && ci.kind === "image");
+          if (!img) return null;
+          const dirs: [string, typeof outpaintDir][] = [["四周", "all"], ["上", "up"], ["下", "down"], ["左", "left"], ["右", "right"]];
+          return (
+            <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, padding: 12, background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 10, backdropFilter: "blur(12px)", width: 290, fontFamily: "'Noto Sans SC', sans-serif" }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", marginBottom: 6 }}>延展方向</div>
+              <div style={{ display: "flex", gap: 5, marginBottom: 12 }}>
+                {dirs.map(([lbl, d]) => (
+                  <button key={d} onClick={() => setOutpaintDir(d)} style={{ flex: 1, height: 30, borderRadius: 7, border: outpaintDir === d ? "1px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)", background: outpaintDir === d ? "rgba(107,78,255,0.22)" : "rgba(255,255,255,0.05)", color: outpaintDir === d ? "#c4b5ff" : "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{lbl}</button>
+                ))}
+              </div>
+              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", marginBottom: 6 }}>延展幅度 {outpaintAmount}px</div>
+              <input type="range" min={64} max={700} value={outpaintAmount} onChange={(e) => setOutpaintAmount(Number(e.target.value))} style={{ width: "100%", marginBottom: 12, accentColor: "#6B4EFF" }} />
+              <button onClick={() => { applyAITool("/api/ai-tool/outpaint", { imageUrl: img.url, direction: outpaintDir, amount: outpaintAmount }, img, "智能延展"); setShowOutpaintPanel(false); }}
+                style={{ width: "100%", height: 32, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>开始延展</button>
+            </div>
+          );
+        })()}
+
+        {/* ── 裁剪 overlay ── */}
+        {cropTarget && (
+          <CropOverlay
+            rect={screenRectOf(cropTarget)}
+            onCancel={() => setCropTarget(null)}
+            onConfirm={(crop) => { applyAITool("/api/ai-tool/crop", { imageUrl: cropTarget.url, ...crop }, cropTarget, "裁剪"); setCropTarget(null); }}
+          />
+        )}
+
+        {/* ── 局部重绘 overlay (mask brush + prompt) ── */}
+        {inpaintTarget && (
+          <>
+            <div style={{ position: "fixed", top: 22, left: "50%", transform: "translateX(-50%)", zIndex: 320 }} onMouseDown={(e) => e.stopPropagation()}>
+              <input value={inpaintPrompt} onChange={(e) => setInpaintPrompt(e.target.value)} autoFocus
+                placeholder="涂抹要重绘的区域，并描述新内容（如：换成红色 / 加个logo）"
+                style={{ width: 360, padding: "9px 14px", background: "rgba(14,14,22,0.97)", border: "1px solid rgba(107,78,255,0.45)", borderRadius: 9, color: "#fff", fontSize: 12, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }} />
+            </div>
+            <MaskBrush
+              rect={screenRectOf(inpaintTarget)}
+              naturalWidth={1024}
+              naturalHeight={Math.round(1024 * (inpaintTarget.aspect || 0.75))}
+              onCancel={() => setInpaintTarget(null)}
+              onConfirm={(blob) => { if (!inpaintPrompt.trim()) { showToast("请先输入重绘描述"); return; } runInpaint(inpaintTarget, blob, inpaintPrompt); }}
+            />
+          </>
         )}
 
         {/* ── Empty state ── */}

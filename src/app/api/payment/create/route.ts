@@ -1,37 +1,68 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createOrder } from "@/lib/orders";
+import {
+  getPackage,
+  createOrder,
+  setOrderQrContent,
+  markOrderFailed,
+  genOutTradeNo,
+  fenToYuan,
+} from "@/lib/credits";
+import { aliPrecreate, isPayMock } from "@/lib/pay-alipay";
 
-const VALID_PLANS = ["basic", "pro", "enterprise"];
-const PLAN_PRICES: Record<string, number> = { basic: 1980, pro: 4980, enterprise: 9980 };
+export const runtime = "nodejs";
+
+// 买家身份：优先 szyqai_user_id cookie；登录系统未上线前可用 DEV_USER_ID 兜底测试。
+function getUserId(req: NextRequest): string | null {
+  const cookieUser = req.cookies.get("szyqai_user_id")?.value;
+  if (cookieUser) return cookieUser;
+  return process.env.DEV_USER_ID || null;
+}
 
 export async function POST(req: NextRequest) {
   try {
-    const { planId, amount, method } = await req.json();
-
-    if (!VALID_PLANS.includes(planId)) {
-      return NextResponse.json({ error: "Invalid plan" }, { status: 400 });
+    const userId = getUserId(req);
+    if (!userId) {
+      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     }
 
-    // Validate amount matches expected price (prevent tampering)
-    const expectedAmount = PLAN_PRICES[planId];
-    if (amount !== expectedAmount) {
-      return NextResponse.json({ error: "Amount mismatch" }, { status: 400 });
+    const body = await req.json().catch(() => ({}));
+    const packageId = body?.packageId;
+    if (!packageId || typeof packageId !== "string") {
+      return NextResponse.json({ error: "packageId required" }, { status: 400 });
     }
 
-    if (!["wechat", "alipay"].includes(method)) {
-      return NextResponse.json({ error: "Invalid payment method" }, { status: 400 });
+    // 金额/算力以库为准，绝不信任前端
+    const pkg = await getPackage(packageId);
+    if (!pkg) {
+      return NextResponse.json({ error: "package not found" }, { status: 404 });
     }
 
-    const order = await createOrder(planId, amount, method);
+    const outTradeNo = genOutTradeNo();
+    const order = await createOrder(userId, pkg, outTradeNo);
+
+    // 渠道下单 → 拿二维码内容串
+    let qrContent: string;
+    if (isPayMock()) {
+      qrContent = `mock://alipay/${outTradeNo}`;
+    } else {
+      try {
+        qrContent = await aliPrecreate(outTradeNo, fenToYuan(pkg.price_fen), pkg.title);
+      } catch (err) {
+        await markOrderFailed(order.id);
+        return NextResponse.json({ error: String(err) }, { status: 502 });
+      }
+    }
+
+    await setOrderQrContent(order.id, qrContent);
 
     return NextResponse.json({
-      orderId: order.orderId,
-      amount: order.amount,
-      method: order.method,
-      status: order.status,
-      createdAt: order.createdAt,
-      // In production: return a real QR code URL from WeChat Pay / Alipay API
-      qrCodeUrl: null,
+      ok: true,
+      orderId: order.id,
+      outTradeNo: order.out_trade_no,
+      qrContent,
+      amountFen: order.amount_fen,
+      credits: order.credits,
+      expiresAt: order.expires_at,
     });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

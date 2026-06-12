@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { LogoMark } from "@/components/Logo";
+import TopUpModal from "@/components/Pay/TopUpModal";
 
 const navItems = [
   {
@@ -54,6 +55,11 @@ export default function Sidebar() {
   const [showQR, setShowQR] = useState(true);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [showTopUp, setShowTopUp] = useState(false);
+  // 算力余额：当前无余额查询接口（contract: alipay-payment.md 未暴露 /api/user/credits，
+  // /api/user/me 也不含 credits）。先展示充值成功后返回的 balance；
+  // TODO(contract): 后端补充余额接口后，在此 fetch 初始余额。
+  const [balance, setBalance] = useState<number | null>(null);
 
   function showToast(msg: string) {
     setToast(msg);
@@ -71,6 +77,7 @@ export default function Sidebar() {
 
   if (isMobile) {
     return (
+      <>
       <nav
         style={{
           position: "fixed",
@@ -109,6 +116,24 @@ export default function Sidebar() {
             </Link>
           );
         })}
+        <button
+          onClick={() => setShowTopUp(true)}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 2,
+            flex: 1,
+            height: "100%",
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+          }}
+        >
+          <span style={{ fontSize: 16, color: "#6B4EFF" }}>＋</span>
+          <span style={{ fontSize: 10, fontWeight: "700", color: "#6B4EFF" }}>充值</span>
+        </button>
         <Link
           href="/agent/pricing"
           style={{
@@ -126,6 +151,12 @@ export default function Sidebar() {
           <span style={{ fontSize: 10, fontWeight: "700", color: "#FFD700" }}>VIP</span>
         </Link>
       </nav>
+      <TopUpModal
+        open={showTopUp}
+        onClose={() => setShowTopUp(false)}
+        onPaid={(b) => setBalance(b)}
+      />
+      </>
     );
   }
 
@@ -315,6 +346,32 @@ export default function Sidebar() {
           领100算力
         </div>
 
+        {/* 算力余额 + 充值入口 */}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.1 }}>
+            <span style={{ fontSize: 9, color: "rgba(255,255,255,0.4)" }}>算力</span>
+            <span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>
+              {balance === null ? "—" : balance}
+            </span>
+          </div>
+          <button
+            onClick={() => setShowTopUp(true)}
+            style={{
+              padding: "4px 12px",
+              borderRadius: 999,
+              background: "#6B4EFF",
+              border: "none",
+              fontSize: 11,
+              fontWeight: 700,
+              color: "#fff",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            充值
+          </button>
+        </div>
+
         {/* Feedback */}
         <a
           href="mailto:support@szyqai.com"
@@ -429,6 +486,11 @@ export default function Sidebar() {
         </div>
       )}
     </aside>
+    <TopUpModal
+      open={showTopUp}
+      onClose={() => setShowTopUp(false)}
+      onPaid={(b) => setBalance(b)}
+    />
     </>
   );
 }

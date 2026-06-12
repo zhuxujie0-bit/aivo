@@ -960,6 +960,20 @@ export default function InspirationPage() {
   selectedVideoRef.current = selectedVideo;
   const canvasSelectedRef = useRef(canvasSelectedIds);
   canvasSelectedRef.current = canvasSelectedIds;
+
+  // Bug 1 fix — the per-image tool panels (换背景/换色/图片翻译/智能延展) used to
+  // leak across selections: opening 图片翻译 on image A and then clicking image B
+  // kept the language picker showing (re-anchored to B). Reset every tool-panel
+  // flag whenever the selected item *identity* changes (not on every Set
+  // re-creation), so a fresh selection always starts with no panel open.
+  const selectionKey = [...canvasSelectedIds].sort().join(",");
+  useEffect(() => {
+    setShowSceneInput(false);
+    setShowRecolorInput(false);
+    setShowTranslateInput(false);
+    setShowOutpaintPanel(false);
+  }, [selectionKey]);
+
   const canvasToolRef = useRef(canvasTool);
   canvasToolRef.current = canvasTool;
   const spaceHeldRef = useRef(spaceHeld);
@@ -1388,40 +1402,23 @@ export default function InspirationPage() {
     setAiToolLoading((m) => { const n = { ...m }; delete n[target.id]; return n; });
   }, [addImageToCanvas]);
 
-  const orchestrationRef = useRef(orchestration);
-  orchestrationRef.current = orchestration;
-
-  // 重新生成 — re-run the generation that produced this image, using its stored prompt.
-  // imageQuality forced to "medium" (Vercel 60s P0); ratio read from a ref to avoid stale closure.
+  // 重新生成 — produce a fresh variation of this image. Bug 4 fix: the old flow
+  // did text-to-image from the stored sourcePrompt, which drifted the product
+  // (a phone sticker became an outfit). Now we run image-to-image via
+  // /api/ai-tool/regenerate (gpt-image-2/edit) seeded with the source image, so
+  // the product stays identical and only styling/background/composition vary.
   const regenerateCanvasImage = useCallback(async (img: ImageItem) => {
-    if (!img.sourcePrompt || aiToolLoading[img.id]) return;
+    if (aiToolLoading[img.id]) return;
     setAiToolLoading((m) => ({ ...m, [img.id]: "重新生成" }));
     try {
-      const res = await fetch("/api/generate-stream", {
+      const res = await fetch("/api/ai-tool/regenerate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: img.sourcePrompt, ratio: orchestrationRef.current.effectiveRatio, numImages: 1, imageQuality: "medium" }),
+        body: JSON.stringify({ imageUrl: img.url }),
       });
-      if (!res.body) throw new Error("no body");
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let got = false;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          try {
-            const data = JSON.parse(line.slice(6));
-            if (data.event === "result" && data.imageUrls?.[0]) { addImageToCanvas(data.imageUrls[0], img.sourcePrompt); got = true; }
-          } catch { /* skip malformed SSE */ }
-        }
-      }
-      if (!got) showToast("重新生成失败");
+      const data = await res.json();
+      if (data.url) addImageToCanvas(data.url, img.sourcePrompt, { x: img.x + img.width + 30, y: img.y, width: img.width });
+      else showToast("重新生成失败");
     } catch { showToast("重新生成失败"); }
     setAiToolLoading((m) => { const n = { ...m }; delete n[img.id]; return n; });
   }, [addImageToCanvas, aiToolLoading]);
@@ -4356,10 +4353,14 @@ export default function InspirationPage() {
 
         {/* ── Multi-select toolbar (≥2 items) ── */}
         {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size >= 2 && (() => {
-          const busy = Object.keys(aiToolLoading).length > 0;
           // Compute selection bounding box → screen coords to float toolbar just above
           const selItems = canvasItems.filter((ci) => canvasSelectedIds.has(ci.id) && !ci.hidden);
           if (selItems.length < 2) return null;
+          // Bug 3 fix — only disable the batch buttons when EVERY selected image is
+          // already in-flight (nothing left to start). A batch run skips images that
+          // are already processing, so partial overlap stays interactive & concurrent.
+          const selImageItems = selItems.filter((ci): ci is ImageItem => ci.kind === "image");
+          const busy = selImageItems.length > 0 && selImageItems.every((ci) => !!aiToolLoading[ci.id]);
           let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity;
           for (const it of selItems) for (const p of itemCorners(it)) {
             if (p.x < bMinX) bMinX = p.x; if (p.x > bMaxX) bMaxX = p.x; if (p.y < bMinY) bMinY = p.y;
@@ -4386,14 +4387,14 @@ export default function InspirationPage() {
               {ibtn("cutout",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>,
                 "批量抠图", () => {
-                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
+                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id) && !aiToolLoading[ci.id]);
                   if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量AI抠图，确定?`)) return;
                   sel.forEach((img) => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图"));
                 })}
               {ibtn("upscale",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>,
                 "批量放大", () => {
-                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
+                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id) && !aiToolLoading[ci.id]);
                   if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量无损放大，确定?`)) return;
                   sel.forEach((img) => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大"));
                 })}
@@ -4444,7 +4445,11 @@ export default function InspirationPage() {
           const menuX = flipLeft ? Math.max(8, leftX - GAP - MENU_W) : rightX + GAP;
           let menuY = Math.max(8, topY);
           if (menuY + ROWS * ROW_H > vpH) menuY = Math.max(8, vpH - ROWS * ROW_H - 8);
-          const busy = Object.keys(aiToolLoading).length > 0;
+          // Bug 3 fix — scope the busy-disable to THIS image only. Previously any
+          // in-flight tool on any image disabled every menu row, so the user
+          // couldn't start a tool on image B while image A was still processing.
+          // aiToolLoading is a per-id map; gate on the selected image's own entry.
+          const busy = !!aiToolLoading[img.id];
           const I = (d: string) => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d={d} /></svg>;
           const rows: { label: string; icon: React.ReactNode; cost?: string; soon?: boolean; on?: () => void; reason?: string; divider?: boolean }[] = [
             { label: "AI抠图", icon: I("M6 9a3 3 0 100-6 3 3 0 000 6zm0 12a3 3 0 100-6 3 3 0 000 6zM20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"), cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图") },
@@ -4455,7 +4460,7 @@ export default function InspirationPage() {
             { label: "图片翻译", icon: I("M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"), cost: "5", on: () => { setShowTranslateInput((v) => !v); setShowSceneInput(false); setShowRecolorInput(false); setShowOutpaintPanel(false); } },
             { label: "AI超清", icon: I("M12 3l1.9 5.7a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"), cost: "5", on: () => applyAITool("/api/ai-tool/enhance", { imageUrl: img.url }, img, "AI超清") },
             { label: "图文分离", icon: I("M16 4h4v4M8 20H4v-4M20 4l-6 6M4 20l6-6M14 14h6v6h-6zM4 4h6v6H4z"), cost: "10", on: () => applyAITool("/api/ai-tool/text-removal", { imageUrl: img.url }, img, "图文分离") },
-            { label: "重新生成", icon: I("M21 12a9 9 0 11-2.6-6.3M21 3v6h-6"), cost: "30", on: () => regenerateCanvasImage(img), reason: img.sourcePrompt ? "" : "无原始提示词", divider: true },
+            { label: "重新生成", icon: I("M21 12a9 9 0 11-2.6-6.3M21 3v6h-6"), cost: "30", on: () => regenerateCanvasImage(img), divider: true },
             { label: "换色", icon: I("M12 22a7 7 0 007-7c0-2-1-3.9-2-5.5S14.5 6 12 2C9.5 6 8 7.9 7 9.5S5 13 5 15a7 7 0 007 7z"), on: () => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); } },
             { label: "换背景", icon: I("M3 5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5zM3 16l5-5 4 4M14 14l2-2 5 5M8.5 9.5a1 1 0 100-2 1 1 0 000 2z"), on: () => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); } },
           ];

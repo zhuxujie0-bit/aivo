@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import sharp from "sharp";
 import OpenAI from "openai";
+import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 import { isAllowedImageHost } from "@/lib/url-allowlist";
 
 fal.config({ credentials: process.env.FAL_KEY });
@@ -15,8 +16,8 @@ export const maxDuration = 120;
 async function nameMainSubject(imageUrl: string): Promise<string> {
   try {
     const r = await getOpenAI().chat.completions.create({
-      model: "gpt-4o-mini",
-      max_tokens: 30,
+      model: OPENAI_TEXT_MODEL,
+      max_completion_tokens: 30,
       messages: [{
         role: "user",
         content: [

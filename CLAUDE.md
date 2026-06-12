@@ -49,7 +49,7 @@ This is the entire app — one large file (~2900 lines). It contains:
 
 | Route | Purpose | Notes |
 |-------|---------|-------|
-| `/api/expand-prompt` | LLM expands user's brief into a full image/video prompt | Uses GPT-4o (with image) or GPT-4o-mini (text-only) |
+| `/api/expand-prompt` | LLM expands user's brief into a full image/video prompt | Uses `OPENAI_TEXT_MODEL` (defaults to GPT-5.4) |
 | `/api/generate-stream` | Image generation via fal.ai GPT Image 2 | SSE stream, supports image-to-image edit |
 | `/api/generate-detail-page` | 详情图 multi-section generation | SSE stream, 8 sections (Chinese) or 6 (Western), parallel generation |
 | `/api/generate-veo3` | Google Veo 3 video generation via fal.ai | |
@@ -73,6 +73,7 @@ All generation routes return `new Response(ReadableStream, { headers: SSE_HEADER
 ### Environment variables required
 ```
 OPENAI_API_KEY
+OPENAI_TEXT_MODEL    # optional; defaults to gpt-5.4
 FAL_KEY
 SZYQAI_PASSWORD   # checked by /api/auth/route.ts
 NEXT_PUBLIC_SUPABASE_URL

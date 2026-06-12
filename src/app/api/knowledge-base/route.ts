@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
 import OpenAI from "openai";
+import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 
 let _openai: OpenAI | null = null;
 const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest) {
     } else if (imageUrl) {
       // Analyze the image and reverse-engineer a prompt description
       const response = await getOpenAI().chat.completions.create({
-        model: "gpt-4o",
+        model: OPENAI_TEXT_MODEL,
         messages: [
           {
             role: "system",
@@ -65,10 +66,10 @@ export async function POST(req: NextRequest) {
             ],
           },
         ],
-        max_tokens: 400,
+        max_completion_tokens: 400,
       });
       example = response.choices[0]?.message?.content?.trim() ?? "";
-      if (!example) throw new Error("GPT-4o returned empty analysis");
+      if (!example) throw new Error(`${OPENAI_TEXT_MODEL} returned empty analysis`);
     } else {
       return NextResponse.json({ error: "imageUrl or promptText is required" }, { status: 400 });
     }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -14,9 +15,20 @@ interface LoginUser {
 }
 
 interface LoginModalProps {
-  open: boolean;
-  onClose: () => void;
-  onLogin: (user: LoginUser) => void;
+  /** Modal mode: parent toggles visibility. Defaults to true. Ignored when `asPage`. */
+  open?: boolean;
+  /** Modal mode: close handler. Not used in `asPage` mode. */
+  onClose?: () => void;
+  /** Modal mode: called with the logged-in user. In `asPage` mode the component redirects instead. */
+  onLogin?: (user: LoginUser) => void;
+  /**
+   * Full-page variant: drops the dismiss overlay + close button, fills the
+   * viewport, and on successful login redirects to the `redirect` search param
+   * (or `/agent/inspiration`). Used by `src/app/login/page.tsx`.
+   * NOTE: when `asPage` is true the component reads `useSearchParams()`, so the
+   * consumer must wrap it in a <Suspense> boundary.
+   */
+  asPage?: boolean;
 }
 
 // ── Brand lock ────────────────────────────────────────────────────────────────
@@ -57,9 +69,19 @@ const FOCUS_STYLE: React.CSSProperties = {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function LoginModal({ open, onClose, onLogin }: LoginModalProps) {
-  // Tab
-  const [activeTab, setActiveTab] = useState<"wechat" | "phone">("phone");
+export default function LoginModal({ open = true, onClose, onLogin, asPage = false }: LoginModalProps) {
+  // In page mode the surface is always visible regardless of `open`.
+  const isOpen = asPage ? true : open;
+
+  // Router + redirect (page mode only). Hooks are always called; only used when asPage.
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // Tab — page mode exposes an extra admin 密码登录 tab
+  const [activeTab, setActiveTab] = useState<"wechat" | "phone" | "password">("phone");
+  // Admin password login (page mode)
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   // Carousel
   const [carouselIdx, setCarouselIdx] = useState(0);
   const carouselTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -81,21 +103,21 @@ export default function LoginModal({ open, onClose, onLogin }: LoginModalProps) 
 
   // ── Narrow-viewport detection ──────────────────────────────────────────────
   useEffect(() => {
-    if (!open) return;
+    if (!isOpen) return;
     const check = () => setNarrow(window.innerWidth < 720);
     check();
     window.addEventListener("resize", check);
     return () => window.removeEventListener("resize", check);
-  }, [open]);
+  }, [isOpen]);
 
   // ── Carousel auto-play ────────────────────────────────────────────────────
   useEffect(() => {
-    if (!open) return;
+    if (!isOpen) return;
     carouselTimer.current = setInterval(() => {
       setCarouselIdx((prev) => (prev + 1) % CAROUSEL_IMAGES.length);
     }, 5000);
     return () => { if (carouselTimer.current) clearInterval(carouselTimer.current); };
-  }, [open]);
+  }, [isOpen]);
 
   // ── Countdown ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -124,12 +146,22 @@ export default function LoginModal({ open, onClose, onLogin }: LoginModalProps) 
     setSuccessMsg("");
     setActiveTab("phone");
     setFocused(null);
+    setUsername("");
+    setPassword("");
   }, []);
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
+    if (asPage) return; // page mode has no dismiss affordance
     resetForm();
-    onClose();
-  };
+    onClose?.();
+  }, [asPage, resetForm, onClose]);
+
+  // Resolve the post-login redirect target (page mode).
+  const redirectAfterLogin = useCallback(() => {
+    const redirect = searchParams.get("redirect");
+    const dest = redirect && redirect.startsWith("/") ? redirect : "/agent/inspiration";
+    router.push(dest);
+  }, [router, searchParams]);
 
   const handleSendCode = async () => {
     setError("");
@@ -181,10 +213,40 @@ export default function LoginModal({ open, onClose, onLogin }: LoginModalProps) 
       });
       const data = await res.json();
       if (res.ok && data.ok) {
-        onLogin(data.user);
-        handleClose();
+        if (asPage) {
+          redirectAfterLogin();
+        } else {
+          onLogin?.(data.user);
+          handleClose();
+        }
       } else {
         setError(data.error || "登录失败");
+      }
+    } catch {
+      setError("网络异常，请稍后重试");
+    }
+    setLoading(false);
+  };
+
+  // ── Admin password login (page mode, legacy /api/auth) ────────────────────
+  const handlePasswordLogin = async () => {
+    setError("");
+    if (!username.trim() || !password) {
+      setError("请输入用户名和密码");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: username.trim(), password }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        redirectAfterLogin();
+      } else {
+        setError(data.error || "用户名或密码错误");
       }
     } catch {
       setError("网络异常，请稍后重试");
@@ -209,7 +271,7 @@ export default function LoginModal({ open, onClose, onLogin }: LoginModalProps) 
 
   // ── Keyboard submit ───────────────────────────────────────────────────────
   useEffect(() => {
-    if (!open) return;
+    if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") handleClose();
       if (e.key === "Enter" && canLogin) handleLogin();
@@ -217,9 +279,9 @@ export default function LoginModal({ open, onClose, onLogin }: LoginModalProps) 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, canLogin]);
+  }, [isOpen, canLogin, handleClose]);
 
-  if (!open) return null;
+  if (!isOpen) return null;
 
   const showCarousel = !narrow;
 
@@ -233,13 +295,16 @@ export default function LoginModal({ open, onClose, onLogin }: LoginModalProps) 
   return (
     <div
       style={{
-        position: "fixed", inset: 0, zIndex: 999,
-        background: "rgba(0,0,0,0.65)",
+        position: asPage ? "relative" : "fixed",
+        inset: asPage ? undefined : 0,
+        minHeight: asPage ? "100dvh" : undefined,
+        zIndex: asPage ? undefined : 999,
+        background: asPage ? BG : "rgba(0,0,0,0.65)",
         display: "flex", alignItems: "center", justifyContent: "center",
         fontFamily: FONT,
         padding: 16,
       }}
-      onClick={handleClose}
+      onClick={asPage ? undefined : handleClose}
     >
       {/* Split card */}
       <div
@@ -311,20 +376,22 @@ export default function LoginModal({ open, onClose, onLogin }: LoginModalProps) 
           maxHeight: "92dvh", overflowY: "auto",
           display: "flex", flexDirection: "column",
         }}>
-          {/* Close */}
-          <button
-            onClick={handleClose}
-            aria-label="关闭"
-            style={{
-              position: "absolute", top: 18, right: 18,
-              width: 30, height: 30, borderRadius: "50%",
-              background: BG, border: "1px solid rgba(255,255,255,0.1)",
-              color: "rgba(255,255,255,0.6)", fontSize: 16, lineHeight: 1,
-              cursor: "pointer", padding: 0,
-            }}
-          >
-            ×
-          </button>
+          {/* Close (modal mode only — page mode has no dismiss) */}
+          {!asPage && (
+            <button
+              onClick={handleClose}
+              aria-label="关闭"
+              style={{
+                position: "absolute", top: 18, right: 18,
+                width: 30, height: 30, borderRadius: "50%",
+                background: BG, border: "1px solid rgba(255,255,255,0.1)",
+                color: "rgba(255,255,255,0.6)", fontSize: 16, lineHeight: 1,
+                cursor: "pointer", padding: 0,
+              }}
+            >
+              ×
+            </button>
+          )}
 
           {/* Incentive pill */}
           <div style={{
@@ -354,7 +421,12 @@ export default function LoginModal({ open, onClose, onLogin }: LoginModalProps) 
             display: "flex", padding: 4, borderRadius: 12,
             background: BG, border: "1px solid rgba(255,255,255,0.07)", marginBottom: 24,
           }}>
-            {([["wechat", "微信扫码"], ["phone", "验证码登录"]] as const).map(([key, label]) => {
+            {([
+              ["wechat", "微信扫码"],
+              ["phone", "验证码登录"],
+              // Admin password entry — only exposed on the full-page /login surface.
+              ...(asPage ? ([["password", "密码登录"]] as const) : []),
+            ] as const).map(([key, label]) => {
               const active = activeTab === key;
               return (
                 <button
@@ -396,6 +468,63 @@ export default function LoginModal({ open, onClose, onLogin }: LoginModalProps) 
               </p>
               <p style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", margin: 0 }}>
                 请先使用验证码登录
+              </p>
+            </div>
+          ) : activeTab === "password" ? (
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <input
+                type="text"
+                value={username}
+                onChange={(e) => { setUsername(e.target.value); setError(""); }}
+                onFocus={() => setFocused("username")}
+                onBlur={() => setFocused(null)}
+                placeholder="用户名"
+                autoFocus
+                style={fieldStyle("username", { marginBottom: 12 })}
+              />
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => { setPassword(e.target.value); setError(""); }}
+                onFocus={() => setFocused("password")}
+                onBlur={() => setFocused(null)}
+                onKeyDown={(e) => { if (e.key === "Enter") handlePasswordLogin(); }}
+                placeholder="密码"
+                style={fieldStyle("password")}
+              />
+
+              {/* Error slot */}
+              <div style={{ minHeight: 18, marginTop: 14, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                {error && (
+                  <p style={{ fontSize: 12, color: "#ff6b6b", textAlign: "center", margin: 0 }}>{error}</p>
+                )}
+              </div>
+
+              <button
+                onClick={handlePasswordLogin}
+                disabled={loading || !username.trim() || !password}
+                onMouseEnter={() => setCtaHover(true)}
+                onMouseLeave={() => setCtaHover(false)}
+                style={{
+                  width: "100%", padding: 16, borderRadius: 12, border: "none",
+                  marginTop: 20, fontSize: 16, fontWeight: 700, letterSpacing: 4,
+                  color: "#fff", fontFamily: FONT,
+                  transition: "opacity 0.2s, transform 0.1s, box-shadow 0.2s",
+                  cursor: loading || !username.trim() || !password ? "default" : "pointer",
+                  background: loading || !username.trim() || !password
+                    ? "rgba(107,78,255,0.25)"
+                    : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                  boxShadow: loading || !username.trim() || !password
+                    ? "none"
+                    : (ctaHover ? "0 8px 26px rgba(107,78,255,0.45)" : "0 6px 20px rgba(107,78,255,0.35)"),
+                  transform: !(loading || !username.trim() || !password) && ctaHover ? "translateY(-1px)" : "none",
+                }}
+              >
+                {loading ? "验证中..." : "进入平台"}
+              </button>
+
+              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.25)", textAlign: "center", margin: "14px 0 0" }}>
+                管理员入口
               </p>
             </div>
           ) : (

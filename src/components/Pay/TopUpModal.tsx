@@ -88,7 +88,7 @@ export default function TopUpModal({
     if (!open) return;
     let cancelled = false;
     setPkgsLoaded(false);
-    fetch("/api/payment/packages")
+    fetch("/api/payment/packages?type=topup")
       .then((r) => r.json())
       .then((data: { packages?: PkgView[] }) => {
         if (cancelled) return;

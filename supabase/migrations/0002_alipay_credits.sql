@@ -28,6 +28,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS credits BIGINT NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS credit_packages (
   id          UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   title       VARCHAR(50)  NOT NULL,                       -- 例: "体验包"
+  package_type VARCHAR(10) NOT NULL DEFAULT 'topup'
+              CHECK (package_type IN ('topup','plan')),
   price_fen   INTEGER NOT NULL CHECK (price_fen > 0),      -- 价格，单位「分」
   credits     INTEGER NOT NULL CHECK (credits > 0),        -- 到账算力
   sort        INTEGER NOT NULL DEFAULT 0,
@@ -35,15 +37,46 @@ CREATE TABLE IF NOT EXISTS credit_packages (
   created_at  TIMESTAMPTZ DEFAULT NOW()
 );
 
+ALTER TABLE credit_packages ADD COLUMN IF NOT EXISTS package_type VARCHAR(10) NOT NULL DEFAULT 'topup';
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'credit_packages_package_type_check'
+  ) THEN
+    ALTER TABLE credit_packages
+      ADD CONSTRAINT credit_packages_package_type_check
+      CHECK (package_type IN ('topup','plan'));
+  END IF;
+END $$;
+
 -- 2a) 种子套餐（幂等：按 title 去重，仅在不存在时插入）。可由运营自行调整。
-INSERT INTO credit_packages (title, price_fen, credits, sort)
-SELECT v.title, v.price_fen, v.credits, v.sort
+INSERT INTO credit_packages (title, package_type, price_fen, credits, sort)
+SELECT v.title, v.package_type, v.price_fen, v.credits, v.sort
 FROM (VALUES
-  ('体验包',  990,  100,  1),   -- ¥9.9  → 100 算力
-  ('标准包', 4900,  600,  2),   -- ¥49   → 600 算力
-  ('专业包', 9900, 1300,  3)    -- ¥99   → 1300 算力
+  ('体验包', 'topup',  990,    100,    1),   -- ¥9.9   → 100 算力
+  ('标准包', 'topup',  4900,   600,    2),   -- ¥49    → 600 算力
+  ('专业包', 'topup',  9900,   1300,   3),   -- ¥99    → 1300 算力
+  ('基础版', 'plan',   198000, 25000,  11),  -- ¥1,980 → 25,000 算力
+  ('专业版', 'plan',   498000, 65500,  12),  -- ¥4,980 → 65,500 算力
+  ('旗舰版', 'plan',   998000, 144600, 13)   -- ¥9,980 → 144,600 算力
+) AS v(title, package_type, price_fen, credits, sort)
+WHERE NOT EXISTS (
+  SELECT 1 FROM credit_packages p
+  WHERE p.title = v.title AND p.package_type = v.package_type
+);
+
+UPDATE credit_packages
+SET package_type = 'plan',
+    price_fen = v.price_fen,
+    credits = v.credits,
+    sort = v.sort,
+    active = TRUE
+FROM (VALUES
+  ('基础版', 198000, 25000,  11),
+  ('专业版', 498000, 65500,  12),
+  ('旗舰版', 998000, 144600, 13)
 ) AS v(title, price_fen, credits, sort)
-WHERE NOT EXISTS (SELECT 1 FROM credit_packages p WHERE p.title = v.title);
+WHERE credit_packages.title = v.title;
 
 -- 3) orders —— 订单
 CREATE TABLE IF NOT EXISTS orders (

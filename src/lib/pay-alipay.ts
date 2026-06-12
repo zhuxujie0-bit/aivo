@@ -20,6 +20,25 @@ function restore(pem: string | undefined): string {
 
 let _sdk: AlipaySdk | null = null;
 
+// 检测应用私钥是 PKCS#1 还是 PKCS#8（支付宝密钥工具两种都可能产出；
+// PKCS#8 armor 套到 PKCS#1 内容上会触发 OpenSSL "DECODER unsupported"）。
+// 可用 ALIPAY_KEY_TYPE 显式覆盖。
+function detectKeyType(privateKeyB64: string): "PKCS1" | "PKCS8" {
+  const override = process.env.ALIPAY_KEY_TYPE;
+  if (override === "PKCS1" || override === "PKCS8") return override;
+  try {
+    const buf = Buffer.from(privateKeyB64.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64");
+    if (buf[0] !== 0x30) return "PKCS8";
+    let i = 1;
+    i = buf[i] & 0x80 ? i + 1 + (buf[i] & 0x7f) : i + 1; // 跳过外层 SEQUENCE 长度
+    // 版本 INTEGER 0：02 01 00，紧跟 0x02(模数 INTEGER)=PKCS1 / 0x30(算法 SEQUENCE)=PKCS8
+    if (buf[i] === 0x02 && buf[i + 1] === 0x01 && buf[i + 2] === 0x00) {
+      return buf[i + 3] === 0x30 ? "PKCS8" : "PKCS1";
+    }
+  } catch { /* 解析失败按 PKCS8 */ }
+  return "PKCS8";
+}
+
 /**
  * 单例 SDK。证书模式优先（三证齐全时）；否则回落公钥模式。
  * PAY_MOCK 时调用方应跳过真实下单，但本函数仍可被构造（只要 env 给了 APP_ID）。
@@ -45,7 +64,9 @@ export function alipaySdk(): AlipaySdk {
     privateKey,
     signType: "RSA2",
     gateway,
-    keyType: "PKCS8",
+    keyType: detectKeyType(privateKey),
+    // 沙箱/代理下首次连接可能 >5s，SDK 默认 5000ms 会超时
+    timeout: Number(process.env.ALIPAY_TIMEOUT_MS) || 15000,
   };
 
   if (useCertMode) {
@@ -82,8 +103,11 @@ export async function aliPrecreate(
   amountYuan: string,
   subject: string,
 ): Promise<string> {
+  // notify_url 为 undefined 时不要传——SDK 签名会对每个字段 toString，
+  // undefined 会抛 "Cannot convert undefined or null to object"
+  const notifyUrl = process.env.ALIPAY_NOTIFY_URL;
   const res = await alipaySdk().exec("alipay.trade.precreate", {
-    notify_url: process.env.ALIPAY_NOTIFY_URL,
+    ...(notifyUrl ? { notify_url: notifyUrl } : {}),
     bizContent: {
       out_trade_no: outTradeNo,
       total_amount: amountYuan,

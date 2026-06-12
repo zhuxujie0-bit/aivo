@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
-import { listPackages } from "@/lib/credits";
+import { NextRequest, NextResponse } from "next/server";
+import { listPackages, type CreditPackage } from "@/lib/credits";
 
 export const runtime = "nodejs";
 
@@ -12,12 +12,18 @@ export const runtime = "nodejs";
  *
  * 库未配置 / 迁移未执行时返回空数组，前端据此回退到合约种子清单（仅展示）。
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const rows = await listPackages();
+    const typeParam = req.nextUrl.searchParams.get("type");
+    const packageType =
+      typeParam === "topup" || typeParam === "plan"
+        ? (typeParam as CreditPackage["package_type"])
+        : undefined;
+    const rows = await listPackages(packageType);
     const packages = rows.map((p) => ({
       packageId: p.id,
       title: p.title,
+      type: p.package_type ?? "topup",
       amountFen: p.price_fen,
       credits: p.credits,
     }));

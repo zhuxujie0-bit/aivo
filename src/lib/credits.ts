@@ -6,6 +6,7 @@ import { getSupabase } from "@/lib/supabase";
 export interface CreditPackage {
   id: string;
   title: string;
+  package_type: "topup" | "plan";
   price_fen: number;
   credits: number;
   sort: number;
@@ -58,14 +59,15 @@ export async function getPackage(packageId: string): Promise<CreditPackage | nul
   return (data as CreditPackage) ?? null;
 }
 
-export async function listPackages(): Promise<CreditPackage[]> {
+export async function listPackages(packageType?: CreditPackage["package_type"]): Promise<CreditPackage[]> {
   const supabase = getSupabase();
   if (!supabase) throw new Error("supabase not configured");
-  const { data } = await supabase
+  let query = supabase
     .from("credit_packages")
     .select("*")
-    .eq("active", true)
-    .order("sort", { ascending: true });
+    .eq("active", true);
+  if (packageType) query = query.eq("package_type", packageType);
+  const { data } = await query.order("sort", { ascending: true });
   return (data as CreditPackage[]) ?? [];
 }
 

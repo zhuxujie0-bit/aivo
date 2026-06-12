@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { UiPrefsProvider } from "@/components/uiPrefs";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -28,7 +29,7 @@ export default function RootLayout({
         />
       </head>
       <body style={{ background: "#060612", minHeight: "100vh", width: "100%" }}>
-        {children}
+        <UiPrefsProvider>{children}</UiPrefsProvider>
       </body>
     </html>
   );

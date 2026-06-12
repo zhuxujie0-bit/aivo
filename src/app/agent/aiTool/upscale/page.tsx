@@ -3,13 +3,18 @@
 import { useState, useRef, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { useI18n, useTheme } from "@/components/uiPrefs";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 const FONT = { fontFamily: "'Noto Sans SC', sans-serif" };
-const CARD = { background: "#111118", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 12 };
 
 function UpscaleContent() {
   const searchParams = useSearchParams();
   const isEnhance = searchParams.get("mode") === "enhance";
+  const { t } = useI18n();
+  const { tokens } = useTheme();
+  const isMobile = useIsMobile();
+  const CARD = { background: tokens.sidebar, border: `1px solid ${tokens.borderAlpha(0.07)}`, borderRadius: 12 };
 
   const [preview, setPreview] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -32,10 +37,10 @@ function UpscaleContent() {
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (data.url) setImageUrl(data.url);
-      else setError("上传失败");
-    } catch { setError("上传失败"); }
+      else setError(t("上传失败", "Upload failed"));
+    } catch { setError(t("上传失败", "Upload failed")); }
     setUploading(false);
-  }, []);
+  }, [t]);
 
   const openFilePicker = useCallback(async () => {
     if (typeof window !== "undefined" && "showOpenFilePicker" in window) {
@@ -64,7 +69,7 @@ function UpscaleContent() {
       });
       const data = await res.json();
       if (data.url) setResult(data.url);
-      else setError(data.error || "处理失败");
+      else setError(data.error || t("处理失败", "Processing failed"));
     } catch (e) { setError(String(e)); }
     setLoading(false);
   };
@@ -83,30 +88,30 @@ function UpscaleContent() {
     a.click();
   };
 
-  const title = isEnhance ? "AI 超清" : "无损放大";
-  const headerDesc = isEnhance ? "智能提升画质，让模糊变清晰" : "4× 无损放大，保持原图清晰度";
-  const btnLabel = loading ? "处理中..." : isEnhance ? "开始超清处理" : "开始放大";
-  const emptyTitle = isEnhance ? "上传图片后开始超清处理" : "上传图片后开始放大";
-  const emptyDesc = isEnhance ? "AI 智能增强画质细节，去除噪点和模糊" : "输出分辨率自动提升 4 倍";
+  const title = isEnhance ? t("AI 超清", "AI Enhance") : t("无损放大", "Lossless Upscale");
+  const headerDesc = isEnhance ? t("智能提升画质，让模糊变清晰", "Smart quality boost that turns blur into clarity") : t("4× 无损放大，保持原图清晰度", "4× lossless upscaling, keeps original sharpness");
+  const btnLabel = loading ? t("处理中...", "Processing...") : isEnhance ? t("开始超清处理", "Start Enhancement") : t("开始放大", "Start Upscale");
+  const emptyTitle = isEnhance ? t("上传图片后开始超清处理", "Upload an image to start enhancing") : t("上传图片后开始放大", "Upload an image to start upscaling");
+  const emptyDesc = isEnhance ? t("AI 智能增强画质细节，去除噪点和模糊", "AI enhances detail, removes noise and blur") : t("输出分辨率自动提升 4 倍", "Output resolution automatically increased 4×");
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0d0d1a", ...FONT }}>
+    <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
       {/* Header */}
-      <div style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
-        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: "rgba(255,255,255,0.45)", textDecoration: "none", fontSize: 13 }}>
+      <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
+        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13 }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
-          全部工具
+          {t("全部工具", "All Tools")}
         </Link>
-        <span style={{ color: "rgba(255,255,255,0.15)" }}>·</span>
-        <span style={{ fontSize: 14, fontWeight: 700, color: "#fff" }}>{title}</span>
-        <span style={{ fontSize: 12, color: "rgba(255,255,255,0.35)", marginLeft: 4 }}>{headerDesc}</span>
+        <span style={{ color: tokens.textAlpha(0.15) }}>·</span>
+        <span style={{ fontSize: 14, fontWeight: 700, color: tokens.text }}>{title}</span>
+        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35), marginLeft: 4 }}>{headerDesc}</span>
       </div>
 
       {/* Body — fixed height grid, left sidebar + right canvas */}
-      <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", height: "calc(100vh - 57px)" }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "300px 1fr", height: isMobile ? "auto" : "calc(100vh - 57px)" }}>
 
         {/* ── Left sidebar ── */}
-        <div style={{ borderRight: "1px solid rgba(255,255,255,0.06)", padding: 20, display: "flex", flexDirection: "column", gap: 14, overflowY: "auto" }}>
+        <div style={{ borderRight: isMobile ? "none" : `1px solid ${tokens.borderAlpha(0.06)}`, borderBottom: isMobile ? `1px solid ${tokens.borderAlpha(0.06)}` : "none", padding: 20, display: "flex", flexDirection: "column", gap: 14, overflowY: "auto" }}>
 
           {/* Upload zone — fixed 240px, never stretches */}
           <div
@@ -127,7 +132,7 @@ function UpscaleContent() {
               transition: "border-color 0.15s",
             }}
             onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(107,78,255,0.35)")}
-            onMouseLeave={(e) => (e.currentTarget.style.borderColor = "rgba(255,255,255,0.07)")}
+            onMouseLeave={(e) => (e.currentTarget.style.borderColor = tokens.borderAlpha(0.07))}
           >
             {preview ? (
               <>
@@ -137,7 +142,7 @@ function UpscaleContent() {
                   onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")}
                   onMouseLeave={(e) => (e.currentTarget.style.opacity = "0")}
                 >
-                  <span style={{ color: "#fff", fontSize: 12, fontWeight: 600 }}>点击重新上传</span>
+                  <span style={{ color: "#fff", fontSize: 12, fontWeight: 600 }}>{t("点击重新上传", "Click to re-upload")}</span>
                 </div>
               </>
             ) : (
@@ -147,8 +152,8 @@ function UpscaleContent() {
                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
                   </svg>
                 </div>
-                <p style={{ fontSize: 13, color: "rgba(255,255,255,0.55)", marginBottom: 4 }}>点击或拖拽上传图片</p>
-                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.22)" }}>JPG · PNG · WebP · HEIC</p>
+                <p style={{ fontSize: 13, color: tokens.textAlpha(0.55), marginBottom: 4 }}>{t("点击或拖拽上传图片", "Click or drag to upload an image")}</p>
+                <p style={{ fontSize: 11, color: tokens.textAlpha(0.22) }}>JPG · PNG · WebP · HEIC</p>
               </>
             )}
           </div>
@@ -156,9 +161,9 @@ function UpscaleContent() {
           {/* File meta — only when uploaded */}
           {fileMeta && (
             <div style={{ ...CARD, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fileMeta.name}</span>
-              <span style={{ fontSize: 11, color: uploading ? "rgba(107,78,255,0.7)" : "rgba(255,255,255,0.5)", flexShrink: 0 }}>
-                {uploading ? "上传中..." : fileMeta.size}
+              <span style={{ fontSize: 11, color: tokens.textAlpha(0.35), maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fileMeta.name}</span>
+              <span style={{ fontSize: 11, color: uploading ? "rgba(107,78,255,0.7)" : tokens.textAlpha(0.5), flexShrink: 0 }}>
+                {uploading ? t("上传中...", "Uploading...") : fileMeta.size}
               </span>
             </div>
           )}
@@ -167,23 +172,23 @@ function UpscaleContent() {
           <div style={{ ...CARD, padding: "12px 14px" }}>
             {isEnhance ? (
               <>
-                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", marginBottom: 8 }}>处理模式</p>
+                <p style={{ fontSize: 11, color: tokens.textAlpha(0.35), marginBottom: 8 }}>{t("处理模式", "Processing mode")}</p>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "rgba(107,78,255,0.12)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 8 }}>
-                  <svg width="14" height="14" fill="none" stroke="#c4b5ff" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 2l2 7h7l-5.5 4 2 7L12 16l-5.5 4 2-7L3 9h7z" /></svg>
+                  <svg width="14" height="14" fill="none" stroke={tokens.accentSoft} strokeWidth="2" viewBox="0 0 24 24"><path d="M12 2l2 7h7l-5.5 4 2 7L12 16l-5.5 4 2-7L3 9h7z" /></svg>
                   <div>
-                    <p style={{ fontSize: 12, fontWeight: 600, color: "#c4b5ff" }}>AI 画质增强</p>
-                    <p style={{ fontSize: 10, color: "rgba(196,181,255,0.6)", marginTop: 2 }}>去噪 · 锐化 · 细节还原 · 色彩增强</p>
+                    <p style={{ fontSize: 12, fontWeight: 600, color: tokens.accentSoft }}>{t("AI 画质增强", "AI Quality Enhancement")}</p>
+                    <p style={{ fontSize: 10, color: "rgba(196,181,255,0.6)", marginTop: 2 }}>{t("去噪 · 锐化 · 细节还原 · 色彩增强", "Denoise · Sharpen · Detail Recovery · Color Boost")}</p>
                   </div>
                 </div>
               </>
             ) : (
               <>
-                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", marginBottom: 8 }}>放大倍率</p>
+                <p style={{ fontSize: 11, color: tokens.textAlpha(0.35), marginBottom: 8 }}>{t("放大倍率", "Upscale factor")}</p>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "rgba(107,78,255,0.12)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 8 }}>
-                  <svg width="14" height="14" fill="none" stroke="#c4b5ff" strokeWidth="2" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+                  <svg width="14" height="14" fill="none" stroke={tokens.accentSoft} strokeWidth="2" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
                   <div>
-                    <p style={{ fontSize: 12, fontWeight: 600, color: "#c4b5ff" }}>4× 无损放大</p>
-                    <p style={{ fontSize: 10, color: "rgba(196,181,255,0.6)", marginTop: 2 }}>AuraSR · 保持边缘清晰 · 无压缩损失</p>
+                    <p style={{ fontSize: 12, fontWeight: 600, color: tokens.accentSoft }}>{t("4× 无损放大", "4× Lossless Upscale")}</p>
+                    <p style={{ fontSize: 10, color: "rgba(196,181,255,0.6)", marginTop: 2 }}>{t("AuraSR · 保持边缘清晰 · 无压缩损失", "AuraSR · Crisp edges · No compression loss")}</p>
                   </div>
                 </div>
               </>
@@ -206,7 +211,7 @@ function UpscaleContent() {
               background: (!imageUrl || loading || uploading) ? "rgba(107,78,255,0.15)" : "#6B4EFF",
               border: "none",
               borderRadius: 10,
-              color: (!imageUrl || loading || uploading) ? "rgba(255,255,255,0.3)" : "#fff",
+              color: (!imageUrl || loading || uploading) ? tokens.textAlpha(0.4) : "#fff",
               fontSize: 14,
               fontWeight: 700,
               cursor: (!imageUrl || loading || uploading) ? "not-allowed" : "pointer",
@@ -219,12 +224,12 @@ function UpscaleContent() {
         </div>
 
         {/* ── Right canvas ── */}
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, position: "relative" }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: isMobile ? "24px 16px 84px" : 32, position: "relative", height: isMobile ? 420 : undefined }}>
           {loading ? (
             <div style={{ textAlign: "center" }}>
               <div style={{ width: 52, height: 52, border: "3px solid rgba(107,78,255,0.15)", borderTopColor: "#6B4EFF", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 18px" }} />
-              <p style={{ color: "rgba(255,255,255,0.6)", fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{isEnhance ? "AI 正在增强画质..." : "AI 正在放大图片..."}</p>
-              <p style={{ color: "rgba(255,255,255,0.3)", fontSize: 12 }}>通常需要 20–60 秒</p>
+              <p style={{ color: tokens.textAlpha(0.6), fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{isEnhance ? t("AI 正在增强画质...", "AI is enhancing quality...") : t("AI 正在放大图片...", "AI is upscaling the image...")}</p>
+              <p style={{ color: tokens.textAlpha(0.3), fontSize: 12 }}>{t("通常需要 20–60 秒", "Usually takes 20–60 seconds")}</p>
               <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
             </div>
           ) : result ? (
@@ -237,16 +242,16 @@ function UpscaleContent() {
               <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
                 <button
                   onClick={() => setResult(null)}
-                  style={{ padding: "9px 18px", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 13, cursor: "pointer", ...FONT }}
+                  style={{ padding: "9px 18px", background: tokens.textAlpha(0.06), border: `1px solid ${tokens.borderAlpha(0.1)}`, borderRadius: 8, color: tokens.textAlpha(0.6), fontSize: 13, cursor: "pointer", ...FONT }}
                 >
-                  重新处理
+                  {t("重新处理", "Process again")}
                 </button>
                 <button
                   onClick={handleDownload}
                   style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 22px", background: "#6B4EFF", border: "none", borderRadius: 8, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}
                 >
                   <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
-                  下载高清图
+                  {t("下载高清图", "Download HD image")}
                 </button>
               </div>
             </div>
@@ -263,8 +268,8 @@ function UpscaleContent() {
                   </svg>
                 )}
               </div>
-              <p style={{ fontSize: 15, fontWeight: 600, color: "rgba(255,255,255,0.45)", marginBottom: 6 }}>{emptyTitle}</p>
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.2)" }}>{emptyDesc}</p>
+              <p style={{ fontSize: 15, fontWeight: 600, color: tokens.textAlpha(0.45), marginBottom: 6 }}>{emptyTitle}</p>
+              <p style={{ fontSize: 12, color: tokens.textAlpha(0.2) }}>{emptyDesc}</p>
             </div>
           )}
         </div>

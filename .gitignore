@@ -23,6 +23,14 @@ yarn-error.log*
 .env.local
 .env*.local
 
+# api key store (hashes only, but never commit)
+/src/lib/api-keys.json
+/src/lib/api-keys.json.*.tmp
+
+# feedback file-store fallback (durable store is Supabase; this is local/dev only)
+/src/lib/feedback.json
+/src/lib/feedback.json.*.tmp
+
 # vercel
 .vercel
 

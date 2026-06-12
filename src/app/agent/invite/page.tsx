@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useI18n, useTheme } from "@/components/uiPrefs";
 
 const INVITE_URL = "https://www.szyqai.com/#/login?inviteCode=SZYQAI8";
 const QR_URL = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(INVITE_URL)}`;
@@ -9,6 +10,8 @@ const QR_DOWNLOAD_URL = `https://api.qrserver.com/v1/create-qr-code/?size=300x30
 
 export default function InvitePage() {
   const [copied, setCopied] = useState<"link" | "code" | null>(null);
+  const { t } = useI18n();
+  const { tokens } = useTheme();
 
   const handleCopy = (type: "link" | "code") => {
     const text = type === "link" ? INVITE_URL : "SZYQAI8";
@@ -35,7 +38,7 @@ export default function InvitePage() {
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0d0d1a", padding: "0 0 60px" }}>
+    <div style={{ minHeight: "100vh", background: tokens.bg, padding: "0 0 60px" }}>
       {/* Top Bar */}
       <div
         style={{
@@ -43,7 +46,7 @@ export default function InvitePage() {
           justifyContent: "space-between",
           alignItems: "center",
           padding: "16px 24px",
-          borderBottom: "1px solid rgba(255,255,255,0.06)",
+          borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`,
         }}
       >
         <Link href="/agent/inspiration" style={{ textDecoration: "none" }}>
@@ -53,15 +56,15 @@ export default function InvitePage() {
               alignItems: "center",
               gap: 6,
               padding: "7px 14px",
-              background: "#1e1e2d",
-              border: "1px solid rgba(255,255,255,0.1)",
+              background: tokens.card,
+              border: `1px solid ${tokens.borderAlpha(0.1)}`,
               borderRadius: 999,
-              color: "rgba(255,255,255,0.7)",
+              color: tokens.textAlpha(0.7),
               fontSize: 13,
               cursor: "pointer",
             }}
           >
-            ← 返回
+            {t("← 返回", "← Back")}
           </button>
         </Link>
         <button
@@ -70,15 +73,15 @@ export default function InvitePage() {
             alignItems: "center",
             gap: 6,
             padding: "7px 14px",
-            background: "#1e1e2d",
-            border: "1px solid rgba(255,255,255,0.1)",
+            background: tokens.card,
+            border: `1px solid ${tokens.borderAlpha(0.1)}`,
             borderRadius: 999,
-            color: "rgba(255,255,255,0.7)",
+            color: tokens.textAlpha(0.7),
             fontSize: 13,
             cursor: "pointer",
           }}
         >
-          ≡ 队列任务
+          {t("≡ 队列任务", "≡ Queue")}
         </button>
       </div>
 
@@ -105,15 +108,15 @@ export default function InvitePage() {
         >
           <span style={{ fontSize: 36 }}>✦</span>
         </div>
-        <h1 style={{ fontSize: 40, fontWeight: "900", color: "#fff", marginBottom: 10 }}>邀请有礼</h1>
-        <p style={{ fontSize: 15, color: "rgba(255,255,255,0.55)" }}>邀请好友，一起分享更多算力</p>
+        <h1 style={{ fontSize: 40, fontWeight: "900", color: tokens.text, marginBottom: 10 }}>{t("邀请有礼", "Invite & Earn")}</h1>
+        <p style={{ fontSize: 15, color: tokens.textAlpha(0.55) }}>{t("邀请好友，一起分享更多算力", "Invite friends and share more compute together")}</p>
 
         {/* Rules Banner */}
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 16, padding: "8px 16px", background: "rgba(255,255,255,0.05)", borderRadius: 999, border: "1px solid rgba(255,255,255,0.08)" }}>
-          <button style={{ background: "#1e1e2d", border: "none", color: "#fff", fontSize: 12, cursor: "pointer", padding: "2px 8px", borderRadius: 999 }}>
-            活动规则
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 16, padding: "8px 16px", background: tokens.textAlpha(0.05), borderRadius: 999, border: `1px solid ${tokens.borderAlpha(0.08)}` }}>
+          <button style={{ background: tokens.card, border: "none", color: tokens.text, fontSize: 12, cursor: "pointer", padding: "2px 8px", borderRadius: 999 }}>
+            {t("活动规则", "Rules")}
           </button>
-          <span style={{ fontSize: 12, color: "#FFB347" }}>仅套餐用户享有邀请推荐权益</span>
+          <span style={{ fontSize: 12, color: "#FFB347" }}>{t("仅套餐用户享有邀请推荐权益", "Referral rewards are exclusive to plan subscribers")}</span>
         </div>
       </div>
 
@@ -129,9 +132,9 @@ export default function InvitePage() {
             padding: "24px 28px",
           }}
         >
-          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginBottom: 8 }}>邀请的好友成为个人版会员</p>
+          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginBottom: 8 }}>{t("邀请的好友成为个人版会员", "When your invited friend becomes a personal member")}</p>
           <p style={{ fontSize: 22, fontWeight: "700", color: "#fff" }}>
-            可获套餐 <span style={{ color: "#9B6BFF" }}>15%</span> 算力赠送
+            {t("可获套餐", "Get a")} <span style={{ color: "#9B6BFF" }}>15%</span> {t("算力赠送", "compute bonus")}
           </p>
         </div>
         <div
@@ -144,9 +147,9 @@ export default function InvitePage() {
             padding: "24px 28px",
           }}
         >
-          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginBottom: 8 }}>好友获得套餐</p>
+          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginBottom: 8 }}>{t("好友获得套餐", "Your friend gets")}</p>
           <p style={{ fontSize: 22, fontWeight: "700", color: "#fff" }}>
-            <span style={{ color: "#5FDFDF" }}>10%</span> 额外算力
+            <span style={{ color: "#5FDFDF" }}>10%</span> {t("额外算力", "extra compute")}
           </p>
         </div>
       </div>
@@ -158,16 +161,16 @@ export default function InvitePage() {
           style={{
             flex: 1,
             maxWidth: 580,
-            background: "#1a1a2e",
+            background: tokens.card,
             borderRadius: 16,
             padding: 24,
-            border: "1px solid rgba(255,255,255,0.06)",
+            border: `1px solid ${tokens.borderAlpha(0.06)}`,
           }}
         >
-          <h3 style={{ fontSize: 15, fontWeight: "600", color: "#fff", marginBottom: 16 }}>我的邀请链接</h3>
+          <h3 style={{ fontSize: 15, fontWeight: "600", color: tokens.text, marginBottom: 16 }}>{t("我的邀请链接", "My Invite Link")}</h3>
 
           <div style={{ marginBottom: 12 }}>
-            <p style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 6 }}>邀请链接</p>
+            <p style={{ fontSize: 11, color: tokens.textAlpha(0.4), marginBottom: 6 }}>{t("邀请链接", "Invite link")}</p>
             <div style={{ display: "flex", gap: 8 }}>
               <input
                 readOnly
@@ -175,10 +178,10 @@ export default function InvitePage() {
                 style={{
                   flex: 1,
                   padding: "8px 12px",
-                  background: "#0d0d1a",
-                  border: "1px solid rgba(255,255,255,0.08)",
+                  background: tokens.bg,
+                  border: `1px solid ${tokens.borderAlpha(0.08)}`,
                   borderRadius: 8,
-                  color: "rgba(255,255,255,0.6)",
+                  color: tokens.textAlpha(0.6),
                   fontSize: 12,
                   outline: "none",
                 }}
@@ -188,22 +191,22 @@ export default function InvitePage() {
                 style={{
                   padding: "8px 16px",
                   borderRadius: 999,
-                  background: copied === "link" ? "#6B4EFF" : "#2a2a3e",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  color: "#fff",
+                  background: copied === "link" ? tokens.accent : tokens.border,
+                  border: `1px solid ${tokens.borderAlpha(0.1)}`,
+                  color: copied === "link" ? "#fff" : tokens.text,
                   fontSize: 12,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
                   transition: "background 0.2s",
                 }}
               >
-                {copied === "link" ? "已复制 ✓" : "复制链接"}
+                {copied === "link" ? t("已复制 ✓", "Copied ✓") : t("复制链接", "Copy link")}
               </button>
             </div>
           </div>
 
           <div style={{ marginBottom: 16 }}>
-            <p style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 6 }}>邀请码</p>
+            <p style={{ fontSize: 11, color: tokens.textAlpha(0.4), marginBottom: 6 }}>{t("邀请码", "Invite code")}</p>
             <div style={{ display: "flex", gap: 8 }}>
               <input
                 readOnly
@@ -211,10 +214,10 @@ export default function InvitePage() {
                 style={{
                   flex: 1,
                   padding: "8px 12px",
-                  background: "#0d0d1a",
-                  border: "1px solid rgba(255,255,255,0.08)",
+                  background: tokens.bg,
+                  border: `1px solid ${tokens.borderAlpha(0.08)}`,
                   borderRadius: 8,
-                  color: "rgba(255,255,255,0.6)",
+                  color: tokens.textAlpha(0.6),
                   fontSize: 13,
                   fontWeight: "700",
                   letterSpacing: 2,
@@ -226,22 +229,22 @@ export default function InvitePage() {
                 style={{
                   padding: "8px 16px",
                   borderRadius: 999,
-                  background: copied === "code" ? "#6B4EFF" : "#2a2a3e",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  color: "#fff",
+                  background: copied === "code" ? tokens.accent : tokens.border,
+                  border: `1px solid ${tokens.borderAlpha(0.1)}`,
+                  color: copied === "code" ? "#fff" : tokens.text,
                   fontSize: 12,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
                   transition: "background 0.2s",
                 }}
               >
-                {copied === "code" ? "已复制 ✓" : "复制邀请码"}
+                {copied === "code" ? t("已复制 ✓", "Copied ✓") : t("复制邀请码", "Copy code")}
               </button>
             </div>
           </div>
 
-          <p style={{ fontSize: 11, color: "rgba(255,255,255,0.3)", lineHeight: 1.6 }}>
-            分享链接给好友，好友注册后你们都能获得奖励
+          <p style={{ fontSize: 11, color: tokens.textAlpha(0.3), lineHeight: 1.6 }}>
+            {t("分享链接给好友，好友注册后你们都能获得奖励", "Share the link with friends — you both earn rewards after they sign up")}
           </p>
         </div>
 
@@ -250,17 +253,17 @@ export default function InvitePage() {
           style={{
             width: 240,
             flexShrink: 0,
-            background: "#1a1a2e",
+            background: tokens.card,
             borderRadius: 16,
             padding: 24,
-            border: "1px solid rgba(255,255,255,0.06)",
+            border: `1px solid ${tokens.borderAlpha(0.06)}`,
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
             gap: 14,
           }}
         >
-          <h3 style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>专属邀请二维码</h3>
+          <h3 style={{ fontSize: 15, fontWeight: "600", color: tokens.text }}>{t("专属邀请二维码", "Your Invite QR Code")}</h3>
           <div
             style={{
               width: 150,
@@ -276,7 +279,7 @@ export default function InvitePage() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={QR_URL}
-              alt="邀请二维码"
+              alt={t("邀请二维码", "Invite QR code")}
               width={138}
               height={138}
               style={{ display: "block", borderRadius: 2 }}
@@ -288,15 +291,15 @@ export default function InvitePage() {
               width: "100%",
               padding: "10px 0",
               borderRadius: 999,
-              background: "#2a2a3e",
-              border: "1px solid rgba(255,255,255,0.1)",
-              color: "#fff",
+              background: tokens.border,
+              border: `1px solid ${tokens.borderAlpha(0.1)}`,
+              color: tokens.text,
               fontSize: 13,
               cursor: "pointer",
               fontWeight: "500",
             }}
           >
-            下载二维码
+            {t("下载二维码", "Download QR")}
           </button>
         </div>
       </div>
@@ -305,21 +308,21 @@ export default function InvitePage() {
       <div style={{ padding: "0 32px 32px" }}>
         <div
           style={{
-            background: "#1a1a2e",
+            background: tokens.card,
             borderRadius: 16,
             padding: "24px 32px",
-            border: "1px solid rgba(255,255,255,0.06)",
+            border: `1px solid ${tokens.borderAlpha(0.06)}`,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 20 }}>
             <span>⏳</span>
-            <span style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>我的邀请进度</span>
+            <span style={{ fontSize: 15, fontWeight: "600", color: tokens.text }}>{t("我的邀请进度", "My Invite Progress")}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "center", gap: 80 }}>
-            {[{ num: "0", label: "已获算力" }, { num: "0", label: "邀请好友数量" }].map((stat) => (
+            {[{ num: "0", label: t("已获算力", "Compute earned") }, { num: "0", label: t("邀请好友数量", "Friends invited") }].map((stat) => (
               <div key={stat.label} style={{ textAlign: "center" }}>
-                <p style={{ fontSize: 48, fontWeight: "900", color: "#fff", lineHeight: 1, marginBottom: 6 }}>{stat.num}</p>
-                <p style={{ fontSize: 13, color: "rgba(255,255,255,0.45)" }}>{stat.label}</p>
+                <p style={{ fontSize: 48, fontWeight: "900", color: tokens.text, lineHeight: 1, marginBottom: 6 }}>{stat.num}</p>
+                <p style={{ fontSize: 13, color: tokens.textAlpha(0.45) }}>{stat.label}</p>
               </div>
             ))}
           </div>
@@ -337,18 +340,18 @@ export default function InvitePage() {
           }}
         >
           {[
-            { step: "Step.1", title: "邀请好友", icon: "❤", desc: "分享邀请链接给好友" },
-            { step: "Step.2", title: "好友首次注册并付费", icon: "😊", desc: "好友完成注册并升为个人版会员" },
-            { step: "Step.3", title: "双方获得奖励", icon: "🎁", desc: "你和好友都获得算力奖励" },
+            { step: "Step.1", title: t("邀请好友", "Invite friends"), icon: "❤", desc: t("分享邀请链接给好友", "Share your invite link with friends") },
+            { step: "Step.2", title: t("好友首次注册并付费", "Friend signs up & subscribes"), icon: "😊", desc: t("好友完成注册并升为个人版会员", "Your friend registers and upgrades to a personal plan") },
+            { step: "Step.3", title: t("双方获得奖励", "Both get rewards"), icon: "🎁", desc: t("你和好友都获得算力奖励", "You and your friend both receive compute rewards") },
           ].map((s, i) => (
             <div key={s.step} style={{ display: "flex", alignItems: "center" }}>
               <div
                 style={{
                   width: 220,
-                  background: "#1a1a2e",
+                  background: tokens.card,
                   borderRadius: 12,
                   padding: "20px 16px",
-                  border: "1px solid rgba(255,255,255,0.06)",
+                  border: `1px solid ${tokens.borderAlpha(0.06)}`,
                   textAlign: "center",
                   display: "flex",
                   flexDirection: "column",
@@ -356,7 +359,7 @@ export default function InvitePage() {
                   gap: 8,
                 }}
               >
-                <span style={{ fontSize: 11, color: "#6B4EFF", fontWeight: "700" }}>{s.step}</span>
+                <span style={{ fontSize: 11, color: tokens.accent, fontWeight: "700" }}>{s.step}</span>
                 <div
                   style={{
                     width: 44,
@@ -371,11 +374,11 @@ export default function InvitePage() {
                 >
                   {s.icon}
                 </div>
-                <p style={{ fontSize: 13, fontWeight: "700", color: "#fff" }}>{s.title}</p>
-                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.45)", lineHeight: 1.5 }}>{s.desc}</p>
+                <p style={{ fontSize: 13, fontWeight: "700", color: tokens.text }}>{s.title}</p>
+                <p style={{ fontSize: 11, color: tokens.textAlpha(0.45), lineHeight: 1.5 }}>{s.desc}</p>
               </div>
               {i < 2 && (
-                <span style={{ margin: "0 8px", color: "rgba(255,255,255,0.2)", fontSize: 18 }}>→</span>
+                <span style={{ margin: "0 8px", color: tokens.textAlpha(0.2), fontSize: 18 }}>→</span>
               )}
             </div>
           ))}

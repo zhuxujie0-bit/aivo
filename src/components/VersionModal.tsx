@@ -1,29 +1,33 @@
 "use client";
 
 import { LogoMark } from "@/components/Logo";
+import { useI18n, useTheme } from "@/components/uiPrefs";
 
 interface VersionModalProps {
   onClose: () => void;
 }
 
-const updates = [
-  "字幕擦除：画布工具新增字幕擦除",
-  "算力优化：视频生成算力消耗下调",
-  "超清分辨率：视频生成和爆款视频复刻新增 1080P/2K/4K",
-  "图片类型：新增产品主图，适配全电商作图场景",
-  "自定义色值：部分 AI 工具支持色值自定义，精准调色",
-  "账号功能：新增手机号换绑功能",
-  "线上开票：可以进行线上自行开票",
-  "会员特权：开通会员快速生图、生视频，创作更高效",
+const updates: Array<[string, string]> = [
+  ["字幕擦除：画布工具新增字幕擦除", "Subtitle removal: new subtitle eraser in the canvas tool"],
+  ["算力优化：视频生成算力消耗下调", "Compute savings: lower compute cost for video generation"],
+  ["超清分辨率：视频生成和爆款视频复刻新增 1080P/2K/4K", "Ultra-HD: 1080P/2K/4K added to video generation and viral video remake"],
+  ["图片类型：新增产品主图，适配全电商作图场景", "Image types: new product hero image covering every e-commerce scenario"],
+  ["自定义色值：部分 AI 工具支持色值自定义，精准调色", "Custom colors: select AI tools support custom color values for precise tuning"],
+  ["账号功能：新增手机号换绑功能", "Account: phone number rebinding added"],
+  ["线上开票：可以进行线上自行开票", "Online invoicing: issue invoices yourself online"],
+  ["会员特权：开通会员快速生图、生视频，创作更高效", "Member perks: faster image and video generation for members"],
 ];
 
 export default function VersionModal({ onClose }: VersionModalProps) {
+  const { t } = useI18n();
+  const { tokens } = useTheme();
+
   return (
     <div
       style={{
         position: "fixed",
         inset: 0,
-        background: "rgba(0,0,0,0.7)",
+        background: tokens.overlay,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -34,9 +38,9 @@ export default function VersionModal({ onClose }: VersionModalProps) {
       <div
         style={{
           width: "min(560px, 92vw)",
-          background: "#1a1a2e",
+          background: tokens.card,
           borderRadius: 16,
-          border: "1px solid rgba(255,255,255,0.1)",
+          border: `1px solid ${tokens.borderAlpha(0.1)}`,
           display: "flex",
           overflow: "hidden",
           maxHeight: "82dvh",
@@ -45,22 +49,22 @@ export default function VersionModal({ onClose }: VersionModalProps) {
         {/* Left Column */}
         <div style={{ flex: 1, padding: "24px 20px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 16 }}>
           <div>
-            <h2 style={{ fontSize: 16, fontWeight: "700", color: "#fff", lineHeight: 1.5, marginBottom: 6 }}>
-              V2.2.4 版本重磅更新｜超多新功能上线 创作体验全面升级
+            <h2 style={{ fontSize: 16, fontWeight: "700", color: tokens.text, lineHeight: 1.5, marginBottom: 6 }}>
+              {t("V2.2.4 版本重磅更新｜超多新功能上线 创作体验全面升级", "V2.2.4 Major Update | Tons of New Features, a Fully Upgraded Creative Experience")}
             </h2>
-            <span style={{ fontSize: 12, color: "rgba(255,255,255,0.35)" }}>4天前</span>
+            <span style={{ fontSize: 12, color: tokens.textAlpha(0.35) }}>{t("4天前", "4 days ago")}</span>
           </div>
 
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 12 }}>
               <span>✨</span>
-              <span style={{ fontSize: 14, fontWeight: "600", color: "#fff" }}>新增功能</span>
+              <span style={{ fontSize: 14, fontWeight: "600", color: tokens.text }}>{t("新增功能", "What's New")}</span>
             </div>
             <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 8 }}>
-              {updates.map((item, i) => (
-                <li key={i} style={{ display: "flex", gap: 8, fontSize: 13, color: "rgba(255,255,255,0.75)", lineHeight: 1.5 }}>
-                  <span style={{ color: "#6B4EFF", flexShrink: 0, marginTop: 2 }}>•</span>
-                  <span>{item}</span>
+              {updates.map(([zh, en], i) => (
+                <li key={i} style={{ display: "flex", gap: 8, fontSize: 13, color: tokens.textAlpha(0.75), lineHeight: 1.5 }}>
+                  <span style={{ color: tokens.accent, flexShrink: 0, marginTop: 2 }}>•</span>
+                  <span>{t(zh, en)}</span>
                 </li>
               ))}
             </ul>
@@ -71,8 +75,8 @@ export default function VersionModal({ onClose }: VersionModalProps) {
             style={{
               padding: "10px 0",
               borderRadius: 999,
-              background: "rgba(255,255,255,0.9)",
-              color: "#111",
+              background: tokens.textAlpha(0.9),
+              color: tokens.card,
               border: "none",
               cursor: "pointer",
               fontWeight: "600",
@@ -80,7 +84,7 @@ export default function VersionModal({ onClose }: VersionModalProps) {
               marginTop: "auto",
             }}
           >
-            我知道了
+            {t("我知道了", "Got it")}
           </button>
         </div>
 
@@ -117,7 +121,7 @@ export default function VersionModal({ onClose }: VersionModalProps) {
             </div>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 18, fontWeight: 800, color: "#fff", letterSpacing: 2, fontFamily: "'Inter','Noto Sans SC',system-ui,sans-serif" }}>ENGINTEL</div>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginTop: 4 }}>V2.2.4 新版本</div>
+              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginTop: 4 }}>{t("V2.2.4 新版本", "V2.2.4 New Release")}</div>
             </div>
             <div
               style={{

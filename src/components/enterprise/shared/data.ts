@@ -216,7 +216,7 @@ export const SHOWCASE_SECTIONS: ShowcaseSection[] = [
     eyebrow: "图像生成",
     tabs: ["主图", "场景图", "白底图"],
     activeTab: "主图",
-    title: "一张随手拍，一套商业大片",
+    title: "一张随手拍，一套爆款视频",
     body: "上传产品照片，SZYQ AI 自动识别主体，重绘光影与构图，秒级生成可上架的主图、详情图与营销海报。",
     ctaLabel: "立即体验生图",
     mockup: "studio",

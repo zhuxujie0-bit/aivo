@@ -5,6 +5,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { LogoMark } from "@/components/Logo";
+import { useI18n, useTheme } from "@/components/uiPrefs";
+import { logout } from "@/lib/logout";
+import ApiKeyModal from "@/components/ApiKeyModal";
+import HamburgerMenu from "@/components/HamburgerMenu";
+import AccountModal from "@/components/AccountModal";
+import FeedbackModal from "@/components/FeedbackModal";
+import MobileMoreSheet from "@/components/MobileMoreSheet";
+import Toast from "@/components/Toast";
 
 const navItems = [
   {
@@ -14,7 +22,8 @@ const navItems = [
         <polyline points="9,22 9,12 15,12 15,22" />
       </svg>
     ),
-    label: "创意",
+    labelZh: "创意",
+    labelEn: "Create",
     href: "/agent/create",
   },
   {
@@ -23,7 +32,8 @@ const navItems = [
         <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
       </svg>
     ),
-    label: "AI工具",
+    labelZh: "AI工具",
+    labelEn: "AI Tools",
     href: "/agent/aiTool",
   },
   {
@@ -32,7 +42,8 @@ const navItems = [
         <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" />
       </svg>
     ),
-    label: "品牌",
+    labelZh: "品牌",
+    labelEn: "Brand",
     href: "/agent/brand",
   },
   {
@@ -42,7 +53,8 @@ const navItems = [
         <polygon points="9,17 9,11 15,14" fill="currentColor" stroke="none" />
       </svg>
     ),
-    label: "我的资产",
+    labelZh: "我的资产",
+    labelEn: "My Assets",
     href: "/agent/asset",
   },
 ];
@@ -51,8 +63,15 @@ export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const isMobile = useIsMobile();
+  const { t } = useI18n();
+  const { tokens } = useTheme();
   const [showQR, setShowQR] = useState(true);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showApiModal, setShowApiModal] = useState(false);
+  const [showHamburger, setShowHamburger] = useState(false);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
+  const [showMobileSheet, setShowMobileSheet] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   function showToast(msg: string) {
@@ -61,71 +80,126 @@ export default function Sidebar() {
   }
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/");
+    await logout(router);
   }
 
   function handleClickOutside() {
     if (showUserMenu) setShowUserMenu(false);
   }
 
+  // Shared overlays — rendered for BOTH the mobile and desktop chrome so that
+  // every feature in this wave is reachable on a phone, not just on desktop.
+  const sharedOverlays = (
+    <>
+      {showMobileSheet && (
+        <MobileMoreSheet
+          onClose={() => setShowMobileSheet(false)}
+          onAccount={() => setShowAccountModal(true)}
+          onFeedback={() => setShowFeedbackModal(true)}
+        />
+      )}
+      {showAccountModal && (
+        <AccountModal onClose={() => setShowAccountModal(false)} />
+      )}
+      {showFeedbackModal && (
+        <FeedbackModal
+          onClose={() => setShowFeedbackModal(false)}
+          onToast={showToast}
+          page={pathname}
+        />
+      )}
+      {toast && <Toast message={toast} placement={isMobile ? "center" : "sidebar"} />}
+    </>
+  );
+
   if (isMobile) {
     return (
-      <nav
-        style={{
-          position: "fixed",
-          bottom: 0,
-          left: 0,
-          right: 0,
-          height: 60,
-          background: "#111118",
-          borderTop: "1px solid rgba(255,255,255,0.06)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-around",
-          zIndex: 50,
-        }}
-      >
-        {navItems.map((item) => {
-          const isActive = pathname.startsWith(item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 2,
-                color: isActive ? "#ffffff" : "rgba(255,255,255,0.45)",
-                textDecoration: "none",
-                flex: 1,
-                height: "100%",
-              }}
-            >
-              <span style={{ fontWeight: isActive ? "bold" : "normal" }}>{item.icon}</span>
-              <span style={{ fontSize: 10, fontWeight: isActive ? "700" : "400" }}>{item.label}</span>
-            </Link>
-          );
-        })}
-        <Link
-          href="/agent/pricing"
+      <>
+        <nav
           style={{
+            position: "fixed",
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: 60,
+            background: tokens.sidebar,
+            borderTop: `1px solid ${tokens.borderAlpha(0.06)}`,
             display: "flex",
-            flexDirection: "column",
             alignItems: "center",
-            justifyContent: "center",
-            gap: 2,
-            flex: 1,
-            height: "100%",
-            textDecoration: "none",
+            justifyContent: "space-around",
+            zIndex: 50,
           }}
         >
-          <span style={{ fontSize: 16, color: "#FFD700" }}>✦</span>
-          <span style={{ fontSize: 10, fontWeight: "700", color: "#FFD700" }}>VIP</span>
-        </Link>
-      </nav>
+          {navItems.map((item) => {
+            const isActive = pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 2,
+                  color: isActive ? tokens.text : tokens.textAlpha(0.45),
+                  textDecoration: "none",
+                  flex: 1,
+                  height: "100%",
+                }}
+              >
+                <span style={{ fontWeight: isActive ? "bold" : "normal" }}>{item.icon}</span>
+                <span style={{ fontSize: 10, fontWeight: isActive ? "700" : "400" }}>{t(item.labelZh, item.labelEn)}</span>
+              </Link>
+            );
+          })}
+          <Link
+            href="/agent/pricing"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 2,
+              flex: 1,
+              height: "100%",
+              textDecoration: "none",
+            }}
+          >
+            <span style={{ fontSize: 16, color: "#FFD700" }}>✦</span>
+            <span style={{ fontSize: 10, fontWeight: "700", color: "#FFD700" }}>VIP</span>
+          </Link>
+          {/* 我的 / More — the only door to account, notifications, feedback,
+              support, theme and language on mobile */}
+          <button
+            onClick={() => setShowMobileSheet(true)}
+            aria-label={t("我的", "More")}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 2,
+              flex: 1,
+              height: "100%",
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: showMobileSheet ? tokens.text : tokens.textAlpha(0.45),
+              fontFamily: "'Noto Sans SC', sans-serif",
+            }}
+          >
+            <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+              <circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none" />
+              <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+              <circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" />
+            </svg>
+            <span style={{ fontSize: 10, fontWeight: showMobileSheet ? "700" : "400" }}>{t("我的", "More")}</span>
+          </button>
+        </nav>
+
+        {sharedOverlays}
+      </>
     );
   }
 
@@ -144,12 +218,12 @@ export default function Sidebar() {
         top: 0,
         height: "100dvh",
         width: "85px",
-        background: "#111118",
+        background: tokens.sidebar,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         zIndex: 50,
-        borderRight: "1px solid rgba(255,255,255,0.06)",
+        borderRight: `1px solid ${tokens.borderAlpha(0.06)}`,
       }}
     >
       {/* Logo */}
@@ -167,7 +241,7 @@ export default function Sidebar() {
               top: -4,
               right: -4,
               fontSize: 8,
-              color: "#ccc",
+              color: tokens.textAlpha(0.8),
               fontFamily: "serif",
             }}
           >
@@ -192,13 +266,13 @@ export default function Sidebar() {
                 width: "100%",
                 height: 60,
                 gap: 4,
-                color: isActive ? "#ffffff" : "rgba(255,255,255,0.45)",
+                color: isActive ? tokens.text : tokens.textAlpha(0.45),
                 textDecoration: "none",
                 transition: "color 0.2s",
               }}
             >
               <span style={{ fontWeight: isActive ? "bold" : "normal" }}>{item.icon}</span>
-              <span style={{ fontSize: 11, fontWeight: isActive ? "700" : "400" }}>{item.label}</span>
+              <span style={{ fontSize: 11, fontWeight: isActive ? "700" : "400" }}>{t(item.labelZh, item.labelEn)}</span>
             </Link>
           );
         })}
@@ -236,26 +310,29 @@ export default function Sidebar() {
             <span style={{ fontSize: 11, color: "#fff" }}>✦</span>
             <span style={{ fontSize: 13, fontWeight: "bold", color: "#FFD700" }}>VIP</span>
           </div>
-          <span style={{ fontSize: 11, fontWeight: "bold", color: "#fff" }}>开会员</span>
+          <span style={{ fontSize: 11, fontWeight: "bold", color: "#fff" }}>{t("开会员", "Join VIP")}</span>
         </Link>
 
         {/* User Avatar + Logout */}
         <div style={{ position: "relative" }}>
           <div
-            onClick={() => setShowUserMenu(v => !v)}
+            onClick={() => {
+              setShowHamburger(false);
+              setShowUserMenu(v => !v);
+            }}
             style={{
               width: 36,
               height: 36,
               borderRadius: "50%",
-              background: "#2a2a4a",
+              background: tokens.border,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
-              border: "1px solid rgba(255,255,255,0.1)",
+              border: `1px solid ${tokens.borderAlpha(0.1)}`,
             }}
           >
-            <svg width="18" height="18" fill="rgba(255,255,255,0.5)" viewBox="0 0 24 24">
+            <svg width="18" height="18" fill={tokens.textAlpha(0.5)} viewBox="0 0 24 24">
               <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
             </svg>
           </div>
@@ -265,14 +342,38 @@ export default function Sidebar() {
                 position: "fixed",
                 bottom: 80,
                 left: 95,
-                background: "#1a1a2e",
-                border: "1px solid rgba(255,255,255,0.1)",
+                background: tokens.card,
+                border: `1px solid ${tokens.borderAlpha(0.1)}`,
                 borderRadius: 10,
                 padding: "4px 0",
                 zIndex: 200,
-                minWidth: 120,
+                minWidth: 148,
               }}
             >
+              <button
+                onClick={() => {
+                  setShowUserMenu(false);
+                  setShowAccountModal(true);
+                }}
+                style={{
+                  width: "100%",
+                  padding: "9px 16px",
+                  background: "none",
+                  border: "none",
+                  color: tokens.textAlpha(0.75),
+                  fontSize: 13,
+                  textAlign: "left",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
+                </svg>
+                {t("个人资料", "Account")}
+              </button>
               <button
                 onClick={handleLogout}
                 style={{
@@ -280,7 +381,7 @@ export default function Sidebar() {
                   padding: "9px 16px",
                   background: "none",
                   border: "none",
-                  color: "#ff6b6b",
+                  color: tokens.danger,
                   fontSize: 13,
                   textAlign: "left",
                   cursor: "pointer",
@@ -292,7 +393,7 @@ export default function Sidebar() {
                 <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />
                 </svg>
-                退出登录
+                {t("退出登录", "Log Out")}
               </button>
             </div>
           )}
@@ -300,7 +401,7 @@ export default function Sidebar() {
 
         {/* Compute Claim Badge */}
         <div
-          onClick={() => showToast("活动即将上线，敬请期待")}
+          onClick={() => showToast(t("活动即将上线，敬请期待", "Event coming soon — stay tuned"))}
           style={{
             padding: "4px 8px",
             borderRadius: 999,
@@ -312,21 +413,29 @@ export default function Sidebar() {
             whiteSpace: "nowrap",
           }}
         >
-          领100算力
+          {t("领100算力", "Claim 100 Credits")}
         </div>
 
         {/* Feedback */}
-        <a
-          href="mailto:support@szyqai.com"
-          style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", cursor: "pointer", textDecoration: "none" }}
+        <button
+          onClick={() => setShowFeedbackModal(true)}
+          style={{
+            background: "none",
+            border: "none",
+            padding: 0,
+            fontSize: 11,
+            color: tokens.textAlpha(0.4),
+            cursor: "pointer",
+            fontFamily: "'Noto Sans SC', sans-serif",
+          }}
         >
-          反馈
-        </a>
+          {t("反馈", "Feedback")}
+        </button>
 
         {/* Bell */}
         <svg
-          onClick={() => showToast("暂无新通知")}
-          width="22" height="22" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="1.8" viewBox="0 0 24 24" style={{ cursor: "pointer" }}
+          onClick={() => router.push("/agent/notifications")}
+          width="22" height="22" fill="none" stroke={tokens.textAlpha(0.5)} strokeWidth="1.8" viewBox="0 0 24 24" style={{ cursor: "pointer" }}
         >
           <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" />
           <path d="M13.73 21a2 2 0 01-3.46 0" />
@@ -334,44 +443,25 @@ export default function Sidebar() {
 
         {/* API */}
         <span
-          onClick={() => showToast("API功能即将开放")}
-          style={{ fontSize: 12, color: "rgba(255,255,255,0.6)", fontWeight: "500", cursor: "pointer" }}
+          onClick={() => setShowApiModal(true)}
+          style={{ fontSize: 12, color: tokens.textAlpha(0.6), fontWeight: "500", cursor: "pointer" }}
         >
           API
         </span>
 
         {/* Hamburger */}
         <svg
-          onClick={() => showToast("更多功能开发中")}
-          width="20" height="20" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="2" viewBox="0 0 24 24" style={{ cursor: "pointer" }}
+          onClick={() => {
+            setShowUserMenu(false);
+            setShowHamburger(v => !v);
+          }}
+          width="20" height="20" fill="none" stroke={tokens.textAlpha(0.5)} strokeWidth="2" viewBox="0 0 24 24" style={{ cursor: "pointer" }}
         >
           <line x1="3" y1="6" x2="21" y2="6" />
           <line x1="3" y1="12" x2="21" y2="12" />
           <line x1="3" y1="18" x2="21" y2="18" />
         </svg>
       </div>
-
-      {/* Toast */}
-      {toast && (
-        <div
-          style={{
-            position: "fixed",
-            bottom: 24,
-            left: 100,
-            background: "#1a1a2e",
-            border: "1px solid rgba(107,78,255,0.3)",
-            borderRadius: 10,
-            padding: "10px 16px",
-            fontSize: 13,
-            color: "#fff",
-            zIndex: 300,
-            boxShadow: "0 4px 16px rgba(0,0,0,0.4)",
-            pointerEvents: "none",
-          }}
-        >
-          {toast}
-        </div>
-      )}
 
       {/* Customer Service QR Popup */}
       {showQR && (
@@ -380,11 +470,11 @@ export default function Sidebar() {
             position: "fixed",
             bottom: 80,
             left: 95,
-            background: "#1a1a2e",
+            background: tokens.card,
             borderRadius: 12,
             padding: 12,
             width: 160,
-            border: "1px solid rgba(255,255,255,0.1)",
+            border: `1px solid ${tokens.borderAlpha(0.1)}`,
             zIndex: 100,
           }}
         >
@@ -396,15 +486,15 @@ export default function Sidebar() {
               right: 6,
               background: "none",
               border: "none",
-              color: "rgba(255,255,255,0.5)",
+              color: tokens.textAlpha(0.5),
               cursor: "pointer",
               fontSize: 14,
             }}
           >
             ×
           </button>
-          <p style={{ fontSize: 11, color: "#fff", marginBottom: 8, lineHeight: 1.4 }}>
-            新用户添加客服 领算力
+          <p style={{ fontSize: 11, color: tokens.text, marginBottom: 8, lineHeight: 1.4 }}>
+            {t("新用户添加客服 领算力", "New users: add support to claim credits")}
           </p>
           <div
             style={{
@@ -428,7 +518,19 @@ export default function Sidebar() {
           </div>
         </div>
       )}
+
+      {/* Hamburger Menu Popover */}
+      {showHamburger && (
+        <HamburgerMenu onClose={() => setShowHamburger(false)} />
+      )}
+
+      {/* API Key Modal */}
+      {showApiModal && (
+        <ApiKeyModal onClose={() => setShowApiModal(false)} onToast={showToast} />
+      )}
     </aside>
+
+    {sharedOverlays}
     </>
   );
 }

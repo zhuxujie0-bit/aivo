@@ -21,6 +21,7 @@ body {
   color: #ffffff;
   font-family: 'Noto Sans SC', 'PingFang SC', -apple-system, sans-serif;
   overflow-x: hidden;
+  transition: background-color 0.25s ease;
 }
 
 ::-webkit-scrollbar {
@@ -39,6 +40,22 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: #6B4EFF;
+}
+
+/* Light theme (Winston-approved brand exception, spec §6). uiPrefs sets
+   data-theme="light" on <html>. Body text flips so any node that inherits
+   the body color stays legible; scrollbar track/thumb flip to light tokens.
+   Purple thumb-hover #6B4EFF is shared by both themes (rule above). */
+html[data-theme='light'] body {
+  color: #1A1A2E;
+}
+
+html[data-theme='light'] ::-webkit-scrollbar-track {
+  background: #E9EAF2;
+}
+
+html[data-theme='light'] ::-webkit-scrollbar-thumb {
+  background: #C5C7D6;
 }
 
 .purple-gradient {
@@ -124,6 +141,11 @@ input[type='range']::-webkit-slider-thumb {
   0%   { background-position: 0% center; }
   50%  { background-position: 100% center; }
   100% { background-position: 0% center; }
+}
+
+@keyframes sheetUp {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
 }
 
 .shimmer-rgb {

@@ -7,6 +7,7 @@ import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import VersionModal from "@/components/VersionModal";
 import { useWorkflow } from "@/hooks/useWorkflow";
+import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { SEEDANCE_SKILLS, getSkillById, CATEGORY_LABELS } from "@/lib/seedance-skills";
 import {
@@ -137,6 +138,7 @@ const CanvasItemNode = memo(function CanvasItemNode({
   setCanvasItems: Dispatch<SetStateAction<CanvasItem[]>>;
   setCanvasSelectedIds: Dispatch<SetStateAction<Set<string>>>;
 }) {
+  const { t } = useI18n();
   const h = itemHeight(item);
   const isText = item.kind === "text";
   return (
@@ -238,7 +240,7 @@ const CanvasItemNode = memo(function CanvasItemNode({
             <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 0.6, animation: "canvasDot 1s ease-in-out 0.15s infinite" }} />
             <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 0.3, animation: "canvasDot 1s ease-in-out 0.3s infinite" }} />
           </div>
-          <span style={{ fontSize: 12, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", textShadow: "0 1px 4px rgba(0,0,0,0.6)" }}>{loadingLabel}中...</span>
+          <span style={{ fontSize: 12, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", textShadow: "0 1px 4px rgba(0,0,0,0.6)" }}>{t(`${loadingLabel}中...`, `${enLabel(loadingLabel)}...`)}</span>
         </div>
       )}
     </div>
@@ -246,6 +248,52 @@ const CanvasItemNode = memo(function CanvasItemNode({
 });
 
 type DropdownId = "type" | "platform" | "audience" | "mood" | "style";
+
+// ── EN display labels for fixed Chinese domain values (display only — the
+//    Chinese strings remain the canonical keys sent to workflow/APIs) ─────────
+const EN_LABELS: Record<string, string> = {
+  // deliverable short labels + full names
+  "主图": "Hero", "详情图": "Detail Page", "白底": "White BG", "单图": "Single Shot",
+  "主图视频": "Hero Video", "品牌视频": "Brand Video", "产品主图": "Hero Image",
+  "种草": "Seeding", "种草视频": "Seeding Video", "品牌宣传": "Brand Film",
+  // deliverable descriptions
+  "转化率优化主图": "Conversion-optimized hero", "多角度产品展示": "Multi-angle showcase",
+  "纯白背景电商标准": "Clean white-background standard", "单品场景展示": "Single-product scene",
+  "电商主图动态视频": "Animated hero video", "小红书/抖音种草": "RED / Douyin seeding", "品牌形象宣传片": "Brand image film",
+  // platforms
+  "小红书": "Xiaohongshu", "抖音": "Douyin", "淘宝": "Taobao", "京东": "JD.com",
+  "拼多多": "Pinduoduo", "阿里巴…": "Alibaba", "通用": "General",
+  // audiences
+  "精致女性": "Refined women", "Z世代": "Gen Z", "职场精英": "Professionals", "宝妈群体": "Moms", "潮流人群": "Trendsetters",
+  // moods
+  "憧憬": "Aspirational", "活力": "Energetic", "温暖": "Warm", "奢华": "Luxury", "极简": "Minimal", "趣味": "Playful",
+  // styles + custom-builder chips
+  "简约": "Minimal", "时尚": "Fashion", "可爱": "Cute", "科技": "Tech", "商务": "Business",
+  "复古": "Retro", "动感": "Dynamic", "西式": "Western", "现代": "Modern",
+  "高端": "Premium", "活泼": "Lively", "专业": "Professional",
+  "白底主图": "White-BG Hero", "渐变背景": "Gradient", "生活场景": "Lifestyle scene", "纯色背景": "Solid color",
+  // ecom type + video language options
+  "国际电商": "Global e-commerce", "国内电商": "China e-commerce",
+  "英文": "English", "中文": "Chinese", "日文": "Japanese", "韩文": "Korean",
+  // seedance skills (short)
+  "电商": "Ecom", "动设": "Motion", "品牌": "Brand", "钩子": "Hook", "电影": "Cinema",
+  "卡通": "Cartoon", "漫画": "Comic", "打斗": "Action", "动漫": "Anime", "美食": "Food", "房产": "Realty", "写实": "Realistic",
+  // seedance skills (full labels)
+  "电商广告": "E-commerce ad", "动态设计广告": "Motion-design ad", "产品360°": "Product 360°",
+  "品牌故事": "Brand story", "社交钩子": "Social hook", "电影级": "Cinematic", "卡通动画": "Cartoon animation",
+  "漫画转视频": "Comic-to-video", "打斗场景": "Fight scene", "动漫动作": "Anime action", "音乐视频": "Music video",
+  "时尚画册": "Fashion lookbook", "美食饮品": "Food & drink", "房产展示": "Real-estate showcase", "人物写实": "Realistic people",
+  // canvas AI-tool labels (also used as loading-state keys)
+  "AI抠图": "AI Cutout", "无损放大": "Upscale", "换背景": "Scene Swap", "换色": "Recolor",
+  "合并图层": "Merge Layers", "重新生成": "Regenerate", "裁剪": "Crop", "局部重绘": "Inpaint",
+  "智能延展": "Expand", "图片翻译": "Translate", "AI超清": "AI HD", "图文分离": "Split Text",
+  // alignment
+  "左对齐": "Align left", "右对齐": "Align right", "水平居中": "Center H",
+  "顶对齐": "Align top", "底对齐": "Align bottom", "垂直居中": "Center V",
+  // upload labels
+  "上传产品图": "Upload product photo", "上传参考图": "Upload reference image", "上传品牌素材": "Upload brand asset",
+};
+const enLabel = (zh: string) => EN_LABELS[zh] ?? zh;
 
 
 const RATIOS = [
@@ -326,6 +374,8 @@ function DropdownPill({
   onToggle: () => void;
   alignRight?: boolean;
 }) {
+  const { t } = useI18n();
+  const { tokens } = useTheme();
   const hasValue = selectedValue !== null;
   const displayLabel = selectedLabel ?? selectedValue ?? label;
 
@@ -345,11 +395,11 @@ function DropdownPill({
           cursor: "pointer",
           border: hasValue || isOpen
             ? "1px solid rgba(107,78,255,0.55)"
-            : "1px solid rgba(255,255,255,0.1)",
+            : `1px solid ${tokens.borderAlpha(0.1)}`,
           background: hasValue || isOpen
             ? "rgba(107,78,255,0.14)"
-            : "rgba(255,255,255,0.04)",
-          color: hasValue || isOpen ? "#c4b5ff" : "rgba(255,255,255,0.42)",
+            : tokens.textAlpha(0.04),
+          color: hasValue || isOpen ? tokens.accentSoft : tokens.textAlpha(0.42),
           transition: "all 0.12s ease",
         }}
       >
@@ -392,8 +442,8 @@ function DropdownPill({
             minWidth: 168,
             maxHeight: 240,
             overflowY: "auto",
-            background: "#181826",
-            border: "1px solid rgba(255,255,255,0.1)",
+            background: tokens.cardAlt,
+            border: `1px solid ${tokens.borderAlpha(0.1)}`,
             borderRadius: 10,
             boxShadow: "0 -12px 40px rgba(0,0,0,0.7), 0 0 0 1px rgba(107,78,255,0.1)",
             zIndex: 310,
@@ -408,15 +458,15 @@ function DropdownPill({
                 padding: "7px 12px",
                 background: "transparent",
                 border: "none",
-                borderBottom: "1px solid rgba(255,255,255,0.06)",
-                color: "rgba(255,255,255,0.28)",
+                borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`,
+                color: tokens.textAlpha(0.28),
                 fontSize: 11,
                 cursor: "pointer",
                 textAlign: "left",
                 fontFamily: "'Noto Sans SC', sans-serif",
               }}
             >
-              ✕ 清除选择
+              {t("✕ 清除选择", "✕ Clear selection")}
             </button>
           )}
 
@@ -436,9 +486,9 @@ function DropdownPill({
                   border: "none",
                   borderBottom:
                     i < options.length - 1
-                      ? "1px solid rgba(255,255,255,0.04)"
+                      ? `1px solid ${tokens.borderAlpha(0.04)}`
                       : "none",
-                  color: active ? "#c4b5ff" : "rgba(255,255,255,0.72)",
+                  color: active ? tokens.accentSoft : tokens.textAlpha(0.72),
                   fontSize: 12,
                   cursor: "pointer",
                   textAlign: "left",
@@ -466,7 +516,7 @@ function DropdownPill({
                       style={{
                         display: "block",
                         fontSize: 10,
-                        color: "rgba(255,255,255,0.28)",
+                        color: tokens.textAlpha(0.28),
                         marginTop: 1,
                       }}
                     >
@@ -478,8 +528,8 @@ function DropdownPill({
                   <span
                     style={{
                       fontSize: 10,
-                      color: "rgba(255,255,255,0.28)",
-                      background: "rgba(255,255,255,0.06)",
+                      color: tokens.textAlpha(0.28),
+                      background: tokens.textAlpha(0.06),
                       padding: "1px 5px",
                       borderRadius: 4,
                     }}
@@ -526,6 +576,8 @@ function relativeTime(ts: number): string {
 export default function InspirationPage() {
   const wf = useWorkflow();
   const { orchestration, contextTrail } = wf;
+  const { t } = useI18n();
+  const { tokens, mode } = useTheme();
   const isMobile = useIsMobile();
   const videoType = wf.deliverable === "种草视频" ? "grass" : wf.deliverable === "品牌宣传" ? "brand" : "main";
 
@@ -1037,16 +1089,16 @@ export default function InspirationPage() {
   // Add-image (bottom toolbar): upload to fal, then drop on the canvas.
   // Separate from uploadFile (which sets the composer reference image).
   const addImageToCanvasFromFile = useCallback(async (file: File) => {
-    if (!file.type.startsWith("image/")) { showToast("请上传图片文件"); return; }
+    if (!file.type.startsWith("image/")) { showToast(t("请上传图片文件", "Please upload an image file")); return; }
     try {
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (res.ok && data.url) addImageToCanvas(data.url);
-      else showToast("上传失败");
-    } catch { showToast("上传失败"); }
-  }, [addImageToCanvas]);
+      else showToast(t("上传失败", "Upload failed"));
+    } catch { showToast(t("上传失败", "Upload failed")); }
+  }, [addImageToCanvas, t]);
 
   // C3 — transform handles. One callback drives all 8 resize handles + rotation.
   // Resize: un-rotate the anchor→mouse vector into the item's local frame, derive
@@ -1243,7 +1295,7 @@ export default function InspirationPage() {
   // relative geometry; replaces the members with one image item in place.
   const mergeSelected = useCallback(async () => {
     const sel = canvasItemsRef.current.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedRef.current.has(ci.id) && !ci.hidden);
-    if (sel.length < 2) { showToast("请选择至少 2 张图片"); return; }
+    if (sel.length < 2) { showToast(t("请选择至少 2 张图片", "Select at least 2 images")); return; }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const it of sel) for (const p of itemCorners(it)) {
       if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
@@ -1267,10 +1319,10 @@ export default function InspirationPage() {
         };
         setCanvasItems((prev) => [...prev.filter((ci) => !ids.has(ci.id)), newItem]);
         setCanvasSelectedIds(new Set([newItem.id]));
-      } else showToast(data.error || "合并失败");
-    } catch { showToast("合并失败"); }
+      } else showToast(data.error || t("合并失败", "Merge failed"));
+    } catch { showToast(t("合并失败", "Merge failed")); }
     setAiToolLoading((m) => { const n = { ...m }; sel.forEach((s) => { delete n[s.id]; }); return n; });
-  }, []);
+  }, [t]);
 
   const applyAITool = useCallback(async (endpoint: string, body: Record<string, unknown>, sourceImg: ImageItem, label: string) => {
     setAiToolLoading((m) => ({ ...m, [sourceImg.id]: label }));
@@ -1288,11 +1340,11 @@ export default function InspirationPage() {
           : { x: sourceImg.x + sourceImg.width + 30, y: sourceImg.y, width: sourceImg.width };
         addImageToCanvas(data.url, undefined, placement);
       } else {
-        showToast("处理失败");
+        showToast(t("处理失败", "Processing failed"));
       }
-    } catch { showToast("请求失败"); }
+    } catch { showToast(t("请求失败", "Request failed")); }
     setAiToolLoading((m) => { const n = { ...m }; delete n[sourceImg.id]; return n; });
-  }, [addImageToCanvas]);
+  }, [addImageToCanvas, t]);
 
   const orchestrationRef = useRef(orchestration);
   orchestrationRef.current = orchestration;
@@ -1301,7 +1353,7 @@ export default function InspirationPage() {
   // imageQuality forced to "medium" (Vercel 60s P0); ratio read from a ref to avoid stale closure.
   const regenerateCanvasImage = useCallback(async (img: ImageItem) => {
     if (!img.sourcePrompt || aiToolLoading[img.id]) return;
-    setAiToolLoading((m) => ({ ...m, [img.id]: "重新生成" }));
+    setAiToolLoading((m) => ({ ...m, [img.id]: t("重新生成", "Regenerating") }));
     try {
       const res = await fetch("/api/generate-stream", {
         method: "POST",
@@ -1327,10 +1379,10 @@ export default function InspirationPage() {
           } catch { /* skip malformed SSE */ }
         }
       }
-      if (!got) showToast("重新生成失败");
-    } catch { showToast("重新生成失败"); }
+      if (!got) showToast(t("重新生成失败", "Regeneration failed"));
+    } catch { showToast(t("重新生成失败", "Regeneration failed")); }
     setAiToolLoading((m) => { const n = { ...m }; delete n[img.id]; return n; });
-  }, [addImageToCanvas, aiToolLoading]);
+  }, [addImageToCanvas, aiToolLoading, t]);
 
   // Close dropdown when clicking outside the console
   useEffect(() => {
@@ -1366,7 +1418,7 @@ export default function InspirationPage() {
   const uploadFile = useCallback(async (file: File) => {
     const isImage = file.type.startsWith("image/") || file.name.match(/\.(heic|heif|jpg|jpeg|png|webp|gif|bmp|tiff?)$/i);
     if (!isImage) {
-      setToast("请上传图片文件");
+      setToast(t("请上传图片文件", "Please upload an image file"));
       setTimeout(() => setToast(null), 2000);
       return;
     }
@@ -1379,7 +1431,7 @@ export default function InspirationPage() {
       if (!res.ok) {
         const text = await res.text();
         console.error("[upload] HTTP error:", res.status, text);
-        setToast(`上传失败 (${res.status})`);
+        setToast(`${t("上传失败", "Upload failed")} (${res.status})`);
         setTimeout(() => setToast(null), 2000);
         setUploadedPreview(null);
         return;
@@ -1389,19 +1441,19 @@ export default function InspirationPage() {
         setUploadedImageUrl(data.url);
       } else {
         console.error("[upload] no url:", data);
-        setToast(`上传失败: ${data.error || "未知错误"}`);
+        setToast(`${t("上传失败", "Upload failed")}: ${data.error || t("未知错误", "unknown error")}`);
         setTimeout(() => setToast(null), 2000);
         setUploadedPreview(null);
       }
     } catch (err) {
       console.error("[upload] error:", err);
-      setToast("上传失败，请重试");
+      setToast(t("上传失败，请重试", "Upload failed, please retry"));
       setTimeout(() => setToast(null), 2000);
       setUploadedPreview(null);
     } finally {
       setIsUploading(false);
     }
-  }, []);
+  }, [t]);
 
   const handleFileSelect = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1443,7 +1495,7 @@ export default function InspirationPage() {
   // generates the image directly — 1:1 with Flyelep's submit→photo flow.
   const handleGenerate = async (directOverride?: boolean) => {
     const userText = promptRef.current?.textContent?.trim() ?? "";
-    if (!userText) { showToast("请输入内容后再生成"); return; }
+    if (!userText) { showToast(t("请输入内容后再生成", "Enter a description before generating")); return; }
     if (isGenerating) return;
 
     lastUserTextRef.current = userText;
@@ -1677,7 +1729,7 @@ export default function InspirationPage() {
           return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
         });
         setSelectedVideo(finalVideoUrl); setSelectedImage(null);
-        saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 20), videoUrl: finalVideoUrl, context }).catch(() => {});
+        saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
       } catch (err) {
         if (videoTimerRef.current) clearInterval(videoTimerRef.current);
         setMessages((prev) => {
@@ -1733,7 +1785,7 @@ export default function InspirationPage() {
               });
               if (imageUrls[0]) {
                 setSelectedImage(imageUrls[0]); setSelectedVideo(null); imageUrls.forEach((u: string) => addImageToCanvas(u, finalPrompt));
-                saveGeneration({ thumbnailUrl: imageUrls[0], mediaType: "image", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 20), images: imageUrls, context }).catch(() => {});
+                saveGeneration({ thumbnailUrl: imageUrls[0], mediaType: "image", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), images: imageUrls, context }).catch(() => {});
               }
             } else if (data.event === "error") {
               setMessages((prev) => {
@@ -1750,10 +1802,10 @@ export default function InspirationPage() {
         const without = prev.filter((m) => m.type !== "loading");
         const msg = String(err);
         const friendly = msg.includes("content_policy") || msg.includes("safety") || msg.includes("violat")
-          ? "内容不符合生成规范，请修改描述后重试"
+          ? t("内容不符合生成规范，请修改描述后重试", "Content violates generation rules — please revise and retry")
           : msg.includes("timeout") || msg.includes("network")
-          ? "网络超时，请稍后重试"
-          : `生成失败，请重试`;
+          ? t("网络超时，请稍后重试", "Network timeout — please retry later")
+          : t("生成失败，请重试", "Generation failed, please retry");
         return [...without, { type: "error", text: friendly }];
       });
     } finally {
@@ -1919,7 +1971,7 @@ export default function InspirationPage() {
       });
       setSelectedVideo(finalVideoUrl);
       setSelectedImage(null);
-      saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 20), videoUrl: finalVideoUrl, context }).catch(() => {});
+      saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
     } catch (err) {
       if (videoTimerRef.current) clearInterval(videoTimerRef.current);
       setMessages((prev) => {
@@ -2053,7 +2105,7 @@ export default function InspirationPage() {
   const executeDownload = async () => {
     setShowDownloadModal(false);
     if (pendingDownload === "single" && selectedImage) {
-      showToast("正在下载...");
+      showToast(t("正在下载...", "Downloading..."));
       try {
         const res = await fetch("/api/download", {
           method: "POST",
@@ -2074,7 +2126,7 @@ export default function InspirationPage() {
         window.open(selectedImage, "_blank");
       }
     } else if (pendingDownload === "detail" && detailSections.length) {
-      showToast("正在下载...");
+      showToast(t("正在下载...", "Downloading..."));
       let downloaded = 0;
       for (let i = 0; i < detailSections.length; i++) {
         try {
@@ -2098,7 +2150,7 @@ export default function InspirationPage() {
         } catch { /* skip */ }
       }
       if (downloaded < detailSections.length) {
-        showToast(`已下载 ${downloaded}/${detailSections.length} 张，其余请右键保存`);
+        showToast(t(`已下载 ${downloaded}/${detailSections.length} 张，其余请右键保存`, `Downloaded ${downloaded}/${detailSections.length} — right-click to save the rest`));
       }
     }
     setPendingDownload(null);
@@ -2159,33 +2211,33 @@ export default function InspirationPage() {
   // ── Deliverable options for the Type dropdown (engine-aware) ─────────────────
   const deliverableOptions: DropOption[] = wf.availableDeliverables.map((d) => ({
     value: d,
-    label: DELIVERABLE_SHORT[d],
-    sub: DELIVERABLE_CONFIGS[d].description,
-    badge: `${DELIVERABLE_CONFIGS[d].cost}算力`,
+    label: t(DELIVERABLE_SHORT[d], enLabel(DELIVERABLE_SHORT[d])),
+    sub: t(DELIVERABLE_CONFIGS[d].description, enLabel(DELIVERABLE_CONFIGS[d].description)),
+    badge: t(`${DELIVERABLE_CONFIGS[d].cost}算力`, `${DELIVERABLE_CONFIGS[d].cost} credits`),
   }));
 
   const platformOptions: DropOption[] = ALL_PLATFORMS.map((p) => ({
     value: p,
-    label: p,
+    label: t(p, enLabel(p)),
     dot: PLATFORM_CONFIGS[p].color,
     badge: PLATFORM_CONFIGS[p].ratioDefault,
   }));
 
   const audienceOptions: DropOption[] = ALL_AUDIENCES.map((a) => ({
     value: a,
-    label: a,
+    label: t(a, enLabel(a)),
   }));
 
-  const moodOptions: DropOption[] = ALL_MOODS.map((m) => ({ value: m, label: m }));
+  const moodOptions: DropOption[] = ALL_MOODS.map((m) => ({ value: m, label: t(m, enLabel(m)) }));
 
-  const styleOptions: DropOption[] = ALL_STYLE_TAGS.map((s) => ({ value: s, label: s }));
+  const styleOptions: DropOption[] = ALL_STYLE_TAGS.map((s) => ({ value: s, label: t(s, enLabel(s)) }));
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
     <div
       style={{
         height: "100dvh",
-        background: "#0d0d1a",
+        background: tokens.bg,
         display: "flex",
         overflow: "hidden",
         position: "relative",
@@ -2198,28 +2250,28 @@ export default function InspirationPage() {
       {/* Knowledge Base Modal */}
       {showKBModal && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: tokens.overlay, zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={() => { setShowKBModal(false); setKbPreview(null); setKbImageUrl(null); setKbAnalysis(null); }}
         >
           <div
             onClick={e => e.stopPropagation()}
-            style={{ background: "#1a1a2e", borderRadius: 16, padding: 24, width: 480, maxHeight: "80vh", overflowY: "auto", border: "1px solid rgba(255,255,255,0.08)" }}
+            style={{ background: tokens.card, borderRadius: 16, padding: 24, width: 480, maxHeight: "80vh", overflowY: "auto", border: `1px solid ${tokens.borderAlpha(0.08)}` }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
-              <span style={{ color: "#fff", fontWeight: 700, fontSize: 15, fontFamily: "'Noto Sans SC', sans-serif" }}>知识库 — 上传参考广告</span>
-              <button onClick={() => { setShowKBModal(false); setKbPreview(null); setKbImageUrl(null); setKbAnalysis(null); }} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: 18 }}>✕</button>
+              <span style={{ color: tokens.text, fontWeight: 700, fontSize: 15, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("知识库 — 上传参考广告", "Knowledge Base — Upload reference ad")}</span>
+              <button onClick={() => { setShowKBModal(false); setKbPreview(null); setKbImageUrl(null); setKbAnalysis(null); }} style={{ background: "none", border: "none", color: tokens.textAlpha(0.4), cursor: "pointer", fontSize: 18 }}>✕</button>
             </div>
 
             {/* Platform selector */}
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>选择平台</div>
+              <div style={{ fontSize: 11, color: tokens.textAlpha(0.42), marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("选择平台", "Platform")}</div>
               <select
                 value={kbPlatform}
                 onChange={e => setKbPlatform(e.target.value)}
-                style={{ width: "100%", padding: "8px 10px", background: "#111118", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "#fff", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif" }}
+                style={{ width: "100%", padding: "8px 10px", background: tokens.sidebar, border: `1px solid ${tokens.borderAlpha(0.1)}`, borderRadius: 8, color: tokens.text, fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif" }}
               >
                 {["Amazon", "TikTok", "TikTok Shop", "小红书", "Instagram", "抖音", "Shopee", "Lazada", "通用"].map(p => (
-                  <option key={p} value={p}>{p}</option>
+                  <option key={p} value={p}>{t(p, enLabel(p))}</option>
                 ))}
               </select>
             </div>
@@ -2242,7 +2294,7 @@ export default function InspirationPage() {
                 <img src={kbPreview} style={{ maxHeight: 160, maxWidth: "100%", borderRadius: 8, objectFit: "contain" }} alt="preview" />
               ) : (
                 <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                  {kbUploading ? "上传中..." : "点击上传参考广告图片"}
+                  {kbUploading ? t("上传中...", "Uploading...") : t("点击上传参考广告图片", "Click to upload a reference ad image")}
                 </div>
               )}
             </div>
@@ -2255,19 +2307,19 @@ export default function InspirationPage() {
                   const r = await fetch("/api/knowledge-base", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ platform: kbPlatform, imageUrl: kbImageUrl }) });
                   const d = await r.json();
                   if (d.success) { setKbAnalysis(d.example); const kb = await fetch("/api/knowledge-base").then(r => r.json()); setKbEntries(kb); }
-                  else setKbAnalysis("分析失败：" + d.error);
+                  else setKbAnalysis(t("分析失败：", "Analysis failed: ") + d.error);
                   setKbSaving(false);
                 }}
                 disabled={kbSaving}
                 style={{ width: "100%", padding: "10px 0", background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)", border: "none", borderRadius: 9, color: "#fff", fontSize: 13, fontWeight: 700, cursor: kbSaving ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 14 }}
               >
-                {kbSaving ? "AI分析中..." : "分析并保存到知识库"}
+                {kbSaving ? t("AI分析中...", "AI analyzing...") : t("分析并保存到知识库", "Analyze & save to knowledge base")}
               </button>
             )}
 
             {kbAnalysis && (
               <div style={{ background: "rgba(107,78,255,0.1)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 8, padding: 12, marginBottom: 14 }}>
-                <div style={{ fontSize: 10, color: "#9B6BFF", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>已保存 — AI提示词描述</div>
+                <div style={{ fontSize: 10, color: "#9B6BFF", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("已保存 — AI提示词描述", "Saved — AI prompt description")}</div>
                 <div style={{ fontSize: 12, color: "rgba(255,255,255,0.7)", lineHeight: 1.5 }}>{kbAnalysis}</div>
               </div>
             )}
@@ -2305,12 +2357,12 @@ export default function InspirationPage() {
             zIndex: 50,
             width: 22,
             height: 60,
-            background: "#1a1a2e",
-            border: "1px solid rgba(255,255,255,0.1)",
+            background: tokens.card,
+            border: `1px solid ${tokens.borderAlpha(0.1)}`,
             borderLeft: "none",
             borderRadius: "0 10px 10px 0",
             cursor: "pointer",
-            color: "rgba(255,255,255,0.5)",
+            color: tokens.textAlpha(0.5),
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -2472,10 +2524,10 @@ export default function InspirationPage() {
                 Hi~
               </p>
               <p style={{ color: "#6B4EFF", fontSize: 17, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 12 }}>
-                描述你的产品，AI来创作
+                {t("描述你的产品，AI来创作", "Describe your product, let AI create")}
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: 5, marginTop: 12 }}>
-                {["粉色玻璃瓶精华液", "咖啡色皮革手提包", "白色无线降噪耳机"].map((ex) => (
+                {[t("粉色玻璃瓶精华液", "Pink glass bottle serum"), t("咖啡色皮革手提包", "Brown leather handbag"), t("白色无线降噪耳机", "White wireless noise-cancelling earbuds")].map((ex) => (
                   <button
                     key={ex}
                     onClick={() => {
@@ -2538,17 +2590,17 @@ export default function InspirationPage() {
               const pct = Math.min(98, Math.round((msg.elapsed / estTotal) * 100));
               const remaining = Math.max(0, estTotal - msg.elapsed);
               const phaseLabel = isOverlay
-                ? "添加字幕中..."
+                ? t("添加字幕中...", "Adding captions...")
                 : isThinking
-                  ? "分析优化提示词..."
-                  : msg.isVideo ? "视频生成中..." : "AI图片生成中...";
+                  ? t("分析优化提示词...", "Analyzing & optimizing prompt...")
+                  : msg.isVideo ? t("视频生成中...", "Generating video...") : t("AI图片生成中...", "AI generating image...");
               const etaLabel = isOverlay
                 ? ""
                 : isThinking
-                  ? "准备中"
+                  ? t("准备中", "Preparing")
                   : remaining > 0
-                    ? `预计还需 ${remaining}s`
-                    : "即将完成...";
+                    ? t(`预计还需 ${remaining}s`, `~${remaining}s remaining`)
+                    : t("即将完成...", "Almost done...");
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
                   <div
@@ -4730,21 +4782,21 @@ export default function InspirationPage() {
         <div
           style={{
             position: "fixed", inset: 0, zIndex: 999,
-            background: "rgba(0,0,0,0.65)", backdropFilter: "blur(4px)",
+            background: tokens.overlay, backdropFilter: "blur(4px)",
             display: "flex", alignItems: "center", justifyContent: "center",
           }}
           onClick={() => setShowDownloadModal(false)}
         >
           <div
             style={{
-              background: "#1a1a2e", border: "1px solid rgba(255,255,255,0.1)",
+              background: tokens.card, border: `1px solid ${tokens.borderAlpha(0.1)}`,
               borderRadius: 16, padding: "28px 28px 24px", width: 320,
-              boxShadow: "0 24px 80px rgba(0,0,0,0.8)",
+              boxShadow: mode === "light" ? "0 24px 80px rgba(26,26,46,0.16)" : "0 24px 80px rgba(0,0,0,0.8)",
               fontFamily: "'Noto Sans SC', sans-serif",
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ fontSize: 15, fontWeight: 600, color: "#fff", marginBottom: 20 }}>{pendingDownload === "canvas" ? "导出画布" : "下载设置"}</div>
+            <div style={{ fontSize: 15, fontWeight: 600, color: tokens.text, marginBottom: 20 }}>{pendingDownload === "canvas" ? "导出画布" : "下载设置"}</div>
 
             {pendingDownload === "canvas" && (() => {
               const seg = (val: string, cur: string, set: () => void, label: string) => (
@@ -4796,7 +4848,7 @@ export default function InspirationPage() {
             })()}
 
             <div style={{ marginBottom: 20 }}>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>文件格式</div>
+              <div style={{ fontSize: 11, color: tokens.textAlpha(0.4), marginBottom: 8 }}>文件格式</div>
               <div style={{ display: "flex", gap: 8 }}>
                 {(["jpg", "png", "webp"] as const).map(fmt => (
                   <button
@@ -4805,9 +4857,9 @@ export default function InspirationPage() {
                     style={{
                       flex: 1, height: 36, borderRadius: 8, cursor: "pointer",
                       fontSize: 12, fontWeight: 500,
-                      border: downloadFormat === fmt ? "1.5px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)",
-                      background: downloadFormat === fmt ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.04)",
-                      color: downloadFormat === fmt ? "#c4b5ff" : "rgba(255,255,255,0.55)",
+                      border: downloadFormat === fmt ? "1.5px solid #6B4EFF" : `1px solid ${tokens.borderAlpha(0.1)}`,
+                      background: downloadFormat === fmt ? "rgba(107,78,255,0.18)" : tokens.textAlpha(0.04),
+                      color: downloadFormat === fmt ? tokens.accentSoft : tokens.textAlpha(0.55),
                       fontFamily: "'Noto Sans SC', sans-serif",
                       textTransform: "uppercase",
                     }}
@@ -4819,7 +4871,7 @@ export default function InspirationPage() {
             </div>
 
             <div style={{ marginBottom: 24 }}>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>图片质量</div>
+              <div style={{ fontSize: 11, color: tokens.textAlpha(0.4), marginBottom: 8 }}>图片质量</div>
               <div style={{ display: "flex", gap: 8 }}>
                 {[{ label: "高质量", q: 90 }, { label: "标准", q: 75 }, { label: "压缩", q: 60 }].map(({ label, q }) => (
                   <button
@@ -4828,9 +4880,9 @@ export default function InspirationPage() {
                     style={{
                       flex: 1, height: 36, borderRadius: 8, cursor: "pointer",
                       fontSize: 12, fontWeight: 500,
-                      border: downloadQuality === q ? "1.5px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)",
-                      background: downloadQuality === q ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.04)",
-                      color: downloadQuality === q ? "#c4b5ff" : "rgba(255,255,255,0.55)",
+                      border: downloadQuality === q ? "1.5px solid #6B4EFF" : `1px solid ${tokens.borderAlpha(0.1)}`,
+                      background: downloadQuality === q ? "rgba(107,78,255,0.18)" : tokens.textAlpha(0.04),
+                      color: downloadQuality === q ? tokens.accentSoft : tokens.textAlpha(0.55),
                       fontFamily: "'Noto Sans SC', sans-serif",
                     }}
                   >
@@ -4845,9 +4897,9 @@ export default function InspirationPage() {
                 onClick={() => setShowDownloadModal(false)}
                 style={{
                   flex: 1, height: 38, borderRadius: 8, cursor: "pointer",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  background: "rgba(255,255,255,0.04)",
-                  color: "rgba(255,255,255,0.5)", fontSize: 13,
+                  border: `1px solid ${tokens.borderAlpha(0.1)}`,
+                  background: tokens.textAlpha(0.04),
+                  color: tokens.textAlpha(0.5), fontSize: 13,
                   fontFamily: "'Noto Sans SC', sans-serif",
                 }}
               >

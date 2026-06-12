@@ -3,6 +3,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import OpenAI from "openai";
 import { PLATFORM_EXAMPLES, PLATFORM_RULES } from "@/lib/knowledge-base";
+import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 import { buildCOTSystemPrompt, buildVideoCOTSystemPrompt } from "@/lib/prompt-framework";
 
 let _openai: OpenAI | null = null;
@@ -124,9 +125,6 @@ export async function POST(req: NextRequest) {
       userText += "\n\n---\nAfter your video prompt, add a new line with exactly: CTA: <one short marketing call-to-action in the output language, max 6 words>. Output the CTA line after the video prompt, no other text.";
     }
 
-    // GPT-4o for vision (reference image), GPT-4o mini for text-only
-    const model = (hasReferenceImage && imageUrl) ? "gpt-4o" : "gpt-4o-mini";
-
     type ContentPart =
       | { type: "text"; text: string }
       | { type: "image_url"; image_url: { url: string } };
@@ -140,12 +138,12 @@ export async function POST(req: NextRequest) {
         : userText;
 
     const response = await getOpenAI().chat.completions.create({
-      model,
+      model: OPENAI_TEXT_MODEL,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userContent },
       ],
-      max_tokens: 1200,
+      max_completion_tokens: 1200,
     });
 
     let raw = response.choices[0]?.message?.content?.trim();

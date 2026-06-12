@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import OpenAI from "openai";
+import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 import { fal } from "@fal-ai/client";
 import { DETAIL_PAGE_FORMAT_CHINESE, DETAIL_PAGE_FORMAT_WESTERN } from "@/lib/knowledge-base";
 
@@ -143,12 +144,12 @@ export async function POST(req: NextRequest) {
           : `产品描述：${productDesc}`;
 
         const planResult = await getOpenAI().chat.completions.create({
-          model: hasReferenceImage ? "gpt-4o" : "gpt-4o-mini",
+          model: OPENAI_TEXT_MODEL,
           messages: [
             { role: "system", content: hasReferenceImage ? buildPlannerImage(outputLanguage, isChinese) : buildPlannerText(outputLanguage, isChinese) },
             { role: "user", content: userContent },
           ],
-          max_tokens: 3000,
+          max_completion_tokens: 3000,
         });
 
         let raw = planResult.choices[0]?.message?.content?.trim();

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { listProjects, deleteProject, newProjectId, type ProjectMeta } from "@/lib/projects";
+import { loadGenerations, type Generation } from "@/lib/supabase-generations";
 
 function relativeTime(ts: number): string {
   const diff = Date.now() - ts;
@@ -21,9 +22,10 @@ export default function AssetPage() {
   const [tab, setTab] = useState<"projects" | "favorites">("projects");
   const [favTab, setFavTab] = useState<"project" | "case">("project");
   const [search, setSearch] = useState("");
+
+  // 我的项目 — real projects (localStorage)
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
   const [menuId, setMenuId] = useState<string | null>(null);
-
   const refresh = useCallback(() => setProjects(listProjects()), []);
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -36,7 +38,21 @@ export default function AssetPage() {
     refresh();
   };
 
-  const filtered = projects.filter((p) => p.title.toLowerCase().includes(search.trim().toLowerCase()));
+  // 我的收藏 → 项目 — saved generations (Supabase)
+  const [favProjects, setFavProjects] = useState<Generation[]>([]);
+  const [loadingFav, setLoadingFav] = useState(false);
+  useEffect(() => {
+    if (tab === "favorites" && favTab === "project") {
+      setLoadingFav(true);
+      loadGenerations().then((data) => {
+        setFavProjects(data);
+        setLoadingFav(false);
+      });
+    }
+  }, [tab, favTab]);
+
+  const filteredProjects = projects.filter((p) => p.title.toLowerCase().includes(search.trim().toLowerCase()));
+  const filteredFav = favProjects.filter((g) => (search ? g.prompt_preview.includes(search) : true));
 
   return (
     <div style={{ minHeight: "100vh", background: "#0d0d1a", padding: "32px 32px 48px" }}
@@ -100,7 +116,28 @@ export default function AssetPage() {
             }}
           />
         </div>
-        <span style={{ marginLeft: "auto", fontSize: 12, color: "rgba(255,255,255,0.3)" }}>{filtered.length} 条</span>
+        <button
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "8px 14px",
+            background: "#1a1a2e",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: 999,
+            color: "rgba(255,255,255,0.6)",
+            fontSize: 13,
+            cursor: "pointer",
+          }}
+        >
+          <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+          </svg>
+          时间筛选
+        </button>
+        <span style={{ marginLeft: "auto", fontSize: 12, color: "rgba(255,255,255,0.3)" }}>
+          {tab === "projects" ? `${filteredProjects.length} 条` : favTab === "project" ? `${filteredFav.length} 条` : "0 条"}
+        </span>
       </div>
 
       {/* Content */}
@@ -150,7 +187,7 @@ export default function AssetPage() {
           </div>
 
           {/* Project cards */}
-          {filtered.map((p) => (
+          {filteredProjects.map((p) => (
             <div
               key={p.id}
               onClick={() => openProject(p.id)}
@@ -234,13 +271,58 @@ export default function AssetPage() {
             ))}
           </div>
 
-          {/* Empty State */}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 100, gap: 12 }}>
-            <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>
-              ENGINTEL
-            </span>
-            <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无内容~</span>
-          </div>
+          {/* 项目 sub-tab — shows saved generations from Supabase */}
+          {favTab === "project" ? (
+            loadingFav ? (
+              <div style={{ textAlign: "center", paddingTop: 80, color: "rgba(255,255,255,0.3)", fontSize: 14 }}>加载中…</div>
+            ) : filteredFav.length === 0 ? (
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 100, gap: 12 }}>
+                <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
+                <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无内容~</span>
+              </div>
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16 }}>
+                {filteredFav.map((gen) => (
+                  <div
+                    key={gen.id}
+                    style={{ borderRadius: 10, overflow: "hidden", background: "#1a1a2e", position: "relative", cursor: "pointer", border: "1px solid rgba(255,255,255,0.06)" }}
+                    onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.35)")}
+                    onMouseLeave={(e) => ((e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.06)")}
+                  >
+                    {gen.media_type === "video" ? (
+                      <video
+                        src={gen.video_url!}
+                        style={{ width: "100%", height: 160, objectFit: "cover", display: "block" }}
+                        muted
+                        playsInline
+                        onMouseEnter={(e) => (e.currentTarget as HTMLVideoElement).play()}
+                        onMouseLeave={(e) => (e.currentTarget as HTMLVideoElement).pause()}
+                      />
+                    ) : (
+                      <img
+                        src={gen.thumbnail_url}
+                        alt={gen.prompt_preview}
+                        style={{ width: "100%", height: 160, objectFit: "cover", display: "block" }}
+                      />
+                    )}
+                    <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "20px 12px 10px", background: "linear-gradient(transparent, rgba(0,0,0,0.8))" }}>
+                      <p style={{ fontSize: 12, fontWeight: 600, color: "#fff", marginBottom: 2, lineHeight: 1.3 }}>{gen.prompt_preview}…</p>
+                      <p style={{ fontSize: 10, color: "rgba(255,255,255,0.45)" }}>{gen.context}</p>
+                    </div>
+                    {gen.media_type === "video" && (
+                      <div style={{ position: "absolute", top: 8, right: 8, background: "rgba(0,0,0,0.6)", borderRadius: 4, padding: "2px 6px", fontSize: 10, color: "#fff" }}>视频</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )
+          ) : (
+            /* 案例 sub-tab — empty for now */
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 100, gap: 12 }}>
+              <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
+              <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无内容~</span>
+            </div>
+          )}
         </div>
       )}
     </div>

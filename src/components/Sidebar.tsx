@@ -229,8 +229,10 @@ export default function Sidebar() {
       {/* Logo */}
       <div style={{ padding: "20px 0 12px", display: "flex", flexDirection: "column", alignItems: "center" }}>
         <div
+          className="engintel-sidebar-mark"
           style={{
             position: "relative",
+            padding: 2,
             filter: "drop-shadow(0 0 12px rgba(107,78,255,0.35))",
           }}
         >

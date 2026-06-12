@@ -1,6 +1,5 @@
 "use client";
 
-import { LogoMark } from "@/components/Logo";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 
 interface VersionModalProps {
@@ -116,12 +115,25 @@ export default function VersionModal({ onClose }: VersionModalProps) {
               border: "1px solid rgba(107,78,255,0.3)",
             }}
           >
-            <div style={{ filter: "drop-shadow(0 0 16px rgba(107,78,255,0.4))" }}>
-              <LogoMark size={56} />
+            <div
+              style={{
+                filter: "drop-shadow(0 0 16px rgba(107,78,255,0.4))",
+                animation: "brandFadeUp 0.5s ease-out both",
+              }}
+            >
+              {/* Card surface is a hardcoded dark gradient, so the dark
+                  lockup (white wordmark) is used unconditionally — the light
+                  variant's near-black text would vanish here. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand/engintel-logo-dark.png"
+                alt="Engintel"
+                draggable={false}
+                style={{ width: 150, height: "auto", display: "block" }}
+              />
             </div>
             <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 18, fontWeight: 800, color: "#fff", letterSpacing: 2, fontFamily: "'Inter','Noto Sans SC',system-ui,sans-serif" }}>ENGINTEL</div>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginTop: 4 }}>{t("V2.2.4 新版本", "V2.2.4 New Release")}</div>
+              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)" }}>{t("V2.2.4 新版本", "V2.2.4 New Release")}</div>
             </div>
             <div
               style={{

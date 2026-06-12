@@ -63,7 +63,7 @@ function PosterGenerationContent() {
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState(false);
   const [imageCount, setImageCount] = useState(1);
-  const [model, setModel] = useState("SZYQAI Image 2");
+  const [model, setModel] = useState("ENGINTEL Image 2");
   const [ratio, setRatio] = useState("1:1");
   const [prompt, setPrompt] = useState("");
   const [showQueuePanel, setShowQueuePanel] = useState(false);
@@ -290,7 +290,7 @@ function PosterGenerationContent() {
             <div>
               <p style={{ fontSize: 13, fontWeight: "600", color: tokens.textAlpha(0.7), marginBottom: 10 }}>{t("模型选择", "Model")}</p>
               <div style={{ display: "flex", gap: 8 }}>
-                {["SZYQAI Image 2", "SZYQAI 3.0", "SZYQAI 2.0"].map((m) => (
+                {["ENGINTEL Image 2", "ENGINTEL 3.0", "ENGINTEL 2.0"].map((m) => (
                   <button
                     key={m}
                     onClick={() => setModel(m)}
@@ -306,7 +306,7 @@ function PosterGenerationContent() {
                       fontWeight: model === m ? "700" : "400",
                     }}
                   >
-                    {m.replace("SZYQAI ", "")}
+                    {m.replace("ENGINTEL ", "")}
                   </button>
                 ))}
               </div>

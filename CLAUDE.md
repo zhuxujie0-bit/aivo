@@ -18,6 +18,9 @@ No test suite exists. Verify changes by running the dev server and testing in th
 ### What this is
 SZYQAI — a Chinese e-commerce AI image/video generation platform. Users describe a product, pick a platform and deliverable type, and the app generates commercial images/videos using OpenAI GPT Image 2 (via fal.ai) and video models (SeedDance, Veo3).
 
+### Business & legal context
+The product is operated by a **China-registered company** (中国公司, has 营业执照). This is the assumption to default to for any payments or auth/login architecture: WeChat Pay, Alipay, WeChat/Alipay login (OAuth), and Aliyun/Tencent Cloud SMS are all directly available to a China entity — no cross-border / Alipay+ / Antom workaround is needed. (Winston also has a separate Singapore company for his other brand, modaydaily — that one is NOT the SZYQAI operating entity.)
+
 ### Auth
 `src/middleware.ts` guards all `/agent/*` and `/api/*` routes via a `szyqai_auth=valid` cookie. Unauthenticated requests redirect to `/login`. The auth API at `/api/auth/route.ts` sets this cookie on password match.
 

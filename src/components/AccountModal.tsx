@@ -1,12 +1,34 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useI18n, useTheme, type ThemeTokens } from "@/components/uiPrefs";
+import { useI18n, useTheme, type ThemeTokens, type Lang } from "@/components/uiPrefs";
 import { logout } from "@/lib/logout";
 
 interface AccountModalProps {
   onClose: () => void;
+}
+
+// Shape returned by GET /api/account (.team/contracts/sms-accounts.md).
+interface AccountUser {
+  phone: string;
+  credits: number;
+  createdAt: string;
+  nickname: string | null;
+}
+
+// 138****8888 — only mask a full 11-digit Chinese mobile; otherwise show as-is
+// so we never render garbage if the backend ever pre-masks the number.
+function maskPhone(phone: string): string {
+  return /^\d{11}$/.test(phone) ? `${phone.slice(0, 3)}****${phone.slice(7)}` : phone;
+}
+
+function formatJoinDate(iso: string, lang: Lang): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return lang === "zh"
+    ? `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
+    : d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 }
 
 // 个人资料 / Account — popup that replaces the old /agent/account page.
@@ -16,9 +38,37 @@ interface AccountModalProps {
 // controls. Only 退出登录 is wired — it calls the shared logout() helper
 // (POST logout → "/" → router.refresh()), same as Sidebar and LogoutPill.
 export default function AccountModal({ onClose }: AccountModalProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { tokens, mode } = useTheme();
   const router = useRouter();
+
+  // Real account data. null = no real account yet (access-code session / 401 /
+  // still loading). `loaded` gates the honest "coming soon" placeholders so they
+  // don't flash before the /api/account result lands.
+  const [account, setAccount] = useState<AccountUser | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/account");
+        if (res.ok) {
+          const data = await res.json();
+          if (!cancelled && data?.user) setAccount(data.user as AccountUser);
+        }
+        // 401 = access-code session (no real account) → keep placeholders.
+        // 500/network → also fall back to placeholders, no error toast.
+      } catch {
+        // network failure — keep honest placeholders
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const isReal = !!account;
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -105,10 +155,10 @@ export default function AccountModal({ onClose }: AccountModalProps) {
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 17, fontWeight: 700, color: tokens.text, marginBottom: 4 }}>
-              {t("ENGINTEL 用户", "ENGINTEL User")}
+              {account?.nickname || t("ENGINTEL 用户", "ENGINTEL User")}
             </div>
             <div style={{ fontSize: 13, color: tokens.textAlpha(0.5) }}>
-              {t("已登录", "Signed in")}
+              {isReal ? maskPhone(account!.phone) : t("已登录", "Signed in")}
             </div>
           </div>
         </div>
@@ -124,12 +174,14 @@ export default function AccountModal({ onClose }: AccountModalProps) {
             }}
           >
             <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-              <span style={{ fontSize: 22, fontWeight: 700, color: tokens.textAlpha(0.4) }}>—</span>
+              <span style={{ fontSize: 22, fontWeight: 700, color: isReal ? tokens.text : tokens.textAlpha(0.4) }}>
+                {isReal ? account!.credits : "—"}
+              </span>
               <span style={{ fontSize: 12, color: tokens.textAlpha(0.45) }}>
                 {t("剩余算力", "remaining credits")}
               </span>
             </div>
-            <ComingSoonTag t={t} tokens={tokens} />
+            {loaded && !isReal && <ComingSoonTag t={t} tokens={tokens} />}
           </div>
         </Section>
 
@@ -153,10 +205,24 @@ export default function AccountModal({ onClose }: AccountModalProps) {
             label={t("登录方式", "Sign-in method")}
             value={
               <span style={{ fontSize: 14, color: tokens.textAlpha(0.7) }}>
-                {t("访问码", "Access code")}
+                {isReal ? t("手机号", "Phone number") : t("访问码", "Access code")}
               </span>
             }
           />
+          {isReal && (
+            <>
+              <Divider tokens={tokens} />
+              <InfoRow
+                tokens={tokens}
+                label={t("注册时间", "Joined")}
+                value={
+                  <span style={{ fontSize: 14, color: tokens.textAlpha(0.7) }}>
+                    {formatJoinDate(account!.createdAt, lang)}
+                  </span>
+                }
+              />
+            </>
+          )}
         </Section>
 
         {/* (d) 密码重置 + 短信绑定 — coming soon, intentionally non-functional */}

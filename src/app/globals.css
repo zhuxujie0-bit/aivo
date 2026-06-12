@@ -148,6 +148,22 @@ input[type='range']::-webkit-slider-thumb {
   to   { transform: translateY(0); }
 }
 
+/* Engintel brand: one-time fade-up for lockup brand moments (additive, no loop) */
+@keyframes brandFadeUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Engintel sidebar mark: subtle purple-only hover (locked palette) */
+.engintel-sidebar-mark {
+  border-radius: 10px;
+  transition: transform 180ms ease-out, box-shadow 180ms ease-out;
+}
+.engintel-sidebar-mark:hover {
+  transform: scale(1.04);
+  box-shadow: 0 0 0 1px rgba(107, 78, 255, 0.25), 0 0 16px rgba(107, 78, 255, 0.12);
+}
+
 .shimmer-rgb {
   background: linear-gradient(90deg, #7DF9FF 0%, #6B4EFF 20%, #FF6EC7 40%, #7DF9FF 60%, #6B4EFF 80%, #FF6EC7 100%);
   background-size: 300% auto;

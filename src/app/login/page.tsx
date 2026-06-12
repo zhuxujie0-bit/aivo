@@ -1,7 +1,7 @@
 "use client";
 import { useState, useRef, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { LogoMark } from "@/components/Logo";
+import { useI18n, useTheme } from "@/components/uiPrefs";
 
 // ── Carousel ──────────────────────────────────────────────────────────────────
 
@@ -11,50 +11,26 @@ const CAROUSEL_IMAGES = [
   "https://dy-yuan-gu.obs.cn-south-1.myhuaweicloud.com/static_file/2026-01-13/deb939fc580d435b8d56c5f61e9bf6df.png",
 ];
 
-// ── Styles ────────────────────────────────────────────────────────────────────
-
-const inputBase: React.CSSProperties = {
-  width: "100%",
-  padding: "14px 16px",
-  borderRadius: 10,
-  border: "1px solid rgba(255,255,255,0.12)",
-  background: "rgba(255,255,255,0.05)",
-  color: "#fff",
-  fontSize: 15,
-  outline: "none",
-  boxSizing: "border-box",
-  fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif",
-};
-
-const tabBase: React.CSSProperties = {
-  flex: 1,
-  padding: "12px 0",
-  border: "none",
-  background: "none",
-  color: "rgba(255,255,255,0.4)",
-  fontSize: 15,
-  fontWeight: 600,
-  cursor: "pointer",
-  fontFamily: "'Noto Sans SC', sans-serif",
-  borderBottom: "2px solid transparent",
-  transition: "color 0.2s, border-color 0.2s",
-};
+// Purple brand gradient — locked palette (#6B4EFF → #9B6BFF), unchanged in both themes.
+const BRAND_GRADIENT = "linear-gradient(135deg, #6B4EFF, #9B6BFF)";
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { t } = useI18n();
+  const { tokens, mode } = useTheme();
 
   // Tab
   const [activeTab, setActiveTab] = useState<"wechat" | "phone" | "password">("phone");
-  // Password login
+  // Password (access-code) login — unchanged auth path (/api/auth)
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   // Carousel
   const [carouselIdx, setCarouselIdx] = useState(0);
   const carouselTimer = useRef<ReturnType<typeof setInterval> | null>(null);
-  // Phone form
+  // Phone-OTP form
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [inviteCode, setInviteCode] = useState("");
@@ -64,6 +40,33 @@ function LoginForm() {
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Theme-aware styles (rebuilt per render so light/dark both read correctly).
+  const inputBase: React.CSSProperties = {
+    width: "100%",
+    padding: "14px 16px",
+    borderRadius: 10,
+    border: `1px solid ${tokens.borderAlpha(0.12)}`,
+    background: tokens.inset,
+    color: tokens.text,
+    fontSize: 15,
+    outline: "none",
+    boxSizing: "border-box",
+    fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif",
+  };
+  const tabStyle = (active: boolean): React.CSSProperties => ({
+    flex: 1,
+    padding: "12px 0",
+    border: "none",
+    background: "none",
+    color: active ? tokens.text : tokens.textAlpha(0.4),
+    fontSize: 15,
+    fontWeight: 600,
+    cursor: "pointer",
+    fontFamily: "'Noto Sans SC', sans-serif",
+    borderBottom: `2px solid ${active ? tokens.accent : "transparent"}`,
+    transition: "color 0.2s, border-color 0.2s",
+  });
 
   // ── Carousel auto-play ────────────────────────────────────────────────────
   useEffect(() => {
@@ -88,71 +91,86 @@ function LoginForm() {
     return () => { if (countdownRef.current) clearInterval(countdownRef.current); };
   }, [countdown]);
 
-  // ── Send code ────────────────────────────────────────────────────────────
+  // ── Send code → POST /api/sms/send ────────────────────────────────────────
   const handleSendCode = async () => {
     setError("");
     setSuccessMsg("");
     if (!/^1[3-9]\d{9}$/.test(phone.trim())) {
-      setError("请输入有效的手机号");
+      setError(t("请输入正确的手机号", "Please enter a valid phone number"));
       return;
     }
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/send-code", {
+      const res = await fetch("/api/sms/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phone: phone.trim() }),
       });
-      const data = await res.json();
       if (res.ok) {
         setCountdown(60);
-        setSuccessMsg(data.message || "验证码已发送");
+        setSuccessMsg(t("验证码已发送", "Code sent"));
+      } else if (res.status === 429) {
+        // Honour the 60s cooldown; never tick the hourly cap (retryAfter 3600).
+        const data = await res.json().catch(() => ({}));
+        const retry = Math.min(Number(data?.retryAfter) || 60, 60);
+        setCountdown(retry);
+        setError(t("请求过于频繁，请稍后再试", "Too many requests, please try again later"));
+      } else if (res.status === 400) {
+        setError(t("请输入正确的手机号", "Please enter a valid phone number"));
       } else {
-        setError(data.error || "发送失败");
+        setError(t("验证码发送失败，请稍后再试", "Failed to send code, please try again"));
       }
     } catch {
-      setError("网络异常，请稍后重试");
+      setError(t("网络异常，请稍后重试", "Network error, please try again"));
     }
     setLoading(false);
   };
 
-  // ── Login ────────────────────────────────────────────────────────────────
+  // ── Phone-OTP login → POST /api/sms/verify ────────────────────────────────
   const handleLogin = async () => {
     setError("");
-    if (!phone.trim() || !code.trim()) {
-      setError("请填写手机号和验证码");
+    if (phone.trim().length !== 11 || code.trim().length !== 6) {
+      setError(t("请填写手机号和验证码", "Please enter your phone number and code"));
       return;
     }
     if (!agreed) {
-      setError("请先同意用户协议和隐私政策");
+      setError(t("请先同意用户协议和隐私政策", "Please agree to the Terms and Privacy Policy"));
       return;
     }
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/verify-code", {
+      const res = await fetch("/api/sms/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: phone.trim(), code: code.trim(), agreeTerms: agreed }),
+        body: JSON.stringify({ phone: phone.trim(), code: code.trim() }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
         const redirect = searchParams.get("redirect");
         const dest = redirect?.startsWith("/") ? redirect : "/agent/inspiration";
         router.push(dest);
+        return;
+      }
+      // Failure → clear the entered code and surface a localized error.
+      setCode("");
+      if (res.status === 400) {
+        setError(t("请填写手机号和验证码", "Please enter your phone number and code"));
+      } else if (res.status === 401) {
+        setError(t("验证码错误或已过期", "Code is incorrect or expired"));
       } else {
-        setError(data.error || "登录失败");
+        setError(t("登录失败，请稍后再试", "Login failed, please try again"));
       }
     } catch {
-      setError("网络异常，请稍后重试");
+      setError(t("网络异常，请稍后重试", "Network error, please try again"));
     }
     setLoading(false);
   };
 
-  // ── Password login (legacy admin) ───────────────────────────────────────
+  // ── Access-code (password) login — unchanged auth path ────────────────────
   const handlePasswordLogin = async () => {
     setError("");
     if (!username || !password) {
-      setError("请输入用户名和密码");
+      setError(t("请输入用户名和密码", "Please enter username and password"));
       return;
     }
     setLoading(true);
@@ -168,10 +186,10 @@ function LoginForm() {
         const dest = redirect?.startsWith("/") ? redirect : "/agent/inspiration";
         router.push(dest);
       } else {
-        setError(data.error || "用户名或密码错误");
+        setError(data.error || t("用户名或密码错误", "Incorrect username or password"));
       }
     } catch {
-      setError("网络异常，请稍后重试");
+      setError(t("网络异常，请稍后重试", "Network error, please try again"));
     }
     setLoading(false);
   };
@@ -189,21 +207,23 @@ function LoginForm() {
   };
 
   const canSend = phone.trim().length === 11 && countdown === 0 && !loading;
-  const canLogin = phone.trim().length === 11 && code.trim().length >= 4 && agreed && !loading;
+  const canLogin = phone.trim().length === 11 && code.trim().length === 6 && agreed && !loading;
 
   return (
     <div style={{
-      minHeight: "100dvh", background: "#0d0d1a",
+      minHeight: "100dvh", background: tokens.bg,
       display: "flex", alignItems: "center", justifyContent: "center",
       fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif",
       padding: "20px",
     }}>
       <div style={{
         width: 420, maxWidth: "100%",
-        background: "#161622",
-        border: "1px solid rgba(107,78,255,0.2)",
+        background: tokens.card,
+        border: `1px solid ${tokens.borderAlpha(0.12)}`,
         borderRadius: 18,
-        boxShadow: "0 20px 60px rgba(0,0,0,0.55)",
+        boxShadow: mode === "light"
+          ? "0 20px 60px rgba(26,26,46,0.18)"
+          : "0 20px 60px rgba(0,0,0,0.55)",
         overflow: "hidden",
       }}>
         {/* Carousel */}
@@ -225,7 +245,7 @@ function LoginForm() {
           ))}
           <div style={{
             position: "absolute", inset: 0,
-            background: "linear-gradient(to bottom, transparent 60%, #161622 100%)",
+            background: `linear-gradient(to bottom, transparent 60%, ${tokens.card} 100%)`,
           }} />
           {/* Dots */}
           <div style={{
@@ -236,10 +256,11 @@ function LoginForm() {
               <button
                 key={i}
                 onClick={() => setCarouselIdx(i)}
+                aria-label={`${i + 1}`}
                 style={{
                   width: i === carouselIdx ? 20 : 8, height: 8,
                   borderRadius: 4, border: "none",
-                  background: i === carouselIdx ? "#6B4EFF" : "rgba(255,255,255,0.35)",
+                  background: i === carouselIdx ? tokens.accent : "rgba(255,255,255,0.35)",
                   cursor: "pointer", transition: "all 0.3s",
                 }}
               />
@@ -250,56 +271,45 @@ function LoginForm() {
             position: "absolute", bottom: 40, left: 0, right: 0, textAlign: "center",
           }}>
             <h2 style={{ color: "#fff", fontSize: 22, fontWeight: 800, margin: 0, letterSpacing: 1 }}>
-              欢迎登录
+              {t("欢迎登录", "Welcome back")}
             </h2>
-            <p style={{ color: "rgba(255,255,255,0.6)", fontSize: 13, margin: "4px 0 0" }}>
-              开启您的 AI 创作之旅
+            <p style={{ color: "rgba(255,255,255,0.7)", fontSize: 13, margin: "4px 0 0" }}>
+              {t("开启您的 AI 创作之旅", "Start your AI creation journey")}
             </p>
           </div>
         </div>
 
         {/* Content */}
         <div style={{ padding: "28px 32px 36px" }}>
-          {/* Logo */}
-          <div style={{ textAlign: "center", marginBottom: 20 }}>
+          {/* Brand lockup — full ENGINTEL logo, soft purple glow + one-time fade-up */}
+          <div style={{ position: "relative", textAlign: "center", marginBottom: 26 }}>
             <div style={{
-              display: "inline-block", filter: "drop-shadow(0 0 18px rgba(107,78,255,0.4))",
-            }}>
-              <LogoMark size={40} />
-            </div>
+              position: "absolute", inset: "-40px -20px -10px",
+              background: "radial-gradient(60% 60% at 50% 38%, rgba(107,78,255,0.18) 0%, rgba(107,78,255,0) 70%)",
+              pointerEvents: "none",
+            }} />
+            <img
+              src={mode === "light" ? "/brand/engintel-logo-light.png" : "/brand/engintel-logo-dark.png"}
+              alt="ENGINTEL"
+              style={{
+                position: "relative",
+                width: 188, maxWidth: "62%", height: "auto",
+                display: "block", margin: "0 auto",
+                animation: "brandFadeUp 0.5s ease-out both",
+              }}
+            />
           </div>
 
           {/* Tabs */}
           <div style={{ display: "flex", marginBottom: 24 }}>
-            <button
-              onClick={() => setActiveTab("wechat")}
-              style={{
-                ...tabBase,
-                color: activeTab === "wechat" ? "#fff" : "rgba(255,255,255,0.4)",
-                borderBottomColor: activeTab === "wechat" ? "#6B4EFF" : "transparent",
-              }}
-            >
-              微信扫码
+            <button onClick={() => { setActiveTab("wechat"); setError(""); }} style={tabStyle(activeTab === "wechat")}>
+              {t("微信扫码", "WeChat")}
             </button>
-            <button
-              onClick={() => setActiveTab("phone")}
-              style={{
-                ...tabBase,
-                color: activeTab === "phone" ? "#fff" : "rgba(255,255,255,0.4)",
-                borderBottomColor: activeTab === "phone" ? "#6B4EFF" : "transparent",
-              }}
-            >
-              验证码登录
+            <button onClick={() => { setActiveTab("phone"); setError(""); }} style={tabStyle(activeTab === "phone")}>
+              {t("验证码登录", "SMS login")}
             </button>
-            <button
-              onClick={() => { setActiveTab("password"); setError(""); }}
-              style={{
-                ...tabBase,
-                color: activeTab === "password" ? "#fff" : "rgba(255,255,255,0.4)",
-                borderBottomColor: activeTab === "password" ? "#6B4EFF" : "transparent",
-              }}
-            >
-              密码登录
+            <button onClick={() => { setActiveTab("password"); setError(""); }} style={tabStyle(activeTab === "password")}>
+              {t("密码登录", "Access code")}
             </button>
           </div>
 
@@ -318,11 +328,11 @@ function LoginForm() {
                   borderRadius: 6,
                 }} />
               </div>
-              <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13, margin: 0 }}>
-                微信扫码登录，敬请期待
+              <p style={{ color: tokens.textAlpha(0.5), fontSize: 13, margin: 0 }}>
+                {t("微信扫码登录，敬请期待", "WeChat login — coming soon")}
               </p>
-              <p style={{ color: "rgba(255,255,255,0.3)", fontSize: 12, margin: 0 }}>
-                请先使用验证码登录
+              <p style={{ color: tokens.textAlpha(0.3), fontSize: 12, margin: 0 }}>
+                {t("请先使用验证码登录", "Please use SMS login for now")}
               </p>
             </div>
           ) : activeTab === "password" ? (
@@ -330,19 +340,19 @@ function LoginForm() {
               <input
                 type="text" value={username}
                 onChange={e => setUsername(e.target.value)}
-                placeholder="用户名" autoFocus
+                placeholder={t("用户名", "Username")} autoFocus
                 style={inputBase}
               />
               <input
                 type="password" value={password}
                 onChange={e => setPassword(e.target.value)}
-                placeholder="密码"
+                placeholder={t("密码", "Password")}
                 style={inputBase}
                 onKeyDown={e => { if (e.key === "Enter") handlePasswordLogin(); }}
               />
 
               {error && (
-                <p style={{ fontSize: 12, color: "#ff6b6b", textAlign: "center", margin: 0 }}>{error}</p>
+                <p style={{ fontSize: 12, color: tokens.danger, textAlign: "center", margin: 0 }}>{error}</p>
               )}
 
               <button
@@ -352,17 +362,17 @@ function LoginForm() {
                   width: "100%", padding: "14px", borderRadius: 10, border: "none", marginTop: 4,
                   background: loading || !username || !password
                     ? "rgba(107,78,255,0.3)"
-                    : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                    : BRAND_GRADIENT,
                   color: "#fff", fontSize: 16, fontWeight: 700,
                   cursor: loading || !username || !password ? "default" : "pointer",
                   fontFamily: "'Noto Sans SC', sans-serif",
                 }}
               >
-                {loading ? "验证中..." : "进入平台"}
+                {loading ? t("验证中...", "Verifying...") : t("进入平台", "Enter platform")}
               </button>
 
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.2)", textAlign: "center", margin: 0 }}>
-                管理员入口
+              <p style={{ fontSize: 12, color: tokens.textAlpha(0.2), textAlign: "center", margin: 0 }}>
+                {t("管理员入口", "Admin entrance")}
               </p>
             </div>
           ) : (
@@ -372,11 +382,11 @@ function LoginForm() {
                 <div style={{
                   ...inputBase, width: 64, flexShrink: 0,
                   display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: 14, color: "rgba(255,255,255,0.6)",
+                  fontSize: 14, color: tokens.textAlpha(0.6),
                 }}>+86</div>
                 <input
                   type="tel" value={phone} onChange={handlePhoneInput}
-                  placeholder="请输入手机号" maxLength={11} autoFocus
+                  placeholder={t("请输入手机号", "Phone number")} maxLength={11} autoFocus
                   style={{ ...inputBase, flex: 1 }}
                 />
               </div>
@@ -384,76 +394,80 @@ function LoginForm() {
               {/* Code */}
               <div style={{ display: "flex", gap: 10 }}>
                 <input
-                  type="text" value={code} onChange={handleCodeInput}
-                  placeholder="请输入验证码" maxLength={6}
+                  type="text" inputMode="numeric" value={code} onChange={handleCodeInput}
+                  placeholder={t("请输入验证码", "Verification code")} maxLength={6}
                   style={{ ...inputBase, flex: 1 }}
+                  onKeyDown={e => { if (e.key === "Enter" && canLogin) handleLogin(); }}
                 />
                 <button
                   onClick={handleSendCode} disabled={!canSend}
                   style={{
-                    width: 120, flexShrink: 0, padding: "13px 0",
+                    width: 118, flexShrink: 0, padding: "13px 0",
                     borderRadius: 10, border: "1px solid rgba(107,78,255,0.3)",
-                    background: canSend ? "rgba(107,78,255,0.15)" : "rgba(255,255,255,0.04)",
-                    color: canSend ? "#9B6BFF" : "rgba(255,255,255,0.3)",
+                    background: canSend ? "rgba(107,78,255,0.15)" : tokens.textAlpha(0.04),
+                    color: canSend ? tokens.accentSoft : tokens.textAlpha(0.3),
                     fontSize: 14, fontWeight: 600, cursor: canSend ? "pointer" : "default",
                     fontFamily: "'Noto Sans SC', sans-serif",
                   }}
                 >
-                  {countdown > 0 ? `${countdown}s后重试` : "获取验证码"}
+                  {countdown > 0
+                    ? t(`${countdown}s后重试`, `Resend ${countdown}s`)
+                    : t("获取验证码", "Get code")}
                 </button>
               </div>
 
-              {/* Invite code */}
+              {/* Invite code (optional, display only) */}
               <div style={{ position: "relative" }}>
                 <span style={{
                   position: "absolute", top: -8, left: 10,
-                  fontSize: 11, color: "rgba(255,255,255,0.35)",
-                  background: "#161622", padding: "0 6px",
+                  fontSize: 11, color: tokens.textAlpha(0.35),
+                  background: tokens.card, padding: "0 6px",
                 }}>
-                  邀请码（选填）
+                  {t("邀请码（选填）", "Invite code (optional)")}
                 </span>
                 <input
                   type="text" value={inviteCode}
                   onChange={(e) => setInviteCode(e.target.value)}
-                  placeholder="请输入邀请码" style={{ ...inputBase }}
+                  placeholder={t("请输入邀请码", "Enter invite code")} style={{ ...inputBase }}
                 />
               </div>
 
               {/* Agreement */}
               <label style={{
                 display: "flex", alignItems: "center", gap: 8,
-                fontSize: 12, color: "rgba(255,255,255,0.5)", cursor: "pointer",
+                fontSize: 12, color: tokens.textAlpha(0.5), cursor: "pointer",
               }}>
                 <input
                   type="checkbox" checked={agreed}
                   onChange={(e) => { setAgreed(e.target.checked); setError(""); }}
-                  style={{ accentColor: "#6B4EFF", width: 15, height: 15, cursor: "pointer" }}
+                  style={{ accentColor: "#6B4EFF", width: 15, height: 15, cursor: "pointer", flexShrink: 0 }}
                 />
                 <span>
-                  我已阅读并同意 <span style={{ color: "#9B6BFF", cursor: "pointer" }}>用户协议</span> 和 <span style={{ color: "#9B6BFF", cursor: "pointer" }}>隐私政策</span>
+                  {t("我已阅读并同意", "I have read and agree to the")}{" "}
+                  <span style={{ color: tokens.accentSoft, cursor: "pointer" }}>{t("用户协议", "Terms")}</span>
+                  {t(" 和 ", " and ")}
+                  <span style={{ color: tokens.accentSoft, cursor: "pointer" }}>{t("隐私政策", "Privacy Policy")}</span>
                 </span>
               </label>
 
               {error && (
-                <p style={{ fontSize: 12, color: "#ff6b6b", textAlign: "center", margin: 0 }}>{error}</p>
+                <p style={{ fontSize: 12, color: tokens.danger, textAlign: "center", margin: 0 }}>{error}</p>
               )}
-              {successMsg && (
-                <p style={{ fontSize: 12, color: "#4ade80", textAlign: "center", margin: 0 }}>{successMsg}</p>
+              {successMsg && !error && (
+                <p style={{ fontSize: 12, color: tokens.accentSoft, textAlign: "center", margin: 0 }}>{successMsg}</p>
               )}
 
               <button
                 onClick={handleLogin} disabled={!canLogin}
                 style={{
                   width: "100%", padding: "14px", borderRadius: 10, border: "none", marginTop: 4,
-                  background: canLogin
-                    ? "linear-gradient(135deg, #6B4EFF, #9B6BFF)"
-                    : "rgba(107,78,255,0.25)",
+                  background: canLogin ? BRAND_GRADIENT : "rgba(107,78,255,0.25)",
                   color: "#fff", fontSize: 16, fontWeight: 700,
                   cursor: canLogin ? "pointer" : "default",
                   fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: 4,
                 }}
               >
-                {loading ? "登录中..." : "登 录"}
+                {loading ? t("登录中...", "Signing in...") : t("登 录", "Log In")}
               </button>
             </div>
           )}

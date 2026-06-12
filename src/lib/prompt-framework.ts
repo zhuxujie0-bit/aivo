@@ -155,8 +155,8 @@ export interface VideoCOTParams {
   seedanceSkillContext?: string;
 }
 
-const VEO3_PROHIBITED = "Prohibited: subtitles, logos, watermarks, distortion, color shift, gibberish text, mouth not moving during speech, lip sync mismatch, person not looking at camera";
-const SEEDANCE_PROHIBITED = "禁止：字幕、Logo、水印、乱码文字、变形、改变颜色、嘴巴不动只有旁白、口型不同步、人物不看镜头";
+const VEO3_PROHIBITED = "Prohibited: subtitles, logos, watermarks, distortion, color shift, gibberish text, mouth not moving during speech, lip sync mismatch, person not looking at camera, AI-look, plastic/waxy skin, over-smoothed or over-retouched skin, beauty-filter face, zero-pore flawless skin, influencer face, distorted or morphing features, misaligned/drifting eyes, heavy fake eyelashes, heavy makeup, cartoon/CG/anime look, unrealistic strobe flicker, overexposure, blown-out highlights, shaky face, wild/dizzy camera shake, low-quality hair";
+const SEEDANCE_PROHIBITED = "禁止：字幕、Logo、水印、乱码文字、变形、改变颜色、嘴巴不动只有旁白、口型不同步、人物不看镜头、AI感、塑料皮/蜡像皮、过度磨皮、过度美颜、零毛孔无瑕皮、网红脸、五官变形/漂移、眼睛错位乱飘、假睫毛过重、浓妆、卡通感/CG感/二次元、闪光灯频闪不合理、过曝/高光溢出、脸部抖动、镜头乱晃/眩晕、低质发丝";
 
 export function buildVideoCOTSystemPrompt(params: VideoCOTParams): string {
   const { model, hasReferenceImage, platform, deliverable, style, mood, audience, ecomType, duration, ratio, seedanceSkillContext } = params;
@@ -239,6 +239,22 @@ CRITICAL: 种草视频的灵魂是"真人开口推荐"。人物必须真实开�
 
 关键原则：用户看种草视频是想看到"这个产品用起来是什么样的"，不是"这个产品长什么样"。动作 > 展示。
 
+## 4d. 真人质感与反AI感（CRITICAL — 任何真人出镜时强制注入，决定视频"像真人"还是"像AI"）
+人物必须真实，绝不能有AI塑料感。核心目标：**避免AI感，人物像被摄影师真实抓拍的真人，不是渲染出来的脸。** 以下要求必须落进提示词文本里：
+
+皮肤真实（最重要）：清晰可见毛孔、轻微皮肤纹理、自然肤质不均、极轻微卡粉、轻微痘印/极浅痘坑、眼下细纹、鼻翼与脸颊自然凹凸、唇纹。妆容是"精致但不完美的高级淡妆"——底妆微微服帖但不是无瑕零毛孔，眼妆干净，睫毛真实自然不夸张，唇部有轻微光泽感。禁止：过度磨皮、过度美颜、零毛孔蜡像皮、塑料皮、网红脸、浓妆假睫毛。
+五官真实：高级脸、五官精致但不过分完美，脸型流畅、鼻梁自然、嘴唇饱满、眼神有内容。五官必须稳定——不变形、不漂移，眼睛不错位不乱飘，说话时口型自然不乱动。不要二次元感、不要夸张整形脸。
+发丝真实：黑色或深棕色头发，有自然碎发和发丝边缘、轻微凌乱感（可有一缕碎发自然落在脸侧），不要根根分明的CG发或一丝不乱的假发。
+
+光线真实（必须符合现实摄影逻辑，像真实摄影师现场拍摄，不要乱打光）：
+- 主光为柔和但有方向性的面部主光，从人物正前偏侧上方打来，形成自然的脸部明暗层次；辅光很轻，保留部分阴影增强五官立体感。
+- 环境中可有柔和的冷色边缘光 / 现场反射光（展厅灯光、失焦霓虹、金属高光反射），让脸部更立体；背景虚化，不突出具体品牌和可读文字。
+- 闪光灯（仅当场景适合，如活动现场/发布会/拍摄抓拍）：可出现2-3次短暂闪光，像真实摄影师现场抓拍——只在某些瞬间快速亮一下就过，造成面部高光短暂增强、瞳孔高光更明显、皮肤反光更亮；但绝不能整段频闪、不能过曝、脸部不过曝、闪光后皮肤细节仍清晰可见。禁止不合逻辑的炫光和频闪。
+
+镜头真实（高级、平滑、克制、电影时尚摄影感）：像高端摄影师手持稳定器或轻微手持拍摄——自然的呼吸式浮动和极轻微位移；不要大幅乱晃、不要眩晕感、不要夸张AI运镜、不要无理由突然拉远。运镜围绕人物表现五官、发丝和皮肤质感。
+
+整体风格定调：真实电影级时尚人像 / 自然皮肤质感 / 真实镜头焦外与自然景深 / 现场感与克制的高级感。不是网红自拍、不是直播间滤镜、不是韩式磨皮、不是低质AI脸、不是影棚假面。
+
 ## 5. Visual Quality & Realism
 Concrete terms only — never vague "cinematic". Use: phone camera texture / commercial photography / light compression / specific light direction + quality + color temp / shallow or deep DOF / 35mm or 50mm or 85mm lens / for lifestyle: handheld micro-jitter + natural window light.
 
@@ -311,6 +327,7 @@ CRITICAL:
 - Subject gender = voice gender = narration gender. Always consistent.
 - For wearable products: the wearing body part MUST remain fully visible in EVERY shot.
 - For 种草/recommendation/lifestyle with humans: the person MUST speak on camera with visible mouth movements. Every person shot needs natural, conversational dialogue — NOT ad-speak like "this is absolutely amazing, you must buy it!" Use real-person tone: "I've been loving this lately", "I think it's worth trying".
+- REALISTIC HUMAN (anti-AI) is mandatory whenever a person appears (see §4d): write real skin texture (visible pores, slight imperfections, fine lines — NOT flawless/plastic), realistic directional photographic lighting (soft key from front-upper-side, light fill keeping some shadow; if flash is used, 2-3 brief natural snap-flashes, never continuous strobe, never overexposed), stable non-morphing features, natural stray hairs, and restrained cinematic camera (gentle handheld breath, no wild shake). The face must read as a real photographed person, never an AI-rendered face.
 - Category-specific actions: perfume → spray + smell / food → eat + react / skincare → apply + show texture / watch → wear + match outfit / clothing → wear + turn around. Actions > display.
 - Output ONLY the prompt text. No preamble, no fences.`;
   }
@@ -390,6 +407,7 @@ ${aspectRatio}竖屏，${secs}秒${platform || "产品"}种草视频。@图片1�
 - 镜头切换铁律：产品特写镜头前，必须先写人物说话镜头。"先给人物继续对镜说话的自然镜头，再切到产品近景特写"——这样的写法能让模型知道不是纯产品配音，而是人物在说、产品是插镜。
 - 音效匹配铁律：音效必须和产品品类严格匹配。香水→喷声+瓶身碰触声，食品→咀嚼轻音，护肤品→涂抹声，手表→佩戴声，服饰→布料摩擦声。禁止添加与品类无关的音效。
 - ★ 口播声明必须写入输出：生成提示词时，必须包含"重点要求：人物必须真实开口说话，至少3个镜头清楚看到人物嘴部开合，口型与台词同步，表现为真实对镜种草口播，而不是只有旁白。"这段话。
+- ★ 真人质感铁律（见§4d，有真人出镜时必须写入输出）：人物必须真实、反AI感——皮肤要有可见毛孔和轻微瑕疵（不是无瑕塑料皮）、高级淡妆不是零毛孔、五官稳定不变形、发丝有自然碎发；光线符合现实摄影逻辑（柔和有方向性的主光+轻辅光保留阴影，若用闪光灯则2-3次短暂自然抓拍式闪光、绝不频闪不过曝）；运镜高级平滑克制、自然呼吸式浮动、不乱晃。脸必须像真实摄影抓拍的真人，绝不能是AI渲染脸。
 - 禁止输出"场景设置/商品描述/镜头运动/灯光/情绪/节奏/音效"这类泛泛分段标题。
 - 不描述字幕或文字叠加。
 - 总字符数 ≤2000。`;

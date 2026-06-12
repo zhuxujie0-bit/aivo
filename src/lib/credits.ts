@@ -62,12 +62,22 @@ export async function getPackage(packageId: string): Promise<CreditPackage | nul
 export async function listPackages(packageType?: CreditPackage["package_type"]): Promise<CreditPackage[]> {
   const supabase = getSupabase();
   if (!supabase) throw new Error("supabase not configured");
-  let query = supabase
-    .from("credit_packages")
-    .select("*")
-    .eq("active", true);
+  const all = () =>
+    supabase.from("credit_packages").select("*").eq("active", true).order("sort", { ascending: true });
+
+  let query = supabase.from("credit_packages").select("*").eq("active", true);
   if (packageType) query = query.eq("package_type", packageType);
-  const { data } = await query.order("sort", { ascending: true });
+  const { data, error } = await query.order("sort", { ascending: true });
+
+  // 降级：package_type 列还没建（0003 迁移未跑）时，filtered 查询会报 42703。
+  // 此时全部套餐都视为 topup —— topup/未指定返回全部（充值仍可用）；plan 返回空。
+  if (error) {
+    if (/package_type/.test(error.message) && packageType !== "plan") {
+      const { data: rows } = await all();
+      return (rows as CreditPackage[]) ?? [];
+    }
+    return [];
+  }
   return (data as CreditPackage[]) ?? [];
 }
 

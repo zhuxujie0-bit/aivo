@@ -1351,6 +1351,25 @@ export default function InspirationPage() {
     return { left: bx + off.x + it.x * z, top: by + off.y + it.y * z, width: it.width * z, height: it.width * (it.aspect || 0.75) * z };
   }, []);
 
+  // Anchor a tool input-panel right next to the selected image (above it, or
+  // below if there's no room) instead of floating at the canvas top-centre —
+  // keeps the controls close to the object being edited (Canva-style).
+  const panelAnchorStyle = useCallback((img: ImageItem, panelW = 290): React.CSSProperties => {
+    const z = canvasZoom, off = canvasOffset;
+    const left = off.x + img.x * z;
+    const top = off.y + img.y * z;
+    const h = img.width * (img.aspect || 0.75) * z;
+    const vpW = canvasRef.current?.clientWidth ?? 1200;
+    const above = top > 150;
+    return {
+      position: "absolute",
+      left: Math.max(8, Math.min(left, vpW - panelW - 16)),
+      top: above ? top - 10 : top + h + 10,
+      transform: above ? "translateY(-100%)" : "none",
+      zIndex: 160,
+    };
+  }, [canvasZoom, canvasOffset]);
+
   // 局部重绘: paint a mask → upload it → FLUX Fill inpaint with the prompt.
   const runInpaint = useCallback(async (target: ImageItem, maskBlob: Blob, prompt: string) => {
     setInpaintTarget(null);
@@ -4466,8 +4485,11 @@ export default function InspirationPage() {
         })()}
 
         {/* ── Scene prompt input ── */}
-        {showSceneInput && canvasSelectedIds.size === 1 && (
-          <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", gap: 6 }}
+        {showSceneInput && canvasSelectedIds.size === 1 && (() => {
+          const img = canvasItems.find((ci): ci is ImageItem => ci.id === [...canvasSelectedIds][0] && ci.kind === "image");
+          if (!img) return null;
+          return (
+          <div style={{ ...panelAnchorStyle(img, 310), display: "flex", gap: 6 }}
             onClick={(e) => e.stopPropagation()}>
             <input value={scenePrompt} onChange={(e) => setScenePrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); } }}
@@ -4476,11 +4498,15 @@ export default function InspirationPage() {
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); }}
               style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
-        )}
+          );
+        })()}
 
         {/* ── Recolor prompt input ── */}
-        {showRecolorInput && canvasSelectedIds.size === 1 && (
-          <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", gap: 6 }}
+        {showRecolorInput && canvasSelectedIds.size === 1 && (() => {
+          const img = canvasItems.find((ci): ci is ImageItem => ci.id === [...canvasSelectedIds][0] && ci.kind === "image");
+          if (!img) return null;
+          return (
+          <div style={{ ...panelAnchorStyle(img, 310), display: "flex", gap: 6 }}
             onClick={(e) => e.stopPropagation()}>
             <input value={recolorPrompt} onChange={(e) => setRecolorPrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); } }}
@@ -4489,7 +4515,8 @@ export default function InspirationPage() {
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); }}
               style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
-        )}
+          );
+        })()}
 
         {/* ── 图片翻译: target-language picker ── */}
         {showTranslateInput && canvasSelectedIds.size === 1 && (() => {
@@ -4498,7 +4525,7 @@ export default function InspirationPage() {
           if (!img) return null;
           const LANGS = ["英文", "日文", "中文", "西班牙文", "法文", "德文", "韩文", "阿拉伯文"];
           return (
-            <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", flexWrap: "wrap", gap: 6, maxWidth: 360, padding: 10, background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 10, backdropFilter: "blur(12px)" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ ...panelAnchorStyle(img, 320), width: 320, display: "flex", flexWrap: "wrap", gap: 6, padding: 10, background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 10, backdropFilter: "blur(12px)" }} onClick={(e) => e.stopPropagation()}>
               <span style={{ width: "100%", fontSize: 10, color: "rgba(255,255,255,0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>把图中文字翻译为：</span>
               {LANGS.map((l) => (
                 <button key={l} onClick={() => { applyAITool("/api/ai-tool/translate", { imageUrl: img.url, targetLang: l }, img, "图片翻译"); setShowTranslateInput(false); }}
@@ -4515,7 +4542,7 @@ export default function InspirationPage() {
           if (!img) return null;
           const dirs: [string, typeof outpaintDir][] = [["四周", "all"], ["上", "up"], ["下", "down"], ["左", "left"], ["右", "right"]];
           return (
-            <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, padding: 12, background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 10, backdropFilter: "blur(12px)", width: 290, fontFamily: "'Noto Sans SC', sans-serif" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ ...panelAnchorStyle(img, 290), padding: 12, background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 10, backdropFilter: "blur(12px)", width: 290, fontFamily: "'Noto Sans SC', sans-serif" }} onClick={(e) => e.stopPropagation()}>
               <div style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", marginBottom: 6 }}>延展方向</div>
               <div style={{ display: "flex", gap: 5, marginBottom: 12 }}>
                 {dirs.map(([lbl, d]) => (

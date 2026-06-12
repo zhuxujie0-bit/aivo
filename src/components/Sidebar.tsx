@@ -1,12 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { LogoMark } from "@/components/Logo";
-import UserAvatar from "@/components/Auth/UserAvatar";
-import LoginModal from "@/components/Auth/LoginModal";
 
 const navItems = [
   {
@@ -51,14 +49,24 @@ const navItems = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   const isMobile = useIsMobile();
   const [showQR, setShowQR] = useState(true);
+  const [showUserMenu, setShowUserMenu] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [loginModalOpen, setLoginModalOpen] = useState(false);
 
   function showToast(msg: string) {
     setToast(msg);
     setTimeout(() => setToast(null), 2500);
+  }
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/");
+  }
+
+  function handleClickOutside() {
+    if (showUserMenu) setShowUserMenu(false);
   }
 
   if (isMobile) {
@@ -123,6 +131,12 @@ export default function Sidebar() {
 
   return (
     <>
+    {showUserMenu && (
+      <div
+        style={{ position: "fixed", inset: 0, zIndex: 199 }}
+        onClick={handleClickOutside}
+      />
+    )}
     <aside
       style={{
         position: "fixed",
@@ -225,15 +239,64 @@ export default function Sidebar() {
           <span style={{ fontSize: 11, fontWeight: "bold", color: "#fff" }}>开会员</span>
         </Link>
 
-        {/* User Avatar */}
-        <UserAvatar onLoginClick={() => setLoginModalOpen(true)} />
-
-        {/* Login Modal */}
-        <LoginModal
-          open={loginModalOpen}
-          onClose={() => setLoginModalOpen(false)}
-          onLogin={() => setLoginModalOpen(false)}
-        />
+        {/* User Avatar + Logout */}
+        <div style={{ position: "relative" }}>
+          <div
+            onClick={() => setShowUserMenu(v => !v)}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: "50%",
+              background: "#2a2a4a",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              border: "1px solid rgba(255,255,255,0.1)",
+            }}
+          >
+            <svg width="18" height="18" fill="rgba(255,255,255,0.5)" viewBox="0 0 24 24">
+              <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
+            </svg>
+          </div>
+          {showUserMenu && (
+            <div
+              style={{
+                position: "fixed",
+                bottom: 80,
+                left: 95,
+                background: "#1a1a2e",
+                border: "1px solid rgba(255,255,255,0.1)",
+                borderRadius: 10,
+                padding: "4px 0",
+                zIndex: 200,
+                minWidth: 120,
+              }}
+            >
+              <button
+                onClick={handleLogout}
+                style={{
+                  width: "100%",
+                  padding: "9px 16px",
+                  background: "none",
+                  border: "none",
+                  color: "#ff6b6b",
+                  fontSize: 13,
+                  textAlign: "left",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />
+                </svg>
+                退出登录
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Compute Claim Badge */}
         <div

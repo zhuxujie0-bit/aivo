@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { LogoMark } from "@/components/Logo";
-import TopUpModal from "@/components/Pay/TopUpModal";
+import WalletPanel from "@/components/Pay/WalletPanel";
 
 const navItems = [
   {
@@ -55,7 +55,7 @@ export default function Sidebar() {
   const [showQR, setShowQR] = useState(true);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [showTopUp, setShowTopUp] = useState(false);
+  const [showWallet, setShowWallet] = useState(false);
   // 算力余额：当前无余额查询接口（contract: alipay-payment.md 未暴露 /api/user/credits，
   // /api/user/me 也不含 credits）。先展示充值成功后返回的 balance；
   // TODO(contract): 后端补充余额接口后，在此 fetch 初始余额。
@@ -117,7 +117,7 @@ export default function Sidebar() {
           );
         })}
         <button
-          onClick={() => setShowTopUp(true)}
+          onClick={() => setShowWallet(true)}
           style={{
             display: "flex",
             flexDirection: "column",
@@ -131,29 +131,14 @@ export default function Sidebar() {
             cursor: "pointer",
           }}
         >
-          <span style={{ fontSize: 16, color: "#6B4EFF" }}>＋</span>
-          <span style={{ fontSize: 10, fontWeight: "700", color: "#6B4EFF" }}>充值</span>
+          <span style={{ fontSize: 16, color: "#6B4EFF" }}>✦</span>
+          <span style={{ fontSize: 10, fontWeight: "700", color: "#6B4EFF" }}>钱包</span>
         </button>
-        <Link
-          href="/agent/pricing"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 2,
-            flex: 1,
-            height: "100%",
-            textDecoration: "none",
-          }}
-        >
-          <span style={{ fontSize: 16, color: "#FFD700" }}>✦</span>
-          <span style={{ fontSize: 10, fontWeight: "700", color: "#FFD700" }}>VIP</span>
-        </Link>
       </nav>
-      <TopUpModal
-        open={showTopUp}
-        onClose={() => setShowTopUp(false)}
+      <WalletPanel
+        open={showWallet}
+        onClose={() => setShowWallet(false)}
+        balance={balance}
         onPaid={(b) => setBalance(b)}
       />
       </>
@@ -246,29 +231,38 @@ export default function Sidebar() {
           width: "100%",
         }}
       >
-        {/* Membership Card */}
-        <Link
-          href="/agent/pricing"
+        {/* 钱包/会员 单一入口：算力余额 badge */}
+        <button
+          onClick={() => setShowWallet(true)}
           style={{
-            width: 72,
-            height: 52,
-            borderRadius: 14,
-            background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            justifyContent: "center",
-            cursor: "pointer",
             gap: 2,
-            textDecoration: "none",
+            padding: "8px 10px",
+            borderRadius: 14,
+            cursor: "pointer",
+            border: "1px solid rgba(107,78,255,0.3)",
+            background: "linear-gradient(135deg, rgba(107,78,255,0.18), rgba(107,78,255,0.06))",
+            transition: "border-color 0.2s, background 0.2s",
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.borderColor = "#6B4EFF";
+            e.currentTarget.style.background = "linear-gradient(135deg, rgba(107,78,255,0.24), rgba(107,78,255,0.12))";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.borderColor = "rgba(107,78,255,0.3)";
+            e.currentTarget.style.background = "linear-gradient(135deg, rgba(107,78,255,0.18), rgba(107,78,255,0.06))";
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ fontSize: 11, color: "#fff" }}>✦</span>
-            <span style={{ fontSize: 13, fontWeight: "bold", color: "#FFD700" }}>VIP</span>
+            <span style={{ fontSize: 11, color: "#6B4EFF" }}>✦</span>
+            <span style={{ fontSize: 14, fontWeight: 700, color: "#fff" }}>
+              {balance === null ? "—" : balance}
+            </span>
           </div>
-          <span style={{ fontSize: 11, fontWeight: "bold", color: "#fff" }}>开会员</span>
-        </Link>
+          <span style={{ fontSize: 9, color: "rgba(255,255,255,0.55)" }}>算力余额</span>
+        </button>
 
         {/* User Avatar + Logout */}
         <div style={{ position: "relative" }}>
@@ -344,32 +338,6 @@ export default function Sidebar() {
           }}
         >
           领100算力
-        </div>
-
-        {/* 算力余额 + 充值入口 */}
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.1 }}>
-            <span style={{ fontSize: 9, color: "rgba(255,255,255,0.4)" }}>算力</span>
-            <span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>
-              {balance === null ? "—" : balance}
-            </span>
-          </div>
-          <button
-            onClick={() => setShowTopUp(true)}
-            style={{
-              padding: "4px 12px",
-              borderRadius: 999,
-              background: "#6B4EFF",
-              border: "none",
-              fontSize: 11,
-              fontWeight: 700,
-              color: "#fff",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            充值
-          </button>
         </div>
 
         {/* Feedback */}
@@ -486,9 +454,10 @@ export default function Sidebar() {
         </div>
       )}
     </aside>
-    <TopUpModal
-      open={showTopUp}
-      onClose={() => setShowTopUp(false)}
+    <WalletPanel
+      open={showWallet}
+      onClose={() => setShowWallet(false)}
+      balance={balance}
       onPaid={(b) => setBalance(b)}
     />
     </>

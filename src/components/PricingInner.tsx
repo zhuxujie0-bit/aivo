@@ -54,7 +54,7 @@ const PLANS = [
     price: 9980,
     credits: 144600,
     originalPrice: 14460,
-    accentColor: "#FF6EC7",
+    accentColor: "#6B4EFF",
     popular: false,
     features: [
       "获得 144,600 算力",

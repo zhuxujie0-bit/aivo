@@ -42,10 +42,13 @@ export async function saveConversation(payload: {
 
 export interface UserRecord {
   id: string;
+  // 短信链路下 phone 恒为非空（createUser(phone) / findUserByPhone 均带 phone）。
+  // 微信未绑定用户的 null 情形由该路径自行处理，不经由这些 helper 返回。
   phone: string;
   nickname: string;
   avatar_url: string;
   bio: string;
+  credits?: number;
   created_at: string;
   updated_at: string;
 }
@@ -53,11 +56,12 @@ export interface UserRecord {
 export async function findUserByPhone(phone: string): Promise<UserRecord | null> {
   const supabase = getSupabase();
   if (!supabase) return null;
+  // maybeSingle: 0 行返回 null（不抛 PostgREST PGRST116 错误）
   const { data } = await supabase
     .from("users")
     .select("*")
     .eq("phone", phone)
-    .single();
+    .maybeSingle();
   return data ?? null;
 }
 
@@ -68,7 +72,7 @@ export async function findUserById(id: string): Promise<UserRecord | null> {
     .from("users")
     .select("*")
     .eq("id", id)
-    .single();
+    .maybeSingle();
   return data ?? null;
 }
 
@@ -138,7 +142,7 @@ export async function verifySmsCode(
     .gt("expires_at", now)
     .order("created_at", { ascending: false })
     .limit(1)
-    .single();
+    .maybeSingle();
 
   if (!data) return false;
 
@@ -160,6 +164,6 @@ export async function getLastSmsCodeTime(phone: string): Promise<string | null> 
     .eq("phone", phone)
     .order("created_at", { ascending: false })
     .limit(1)
-    .single();
+    .maybeSingle();
   return data?.created_at ?? null;
 }

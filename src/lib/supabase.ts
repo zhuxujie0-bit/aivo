@@ -4,10 +4,12 @@ const CONV_ID = "admin";
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key || url === "your_supabase_url_here") return null;
   return createClient(url, key);
 }
+
+// ── Conversation (legacy) ────────────────────────────────────────────────────
 
 export async function loadConversation() {
   const supabase = getSupabase();
@@ -34,4 +36,130 @@ export async function saveConversation(payload: {
     selected_video: payload.selected_video,
     updated_at: new Date().toISOString(),
   });
+}
+
+// ── Users ─────────────────────────────────────────────────────────────────────
+
+export interface UserRecord {
+  id: string;
+  phone: string;
+  nickname: string;
+  avatar_url: string;
+  bio: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function findUserByPhone(phone: string): Promise<UserRecord | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data } = await supabase
+    .from("users")
+    .select("*")
+    .eq("phone", phone)
+    .single();
+  return data ?? null;
+}
+
+export async function findUserById(id: string): Promise<UserRecord | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data } = await supabase
+    .from("users")
+    .select("*")
+    .eq("id", id)
+    .single();
+  return data ?? null;
+}
+
+export async function createUser(phone: string): Promise<UserRecord | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data } = await supabase
+    .from("users")
+    .insert({ phone, nickname: "", avatar_url: "", bio: "" })
+    .select("*")
+    .single();
+  return data ?? null;
+}
+
+export async function updateUserProfile(
+  id: string,
+  fields: { nickname?: string; avatar_url?: string; bio?: string },
+): Promise<UserRecord | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (fields.nickname !== undefined) patch.nickname = fields.nickname;
+  if (fields.avatar_url !== undefined) patch.avatar_url = fields.avatar_url;
+  if (fields.bio !== undefined) patch.bio = fields.bio;
+  const { data } = await supabase
+    .from("users")
+    .update(patch)
+    .eq("id", id)
+    .select("*")
+    .single();
+  return data ?? null;
+}
+
+// ── SMS Codes ────────────────────────────────────────────────────────────────
+
+export interface SmsCodeRecord {
+  id: string;
+  phone: string;
+  code: string;
+  expires_at: string;
+  used: boolean;
+}
+
+export async function saveSmsCode(phone: string, code: string): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // 5 min
+  const { error } = await supabase
+    .from("sms_codes")
+    .insert({ phone, code, expires_at: expiresAt, used: false });
+  return !error;
+}
+
+export async function verifySmsCode(
+  phone: string,
+  code: string,
+): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  const now = new Date().toISOString();
+  const { data } = await supabase
+    .from("sms_codes")
+    .select("id")
+    .eq("phone", phone)
+    .eq("code", code)
+    .eq("used", false)
+    .gt("expires_at", now)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .single();
+
+  if (!data) return false;
+
+  // Mark as used
+  await supabase
+    .from("sms_codes")
+    .update({ used: true })
+    .eq("id", data.id);
+
+  return true;
+}
+
+export async function getLastSmsCodeTime(phone: string): Promise<string | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data } = await supabase
+    .from("sms_codes")
+    .select("created_at")
+    .eq("phone", phone)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .single();
+  return data?.created_at ?? null;
 }

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect, memo, type Dispatch, type SetStateAction } from "react";
-import { loadConversation, saveConversation } from "@/lib/supabase";
+import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch, type SetStateAction } from "react";
+import { listProjects, getProject, saveProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectMeta } from "@/lib/projects";
 import { saveGeneration } from "@/lib/supabase-generations";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
@@ -187,12 +187,14 @@ const CanvasItemNode = memo(function CanvasItemNode({
             onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== item.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(item.id); return n; }); }}
             onMouseDown={(e) => e.stopPropagation()}
             style={{
-              position: "absolute", top: -14 * invZoom, right: -14 * invZoom, width: 22 * invZoom, height: 22 * invZoom,
-              background: "#E8132C", border: `${2 * invZoom}px solid #fff`, borderRadius: "50%",
-              color: "#fff", fontSize: 12 * invZoom, fontWeight: 700, cursor: "pointer",
+              position: "absolute", top: -12 * invZoom, right: -12 * invZoom, width: 20 * invZoom, height: 20 * invZoom,
+              background: "rgba(16,16,26,0.95)", border: `${1.5 * invZoom}px solid rgba(255,255,255,0.25)`, borderRadius: "50%",
+              color: "rgba(255,255,255,0.75)", fontSize: 11 * invZoom, fontWeight: 600, cursor: "pointer",
               display: "flex", alignItems: "center", justifyContent: "center",
-              zIndex: 21, lineHeight: 1,
+              zIndex: 21, lineHeight: 1, boxShadow: "0 2px 8px rgba(0,0,0,0.4)",
             }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = "#E5484D"; e.currentTarget.style.color = "#fff"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(16,16,26,0.95)"; e.currentTarget.style.color = "rgba(255,255,255,0.75)"; }}
           >×</button>
           {/* 8-point resize handles — constant screen size via invZoom (text: no n/s, height flows from content) */}
           {(isText ? TRANSFORM_HANDLES.filter((hd) => hd.key !== "n" && hd.key !== "s") : TRANSFORM_HANDLES).map((hd) => (
@@ -508,6 +510,19 @@ function DropdownPill({
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+// Relative time label for project cards (今天/昨天/N天前/date).
+function relativeTime(ts: number): string {
+  const diff = Date.now() - ts;
+  const day = 86400000;
+  if (diff < 60000) return "刚刚";
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`;
+  if (diff < day) return `${Math.floor(diff / 3600000)}小时前`;
+  if (diff < 2 * day) return "昨天";
+  if (diff < 7 * day) return `${Math.floor(diff / day)}天前`;
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
 export default function InspirationPage() {
   const wf = useWorkflow();
   const { orchestration, contextTrail } = wf;
@@ -524,6 +539,13 @@ export default function InspirationPage() {
   const [selectedVideo, setSelectedVideo] = useState<string | null>(() => {
     try { return localStorage.getItem("szyqai_selectedVideo"); } catch { return null; }
   });
+  // Active project (one conversation = one project). The flat szyqai_* keys hold
+  // the live working copy; on every change it's also snapshotted into this project.
+  const [currentProjectId, setCurrentProjectId] = useState<string>("");
+  const currentProjectIdRef = useRef("");
+  currentProjectIdRef.current = currentProjectId;
+  const [showHistory, setShowHistory] = useState(false);
+  const [projectList, setProjectList] = useState<ProjectMeta[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [showParams, setShowParams] = useState(false);
   const [showKBModal, setShowKBModal] = useState(false);
@@ -557,6 +579,8 @@ export default function InspirationPage() {
   const [canvasZoom, setCanvasZoom] = useState(0.55);
   const [canvasSelectedIds, setCanvasSelectedIds] = useState<Set<string>>(new Set());
   const [rubberBand, setRubberBand] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
+  // Smart-alignment guide lines shown while dragging items (canvas-space coords).
+  const [alignGuides, setAlignGuides] = useState<{ v: number[]; h: number[] }>({ v: [], h: [] });
   const [aiToolLoading, setAiToolLoading] = useState<Record<string, string>>({}); // itemId -> tool label (drives the in-place "<label>中..." overlay; map so batch works)
   const [scenePrompt, setScenePrompt] = useState("");
   const [showSceneInput, setShowSceneInput] = useState(false);
@@ -588,31 +612,259 @@ export default function InspirationPage() {
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [downloadFormat, setDownloadFormat] = useState<"jpg" | "png" | "webp">("jpg");
   const [downloadQuality, setDownloadQuality] = useState(90);
-  const [pendingDownload, setPendingDownload] = useState<"single" | "detail" | null>(null);
+  const [pendingDownload, setPendingDownload] = useState<"single" | "detail" | "canvas" | null>(null);
+  // C7 — canvas export options (only used when pendingDownload === "canvas")
+  const [exportScope, setExportScope] = useState<"all" | "selected">("all");
+  const [exportMode, setExportMode] = useState<"flatten" | "zip">("flatten");
+  const [exportBg, setExportBg] = useState<"white" | "transparent">("white");
+  const [exportWatermark, setExportWatermark] = useState(false);
+  // C8 — layer panel visibility
+  const [showLayerPanel, setShowLayerPanel] = useState(false);
   const [mobileModalImage, setMobileModalImage] = useState<string | null>(null);
   const [mobileModalVideo, setMobileModalVideo] = useState<string | null>(null);
 
-  // Load from Supabase on mount (localStorage gives instant first paint, Supabase syncs after)
-  useEffect(() => {
-    loadConversation().then((data) => {
-      if (!data) return;
-      if (data.messages?.length) setMessages(data.messages as Message[]);
-      if (data.selected_image) setSelectedImage(data.selected_image);
-      if (data.selected_video) setSelectedVideo(data.selected_video);
-    });
+  // Write a project's stored snapshot into live state + the flat working-copy keys.
+  const loadProjectIntoState = useCallback((id: string) => {
+    const data = getProject(id);
+    if (!data) return;
+    const msgs = (data.messages as Message[]) ?? [];
+    setMessages(msgs);
+    setSelectedImage(data.selectedImage ?? null);
+    setSelectedVideo(data.selectedVideo ?? null);
+    if (data.canvas) {
+      setCanvasItems((data.canvas.items as CanvasItem[]) ?? []);
+      setCanvasOffset(data.canvas.offset ?? { x: 0, y: 0 });
+      setCanvasZoom(typeof data.canvas.zoom === "number" ? data.canvas.zoom : 0.55);
+    } else {
+      setCanvasItems([]);
+    }
+    setCanvasSelectedIds(new Set());
+    setDetailSections([]);
+    setExpandedPromptCards(new Set());
+    // Reset the prompt-variant editors so the seed effect re-fills them from this
+    // project's latest prompt-select message.
+    setEditedStyle0(""); setEditedStyle1(""); setPromptDraft("");
+    promptsSeeded.current = false;
+    try {
+      localStorage.setItem("szyqai_messages", JSON.stringify(msgs));
+      if (data.selectedImage) localStorage.setItem("szyqai_selectedImage", data.selectedImage); else localStorage.removeItem("szyqai_selectedImage");
+      if (data.selectedVideo) localStorage.setItem("szyqai_selectedVideo", data.selectedVideo); else localStorage.removeItem("szyqai_selectedVideo");
+      localStorage.setItem("szyqai_canvas", JSON.stringify(data.canvas ?? { items: [], offset: { x: 0, y: 0 }, zoom: 0.55 }));
+    } catch {}
   }, []);
 
-  // Debounced save to Supabase + localStorage on every change
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Resolve the active project on mount: ?project=<id> opens that conversation,
+  // otherwise resume the last project (whose working copy is already loaded from
+  // the flat keys by the useState initializers above).
+  const projectResolved = useRef(false);
+  useEffect(() => {
+    if (projectResolved.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get("project");
+    const fromCreate = params.get("from") === "create";
+    if (requested && getProject(requested)) {
+      loadProjectIntoState(requested);
+      setCurrentProjectId(requested);
+      setLastProjectId(requested);
+    } else if (fromCreate) {
+      // Arriving from the 创意 landing with a fresh brief → start a blank project
+      // so the new generation never mixes into the previously-resumed conversation.
+      const id = newProjectId();
+      setCurrentProjectId(id);
+      setLastProjectId(id);
+      setMessages([]); setSelectedImage(null); setSelectedVideo(null);
+      setCanvasItems([]); setCanvasSelectedIds(new Set()); setDetailSections([]);
+      try {
+        localStorage.removeItem("szyqai_messages");
+        localStorage.removeItem("szyqai_selectedImage");
+        localStorage.removeItem("szyqai_selectedVideo");
+        localStorage.removeItem("szyqai_canvas");
+      } catch {}
+    } else {
+      const id = getLastProjectId() || newProjectId();
+      setCurrentProjectId(id);
+      setLastProjectId(id);
+    }
+    projectResolved.current = true;
+  }, [loadProjectIntoState]);
+
+  // Consume the handoff from the 创意 landing (/agent/create): pre-fill the
+  // composer with the carried prompt + engine so the brief continues seamlessly
+  // (the landing's 生成 navigates here with ?from=create + a sessionStorage blob).
+  const handoffConsumed = useRef(false);
+  const handleGenerateRef = useRef<(direct?: boolean) => void>(() => {});
+  useEffect(() => {
+    if (handoffConsumed.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("from") !== "create") return;
+    handoffConsumed.current = true;
+    let prompt = params.get("prompt") || "";
+    let m = params.get("mode") || "image";
+    let payload: Record<string, unknown> = {};
+    try {
+      const raw = sessionStorage.getItem("szyqai_pending_generation");
+      if (raw) payload = JSON.parse(raw) as Record<string, unknown>;
+      sessionStorage.removeItem("szyqai_pending_generation");
+    } catch {}
+    if (typeof payload.prompt === "string" && payload.prompt) prompt = payload.prompt;
+    if (typeof payload.mode === "string") m = payload.mode;
+
+    // ── apply the carried 创意 parameters into the workspace ──────────────────
+    wf.setEngine(m === "video" ? "视频生成" : "图片生成");
+    if (typeof payload.deliverable === "string") wf.setDeliverable(payload.deliverable as Deliverable);
+    if (typeof payload.platform === "string" && ALL_PLATFORMS.includes(payload.platform as Platform)) {
+      wf.setPlatform(payload.platform as Platform);
+    }
+    if (typeof payload.ecomType === "string") {
+      const intl = payload.ecomType === "跨境设计" || payload.ecomType === "国际电商";
+      setEcomType(intl ? "international" : "domestic");
+    }
+    // carried reference material (uploaded product image → image-to-image)
+    if (typeof payload.uploadedImageUrl === "string" && payload.uploadedImageUrl) {
+      setUploadedImageUrl(payload.uploadedImageUrl);
+      setUploadedPreview(payload.uploadedImageUrl);
+    }
+
+    if (prompt && promptRef.current) {
+      promptRef.current.textContent = prompt;
+      lastUserTextRef.current = prompt;
+      setHasInputText(true);
+      promptRef.current.focus();
+      // 1:1 with Flyelep — the landing's 生成 directly triggers image generation
+      // in the workspace (direct mode skips the variant picker). The delay lets
+      // the engine/deliverable/image state settle so generation uses them.
+      setTimeout(() => handleGenerateRef.current(true), 400);
+    }
+    try { window.history.replaceState({}, "", "/agent/inspiration"); } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounced write of the flat working-copy keys on every change.
   useEffect(() => {
     try { localStorage.setItem("szyqai_messages", JSON.stringify(messages)); } catch {}
     try { if (selectedImage) localStorage.setItem("szyqai_selectedImage", selectedImage); else localStorage.removeItem("szyqai_selectedImage"); } catch {}
     try { if (selectedVideo) localStorage.setItem("szyqai_selectedVideo", selectedVideo); else localStorage.removeItem("szyqai_selectedVideo"); } catch {}
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      saveConversation({ messages, selected_image: selectedImage, selected_video: selectedVideo });
-    }, 1500);
   }, [messages, selectedImage, selectedVideo]);
+
+  // Re-seed the prompt-variant editors from the latest prompt-select message after
+  // a reload. editedStyle0/1 + promptDraft are ephemeral, but the message (with its
+  // prompts) persists — without this the 风格 textareas come back empty.
+  const promptsSeeded = useRef(false);
+  useEffect(() => {
+    if (promptsSeeded.current || !messages.length) return;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.type === "prompt-select") {
+        if (!editedStyle0) setEditedStyle0(m.prompts[0]);
+        if (!editedStyle1) setEditedStyle1(m.prompts[1]);
+        if (!promptDraft) setPromptDraft(m.prompts[0]);
+        promptsSeeded.current = true;
+        break;
+      }
+    }
+  }, [messages, editedStyle0, editedStyle1, promptDraft]);
+
+  // ── C8: canvas persistence (localStorage only, desktop only) ──────────────────
+  // The canvas isn't rendered on mobile, and the Supabase `conversations` table
+  // has no canvas column — adding it to the upsert would error the whole save and
+  // break message sync. So canvas state lives only in localStorage.
+  const canvasHydrated = useRef(false);
+  useEffect(() => {
+    if (isMobile) { canvasHydrated.current = true; return; }
+    try {
+      const raw = localStorage.getItem("szyqai_canvas");
+      if (raw) {
+        const saved = JSON.parse(raw) as { items?: CanvasItem[]; offset?: { x: number; y: number }; zoom?: number };
+        if (Array.isArray(saved.items)) setCanvasItems(saved.items);
+        if (saved.offset && typeof saved.offset.x === "number") setCanvasOffset(saved.offset);
+        if (typeof saved.zoom === "number") setCanvasZoom(saved.zoom);
+      }
+    } catch {}
+    canvasHydrated.current = true;
+  }, [isMobile]);
+
+  const canvasSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (isMobile || !canvasHydrated.current) return; // don't clobber before hydration
+    if (canvasSaveTimer.current) clearTimeout(canvasSaveTimer.current);
+    canvasSaveTimer.current = setTimeout(() => {
+      try { localStorage.setItem("szyqai_canvas", JSON.stringify({ items: canvasItems, offset: canvasOffset, zoom: canvasZoom })); } catch {}
+    }, 600);
+  }, [canvasItems, canvasOffset, canvasZoom, isMobile]);
+
+  // Snapshot the working copy into the active project (debounced). Empty projects
+  // are skipped so a freshly-opened blank conversation never clutters 我的项目.
+  const projectSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!currentProjectId || !projectResolved.current) return;
+    if (messages.length === 0 && canvasItems.length === 0) return;
+    if (projectSaveTimer.current) clearTimeout(projectSaveTimer.current);
+    projectSaveTimer.current = setTimeout(() => {
+      saveProject(currentProjectId, {
+        messages, selectedImage, selectedVideo,
+        canvas: { items: canvasItems, offset: canvasOffset, zoom: canvasZoom },
+      });
+    }, 800);
+  }, [messages, selectedImage, selectedVideo, canvasItems, canvasOffset, canvasZoom, currentProjectId]);
+
+  // Flush the active project a final time before unload / tab close.
+  useEffect(() => {
+    const flush = () => {
+      const id = currentProjectIdRef.current;
+      if (!id || (messagesRef.current.length === 0 && canvasItemsRef.current.length === 0)) return;
+      saveProject(id, {
+        messages: messagesRef.current,
+        selectedImage: selectedImageRef.current,
+        selectedVideo: selectedVideoRef.current,
+        canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
+      });
+    };
+    window.addEventListener("beforeunload", flush);
+    return () => window.removeEventListener("beforeunload", flush);
+  }, []);
+
+  // New conversation = new project: flush current, reset all state, fresh id.
+  const handleNewProject = useCallback(() => {
+    const id = currentProjectIdRef.current;
+    if (id && (messagesRef.current.length || canvasItemsRef.current.length)) {
+      saveProject(id, {
+        messages: messagesRef.current, selectedImage: selectedImageRef.current, selectedVideo: selectedVideoRef.current,
+        canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
+      });
+    }
+    const nid = newProjectId();
+    setCurrentProjectId(nid);
+    setLastProjectId(nid);
+    setMessages([]); setSelectedImage(null); setSelectedVideo(null);
+    setCanvasItems([]); setCanvasSelectedIds(new Set()); setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55);
+    setDetailSections([]); setExpandedPromptCards(new Set());
+    setEditedStyle0(""); setEditedStyle1(""); setPromptDraft("");
+    promptsSeeded.current = false;
+    try {
+      localStorage.removeItem("szyqai_messages");
+      localStorage.removeItem("szyqai_selectedImage");
+      localStorage.removeItem("szyqai_selectedVideo");
+      localStorage.removeItem("szyqai_canvas");
+    } catch {}
+    setShowHistory(false);
+    showToast("已新建对话");
+  }, []);
+
+  // Open an existing project: flush current, load target into state.
+  const openProject = useCallback((id: string) => {
+    if (id === currentProjectIdRef.current) { setShowHistory(false); return; }
+    const cur = currentProjectIdRef.current;
+    if (cur && (messagesRef.current.length || canvasItemsRef.current.length)) {
+      saveProject(cur, {
+        messages: messagesRef.current, selectedImage: selectedImageRef.current, selectedVideo: selectedVideoRef.current,
+        canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
+      });
+    }
+    loadProjectIntoState(id);
+    setCurrentProjectId(id);
+    setLastProjectId(id);
+    setShowHistory(false);
+  }, [loadProjectIntoState]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -685,6 +937,13 @@ export default function InspirationPage() {
   canvasZoomRef.current = canvasZoom;
   const canvasItemsRef = useRef(canvasItems);
   canvasItemsRef.current = canvasItems;
+  // Sync refs for project flush (read latest in unload/new/open handlers).
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const selectedImageRef = useRef(selectedImage);
+  selectedImageRef.current = selectedImage;
+  const selectedVideoRef = useRef(selectedVideo);
+  selectedVideoRef.current = selectedVideo;
   const canvasSelectedRef = useRef(canvasSelectedIds);
   canvasSelectedRef.current = canvasSelectedIds;
   const canvasToolRef = useRef(canvasTool);
@@ -1180,7 +1439,9 @@ export default function InspirationPage() {
   }, [uploadFile]);
 
   // ── Phase 1: expand prompt → show 3-option selection card ──────────────────
-  const handleGenerate = async () => {
+  // directOverride=true (used by the 创意 handoff) skips the variant picker and
+  // generates the image directly — 1:1 with Flyelep's submit→photo flow.
+  const handleGenerate = async (directOverride?: boolean) => {
     const userText = promptRef.current?.textContent?.trim() ?? "";
     if (!userText) { showToast("请输入内容后再生成"); return; }
     if (isGenerating) return;
@@ -1196,8 +1457,9 @@ export default function InspirationPage() {
     const hasImage = !!uploadedImageUrl;
     const modelKey = isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2";
 
-    // If AI optimization is off, skip expand-prompt entirely → direct generation
-    if (!useAIOptimization) {
+    // If AI optimization is off (or the 创意 handoff requested direct mode),
+    // skip expand-prompt entirely → direct generation.
+    if (!useAIOptimization || directOverride) {
       setMessages((prev) => [
         ...prev,
         { type: "user", text: userText, context, ratio: effectiveRatio },
@@ -1211,9 +1473,9 @@ export default function InspirationPage() {
       userInput: userText,
       deliverable: wf.deliverable ?? "",
       platform: wf.platform ?? "",
-      style: isVideoMode ? "" : (wf.style ?? ""),
-      mood: isVideoMode ? "" : (wf.mood ?? ""),
-      audience: isVideoMode ? "" : (wf.audience ?? ""),
+      style: wf.style ?? "",
+      mood: wf.mood ?? "",
+      audience: wf.audience ?? "",
       outputLanguage: outputLang,
       imageModel: modelKey,
       hasReferenceImage: hasImage,
@@ -1277,6 +1539,8 @@ export default function InspirationPage() {
       setIsGenerating(false); setGenPhase("idle");
     }
   };
+  // keep the handoff auto-trigger pointed at the latest handleGenerate
+  handleGenerateRef.current = handleGenerate;
 
   // ── Phase 2: generate with chosen prompt ────────────────────────────────────
   const handleGenerateWithPrompt = async (chosenPrompt: string, isVideo: boolean, context: string, _ratioSnapshot: string, expandFirst?: boolean) => {
@@ -1286,6 +1550,7 @@ export default function InspirationPage() {
 
     setIsGenerating(true);
     setGenPhase("thinking");
+    setDetailSections([]);       // dismiss any detail overlay so canvas is visible
     setMessages((prev) => [...prev, { type: "loading", elapsed: 0, isVideo }]);
 
     // Custom tab: run user's short description through LLM expansion first
@@ -1727,7 +1992,30 @@ export default function InspirationPage() {
           if (data.event === "section") {
             const idx = typeof data.index === "number" ? data.index : accumulated.length;
             accumulated[idx] = { title: data.title as string, url: data.url as string };
-            setDetailSections(accumulated.filter(Boolean) as Array<{ title: string; url: string }>);
+            // NB: do NOT populate detailSections here — that would auto-open the
+            // fullscreen overlay. Sections only drop onto the canvas; the overlay
+            // opens only when the user clicks the chat thumbnail (detail-sections msg).
+            // Auto-insert each section into the canvas as it streams in,
+            // arranged in a vertical column centred on the current viewport.
+            if (data.url && canvasRef.current) {
+              const el = canvasRef.current;
+              const rect = el.getBoundingClientRect();
+              const off = canvasOffsetRef.current;
+              const zoom = canvasZoomRef.current;
+              const cx = (-off.x + rect.width / 2) / zoom;
+              const cy = (-off.y + rect.height / 2) / zoom;
+              const SLOT_W = 360;
+              const SLOT_H = 540; // 1024×1536 portrait → aspect ~1.5
+              const GAP = 20;
+              const numSections = ecomType === "domestic" ? 8 : 6;
+              const totalH = numSections * (SLOT_H + GAP) - GAP;
+              const startY = cy - totalH / 2;
+              addImageToCanvas(
+                data.url as string,
+                data.title as string,
+                { x: cx - SLOT_W / 2, y: startY + idx * (SLOT_H + GAP), width: SLOT_W },
+              );
+            }
           }
 
           if (data.event === "done") {
@@ -1812,6 +2100,58 @@ export default function InspirationPage() {
       if (downloaded < detailSections.length) {
         showToast(`已下载 ${downloaded}/${detailSections.length} 张，其余请右键保存`);
       }
+    }
+    setPendingDownload(null);
+  };
+
+  // ── C7: canvas export ────────────────────────────────────────────────────────
+  const openCanvasExport = () => {
+    const imgs = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && !ci.hidden);
+    if (imgs.length === 0) { showToast("画布上没有可导出的图片"); return; }
+    setPendingDownload("canvas");
+    setShowDownloadModal(true);
+  };
+
+  const executeCanvasExport = async () => {
+    setShowDownloadModal(false);
+    // Image items only (v1). Scope: all visible, or just the current selection.
+    let imgs = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && !ci.hidden);
+    if (exportScope === "selected") imgs = imgs.filter((ci) => canvasSelectedIds.has(ci.id));
+    if (imgs.length === 0) { showToast("没有可导出的图片"); setPendingDownload(null); return; }
+    if (canvasItems.some((ci) => ci.kind === "text" && !ci.hidden)) showToast("文字图层暂不支持导出，已跳过");
+
+    // Bounding box in canvas units (same mapping as 合并图层).
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const it of imgs) for (const p of itemCorners(it)) {
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    const layers = imgs.map((it) => ({ url: it.url, x: it.x - minX, y: it.y - minY, w: it.width, h: itemHeight(it), rotation: it.rotation || 0 }));
+
+    showToast("正在导出...");
+    try {
+      const res = await fetch("/api/export", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          layers, outW: maxX - minX, outH: maxY - minY,
+          format: downloadFormat, quality: downloadQuality,
+          mode: exportMode === "zip" ? "items" : "flatten",
+          background: exportBg,
+          watermark: exportWatermark ? "ENGINTEL" : undefined,
+        }),
+      });
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "export failed"); }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportMode === "zip" ? "canvas.zip" : `canvas.${downloadFormat}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(`导出失败: ${String(err).slice(0, 40)}`);
     }
     setPendingDownload(null);
   };
@@ -1956,28 +2296,28 @@ export default function InspirationPage() {
       {!isMobile && leftPanelCollapsed && (
         <button
           onClick={() => setLeftPanelCollapsed(false)}
+          title="展开面板"
           style={{
             position: "absolute",
             left: 0,
             top: "50%",
             transform: "translateY(-50%)",
             zIndex: 50,
-            width: 18,
-            height: 56,
+            width: 22,
+            height: 60,
             background: "#1a1a2e",
             border: "1px solid rgba(255,255,255,0.1)",
             borderLeft: "none",
-            borderRadius: "0 8px 8px 0",
+            borderRadius: "0 10px 10px 0",
             cursor: "pointer",
             color: "rgba(255,255,255,0.5)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: 12,
             padding: 0,
           }}
         >
-          ›
+          <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /><line x1="21" y1="4" x2="21" y2="20" /></svg>
         </button>
       )}
 
@@ -2006,43 +2346,77 @@ export default function InspirationPage() {
             flexShrink: 0,
           }}
         >
-          <span
+          {/* New conversation = new project */}
+          <button
+            onClick={handleNewProject}
+            title="新建对话（新项目）"
             style={{
-              color: "#fff",
-              fontSize: 13,
-              fontWeight: 600,
+              height: 30, padding: "0 12px",
+              display: "flex", alignItems: "center", gap: 6,
+              background: "rgba(107,78,255,0.14)",
+              border: "1px solid rgba(107,78,255,0.4)",
+              borderRadius: 999,
+              color: "#c4b5ff",
+              fontSize: 12, fontWeight: 600, cursor: "pointer",
               fontFamily: "'Noto Sans SC', sans-serif",
-              marginRight: 4,
+              whiteSpace: "nowrap", flexShrink: 0,
             }}
           >
+            <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
             新对话
-          </span>
-          {[
-            { label: "历史", d: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></>, onClick: () => showToast("历史记录即将上线") },
-            ...(!isMobile ? [{ label: "收起", d: <path d="M19 9l-7 7-7-7" />, onClick: () => setLeftPanelCollapsed(true) }] : []),
-          ].map(({ label, d, onClick }) => (
+          </button>
+          {/* History flyout — lists projects, click to reopen */}
+          <div style={{ position: "relative", flexShrink: 0 }}>
             <button
-              key={label}
-              onClick={onClick}
+              onClick={() => { if (!showHistory) setProjectList(listProjects()); setShowHistory((v) => !v); }}
+              title="历史记录"
               style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: 2,
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                color: "rgba(255,255,255,0.32)",
-                padding: "8px 10px",
-                minWidth: 44,
-                minHeight: 44,
-                justifyContent: "center",
+                height: 30, padding: "0 11px",
+                display: "flex", alignItems: "center", gap: 5,
+                background: showHistory ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.04)",
+                border: "1px solid rgba(255,255,255,0.09)",
+                borderRadius: 999,
+                color: "rgba(255,255,255,0.7)",
+                fontSize: 12, cursor: "pointer",
+                fontFamily: "'Noto Sans SC', sans-serif",
+                whiteSpace: "nowrap",
               }}
             >
-              <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">{d}</svg>
-              <span style={{ fontSize: 9, fontFamily: "'Noto Sans SC', sans-serif" }}>{label}</span>
+              <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
+              历史
             </button>
-          ))}
+            {showHistory && (
+              <>
+                <div onClick={() => setShowHistory(false)} style={{ position: "fixed", inset: 0, zIndex: 130 }} />
+                <div style={{ position: "absolute", top: 38, left: 0, width: 300, maxHeight: 420, overflowY: "auto", zIndex: 131, background: "rgba(16,16,26,0.98)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(16px)", boxShadow: "0 16px 50px rgba(0,0,0,0.6)", padding: 6 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 8px 8px" }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.8)", fontFamily: "'Noto Sans SC', sans-serif" }}>历史对话</span>
+                    <Link href="/agent/asset" style={{ textDecoration: "none" }}>
+                      <span style={{ fontSize: 10, color: "#9B6BFF", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>我的项目 ›</span>
+                    </Link>
+                  </div>
+                  {projectList.length === 0 && (
+                    <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 11, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>暂无历史对话</div>
+                  )}
+                  {projectList.map((p) => (
+                    <button key={p.id} onClick={() => openProject(p.id)}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(107,78,255,0.12)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = p.id === currentProjectId ? "rgba(107,78,255,0.08)" : "transparent"; }}
+                      style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "8px", background: p.id === currentProjectId ? "rgba(107,78,255,0.08)" : "transparent", border: "none", borderRadius: 9, cursor: "pointer", textAlign: "left", transition: "background 0.12s" }}>
+                      <div style={{ width: 40, height: 40, borderRadius: 7, flexShrink: 0, overflow: "hidden", background: "rgba(255,255,255,0.05)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        {p.thumbnail ? <img src={p.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <svg width="16" height="16" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="1.6" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 12, color: "rgba(255,255,255,0.85)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
+                        <div style={{ fontSize: 9, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{relativeTime(p.updatedAt)}</div>
+                      </div>
+                      {p.id === currentProjectId && <span style={{ fontSize: 9, color: "#9B6BFF", flexShrink: 0 }}>当前</span>}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
           <div style={{ flex: 1 }} />
           {!isMobile && (
             <>
@@ -2053,51 +2427,32 @@ export default function InspirationPage() {
               setKbEntries(kb);
             }}
             style={{
-              padding: "4px 9px", marginRight: 6,
-              background: "#1a1a28",
-              border: "1px solid rgba(107,78,255,0.3)",
+              height: 28, padding: "0 10px",
+              display: "flex", alignItems: "center", gap: 5,
+              background: "rgba(107,78,255,0.12)",
+              border: "1px solid rgba(107,78,255,0.35)",
               borderRadius: 999,
               color: "#9B6BFF",
               fontSize: 11, cursor: "pointer",
               fontFamily: "'Noto Sans SC', sans-serif",
+              whiteSpace: "nowrap", flexShrink: 0,
             }}
           >
+            <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20M4 19.5A2.5 2.5 0 006.5 22H20V2H6.5A2.5 2.5 0 004 4.5v15z" /></svg>
             知识库
           </button>
-          <div style={{ position: "relative" }}>
-            <button
-              onClick={() => setShowQueuePanel(!showQueuePanel)}
-              style={{
-                padding: "4px 9px",
-                background: "#1a1a28",
-                border: "1px solid rgba(255,255,255,0.08)",
-                borderRadius: 999,
-                color: "rgba(255,255,255,0.7)",
-                fontSize: 11,
-                cursor: "pointer",
-                fontFamily: "'Noto Sans SC', sans-serif",
-              }}
-            >
-              队列任务
-            </button>
-            {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
-          </div>
-          <Link href="/agent/invite" style={{ textDecoration: "none" }}>
-            <button
-              style={{
-                padding: "4px 9px",
-                background: "#1a1a28",
-                border: "1px solid rgba(255,255,255,0.08)",
-                borderRadius: 999,
-                color: "rgba(255,255,255,0.7)",
-                fontSize: 11,
-                cursor: "pointer",
-                fontFamily: "'Noto Sans SC', sans-serif",
-              }}
-            >
-              邀请好友
-            </button>
-          </Link>
+          <button
+            onClick={() => setLeftPanelCollapsed(true)}
+            title="收起面板"
+            style={{
+              marginLeft: 6, width: 28, height: 28, flexShrink: 0,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)",
+              borderRadius: 999, color: "rgba(255,255,255,0.5)", cursor: "pointer",
+            }}
+          >
+            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /><line x1="3" y1="4" x2="3" y2="20" /></svg>
+          </button>
             </>
           )}
         </div>
@@ -2423,7 +2778,10 @@ export default function InspirationPage() {
                           <div style={{ padding: "7px 10px", background: "rgba(107,78,255,0.07)", borderRadius: 7, border: "1px solid rgba(107,78,255,0.15)" }}>
                             <div style={{ fontSize: 9, color: "#9b7eff", marginBottom: 3, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>提示词小贴士</div>
                             <div style={{ fontSize: 9, color: "rgba(255,255,255,0.38)", lineHeight: 1.6, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                              好的电商提示词包含：<span style={{ color: "rgba(255,255,255,0.55)" }}>产品材质/颜色</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>背景环境</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>拍摄角度</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>光线氛围</span>
+                              {msg.isVideo
+                                ? <>AI 已生成专业视频提示词，包含<span style={{ color: "rgba(255,255,255,0.55)" }}>时间戳分镜</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>镜头运动</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>声音设计</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>禁止项</span>。检查参考图约束后可直接用于生成。</>
+                                : <>好的电商提示词包含：<span style={{ color: "rgba(255,255,255,0.55)" }}>产品材质/颜色</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>背景环境</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>拍摄角度</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>光线氛围</span></>
+                              }
                             </div>
                           </div>
                           {/* Editable prompt */}
@@ -3532,7 +3890,7 @@ export default function InspirationPage() {
 
                 {/* Generate button */}
                 <button
-                  onClick={handleGenerate}
+                  onClick={() => handleGenerate()}
                   disabled={isGenerating}
                   style={{
                     height: 34,
@@ -3681,8 +4039,47 @@ export default function InspirationPage() {
             setCanvasOffset({ x: d.startOffsetX + dx, y: d.startOffsetY + dy });
           } else if (d.type === "item" && d.members) {
             commitGestureIfPending();
-            const ddx = dx / canvasZoomRef.current;
-            const ddy = dy / canvasZoomRef.current;
+            let ddx = dx / canvasZoomRef.current;
+            let ddy = dy / canvasZoomRef.current;
+
+            // ── smart alignment: snap the moving group's edges/centres to other
+            //    items' edges/centres, and surface guide lines while dragging ──
+            const movingIds = new Set(d.members.map((m) => m.id));
+            const items = canvasItemsRef.current;
+            // moving group's bbox at the proposed (unsnapped) position
+            let mL = Infinity, mR = -Infinity, mT = Infinity, mB = -Infinity;
+            for (const m of d.members) {
+              const it = items.find((i) => i.id === m.id);
+              if (!it || it.hidden) continue;
+              const nx = m.x + ddx, ny = m.y + ddy, h = itemHeight(it);
+              mL = Math.min(mL, nx); mR = Math.max(mR, nx + it.width);
+              mT = Math.min(mT, ny); mB = Math.max(mB, ny + h);
+            }
+            if (mL !== Infinity) {
+              const mCx = (mL + mR) / 2, mCy = (mT + mB) / 2;
+              const TH = 6 / canvasZoomRef.current; // snap threshold in canvas units
+              const vLines: number[] = [], hLines: number[] = [];
+              for (const it of items) {
+                if (it.hidden || movingIds.has(it.id)) continue;
+                const h = itemHeight(it);
+                vLines.push(it.x, it.x + it.width / 2, it.x + it.width);
+                hLines.push(it.y, it.y + h / 2, it.y + h);
+              }
+              let bestDx = TH, snapX: number | null = null, guideV: number | null = null;
+              for (const val of [mL, mCx, mR]) for (const ln of vLines) {
+                const diff = Math.abs(val - ln);
+                if (diff < bestDx) { bestDx = diff; snapX = ln - val; guideV = ln; }
+              }
+              let bestDy = TH, snapY: number | null = null, guideH: number | null = null;
+              for (const val of [mT, mCy, mB]) for (const ln of hLines) {
+                const diff = Math.abs(val - ln);
+                if (diff < bestDy) { bestDy = diff; snapY = ln - val; guideH = ln; }
+              }
+              if (snapX !== null) ddx += snapX;
+              if (snapY !== null) ddy += snapY;
+              setAlignGuides({ v: guideV !== null ? [guideV] : [], h: guideH !== null ? [guideH] : [] });
+            }
+
             setCanvasItems((prev) => prev.map((ci) => {
               const m = d.members!.find((mm) => mm.id === ci.id);
               return m ? { ...ci, x: m.x + ddx, y: m.y + ddy } : ci;
@@ -3707,8 +4104,9 @@ export default function InspirationPage() {
           canvasDragRef.current = null;
           gestureSnapRef.current = null;
           setRubberBand(null);
+          setAlignGuides({ v: [], h: [] });
         }}
-        onMouseLeave={() => { canvasDragRef.current = null; gestureSnapRef.current = null; setRubberBand(null); }}
+        onMouseLeave={() => { canvasDragRef.current = null; gestureSnapRef.current = null; setRubberBand(null); setAlignGuides({ v: [], h: [] }); }}
         onContextMenu={(e) => {
           e.preventDefault();
           const itemEl = (e.target as HTMLElement).closest("[data-canvas-item]") as HTMLElement | null;
@@ -3846,37 +4244,96 @@ export default function InspirationPage() {
           }} />
         )}
 
-        {/* ── Batch bar (multi-select ≥2) ── */}
-        {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size >= 2 && (
-          <div style={{ position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 150, display: "flex", gap: 4, alignItems: "center" }}
-            onClick={(e) => e.stopPropagation()}>
-            <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginRight: 6 }}>已选 {canvasSelectedIds.size} 张</span>
-            {([
-              { label: "✂ 批量抠图", endpoint: "/api/ai-tool/cutout", tool: "AI抠图" },
-              { label: "⬆ 批量放大", endpoint: "/api/ai-tool/upscale", tool: "无损放大" },
-            ] as { label: string; endpoint: string; tool: string; extra?: Record<string, unknown> }[]).map((b) => (
-              <button key={b.label} disabled={Object.keys(aiToolLoading).length > 0}
-                onClick={() => {
+        {/* ── Smart alignment guide lines (while dragging) ── */}
+        {alignGuides.v.map((vx, i) => (
+          <div key={`gv${i}`} style={{
+            position: "absolute", zIndex: 160, pointerEvents: "none",
+            left: canvasOffset.x + vx * canvasZoom, top: 0, width: 1, height: "100%",
+            background: "#FF3B9A", boxShadow: "0 0 4px rgba(255,59,154,0.6)",
+          }} />
+        ))}
+        {alignGuides.h.map((hy, i) => (
+          <div key={`gh${i}`} style={{
+            position: "absolute", zIndex: 160, pointerEvents: "none",
+            top: canvasOffset.y + hy * canvasZoom, left: 0, height: 1, width: "100%",
+            background: "#FF3B9A", boxShadow: "0 0 4px rgba(255,59,154,0.6)",
+          }} />
+        ))}
+
+        {/* ── Multi-select toolbar (≥2 items) ── */}
+        {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size >= 2 && (() => {
+          const busy = Object.keys(aiToolLoading).length > 0;
+          // Compute selection bounding box → screen coords to float toolbar just above
+          const selItems = canvasItems.filter((ci) => canvasSelectedIds.has(ci.id) && !ci.hidden);
+          if (selItems.length < 2) return null;
+          let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity;
+          for (const it of selItems) for (const p of itemCorners(it)) {
+            if (p.x < bMinX) bMinX = p.x; if (p.x > bMaxX) bMaxX = p.x; if (p.y < bMinY) bMinY = p.y;
+          }
+          const screenMidX = canvasOffset.x + (bMinX + bMaxX) / 2 * canvasZoom;
+          const screenTop  = canvasOffset.y + bMinY * canvasZoom;
+          const toolbarTop = Math.max(8, screenTop - 96); // float 96px above selection top
+          // ibtn: alwaysEnabled=true skips the busy-disable (alignment ops don't need it)
+          const ibtn = (key: string, icon: React.ReactNode, label: string, onClick: () => void, accent?: boolean, alwaysEnabled?: boolean) => {
+            const dis = !alwaysEnabled && busy;
+            return (
+              <button key={key} onClick={onClick} disabled={dis}
+                onMouseEnter={(e) => { if (!dis) e.currentTarget.style.background = accent ? "rgba(107,78,255,0.28)" : "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = accent ? "rgba(107,78,255,0.15)" : "transparent"; }}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 5, padding: "8px 14px", minWidth: 62, flexShrink: 0, background: accent ? "rgba(107,78,255,0.15)" : "transparent", border: accent ? "1px solid rgba(107,78,255,0.35)" : "none", borderRadius: 10, color: accent ? "#c4b5ff" : "rgba(255,255,255,0.78)", fontSize: 11, cursor: dis ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", opacity: dis ? 0.5 : 1, transition: "background 0.15s" }}>
+                {icon}<span style={{ fontSize: 11, lineHeight: 1 }}>{label}</span>
+              </button>
+            );
+          };
+          const sep = (k: string) => <div key={k} style={{ width: 1, height: 38, background: "rgba(255,255,255,0.1)", margin: "0 4px", flexShrink: 0 }} />;
+          return (
+            <div style={{ position: "absolute", top: toolbarTop, left: screenMidX, transform: "translateX(-50%)", zIndex: 150, display: "flex", alignItems: "center", gap: 0, background: "rgba(13,13,22,0.96)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 14, padding: "6px 10px", backdropFilter: "blur(20px)", boxShadow: "0 8px 40px rgba(0,0,0,0.6)" }}
+              onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+              {ibtn("cutout",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>,
+                "批量抠图", () => {
                   const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
-                  if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量${b.tool}，确定?`)) return;
-                  sel.forEach((img) => applyAITool(b.endpoint, { imageUrl: img.url, ...(b.extra ?? {}) }, img, b.tool));
-                }}
-                style={{ padding: "5px 12px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: Object.keys(aiToolLoading).length > 0 ? 0.5 : 1 }}>{b.label}</button>
-            ))}
-            <button onClick={mergeSelected} disabled={Object.keys(aiToolLoading).length > 0}
-              style={{ padding: "5px 12px", height: 29, background: "rgba(107,78,255,0.18)", border: "1px solid rgba(107,78,255,0.45)", borderRadius: 7, color: "#c4b5ff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)", opacity: Object.keys(aiToolLoading).length > 0 ? 0.5 : 1 }}>⧉ 合并图层</button>
-            <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 2px" }} />
-            {([
-              ["左对齐", "left"], ["右对齐", "right"], ["水平居中", "hcenter"],
-              ["顶对齐", "top"], ["底对齐", "bottom"], ["垂直居中", "vcenter"],
-            ] as [string, "left" | "right" | "hcenter" | "top" | "bottom" | "vcenter"][]).map(([label, mode]) => (
-              <button key={mode} onClick={() => alignSelection(mode)}
-                style={{ padding: "5px 10px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>{label}</button>
-            ))}
-            <button onClick={() => setCanvasSelectedIds(new Set())}
-              style={{ marginLeft: 4, padding: "5px 8px", height: 29, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 7, color: "rgba(255,255,255,0.3)", fontSize: 10, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }}>✕</button>
-          </div>
-        )}
+                  if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量AI抠图，确定?`)) return;
+                  sel.forEach((img) => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图"));
+                })}
+              {ibtn("upscale",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>,
+                "批量放大", () => {
+                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
+                  if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量无损放大，确定?`)) return;
+                  sel.forEach((img) => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大"));
+                })}
+              {sep("s1")}
+              {ibtn("merge",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>,
+                "合并图层", mergeSelected, true)}
+              {sep("s2")}
+              {ibtn("left",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="3" x2="3" y2="21"/><rect x="5" y="6" width="9" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="5" y="14" width="13" height="4" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "左对齐", () => alignSelection("left"), undefined, true)}
+              {ibtn("right",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="21" y1="3" x2="21" y2="21"/><rect x="10" y="6" width="9" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="6" y="14" width="13" height="4" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "右对齐", () => alignSelection("right"), undefined, true)}
+              {ibtn("hcenter",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="12" y1="3" x2="12" y2="21"/><rect x="7" y="6" width="10" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="4" y="14" width="16" height="4" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "水平居中", () => alignSelection("hcenter"), undefined, true)}
+              {ibtn("top",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="3" x2="21" y2="3"/><rect x="6" y="5" width="4" height="9" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="13" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "顶对齐", () => alignSelection("top"), undefined, true)}
+              {ibtn("bottom",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="21" x2="21" y2="21"/><rect x="6" y="10" width="4" height="9" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="6" width="4" height="13" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "底对齐", () => alignSelection("bottom"), undefined, true)}
+              {ibtn("vcenter",
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><line x1="3" y1="12" x2="21" y2="12"/><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="7" width="4" height="10" rx="1" fill="currentColor" stroke="none"/></svg>,
+                "垂直居中", () => alignSelection("vcenter"), undefined, true)}
+              {sep("s3")}
+              <button onClick={() => setCanvasSelectedIds(new Set())}
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.3)", fontSize: 14, cursor: "pointer", flexShrink: 0, alignSelf: "center", transition: "background 0.15s" }}>✕</button>
+            </div>
+          );
+        })()}
 
         {/* ── Per-image side tool menu (single selection) ── */}
         {!selectedVideo && detailSections.length === 0 && !contextMenu && canvasSelectedIds.size === 1 && (() => {
@@ -3894,34 +4351,39 @@ export default function InspirationPage() {
           let menuY = Math.max(8, topY);
           if (menuY + ROWS * ROW_H > vpH) menuY = Math.max(8, vpH - ROWS * ROW_H - 8);
           const busy = Object.keys(aiToolLoading).length > 0;
-          const rows: { label: string; cost?: string; soon?: boolean; on?: () => void; reason?: string }[] = [
-            { label: "AI抠图", cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图") },
-            { label: "裁剪", soon: true },
-            { label: "局部重绘", cost: "10", soon: true },
-            { label: "智能延展", cost: "10", soon: true },
-            { label: "无损放大", cost: "10", on: () => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大") },
-            { label: "图片翻译", cost: "5", soon: true },
-            { label: "AI超清", cost: "5", soon: true },
-            { label: "图文分离", cost: "10", soon: true },
-            { label: "重新生成", cost: "30", on: () => regenerateCanvasImage(img), reason: img.sourcePrompt ? "" : "无原始提示词" },
-            { label: "换色", on: () => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); } },
-            { label: "换背景", on: () => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); } },
+          const I = (d: string) => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d={d} /></svg>;
+          const rows: { label: string; icon: React.ReactNode; cost?: string; soon?: boolean; on?: () => void; reason?: string; divider?: boolean }[] = [
+            { label: "AI抠图", icon: I("M6 9a3 3 0 100-6 3 3 0 000 6zm0 12a3 3 0 100-6 3 3 0 000 6zM20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"), cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图") },
+            { label: "裁剪", icon: I("M6 2v14a2 2 0 002 2h14M18 22V8a2 2 0 00-2-2H2"), soon: true },
+            { label: "局部重绘", icon: I("M12 19l7-7 3 3-7 7-3-3zM18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5zM2 2l7.586 7.586M11 13a2 2 0 100-4 2 2 0 000 4z"), cost: "10", soon: true },
+            { label: "智能延展", icon: I("M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"), cost: "10", soon: true },
+            { label: "无损放大", icon: I("M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"), cost: "10", on: () => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大") },
+            { label: "图片翻译", icon: I("M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"), cost: "5", soon: true },
+            { label: "AI超清", icon: I("M12 3l1.9 5.7a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"), cost: "5", soon: true },
+            { label: "图文分离", icon: I("M16 4h4v4M8 20H4v-4M20 4l-6 6M4 20l6-6M14 14h6v6h-6zM4 4h6v6H4z"), cost: "10", soon: true },
+            { label: "重新生成", icon: I("M21 12a9 9 0 11-2.6-6.3M21 3v6h-6"), cost: "30", on: () => regenerateCanvasImage(img), reason: img.sourcePrompt ? "" : "无原始提示词", divider: true },
+            { label: "换色", icon: I("M12 22a7 7 0 007-7c0-2-1-3.9-2-5.5S14.5 6 12 2C9.5 6 8 7.9 7 9.5S5 13 5 15a7 7 0 007 7z"), on: () => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); } },
+            { label: "换背景", icon: I("M3 5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5zM3 16l5-5 4 4M14 14l2-2 5 5M8.5 9.5a1 1 0 100-2 1 1 0 000 2z"), on: () => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); } },
           ];
           return (
             <div onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
-              style={{ position: "absolute", left: menuX, top: menuY, width: MENU_W, zIndex: 155, padding: 6, background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(12px)", boxShadow: "0 12px 40px rgba(0,0,0,0.5)" }}>
+              style={{ position: "absolute", left: menuX, top: menuY, width: MENU_W, zIndex: 155, padding: 6, background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)" }}>
               {rows.map((r) => {
                 const disabled = !!r.soon || busy || !!r.reason;
                 const dim = !!r.soon || !!r.reason;
                 return (
-                  <button key={r.label} disabled={disabled} title={r.soon ? "即将上线" : r.reason || ""}
-                    onClick={() => { if (!disabled && r.on) r.on(); }}
-                    onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 8, color: dim ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.85)", fontSize: 13, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left" }}>
-                    <span>{r.label}</span>
-                    <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)" }}>{r.soon ? "即将上线" : r.cost ? `${r.cost}算力` : ""}</span>
-                  </button>
+                  <Fragment key={r.label}>
+                    {r.divider && <div style={{ height: 1, background: "rgba(255,255,255,0.07)", margin: "5px 8px" }} />}
+                    <button disabled={disabled} title={r.soon ? "即将上线" : r.reason || ""}
+                      onClick={() => { if (!disabled && r.on) r.on(); }}
+                      onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "rgba(107,78,255,0.14)"; }}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                      style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", padding: "7px 9px", background: "transparent", border: "none", borderRadius: 8, color: dim ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.85)", fontSize: 12.5, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left", transition: "background 0.12s" }}>
+                      <span style={{ display: "flex", color: dim ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.55)" }}>{r.icon}</span>
+                      <span style={{ flex: 1 }}>{r.label}</span>
+                      <span style={{ fontSize: 10, color: "rgba(255,255,255,0.28)" }}>{r.soon ? "即将上线" : r.cost ? `${r.cost}算力` : ""}</span>
+                    </button>
+                  </Fragment>
                 );
               })}
             </div>
@@ -3968,11 +4430,46 @@ export default function InspirationPage() {
                 { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>, title: "换背景", sub: "产品一键换背景", color: "#10B981", onClick: () => { wf.setDeliverable("白底主图"); } },
               ].map((card, idx) => (
                 <button key={idx} onClick={card.onClick}
-                  style={{ padding: "18px 14px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 14, cursor: "pointer", textAlign: "left", transition: "background 0.15s, border-color 0.15s", display: "flex", flexDirection: "column", gap: 8 }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.06)"; (e.currentTarget as HTMLButtonElement).style.borderColor = `${card.color}40`; }}
-                  onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.03)"; (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(255,255,255,0.07)"; }}>
-                  <div style={{ width: 36, height: 36, borderRadius: 10, background: `${card.color}18`, border: `1px solid ${card.color}30`, display: "flex", alignItems: "center", justifyContent: "center", color: card.color }}>{card.icon}</div>
-                  <div><div style={{ fontSize: 13, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>{card.title}</div><div style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>{card.sub}</div></div>
+                  style={{
+                    position: "relative", overflow: "hidden",
+                    padding: "18px 14px",
+                    background: "linear-gradient(145deg, rgba(255,255,255,0.045) 0%, rgba(255,255,255,0.015) 100%)",
+                    border: "1px solid rgba(255,255,255,0.07)", borderRadius: 16,
+                    cursor: "pointer", textAlign: "left",
+                    transition: "transform 0.22s cubic-bezier(0.2,0.8,0.3,1), box-shadow 0.22s, border-color 0.22s, background 0.22s",
+                    display: "flex", flexDirection: "column", gap: 10,
+                    boxShadow: "0 2px 10px rgba(0,0,0,0.25)",
+                  }}
+                  onMouseEnter={(e) => {
+                    const el = e.currentTarget as HTMLButtonElement;
+                    el.style.transform = "translateY(-3px)";
+                    el.style.background = `linear-gradient(145deg, ${card.color}14 0%, rgba(255,255,255,0.02) 60%)`;
+                    el.style.borderColor = `${card.color}55`;
+                    el.style.boxShadow = `0 12px 32px rgba(0,0,0,0.45), 0 0 24px ${card.color}26`;
+                    const chip = el.querySelector("[data-chip]") as HTMLElement | null;
+                    if (chip) { chip.style.boxShadow = `0 0 20px ${card.color}50`; chip.style.background = `${card.color}28`; }
+                    const arrow = el.querySelector("[data-arrow]") as HTMLElement | null;
+                    if (arrow) { arrow.style.opacity = "1"; arrow.style.transform = "translateX(0)"; }
+                  }}
+                  onMouseLeave={(e) => {
+                    const el = e.currentTarget as HTMLButtonElement;
+                    el.style.transform = "translateY(0)";
+                    el.style.background = "linear-gradient(145deg, rgba(255,255,255,0.045) 0%, rgba(255,255,255,0.015) 100%)";
+                    el.style.borderColor = "rgba(255,255,255,0.07)";
+                    el.style.boxShadow = "0 2px 10px rgba(0,0,0,0.25)";
+                    const chip = el.querySelector("[data-chip]") as HTMLElement | null;
+                    if (chip) { chip.style.boxShadow = "none"; chip.style.background = `${card.color}18`; }
+                    const arrow = el.querySelector("[data-arrow]") as HTMLElement | null;
+                    if (arrow) { arrow.style.opacity = "0"; arrow.style.transform = "translateX(-4px)"; }
+                  }}>
+                  <div data-chip style={{ width: 38, height: 38, borderRadius: 11, background: `${card.color}18`, border: `1px solid ${card.color}30`, display: "flex", alignItems: "center", justifyContent: "center", color: card.color, transition: "box-shadow 0.22s, background 0.22s" }}>{card.icon}</div>
+                  <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>{card.title}</div>
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>{card.sub}</div>
+                    </div>
+                    <span data-arrow style={{ color: card.color, fontSize: 14, opacity: 0, transform: "translateX(-4px)", transition: "opacity 0.22s, transform 0.22s", flexShrink: 0 }}>›</span>
+                  </div>
                 </button>
               ))}
             </div>
@@ -4021,41 +4518,155 @@ export default function InspirationPage() {
             <input ref={addImageInputRef} type="file" accept="image/*" style={{ display: "none" }}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) addImageToCanvasFromFile(f); e.target.value = ""; }} />
 
-            {/* center: design-tool pill */}
-            <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 3, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(8px)" }}
-              onClick={(e) => e.stopPropagation()}>
-              {[
-                { key: "select", label: "选择", active: canvasTool === "select" && !spaceHeld, dis: false, onClick: () => setCanvasTool("select") },
-                { key: "hand", label: "抓手", active: canvasTool === "hand" || spaceHeld, dis: false, onClick: () => setCanvasTool("hand") },
-                { key: "add", label: "加图", active: false, dis: false, onClick: () => addImageInputRef.current?.click() },
-                { key: "text", label: "T", active: canvasTool === "text", dis: false, onClick: () => setCanvasTool("text") },
-              ].map((t) => (
-                <button key={t.key} disabled={t.dis} onClick={t.onClick}
-                  style={{ minWidth: 40, height: 30, padding: "0 10px", background: t.active ? "rgba(107,78,255,0.22)" : "transparent", border: "none", borderRadius: 8, color: t.dis ? "rgba(255,255,255,0.28)" : t.active ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: t.dis ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t.label}</button>
-              ))}
-              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 3px" }} />
-              <button disabled={past.length === 0} onClick={undo} title="撤销 (⌘Z)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: past.length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 15, cursor: past.length === 0 ? "not-allowed" : "pointer" }}>↶</button>
-              <button disabled={future.length === 0} onClick={redo} title="重做 (⇧⌘Z)" style={{ minWidth: 32, height: 30, background: "transparent", border: "none", borderRadius: 8, color: future.length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 15, cursor: future.length === 0 ? "not-allowed" : "pointer" }}>↷</button>
+            {/* top-right: canvas actions (队列任务 / 邀请好友 / 图层 / 导出图片) */}
+            <div style={{ position: "absolute", top: 16, right: 16, display: "flex", gap: 8, zIndex: 120 }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ position: "relative" }}>
+                <button onClick={() => setShowQueuePanel(!showQueuePanel)} title="队列任务"
+                  style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: showQueuePanel ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.92)", border: showQueuePanel ? "1px solid rgba(107,78,255,0.4)" : "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: showQueuePanel ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
+                  队列任务
+                </button>
+                {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
+              </div>
+              <Link href="/agent/invite" style={{ textDecoration: "none" }}>
+                <button title="邀请好友"
+                  style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM19 8v6M22 11h-6" /></svg>
+                  邀请好友
+                </button>
+              </Link>
+              <button onClick={() => setShowLayerPanel((v) => !v)}
+                style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: showLayerPanel ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.92)", border: showLayerPanel ? "1px solid rgba(107,78,255,0.4)" : "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: showLayerPanel ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                图层
+              </button>
+              <button onClick={openCanvasExport} disabled={canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0}
+                style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                导出图片
+              </button>
             </div>
 
-            {/* bottom-left: zoom + view */}
-            <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", gap: 6, zIndex: 100 }} onClick={(e) => e.stopPropagation()}>
-              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
-                style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>−</button>
-              <span style={{ width: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 10, fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>{Math.round(canvasZoom * 100)}%</span>
-              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }}
-                style={{ width: 32, height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.55)", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(8px)" }}>+</button>
-              <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }}
-                style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.4)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>重置视图</button>
-              <button disabled={canvasItems.length === 0} onClick={() => { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); }}
-                style={{ padding: "0 12px", height: 32, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.4)", fontSize: 11, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>清空画布</button>
+            {/* ── Layer panel (front → back) ── */}
+            {showLayerPanel && (
+              <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}
+                style={{ position: "absolute", top: 60, right: 16, width: 248, maxHeight: "calc(100% - 140px)", display: "flex", flexDirection: "column", zIndex: 118, background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)", overflow: "hidden" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.82)", fontFamily: "'Noto Sans SC', sans-serif" }}>图层 ({canvasItems.length})</span>
+                  <button onClick={() => setShowLayerPanel(false)} style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.4)", fontSize: 13, cursor: "pointer" }}>✕</button>
+                </div>
+                <div style={{ overflowY: "auto", padding: 6 }}>
+                  {canvasItems.length === 0 && (
+                    <div style={{ padding: "20px 12px", textAlign: "center", fontSize: 11, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>画布为空</div>
+                  )}
+                  {canvasItems.map((_unused, ri) => {
+                    // Display front → back: front-most (last in array) at the top.
+                    const arrIdx = canvasItems.length - 1 - ri;
+                    const it = canvasItems[arrIdx];
+                    const sel = canvasSelectedIds.has(it.id);
+                    const name = it.kind === "text" ? (it.text || "文字").slice(0, 14) : (it.sourcePrompt ? it.sourcePrompt.slice(0, 14) : `图层 ${arrIdx + 1}`);
+                    const isFront = arrIdx === canvasItems.length - 1;
+                    const isBack = arrIdx === 0;
+                    return (
+                      <div key={it.id}
+                        onClick={() => setCanvasSelectedIds(new Set([it.id]))}
+                        style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 7px", marginBottom: 3, borderRadius: 8, cursor: "pointer", background: sel ? "rgba(107,78,255,0.2)" : "transparent", border: sel ? "1px solid rgba(107,78,255,0.4)" : "1px solid transparent" }}
+                        onMouseEnter={(e) => { if (!sel) e.currentTarget.style.background = "rgba(255,255,255,0.05)"; }}
+                        onMouseLeave={(e) => { if (!sel) e.currentTarget.style.background = "transparent"; }}>
+                        {/* thumbnail */}
+                        <div style={{ width: 30, height: 30, borderRadius: 5, flexShrink: 0, overflow: "hidden", background: "rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "center", opacity: it.hidden ? 0.35 : 1 }}>
+                          {it.kind === "image"
+                            ? <img src={it.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            : <span style={{ fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,0.6)" }}>T</span>}
+                        </div>
+                        <span style={{ flex: 1, fontSize: 11, color: it.hidden ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.78)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
+                        {/* visibility */}
+                        <button title={it.hidden ? "显示" : "隐藏"}
+                          onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.map((ci) => ci.id === it.id ? { ...ci, hidden: !ci.hidden } : ci)); }}
+                          style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 5, color: "rgba(255,255,255,0.5)", cursor: "pointer", flexShrink: 0 }}>
+                          {it.hidden
+                            ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                            : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>}
+                        </button>
+                        {/* bring forward (↑) */}
+                        <button title="上移一层" disabled={isFront}
+                          onClick={(e) => { e.stopPropagation(); if (isFront) return; commitHistory(); setCanvasItems((prev) => { const n = [...prev]; [n[arrIdx], n[arrIdx + 1]] = [n[arrIdx + 1], n[arrIdx]]; return n; }); }}
+                          style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isFront ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.5)", cursor: isFront ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↑</button>
+                        {/* send backward (↓) */}
+                        <button title="下移一层" disabled={isBack}
+                          onClick={(e) => { e.stopPropagation(); if (isBack) return; commitHistory(); setCanvasItems((prev) => { const n = [...prev]; [n[arrIdx], n[arrIdx - 1]] = [n[arrIdx - 1], n[arrIdx]]; return n; }); }}
+                          style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isBack ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.5)", cursor: isBack ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↓</button>
+                        {/* delete */}
+                        <button title="删除"
+                          onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== it.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(it.id); return n; }); }}
+                          style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: "rgba(255,120,120,0.5)", cursor: "pointer", flexShrink: 0, fontSize: 11 }}>✕</button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* center: design-tool pill — icon-based (Figma/Canva style) */}
+            <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}
+              onClick={(e) => e.stopPropagation()}>
+              {[
+                { key: "select", title: "选择 (V)", active: canvasTool === "select" && !spaceHeld, onClick: () => setCanvasTool("select"),
+                  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 3l7.5 18 2.6-7.9L22 10.5 4 3z"/></svg> },
+                { key: "hand", title: "抓手 (空格)", active: canvasTool === "hand" || spaceHeld, onClick: () => setCanvasTool("hand"),
+                  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6.5a1.5 1.5 0 00-3 0V11m0-5.5v-2a1.5 1.5 0 00-3 0V11m0-6.5a1.5 1.5 0 00-3 0V13m9-2v-1a1.5 1.5 0 013 0v4a8 8 0 01-8 8h-1c-2.8 0-4.5-1.4-5.8-3.6L4.3 14.2a1.6 1.6 0 012.7-1.6L9 15"/></svg> },
+                { key: "add", title: "加图", active: false, onClick: () => addImageInputRef.current?.click(),
+                  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg> },
+                { key: "text", title: "文字 (T)", active: canvasTool === "text", onClick: () => setCanvasTool("text"),
+                  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg> },
+              ].map((t) => (
+                <button key={t.key} onClick={t.onClick} title={t.title}
+                  onMouseEnter={(e) => { if (!t.active) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = t.active ? "rgba(107,78,255,0.25)" : "transparent"; }}
+                  style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: t.active ? "rgba(107,78,255,0.25)" : "transparent", border: "none", borderRadius: 8, color: t.active ? "#c4b5ff" : "rgba(255,255,255,0.72)", cursor: "pointer", transition: "background 0.15s" }}>{t.icon}</button>
+              ))}
+              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 4px" }} />
+              <button disabled={past.length === 0} onClick={undo} title="撤销 (⌘Z)"
+                onMouseEnter={(e) => { if (past.length > 0) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: past.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.72)", cursor: past.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 00-15-6.7L3 13"/></svg>
+              </button>
+              <button disabled={future.length === 0} onClick={redo} title="重做 (⇧⌘Z)"
+                onMouseEnter={(e) => { if (future.length > 0) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: future.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.72)", cursor: future.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0115-6.7L21 13"/></svg>
+              </button>
+            </div>
+
+            {/* bottom-left: unified zoom capsule */}
+            <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }} onClick={(e) => e.stopPropagation()}>
+              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title="缩小"
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>−</button>
+              <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }} title="重置视图"
+                style={{ minWidth: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.5)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{Math.round(canvasZoom * 100)}%</button>
+              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title="放大"
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>+</button>
+              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 4px" }} />
+              <button disabled={canvasItems.length === 0} title="清空画布"
+                onClick={() => { if (window.confirm("确定清空画布上的所有内容？(可撤销)")) { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); } }}
+                onMouseEnter={(e) => { if (canvasItems.length > 0) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.5)", cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/></svg>
+              </button>
             </div>
 
             {/* bottom-right: 全选 / 取消全选 */}
             <button
               disabled={canvasItems.length === 0}
               onClick={(e) => { e.stopPropagation(); const all = canvasItems.filter((it) => !it.hidden); if (all.length > 0 && canvasSelectedIds.size === all.length) setCanvasSelectedIds(new Set()); else setCanvasSelectedIds(new Set(all.map((it) => it.id))); }}
-              style={{ position: "absolute", bottom: 16, right: 16, height: 36, padding: "0 16px", zIndex: 100, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: canvasItems.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+              style={{ position: "absolute", bottom: 16, right: 70, height: 36, padding: "0 16px", zIndex: 100, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, color: canvasItems.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}>
               {canvasItems.length > 0 && canvasSelectedIds.size === canvasItems.filter((it) => !it.hidden).length ? "取消全选" : "全选"}
             </button>
           </>
@@ -4133,7 +4744,56 @@ export default function InspirationPage() {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ fontSize: 15, fontWeight: 600, color: "#fff", marginBottom: 20 }}>下载设置</div>
+            <div style={{ fontSize: 15, fontWeight: 600, color: "#fff", marginBottom: 20 }}>{pendingDownload === "canvas" ? "导出画布" : "下载设置"}</div>
+
+            {pendingDownload === "canvas" && (() => {
+              const seg = (val: string, cur: string, set: () => void, label: string) => (
+                <button key={val} onClick={set} style={{
+                  flex: 1, height: 36, borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 500,
+                  border: cur === val ? "1.5px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)",
+                  background: cur === val ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.04)",
+                  color: cur === val ? "#c4b5ff" : "rgba(255,255,255,0.55)", fontFamily: "'Noto Sans SC', sans-serif",
+                }}>{label}</button>
+              );
+              return (
+                <>
+                  <div style={{ marginBottom: 16 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>导出范围</div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      {seg("all", exportScope, () => setExportScope("all"), "整个画布")}
+                      {seg("selected", exportScope, () => setExportScope("selected"), `仅选中 (${canvasSelectedIds.size})`)}
+                    </div>
+                  </div>
+                  <div style={{ marginBottom: 16 }}>
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>导出方式</div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      {seg("flatten", exportMode, () => setExportMode("flatten"), "合并为一张")}
+                      {seg("zip", exportMode, () => setExportMode("zip"), "打包每张")}
+                    </div>
+                  </div>
+                  {exportMode === "flatten" && downloadFormat !== "jpg" && (
+                    <div style={{ marginBottom: 16 }}>
+                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>背景</div>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        {seg("white", exportBg, () => setExportBg("white"), "白色")}
+                        {seg("transparent", exportBg, () => setExportBg("transparent"), "透明")}
+                      </div>
+                    </div>
+                  )}
+                  {exportMode === "flatten" && (
+                    <button onClick={() => setExportWatermark(!exportWatermark)} style={{
+                      display: "flex", alignItems: "center", gap: 8, width: "100%", marginBottom: 20, padding: "9px 12px",
+                      borderRadius: 8, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                      border: exportWatermark ? "1.5px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)",
+                      background: exportWatermark ? "rgba(107,78,255,0.12)" : "rgba(255,255,255,0.04)",
+                    }}>
+                      <span style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#fff", background: exportWatermark ? "#6B4EFF" : "transparent", border: exportWatermark ? "none" : "1px solid rgba(255,255,255,0.25)" }}>{exportWatermark ? "✓" : ""}</span>
+                      <span style={{ fontSize: 12, color: "rgba(255,255,255,0.7)" }}>添加 ENGINTEL 水印</span>
+                    </button>
+                  )}
+                </>
+              );
+            })()}
 
             <div style={{ marginBottom: 20 }}>
               <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>文件格式</div>
@@ -4194,7 +4854,7 @@ export default function InspirationPage() {
                 取消
               </button>
               <button
-                onClick={executeDownload}
+                onClick={pendingDownload === "canvas" ? executeCanvasExport : executeDownload}
                 style={{
                   flex: 2, height: 38, borderRadius: 8, cursor: "pointer",
                   border: "none",
@@ -4203,7 +4863,7 @@ export default function InspirationPage() {
                   fontFamily: "'Noto Sans SC', sans-serif",
                 }}
               >
-                {pendingDownload === "detail" ? `下载全部 (${detailSections.length}张)` : "下载"}
+                {pendingDownload === "detail" ? `下载全部 (${detailSections.length}张)` : pendingDownload === "canvas" ? (exportMode === "zip" ? "打包下载" : "导出") : "下载"}
               </button>
             </div>
           </div>

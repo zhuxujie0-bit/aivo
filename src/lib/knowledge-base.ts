@@ -66,3 +66,15 @@ export const PLATFORM_RULES: Record<string, string> = {
   "Shopee": "Shopee serves a value-conscious Southeast Asian market. Clear product, obvious pricing signals, promotional energy. Trust and authenticity matter. Bright friendly colors over dark luxury aesthetics.",
   "Lazada": "Lazada customers respond to clear product presentation and obvious deals. Clean backgrounds, visible pricing signals, product features clearly called out.",
 };
+
+// Platform video rules — injected into video expand-prompt calls alongside the orchestration context
+export const PLATFORM_VIDEO_RULES: Record<string, string> = {
+  "小红书": "9:16竖屏，前0.5秒强Hook，真实种草风格（非硬广），手机拍摄质感，柔和自然光，干净明亮色调，时长15-30秒。禁止硬广口吻。",
+  "抖音": "9:16竖屏，前0.5秒强Hook，高节奏快切，大胆视觉转场，文字安全区：顶部15%+底部20%，时长15-60秒。直播带货感或短视频种草感。",
+  "TikTok": "9:16 vertical, 0.5s hook, authentic non-polished feel, fast cuts, UI safe zones top 15% + bottom 20%, 15-60s.",
+  "TikTok Shop": "9:16 vertical, product clearly visible, price/value immediate, mobile-first, content-commerce blend, 15-30s.",
+  "Instagram": "4:5 or 1:1, polished editorial aesthetic, slower pacing, lifestyle integration, 15-30s.",
+  "Amazon": "1:1 or 16:9, clean product-focused, feature-forward, no lifestyle fluff, 15-30s.",
+  "Shopee": "1:1 or 9:16, bright poppy colors, big price tags allowed, fast cuts, Southeast Asian warmth, 15-30s.",
+  "Lazada": "1:1 or 9:16, clean commercial look, brand-forward, deal signals prominent, 15-30s.",
+};

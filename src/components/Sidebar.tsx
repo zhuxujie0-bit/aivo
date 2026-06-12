@@ -15,7 +15,7 @@ const navItems = [
       </svg>
     ),
     label: "创意",
-    href: "/agent/inspiration",
+    href: "/agent/create",
   },
   {
     icon: (

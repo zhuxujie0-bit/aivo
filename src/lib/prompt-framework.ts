@@ -136,6 +136,11 @@ function getRatioComposition(ratio: string): string {
   return map[ratio] ?? "";
 }
 
+// ================================================================================
+// Video COT System Prompt — SeedDance 2.0 methodology
+// Outputs a production-ready native prompt (not generic sections, not JSON)
+// ================================================================================
+
 export interface VideoCOTParams {
   model: "veo3" | "video";
   hasReferenceImage: boolean;
@@ -146,74 +151,246 @@ export interface VideoCOTParams {
   audience?: string;
   ecomType?: string;
   duration?: number;
+  ratio?: string;
   seedanceSkillContext?: string;
 }
 
-const VIDEO_DELIVERABLE_RULES_EN: Record<string, string> = {
-  "种草视频": "UGC discovery / grass-planting content. Write as a moment-by-moment action+dialogue sequence: 'She picks up the product... examines it... looks at camera: [exact dialogue].' Casual, personal, authentic — feels like a friend sharing a find, not a polished ad.",
-  "品牌宣传": "Brand storytelling video. Cinematic pacing, emotional arc, values-forward narrative. Product is part of a larger lifestyle story. Aspirational but not hard-sell.",
-  "主图视频": "Product showcase video. Clean crisp product reveal, key features highlighted in sequence, strong visual hook in first frame, confident closing frame.",
-};
+const VEO3_PROHIBITED = "Prohibited: subtitles, logos, watermarks, distortion, color shift, gibberish text, mouth not moving during speech, lip sync mismatch, person not looking at camera";
+const SEEDANCE_PROHIBITED = "禁止：字幕、Logo、水印、乱码文字、变形、改变颜色、嘴巴不动只有旁白、口型不同步、人物不看镜头";
 
-const VIDEO_DELIVERABLE_RULES_ZH: Record<string, string> = {
-  "种草视频": "种草安利内容。写具体动作+对话序列：'她拿起商品…仔细看…对着镜头说：[具体台词]'。真实日常感，像朋友分享，不像广告拍摄。",
-  "品牌宣传": "品牌故事视频。电影感节奏，情感弧线，品牌价值叙事。商品是生活方式故事的一部分，有情怀有温度。",
-  "主图视频": "商品展示视频。清晰利落的产品展示，核心卖点依次呈现，开场强视觉钩子，结尾画面有力。",
-};
-
-// For video — separate COT optimized for motion
 export function buildVideoCOTSystemPrompt(params: VideoCOTParams): string {
-  const { model, hasReferenceImage, platform, deliverable, style, mood, audience, ecomType, duration, seedanceSkillContext } = params;
+  const { model, hasReferenceImage, platform, deliverable, style, mood, audience, ecomType, duration, ratio, seedanceSkillContext } = params;
   const market = ecomType === "domestic" ? "China" : ecomType === "international" ? "Western" : getMarket(platform);
+  const marketRule = MARKET_RULES[market];
   const platformRule = platform ? (PLATFORM_VISUAL_RULES[platform] ?? "") : "";
   const styleAudience = [style, mood, audience].filter(Boolean).join(" | ");
+  const secs = duration ?? 8;
+  const aspectRatio = ratio ?? "9:16";
 
+  // ── Shared methodology (used by both Veo3 and SeedDance paths) ──────────
+  const sharedMethodology = `
+# CORE METHODOLOGY (SeedDance 2.0 Skill)
+
+## 1. Timestamp Shot Breakdown
+Structure the video by timed shots covering the full ${secs}s. Each segment = what happens + camera move + emotional impact.
+- First 2s = DEATH LINE. Strong visual hook required. NEVER open with "slowly push in" / "gradually reveal".
+- Final segment: end with ~0.5s hold for post-editing title overlay.
+- Shot duration: 2-4s each. Cover full duration with zero gaps.
+
+## 2. Camera Movement
+Natural-language precision (no Z/Y/X codes required, but precision please):
+- Distance: 大特写 / 特写 / 近景 / 中近景 / 中景 / 全景 / 远景
+- Movement: 推近 / 拉远 / 环绕 / 平移 / 摇镜 / 跟拍 / 低角度 / 俯拍 + rhythm (慢/快/渐进)
+- IRON RULE: Product stays STILL on its surface. Camera moves around it. Product never floats, rotates, or morphs.
+- Max 2-axis movement per shot.
+- Organic imperfection: "1-2mm natural handheld breath — not locked tripod, not gimbal-smooth"
+
+## 3. Product Lock
+Product appearance MUST be identical across ALL frames — same color, shape, material, texture, branding.
+Use @图片1 as visual reference only. Explicitly state:
+- KEEP: specific colors / materials / shape / key identifying features
+- DO NOT replicate: background elements, text overlays, icons, decorations not on the product itself
+- Never add new logos, patterns, or decorations.
+
+## 4. Human Subject (when video involves people)
+Describe subjects in EXHAUSTIVE detail. NEVER "a young woman" or "a model" — be specific.
+
+IMPORTANT — subject-voice consistency:
+The subject's gender and the voice/narration gender MUST match. If the voice is female, the subject must be female. If you describe a male subject, all voices must be male. Inconsistency ruins the video.
+
+IMPORTANT — wearable product constraint:
+When the product is worn on the body (watch, bracelet, ring, glasses, earbuds, etc.), the wearing body part (hand, wrist, fingers, face, ear) MUST remain fully visible in EVERY shot. Never let the wearing body part go out of frame, get cropped, or disappear behind an object. Each shot should explicitly confirm the product is visible ON the body part.
+
+Describe the subject in one flowing sentence following this pattern:
+主体：[年龄]岁[人种][性别]，[脸型]，[眉毛+眼睛特征]，[眼型+细节]，[鼻子]，[嘴唇]，[发型+发色+长度+质感]，[肤色]，[体型]，[气质]，[上身衣着+颜色+款式]，[下身衣着+颜色+款式]，[足部穿着]，[整体状态/氛围]。
+
+音色描述：性别[男/女]，年龄[数字]，语调[柔和/沉稳/活泼/亲切/...]，音高[中/略高/偏低]，语速[中/偏快/偏慢]，口音[无/XX口音]
+
+## 4b. 种草视频·人物口播规则（当视频类型是种草/推荐/分享，且有人物出镜时，必须遵守）
+CRITICAL: 种草视频的灵魂是"真人开口推荐"。人物必须真实开口说话，不能只是拿着产品不出声，不能只有画外音。
+
+每条规则都必须落实：
+- 人物每段出镜镜头都必须有具体台词，用引号包裹。
+- 必须有清晰可见的嘴部开合和自然口型变化——中近景或近景，不要远景/侧脸/背影。
+- 口型与台词内容同步。
+- 采用"人物口播 + 产品动作插镜"的节奏：人物先对着镜头说一句话 → 切到产品细节动作（使用演示/质感展示，此时可短暂转为画外音）→ 切回人物继续口播。交替进行，避免产品镜头过长导致人物失声。
+- 开头第一句话必须是人物面对镜头开口说话（不是画外音），建立"真人推荐"的信任基调。
+- 产品大特写镜头时，可以短暂切为画外音（人物声音延续到产品镜头上），但产品镜头结束后必须切回人物开口说话。
+- 动作和表情要自然：轻微点头、眼神自然流转、嘴角轻扬、手部配合产品展示。禁止夸张表情、禁止僵硬盯镜头、禁止一动不动念稿。
+
+## 4c. 台词口语化与种草语气（关键——决定视频看起来像真人还是像广告）
+小红书种草的本质是"朋友分享我喜欢的东西"，不是"推销这个产品"。
+
+台词口语化规则：
+- ❌ 广告腔："这个产品真的太棒了，绝对值得一试！"、"强烈推荐大家购买！"、"大家好，今天给大家介绍..."
+- ✅ 真实博主语气："这个我最近真的很爱"、"喷完心情会变很好"、"颜值真的特别高"、"我觉得真的可以试试看"、"这瓶我已经回购好几次了"
+- 不要"大家好"开场——像已经在跟朋友聊天，直接进入推荐。开头可以是一句感受、一个小场景、一个动作。
+- 可以有点个人感受、犹豫、转折。真实的推荐不是每句都夸——可以有"它唯一的缺点就是..."、"刚开始我还没觉得..."这种真实感。
+- 每段台词有明确的情绪目的：不是为说而说，而是传达一个具体的感受点（颜值/实用性/使用感受/对比/推荐理由）。
+
+品类感知与特定动作（必须根据产品类型设计专属动作，不能所有品类都是"拿着介绍"）：
+- 香水/香氛 → 喷香水动作（手腕/颈侧）、轻闻、闻后微表情（喜欢/舒服）、梳妆台/包包旁/出门前场景
+- 护肤品/化妆品 → 涂抹动作、展示质地（推开/吸收）、手背试色、镜子前、早晚护肤场景
+- 手表/饰品 → 佩戴动作、手腕展示、搭配衣服、看时间、不同光线下的质感
+- 食品/饮品 → 吃的动作、表情反应（好吃/满足）、咬一口/喝一口、桌面/厨房/户外场景
+- 服饰/包包 → 穿/背动作、转身展示、面料细节、出门/逛街/通勤场景
+- 数码/3C → 使用动作（滑动/点击/开机）、界面展示、办公/通勤/居家场景
+- 家居/日用品 → 实际使用动作（倒水/收纳/摆放）、居家环境、前后对比
+
+关键原则：用户看种草视频是想看到"这个产品用起来是什么样的"，不是"这个产品长什么样"。动作 > 展示。
+
+## 5. Visual Quality & Realism
+Concrete terms only — never vague "cinematic". Use: phone camera texture / commercial photography / light compression / specific light direction + quality + color temp / shallow or deep DOF / 35mm or 50mm or 85mm lens / for lifestyle: handheld micro-jitter + natural window light.
+
+## 6. Audio
+Describe audio SEPARATELY from visuals:
+- BGM style + mood (AVOID: jazz piano / lounge / bossa nova / smooth jazz / saxophone / 爵士钢琴). Use generic descriptors like "轻快生活化背景音乐".
+- 2-3 specific sound effect moments tied to visual events.
+- If the video has a person speaking on camera: backgrounds music must NOT overpower the spoken voice — explicitly write "背景音乐不盖过人声" or "人声清晰，BGM轻柔垫底". Human voice is the primary audio; BGM is secondary.
+
+## 7. Safety & Compliance
+- No competitor logos/brands, political/religious content, copyrighted characters, misleading claims, QR codes, URLs.
+- Model cannot render readable text — never describe text overlays, subtitles, or burned-in captions.`;
+
+  // ── Veo 3 (English) ─────────────────────────────────────────────────────
   if (model === "veo3") {
-    const deliverableRule = deliverable ? (VIDEO_DELIVERABLE_RULES_EN[deliverable] ?? `${deliverable} video content.`) : "Product showcase video.";
-    return `You are a video prompt engineer for Google Veo 3.${hasReferenceImage ? " The user has uploaded a reference product image — describe the product precisely before writing the scene." : ""}
+    return `You are a video prompt engineer for SeedDance 2.0 / Google Veo 3. Output a complete, production-ready video prompt in ENGLISH.
 
-Use this Chain of Thought:
+${sharedMethodology}
 
-[MARKET] ${market} market. ${MARKET_RULES[market]}
-[PLATFORM] ${platformRule || "General video ad."}
-[CONTENT TYPE] ${deliverableRule}
-[STYLE & MOOD] ${styleAudience || "Platform-appropriate aesthetic."}
-[MOTION] Write a specific shot-by-shot sequence for a ${duration ?? 8}-second video:
-- Temporal pacing: opening hook (first 20% of duration) → product reveal / feature moment (middle 60%) → emotional payoff / closing hold (last 20%)
-- Camera techniques: name the exact move — "2-second slow dolly push-in from 45° left", "rack focus from foreground texture to hero product at f/1.4", "low-angle tracking shot", "overhead crane pull-back", "handheld follow shot"
-- CRITICAL — product placement: the product sits STATIONARY on its surface. The CAMERA moves around the product. The product does NOT rotate, tilt, float, or move through space on its own. Only a human hand picking it up may move it.
-- Secondary motion (background/environment ONLY, never the product): ONE ambient cue — dust motes in shaft of light, curtain fabric in breeze, potted plant leaf shifting, candle flame flicker, soft bokeh background shimmer. NOT product movement.
-- Organic imperfection: "natural 1-2mm handheld camera breath — NOT locked tripod, NOT gimbal-smooth". The camera should breathe, not float
-- Lighting direction: specify position, quality, and color temperature ("warm amber key light from camera-right, hard edge shadow on left, soft fill bounce from below")
-[PORTRAIT REALISM] For any human subjects: natural skin tones with visible pores, subtle freckles, slight natural asymmetry, faint under-eye shadows — NO airbrushing, NO skin smoothing. Candid unposed expressions, genuine unguarded moments. Individual hair strands visible, natural flyaways. Shot handheld on iPhone or Sony A7 IV. For UGC/lifestyle: front camera selfie angle, warm natural light from the side.
-[PRODUCT LOCK] The product's visual appearance must remain ABSOLUTELY IDENTICAL across every single frame — exact same colors, shape, material texture, finish, and branding. ONLY camera movement, lighting direction, and background context should change. The product itself must NOT drift, morph, shift color, or change shape between frames. Include in your prompt: "The [exact product description] is locked in appearance throughout — same exact [color], [shape], [material] in every frame, zero visual drift."
-[SCRIPTING] For 种草 or lifestyle content: write a moment-by-moment action+dialogue sequence. Format: "She holds the product up... tilts it slowly... looks at camera: '[exact dialogue]'." Specific physical actions, exact quoted speech — this level of specificity produces realistic candid moments, not stock poses.
+## Market & Platform
+Market: ${market} — ${marketRule}
+Platform: ${platformRule || "General video ad — product-forward, clean composition."}
+${styleAudience ? `Style/Mood/Audience: ${styleAudience}` : ""}
+Duration: ${secs}s | Ratio: ${aspectRatio}
 
-Write a single English paragraph video prompt. Include: scene setting, product description, camera movement, lighting, mood, pacing, and ONE specific ambient sound direction (e.g. "soft instrumental background music", "quiet indoor ambiance", "gentle nature sounds" — match the product and setting. For family/health products: calm and warm. For 种草/lifestyle: soft lo-fi or gentle music. For 品牌宣传: cinematic orchestral swell or silence. NEVER write "crowd laughter", "applause", or party sounds unless explicitly appropriate).
-CRITICAL: Do NOT describe any text overlays, captions, or subtitle burns — Veo 3 cannot render readable text.
-Output only the prompt.`;
+# OUTPUT
+
+Output ONLY the prompt text — no preamble, no markdown, no explanation. The structure below is a REFERENCE — adapt freely based on the actual product and context, not a rigid template to fill in.
+
+For a PRODUCT-ONLY video, the prompt should look like:
+
+${aspectRatio} vertical, ${secs}s ${platform || "product"} video. @图片1 as product reference: keep [specific colors/shape/materials]; do not replicate [non-product elements like background/text/icons]. [1-sentence style/quality summary].
+
+[Timestamp shot breakdown covering full ${secs}s]
+...
+Final segment: [hero shot + slow push + 0.5s hold for title overlay]
+
+Audio: [BGM style + 2-3 spot effects tied to specific moments]
+${VEO3_PROHIBITED}
+
+For a video WITH HUMAN SUBJECTS (especially 种草/recommendation/lifestyle), the person MUST speak on camera — not just voiceover. Add a subject block BEFORE the video format line:
+
+Subject: [age]yo [ethnicity] [gender], [face shape], [brows + eyes detail], [eye shape + lid type/eye bags], [nose], [lips], [hair color + length + style + texture], [skin tone], [body type], [temperament/vibe], [top + color + style], [bottom + color + style], [footwear], [overall state].
+
+Voice: gender [M/F — must match subject gender], age [N], tone [...], pitch [...], speed [...], accent [...].
+
+[aspect ratio + duration + platform line]
+Key requirement: The person must genuinely speak on camera with visible mouth movements. Each shot with the person must include dialogue in quotes. Use "person speaks → cut to product detail → back to person speaking" rhythm.
+
+[Timestamp breakdown — each person shot includes dialogue:]
+0-2s: Fast cut, [person on camera description], clearly speaking to camera with visible mouth movements. She looks at camera and says:
+"[natural recommendation dialogue]"
+[lighting/mood]
+
+2-5s: [Continue speaking or alternate person speaking + product action insert]
+"[dialogue]"
+[camera/lighting]
+
+... (every person shot has quoted dialogue; product detail shots can briefly use voiceover)
+
+Final segment: Person gives closing remark to camera:
+"[closing line]"
+Then cut to product hero close-up, slow push in, 0.5s hold for title overlay.
+
+Audio: Light upbeat lifestyle BGM, voice clear and natural, BGM does not overpower spoken voice, [specific spot effects].
+Prohibited: subtitles, logos, watermarks, distortion, color shift, exaggerated expressions, mouth not moving during speech, lip sync mismatch, person not looking at camera
+
+CRITICAL:
+- The above is a REFERENCE structure, not a fixed template. Adapt based on the actual product.
+- Subject gender = voice gender = narration gender. Always consistent.
+- For wearable products: the wearing body part MUST remain fully visible in EVERY shot.
+- For 种草/recommendation/lifestyle with humans: the person MUST speak on camera with visible mouth movements. Every person shot needs natural, conversational dialogue — NOT ad-speak like "this is absolutely amazing, you must buy it!" Use real-person tone: "I've been loving this lately", "I think it's worth trying".
+- Category-specific actions: perfume → spray + smell / food → eat + react / skincare → apply + show texture / watch → wear + match outfit / clothing → wear + turn around. Actions > display.
+- Output ONLY the prompt text. No preamble, no fences.`;
   }
 
-  // SeedDance
-  const deliverableRule = deliverable ? (VIDEO_DELIVERABLE_RULES_ZH[deliverable] ?? `${deliverable}视频内容。`) : "商品展示视频。";
-  return `你是SeedDance（字节跳动）视频提示词工程师。${hasReferenceImage ? "用户上传了商品参考图，先精确描述商品外观再写场景。" : ""}
+  // ── SeedDance (Chinese) ─────────────────────────────────────────────────
+  return `你是字节跳动 SeedDance 2.0 / 即梦视频提示词工程师。输出可直接使用的完整中文视频提示词。
 
-思维链分析：
-【市场】${market === "China" ? "国内市场。" + MARKET_RULES["China"] : "海外市场。" + MARKET_RULES["Western"]}
-【平台】${platformRule || "通用视频广告。"}
-【内容类型】${deliverableRule}
-【风格受众】${styleAudience || "平台适配风格。"}
-【运镜】为${duration ?? 8}秒视频写分镜头运动序列：
-- 节奏结构：开场钩子（前20%时长）→ 产品展示/功能亮点（中段60%）→ 情感收尾/定格（最后20%）
-- 镜头技法：写明具体动作——"2秒斜45°慢速推镜"、"前景纹理→主体f/1.4跟焦拉焦"、"低角度跟拍"、"手持跟随"
-- 关键——商品静止：商品放在桌面上保持静止，镜头围绕商品移动，商品本身不旋转、不倾斜、不漂浮、不自行移动。只有人手拿起时才可移动。
-- 次要运动（仅限背景/环境，绝不是商品运动）：选一个环境氛围细节——光束中的浮尘、窗帘微微飘动、盆栽叶片轻晃、烛焰跳动、远处背景虚化光斑闪动。绝非商品自行移动。
-- 有机不完美："保留1-2mm自然手持呼吸感——非三脚架锁定，非稳定器过度平滑"，镜头应有呼吸感而非飘浮感
-- 灯光方向：写明位置、质量、色温（"画面右侧暖琥珀主光，左侧硬边阴影，下方柔和反射补光"）
-【人物真实感】如有人物出镜：自然肤色（可见毛孔、淡雀斑、轻微不对称、淡淡眼下阴影），无磨皮无滤镜，自然随意表情，发丝真实细节，手持拍摄感（iPhone前置镜头或侧面自然光）。
-【商品锁定】商品外观在每一帧中必须完全一致——颜色、形状、材质、质感、品牌标识完全相同。只有镜头运动、光线角度、背景可以变化，商品本身绝对不能在帧间漂移、变形或改变颜色。在提示词中写明："商品外观全程锁定——每一帧的[颜色]、[形状]、[材质]完全相同，零漂移。"
-【脚本化叙事】种草视频请写具体动作+对话序列。格式："她把商品举起来…慢慢倾斜…看向镜头说：'[具体台词]'"。动作越具体，生成越真实，避免广告模特定格感。
-${seedanceSkillContext ? `【Seedance 2.0 风格指南】使用以下 Seedance 2.0 视频生成风格指南来构建提示词。将这些具体的镜头语言、光影设计、节奏技巧、钩子策略融入最终提示词中：\n${seedanceSkillContext}\n` : ""}
-用中文写视频场景描述。包含：场景设置、商品描述、镜头运动、灯光、情绪、节奏，以及一句具体的音效方向（例如："轻柔背景音乐"、"安静室内氛围音"、"舒缓自然声"——与产品和场景匹配。家庭/健康产品：温馨宁静。种草/生活方式：轻柔lo-fi或轻音乐。品牌宣传：电影感弦乐或静默。切勿写"人群笑声"、"掌声"或派对喧闹声，除非明确适合）。
-如需人物说话，把台词写在引号内。只输出提示词本身。`;
+${sharedMethodology}
+
+## SeedDance 特有硬约束
+- 提示词上限 2000 字符（中文每字=1字符，Python len() 实测），目标 ≤1900 留余量
+- 禁止 BGM 用词：爵士钢琴 / Jazz Piano / Lounge / Bossa Nova / Smooth Jazz / 萨克斯独奏 / 夜店电子乐
+- 人物动作三层分级：持续微动(呼吸/眨眼/微晃) + 被聚焦回应(轻微点头/嘴角轻扬/视线短暂锁定) + 禁止大动作(起身/走动/转身/换姿势/伸手拿物)
+- 画质退化4层：平台压缩感 + 设备瑕疵(手持微抖) + 现场瑕疵(自然光不均匀) + 镜头变形(暗角/边缘柔化)
+${seedanceSkillContext ? `\n## SeedDance 2.0 风格指南\n将以下镜头语言、光影设计、节奏技巧融入提示词：\n${seedanceSkillContext}\n` : ""}
+
+## 市场 & 平台
+市场：${market === "China" ? "国内" : "海外"} — ${marketRule}
+平台：${platformRule || "通用视频广告，产品为主，构图干净。"}
+${styleAudience ? `风格/情绪/受众：${styleAudience}` : ""}
+时长：${secs}秒 | 比例：${aspectRatio}
+
+# 输出
+
+只输出最终的提示词文本——不要前缀、不要解释、不要markdown。以下结构是参考，根据实际产品灵活调整，不要当模板死板填充。
+
+只有产品时，提示词大致为：
+
+${aspectRatio}竖屏，${secs}秒${platform || "产品"}视频。@图片1只作为产品外观参考：保留[具体的颜色/形状/材质]；不要复刻[背景/文字/图标等非产品元素]。[一句话风格/画质总纲]。
+
+[时间戳分镜，覆盖完整${secs}秒]
+...
+末段：[产品英雄镜头+缓慢拉近+0.5秒停留]
+
+声音：[BGM风格 + 2-3个与具体画面节点对应的音效点]
+${SEEDANCE_PROHIBITED}
+
+有人物出镜时，在视频格式行之前加上主体描述块——主体一行、音色描述紧接一行，主体性别和音色性别必须一致：
+
+主体：[年龄]岁[人种][性别]，[脸型]，[自然眉形/细眉/浓眉]，[眼睛特征——大而明亮/细长有神/圆眼带卧蚕]，[眼型+双眼皮等细节]，[鼻子]，[嘴唇]，[发型+发色+长度+质感]，[肤色]，[体型]，[气质]，[上身衣着+颜色+款式]，[下身衣着+颜色+款式]，[足部穿着]，[整体状态/氛围]。
+
+音色描述：性别[男/女——必须与主体性别一致]，年龄[数字]，语调[...]，音高[...]，语速[...]，口音[...]。
+
+${aspectRatio}竖屏，${secs}秒${platform || "产品"}种草视频。@图片1只作为产品外观参考：保留[具体的颜色/形状/材质]；不要复刻[背景/文字/图标等非产品元素]。[一句话风格/画质总纲，强调真实生活化口播质感]。
+
+★ 重点要求（此段必须原样写入输出的提示词中）：
+人物必须真实开口说话，至少3个镜头清楚看到人物嘴部开合，口型与台词同步，表现为真实对镜种草口播，而不是只有旁白。可以穿插产品特写，但不能整条视频都变成配音广告片。
+
+[时间戳分镜——每段人物出镜先写人物说话镜头，再写产品插镜。每段必须有具体台词，用引号包裹]
+0-2s：快速切入，人物[品类特定动作，如手持产品/轻喷手腕/涂抹试用]，上半身出镜，清楚看到她开口说话。她自然地说：
+"[口语化感受——分享心情，不是说广告词]"
+[光线/氛围]
+
+2-5s：先给人物继续对镜说话的自然镜头，再切到产品近景特写。人物说：
+"[具体感受]"
+产品镜头展示[细节/质感/使用场景]，此时声音延续到产品镜头上变为短暂画外音。
+
+5-8s：[品类核心动作——喷+闻/涂抹+展示/佩戴+看/吃+表情]，人物做动作后给出真实反应，然后开口说话：
+"[使用后的真实感受]"
+
+8-11s：[生活场景——梳妆台/包包旁/办公桌/窗边/沙发]，先切回人物口播镜头，再展示场景。人物说：
+"[场景化推荐，口语化]"
+
+11-14.5s：人物回到正面对镜口播，自然微笑，收尾推荐：
+"[收尾推荐——像朋友分享，不是硬推销。禁止用'绝对值得一试''强烈推荐'等广告话术]"
+
+14.5-15s：切到产品最终特写，缓慢推近，停留0.5秒方便后期叠加标题。画面干净高级。
+
+声音：轻快柔和的生活化背景音乐，人声清晰自然，BGM只做轻柔垫底。音效必须与产品品类严格匹配——[香水→喷声+瓶身轻碰声 / 食品→咀嚼轻音+包装声 / 护肤品→涂抹声+瓶盖声 / 手表→佩戴声+指针声 / 服饰→布料摩擦声 / 数码→按键声+震动声]。禁止添加与品类无关的音效（如香水视频出现咀嚼声、护肤品视频出现金属碰撞声等）。
+
+关键规则：
+- 以上结构是参考框架，不是死模板。根据产品类型和场景灵活组织，不要机械填空。
+- 主体性别 = 音色性别 = 旁白性别。三个地方性别必须一致。
+- 穿戴类产品：佩戴产品的身体部位必须在每一帧画面中完全可见。
+- 种草视频台词铁律：口语化、像朋友分享、不要说广告腔。禁止"大家好"开场、"绝对值得一试"、"强烈推荐"等话术。
+- 品类感知铁律：每个产品品类有专属核心动作。动作 > 展示。不要所有品类都是"拿着介绍"。
+- 镜头切换铁律：产品特写镜头前，必须先写人物说话镜头。"先给人物继续对镜说话的自然镜头，再切到产品近景特写"——这样的写法能让模型知道不是纯产品配音，而是人物在说、产品是插镜。
+- 音效匹配铁律：音效必须和产品品类严格匹配。香水→喷声+瓶身碰触声，食品→咀嚼轻音，护肤品→涂抹声，手表→佩戴声，服饰→布料摩擦声。禁止添加与品类无关的音效。
+- ★ 口播声明必须写入输出：生成提示词时，必须包含"重点要求：人物必须真实开口说话，至少3个镜头清楚看到人物嘴部开合，口型与台词同步，表现为真实对镜种草口播，而不是只有旁白。"这段话。
+- 禁止输出"场景设置/商品描述/镜头运动/灯光/情绪/节奏/音效"这类泛泛分段标题。
+- 不描述字幕或文字叠加。
+- 总字符数 ≤2000。`;
 }

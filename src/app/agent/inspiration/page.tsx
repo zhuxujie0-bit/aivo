@@ -8,6 +8,14 @@ import QueuePanel from "@/components/QueuePanel";
 import VersionModal from "@/components/VersionModal";
 import CropOverlay from "@/components/canvas/CropOverlay";
 import MaskBrush from "@/components/canvas/MaskBrush";
+import UploadTray from "@/components/UploadTray";
+import {
+  deriveVideoRoute,
+  UPLOAD_CAPS,
+  CAP_TOAST,
+  type UploadedFile,
+  type UploadKind,
+} from "@/components/videoRouting";
 import { useWorkflow } from "@/hooks/useWorkflow";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { SEEDANCE_SKILLS, getSkillById, CATEGORY_LABELS } from "@/lib/seedance-skills";
@@ -528,6 +536,10 @@ function relativeTime(ts: number): string {
 export default function InspirationPage() {
   const wf = useWorkflow();
   const { orchestration, contextTrail } = wf;
+  // Live mirror of the current engine, so async upload callbacks read the
+  // up-to-date mode without re-creating the callback on every engine switch.
+  const wfRef = useRef(wf);
+  wfRef.current = wf;
   const isMobile = useIsMobile();
   const videoType = wf.deliverable === "种草视频" ? "grass" : wf.deliverable === "品牌宣传" ? "brand" : "main";
 
@@ -563,8 +575,12 @@ export default function InspirationPage() {
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [showVersionModal, setShowVersionModal] = useState(true);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
-  const [uploadedPreview, setUploadedPreview] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  // ── Multi-modal upload tray (images ≤7 / video ≤3 / audio ≤1). This is the
+  // source of truth for the new chat-box. `uploadedImageUrl` above is kept
+  // anchored to the FIRST image via an effect so every existing flow
+  // (image-edit, expand-prompt, 详情图, image→video) keeps working untouched.
+  const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [genPhase, setGenPhase] = useState<"idle" | "thinking" | "generating">("idle");
@@ -729,10 +745,20 @@ export default function InspirationPage() {
       const intl = payload.ecomType === "跨境设计" || payload.ecomType === "国际电商";
       setEcomType(intl ? "international" : "domestic");
     }
-    // carried reference material (uploaded product image → image-to-image)
+    // carried reference material (uploaded product image → image-to-image).
+    // Seed the multi-modal tray (the new source of truth); the anchor effect
+    // then mirrors it onto uploadedImageUrl/uploadedPreview.
     if (typeof payload.uploadedImageUrl === "string" && payload.uploadedImageUrl) {
-      setUploadedImageUrl(payload.uploadedImageUrl);
-      setUploadedPreview(payload.uploadedImageUrl);
+      const url = payload.uploadedImageUrl;
+      setUploadedFiles([{
+        id: `up_handoff_${Date.now()}`,
+        url,
+        kind: "image",
+        mime: "image/jpeg",
+        name: "reference",
+        preview: url,
+        uploading: false,
+      }]);
     }
 
     if (prompt && promptRef.current) {
@@ -1454,86 +1480,271 @@ export default function InspirationPage() {
     setShowDownloadModal(true);
   };
 
-  const uploadFile = useCallback(async (file: File) => {
-    const isImage = file.type.startsWith("image/") || file.name.match(/\.(heic|heif|jpg|jpeg|png|webp|gif|bmp|tiff?)$/i);
-    if (!isImage) {
-      setToast("请上传图片文件");
-      setTimeout(() => setToast(null), 2000);
-      return;
-    }
-    setUploadedPreview(URL.createObjectURL(file));
-    setIsUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      if (!res.ok) {
-        const text = await res.text();
-        console.error("[upload] HTTP error:", res.status, text);
-        setToast(`上传失败 (${res.status})`);
-        setTimeout(() => setToast(null), 2000);
-        setUploadedPreview(null);
-        return;
+  // Classify a File into one of the three upload kinds (extension fallback for
+  // browsers that don't set a MIME type for HEIC etc.).
+  const classifyFile = (file: File): UploadKind | null => {
+    if (file.type.startsWith("image/") || /\.(heic|heif|jpg|jpeg|png|webp|gif|bmp|tiff?)$/i.test(file.name)) return "image";
+    if (file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(file.name)) return "video";
+    if (file.type.startsWith("audio/") || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) return "audio";
+    return null;
+  };
+
+  // ── Multi-file upload: bucket by kind, respect caps, POST all via `files`. ──
+  const uploadFiles = useCallback(
+    async (picked: File[]) => {
+      if (picked.length === 0) return;
+
+      const inVideoMode = wfRef.current?.engine === "视频生成";
+
+      // Snapshot current per-kind counts to enforce caps as we add.
+      setUploadedFiles((prev) => {
+        const counts: Record<UploadKind, number> = { image: 0, audio: 0, video: 0 };
+        prev.forEach((f) => { counts[f.kind]++; });
+
+        const accepted: { file: File; kind: UploadKind; entry: UploadedFile }[] = [];
+        let capHit: UploadKind | null = null;
+        let rejectedType = false;
+
+        for (const file of picked) {
+          const kind = classifyFile(file);
+          if (!kind) { rejectedType = true; continue; }
+          // In 图片生成 mode only images are meaningful as input.
+          if (!inVideoMode && kind !== "image") { rejectedType = true; continue; }
+          if (counts[kind] >= UPLOAD_CAPS[kind]) { capHit = kind; continue; }
+          counts[kind]++;
+          const entry: UploadedFile = {
+            id: `up_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            url: null,
+            kind,
+            mime: file.type,
+            name: file.name,
+            preview: URL.createObjectURL(file),
+            uploading: true,
+          };
+          accepted.push({ file, kind, entry });
+        }
+
+        if (capHit) showToast(CAP_TOAST[capHit]);
+        else if (rejectedType && accepted.length === 0) showToast(inVideoMode ? "仅支持图片 / 音频 / 视频" : "请上传图片文件");
+
+        if (accepted.length === 0) return prev;
+
+        // Fire the upload for the accepted batch (outside this setState updater).
+        void (async () => {
+          try {
+            const fd = new FormData();
+            accepted.forEach(({ file }) => fd.append("files", file));
+            const res = await fetch("/api/upload", { method: "POST", body: fd });
+            if (!res.ok) {
+              const text = await res.text();
+              console.error("[upload] HTTP error:", res.status, text);
+              showToast(`上传失败 (${res.status})`);
+              setUploadedFiles((cur) => cur.filter((f) => !accepted.some((a) => a.entry.id === f.id)));
+              return;
+            }
+            const data = await res.json();
+            const returned: Array<{ url: string; kind: string }> = data.files ?? (data.url ? [{ url: data.url, kind: "image" }] : []);
+            if (returned.length === 0) {
+              showToast(`上传失败: ${data.error || "未知错误"}`);
+              setUploadedFiles((cur) => cur.filter((f) => !accepted.some((a) => a.entry.id === f.id)));
+              return;
+            }
+            // Map returned urls back onto the optimistic entries in order.
+            setUploadedFiles((cur) =>
+              cur.map((f) => {
+                const idx = accepted.findIndex((a) => a.entry.id === f.id);
+                if (idx === -1 || !returned[idx]) return f;
+                return { ...f, url: returned[idx].url, uploading: false };
+              })
+            );
+          } catch (err) {
+            console.error("[upload] error:", err);
+            showToast("上传失败，请重试");
+            setUploadedFiles((cur) => cur.filter((f) => !accepted.some((a) => a.entry.id === f.id)));
+          }
+        })();
+
+        return [...prev, ...accepted.map((a) => a.entry)];
+      });
+    },
+    []
+  );
+
+  const removeUploadedFile = useCallback((id: string) => {
+    setUploadedFiles((prev) => {
+      const target = prev.find((f) => f.id === id);
+      if (target && target.preview.startsWith("blob:")) {
+        try { URL.revokeObjectURL(target.preview); } catch { /* noop */ }
       }
-      const data = await res.json();
-      if (data.url) {
-        setUploadedImageUrl(data.url);
-      } else {
-        console.error("[upload] no url:", data);
-        setToast(`上传失败: ${data.error || "未知错误"}`);
-        setTimeout(() => setToast(null), 2000);
-        setUploadedPreview(null);
-      }
-    } catch (err) {
-      console.error("[upload] error:", err);
-      setToast("上传失败，请重试");
-      setTimeout(() => setToast(null), 2000);
-      setUploadedPreview(null);
-    } finally {
-      setIsUploading(false);
-    }
+      return prev.filter((f) => f.id !== id);
+    });
   }, []);
 
   const handleFileSelect = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (file) uploadFile(file);
+      const files = Array.from(e.target.files ?? []);
+      if (files.length) uploadFiles(files);
+      if (e.target) e.target.value = ""; // allow re-picking the same file
     },
-    [uploadFile]
+    [uploadFiles]
   );
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      const file = e.dataTransfer.files?.[0];
-      if (file) uploadFile(file);
+      const files = Array.from(e.dataTransfer.files ?? []);
+      if (files.length) uploadFiles(files);
     },
-    [uploadFile]
+    [uploadFiles]
   );
 
-  const openFilePicker = useCallback(async () => {
-    if (typeof window !== "undefined" && "showOpenFilePicker" in window) {
-      try {
-        const [handle] = await (window as Window & { showOpenFilePicker: (opts: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker({
-          types: [{ description: "Images", accept: { "image/*": [".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".bmp", ".tiff"] } }],
-          multiple: false,
-        });
-        const file = await handle.getFile();
-        uploadFile(file);
-        return;
-      } catch (err) {
-        if ((err as Error).name === "AbortError") return;
-      }
-    }
+  const openFilePicker = useCallback(() => {
     fileInputRef.current?.click();
-  }, [uploadFile]);
+  }, []);
+
+  // ── Anchor the legacy single-image state to the FIRST uploaded image. ──
+  // Every existing flow reads `uploadedImageUrl`; by keeping it pointed at the
+  // first ready image we don't have to touch any of those code paths.
+  const firstImage = uploadedFiles.find((f) => f.kind === "image");
+  useEffect(() => {
+    setUploadedImageUrl(firstImage?.url ?? null);
+    setIsUploading(!!firstImage?.uploading);
+  }, [firstImage?.id, firstImage?.url, firstImage?.uploading]);
+
+  // Multi-modal buckets for the 视频生成 path (only urls that finished uploading).
+  const readyImages = uploadedFiles.filter((f) => f.kind === "image" && f.url);
+  const audioFile = uploadedFiles.find((f) => f.kind === "audio" && f.url);
+  const videoFile = uploadedFiles.find((f) => f.kind === "video" && f.url);
+  const anyUploading = uploadedFiles.some((f) => f.uploading);
+
+  // Which fal path the current 视频 inputs will route to (cost / label / ETA).
+  const videoRoute = deriveVideoRoute({
+    imageCount: readyImages.length,
+    hasAudio: !!audioFile,
+    hasVideo: !!videoFile,
+  });
+
+  // ── Multi-modal video generation via POST /api/generate-video. ──
+  // Submits images/audio/video (fal urls) + optional prompt, the backend
+  // auto-selects the fal model, returns { requestId, model, cost }, then we
+  // poll the existing /api/video-status until COMPLETED and drop the clip on
+  // the canvas — reusing the same result/save plumbing as the legacy path.
+  const handleGenerateMultiModalVideo = async (userText: string) => {
+    if (isGenerating) return;
+    const { effectiveRatio } = orchestration;
+    const context = (contextTrail || "视频生成") + " · " + videoRoute.label;
+    const route = videoRoute; // snapshot for cost display after completion
+
+    setIsGenerating(true);
+    setGenPhase("generating");
+    setDetailSections([]);
+    setMessages((prev) => [
+      ...prev,
+      ...(userText ? [{ type: "user" as const, text: userText, context, ratio: effectiveRatio }] : []),
+      { type: "loading" as const, elapsed: 0, isVideo: true },
+    ]);
+
+    let elapsed = 0;
+    videoTimerRef.current = setInterval(() => {
+      elapsed++;
+      if (elapsed > 600) return;
+      setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m)));
+    }, 1000);
+
+    try {
+      const submitRes = await fetch("/api/generate-video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: userText || undefined,
+          images: readyImages.map((f) => f.url).filter(Boolean),
+          audioUrl: audioFile?.url ?? undefined,
+          videoUrl: videoFile?.url ?? undefined,
+          model: "auto",
+          ratio: effectiveRatio,
+          duration: wf.videoDuration,
+        }),
+      });
+      const submitData = await submitRes.json();
+      if (!submitRes.ok || !submitData.requestId) {
+        throw new Error(submitData.error || "Failed to submit video job");
+      }
+      const { requestId, model: falModel, cost } = submitData;
+      if (typeof cost === "number") showToast(`已提交 · ${route.label} · ${cost} 算力`);
+
+      const MAX_POLLS = 120;
+      const POLL_INTERVAL = 5000;
+      const FETCH_TIMEOUT = 15000;
+      let videoUrl: string | null = null;
+
+      for (let i = 0; i < MAX_POLLS; i++) {
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+        const ac = new AbortController();
+        const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+        try {
+          const statusRes = await fetch(
+            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}`,
+            { signal: ac.signal }
+          );
+          clearTimeout(timeoutId);
+          if (!statusRes.ok) continue;
+          const statusData = await statusRes.json();
+          if (statusData.status === "COMPLETED") {
+            if (statusData.videoUrl) { videoUrl = statusData.videoUrl; break; }
+            throw new Error(statusData.error || "Video completed but no URL returned");
+          }
+          if (statusData.status === "FAILED") {
+            throw new Error(statusData.error || "Video generation failed");
+          }
+        } catch (pollErr) {
+          clearTimeout(timeoutId);
+          if (pollErr instanceof Error && pollErr.name === "AbortError") continue;
+          throw pollErr;
+        }
+      }
+
+      if (!videoUrl) throw new Error("Video generation timed out after 10 minutes");
+      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.type !== "loading");
+        return [...without, { type: "video", videoUrl: videoUrl as string, context }];
+      });
+      setSelectedVideo(videoUrl); setSelectedImage(null);
+      saveGeneration({ thumbnailUrl: videoUrl, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl, context }).catch(() => {});
+    } catch (err) {
+      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.type !== "loading");
+        return [...without, { type: "error", text: String(err) }];
+      });
+    } finally {
+      setIsGenerating(false); setGenPhase("idle");
+    }
+  };
 
   // ── Phase 1: expand prompt → show 3-option selection card ──────────────────
   // directOverride=true (used by the 创意 handoff) skips the variant picker and
   // generates the image directly — 1:1 with Flyelep's submit→photo flow.
   const handleGenerate = async (directOverride?: boolean) => {
     const userText = promptRef.current?.textContent?.trim() ?? "";
+
+    // ── Multi-modal video path (NEW /api/generate-video). Triggered in 视频生成
+    // mode whenever the inputs go beyond a single image (≥2 images, or any
+    // audio/video). For lipsync (video+audio) a text prompt is optional. ──
+    if (orchestration.isVideoMode && videoRoute.useGenerateVideo) {
+      if (anyUploading) { showToast("素材上传中，请稍候"); return; }
+      if (isGenerating) return;
+      lastUserTextRef.current = userText;
+      if (promptRef.current) promptRef.current.textContent = "";
+      setHasInputText(false);
+      setShowParams(false);
+      setOpenDropdown(null);
+      handleGenerateMultiModalVideo(userText);
+      return;
+    }
+
     if (!userText) { showToast("请输入内容后再生成"); return; }
     if (isGenerating) return;
 
@@ -3632,31 +3843,50 @@ export default function InspirationPage() {
                 </div>
               </div>
 
-              {/* Image-to-image mode indicator */}
-              {uploadedImageUrl && !isUploading && (
-                <div style={{ padding: "4px 12px 0", display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(107,78,255,0.2)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
-                    图生图模式
-                  </span>
-                  <span style={{ fontSize: 9, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    已上传参考图，将基于原图生成新效果
-                  </span>
+              {/* ── Multi-modal mode badge ── */}
+              {uploadedFiles.length > 0 && (
+                <div style={{ padding: "4px 12px 0", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {orchestration.isVideoMode ? (
+                    <>
+                      <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(107,78,255,0.2)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
+                        {videoRoute.label}
+                      </span>
+                      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        {videoRoute.kind === "lipsync" ? "视频 + 音频，自动对口型"
+                          : videoRoute.kind === "talkingAvatar" ? "图片 + 音频，生成口播数字人"
+                          : videoRoute.kind === "firstLastFrame" ? "多张图片，首尾帧运镜成片"
+                          : "将基于素材生成商业视频"}
+                      </span>
+                    </>
+                  ) : uploadedImageUrl && !isUploading ? (
+                    <>
+                      <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(107,78,255,0.2)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
+                        图生图模式
+                      </span>
+                      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        已上传参考图，将基于原图生成新效果
+                      </span>
+                    </>
+                  ) : null}
                 </div>
               )}
 
-              {/* ── Upload + Prompt ── */}
+              {/* ── Upload tray (thumbnails + per-item remove + counter) ── */}
+              <UploadTray files={uploadedFiles} onRemove={removeUploadedFile} />
+
+              {/* ── Upload entry + Prompt ── */}
               <div
                 style={{
                   padding: "4px 12px 8px",
                   display: "flex",
                   gap: 8,
                   alignItems: "flex-start",
-                  borderTop: uploadedImageUrl ? "none" : "1px solid rgba(255,255,255,0.04)",
+                  borderTop: uploadedFiles.length ? "none" : "1px solid rgba(255,255,255,0.04)",
                 }}
               >
-                {/* Upload button */}
+                {/* Upload entry — opens the multi-file picker */}
                 <div
-                  title={orchestration.uploadLabel}
+                  title={orchestration.isVideoMode ? "上传图片 / 音频 / 视频（图片≤7·视频≤3·音频≤1）" : "上传图片（≤7张）"}
                   onClick={openFilePicker}
                   style={{
                     width: 36,
@@ -3672,41 +3902,15 @@ export default function InspirationPage() {
                     justifyContent: "center",
                     gap: 2,
                     color: "rgba(255,255,255,0.25)",
-                    overflow: "visible",
                     position: "relative",
                   }}
                 >
-                  {uploadedPreview ? (
-                    <>
-                      <img src={uploadedPreview} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                      {isUploading ? (
-                        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
-                          <div style={{ width: 10, height: 10, border: "1.5px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
-                        </div>
-                      ) : (
-                        <div
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setUploadedPreview(null);
-                            setUploadedImageUrl(null);
-                            if (fileInputRef.current) fileInputRef.current.value = "";
-                          }}
-                          style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0)", display: "flex", alignItems: "center", justifyContent: "center", opacity: 0, transition: "opacity 0.15s", zIndex: 9999 }}
-                          onMouseEnter={e => (e.currentTarget.style.opacity = "1", e.currentTarget.style.background = "rgba(0,0,0,0.55)")}
-                          onMouseLeave={e => (e.currentTarget.style.opacity = "0", e.currentTarget.style.background = "rgba(0,0,0,0)")}
-                        >
-                          <span style={{ fontSize: 14, color: "#fff", fontWeight: 700, lineHeight: 1 }}>✕</span>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                        <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                      </svg>
-                      <span style={{ fontSize: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>图片</span>
-                    </>
-                  )}
+                  <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  <span style={{ fontSize: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    {orchestration.isVideoMode ? "素材" : "图片"}
+                  </span>
                 </div>
 
                 <div
@@ -4016,13 +4220,25 @@ export default function InspirationPage() {
                     <span style={{ fontSize: 11 }}>✦</span>
                   ))}
                   <span>
-                    {genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : "生成"}
+                    {genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : orchestration.isVideoMode ? "生成视频" : "生成图片"}
                   </span>
-                  {!isGenerating && (
-                    <span style={{ fontSize: 10, opacity: 0.7, background: "rgba(255,255,255,0.12)", padding: "1px 5px", borderRadius: 999 }}>
-                      {displayCost}算力
-                    </span>
-                  )}
+                  {!isGenerating && (() => {
+                    // Cost + rough ETA. In 视频生成 the multi-modal route owns the
+                    // per-path cost (lipsync 45 / 口播 55 / 首尾帧 50 / 单图·文生 40);
+                    // single-image / text-only video still uses the legacy estimate.
+                    const cost = orchestration.isVideoMode && videoRoute.useGenerateVideo ? videoRoute.cost : displayCost;
+                    const eta = orchestration.isVideoMode
+                      ? videoRoute.etaLabel
+                      : `约 ${15 + (wf.numImages - 1) * 8}s`;
+                    return (
+                      <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                        <span style={{ fontSize: 10, opacity: 0.85, background: "rgba(255,255,255,0.12)", padding: "1px 5px", borderRadius: 999 }}>
+                          {cost}算力
+                        </span>
+                        <span style={{ fontSize: 9, opacity: 0.6 }}>{eta}</span>
+                      </span>
+                    );
+                  })()}
                 </button>
               </div>
             </div>
@@ -5044,11 +5260,12 @@ export default function InspirationPage() {
       )}
 
 
-      {/* Hidden file input — fallback for browsers without showOpenFilePicker (Safari) */}
+      {/* Hidden file input — multi-file; 视频生成 mode also accepts audio + video */}
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*,.heic,.heif"
+        multiple
+        accept={orchestration.isVideoMode ? "image/*,audio/*,video/*,.heic,.heif" : "image/*,.heic,.heif"}
         onChange={handleFileSelect}
         style={{ position: "fixed", top: -200, left: -200, width: 1, height: 1, opacity: 0 }}
       />

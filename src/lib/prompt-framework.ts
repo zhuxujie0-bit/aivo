@@ -177,6 +177,23 @@ Structure the video by timed shots covering the full ${secs}s. Each segment = wh
 - Final segment: end with ~0.5s hold for post-editing title overlay.
 - Shot duration: 2-4s each. Cover full duration with zero gaps.
 
+## 1b. 语速与台词预算 / Speech Pacing & Per-Shot Dialogue Budget (CRITICAL — 决定视频"语速过快"还是"自然")
+最常见的失败：每个镜头塞了太多台词，模型为了念完只能加快语速，结果"语速过快"、像机器念稿。必须从源头控制每镜台词量。
+
+铁律（中英两条路径都必须遵守）：
+- 语速基调：自然、口语化、**略偏慢**，有自然停顿、有留白、有换气。不要赶、不要连珠炮、不要一口气念完。说话像真人聊天分享，不是播音员快读广告。明确写入"音色描述"里：语速[偏慢/自然]。
+- **每镜台词预算 = 时长 × 约 3.5 个中文字/秒**（口语自然语速，已为换气/停顿留出余量）。例如：2 秒镜头 ≤ 约 7 字（一句很短的话）；3 秒镜头 ≤ 约 10 字；4 秒镜头 ≤ 约 14 字。英文按约 2 个单词/秒。
+- 一个 2-3 秒的镜头只给**一句短台词**，绝不是一段话。台词要短、要像随口说的一句。
+- 如果某句台词对它所在镜头来说太长：要么删短，要么拆成两句分到相邻镜头，要么把镜头时长拉长。绝不允许"长台词硬塞短镜头"。
+- 不要每一秒都被说话填满。要主动留白：穿插"只有动作/产品镜头、没有台词"的安静片段（配轻微环境音/音效），让节奏有呼吸感。并不是每个镜头都必须说话。
+- 自然停顿：在台词中或镜头之间安排短停顿（一个动作后停半拍再说、句子之间留气口）。
+
+Speech pacing & dialogue budget (English path — same rules):
+- Pacing: natural, conversational, **slightly slow**, with real pauses and breathing room. Never rushed, never a run-on. Write speed = [slow/natural] in the Voice block.
+- **Per-shot dialogue budget = shot_seconds × ~2 English words/sec** (≈ 3.5 Chinese chars/sec). A 2s shot ≤ ~4 words (one short line); a 3s shot ≤ ~6 words. ONE short line per 2-3s shot, never a paragraph.
+- If a line is too long for its shot: shorten it, split it across adjacent shots, or lengthen the shot. Never cram a long line into a short shot.
+- Leave breathing room: include silent action/product shots with no dialogue. Not every shot must have speech.
+
 ## 2. Camera Movement
 Natural-language precision (no Z/Y/X codes required, but precision please):
 - Distance: 大特写 / 特写 / 近景 / 中近景 / 中景 / 全景 / 远景
@@ -305,18 +322,18 @@ Voice: gender [M/F — must match subject gender], age [N], tone [...], pitch [.
 Key requirement: The person must genuinely speak on camera with visible mouth movements. Each shot with the person must include dialogue in quotes. Use "person speaks → cut to product detail → back to person speaking" rhythm.
 
 [Timestamp breakdown — each person shot includes dialogue:]
-0-2s: Fast cut, [person on camera description], clearly speaking to camera with visible mouth movements. She looks at camera and says:
-"[natural recommendation dialogue]"
+0-2s: Fast cut, [person on camera description], clearly speaking to camera with visible mouth movements. She looks at camera and says (≤~4 words, slightly slow):
+"[one short natural line]"
 [lighting/mood]
 
-2-5s: [Continue speaking or alternate person speaking + product action insert]
-"[dialogue]"
-[camera/lighting]
+2-5s: [Continue speaking or alternate person speaking + product action insert] (≤~6 words)
+"[short line]"
+[camera/lighting] — product-detail shots can run with no dialogue (action + SFX only) to leave breathing room.
 
-... (every person shot has quoted dialogue; product detail shots can briefly use voiceover)
+... (every person shot has ONE short quoted line within its per-second budget; product detail shots can briefly use voiceover or stay silent)
 
-Final segment: Person gives closing remark to camera:
-"[closing line]"
+Final segment: Person gives a short closing remark to camera (≤~6 words, then a half-beat pause):
+"[short closing line]"
 Then cut to product hero close-up, slow push in, 0.5s hold for title overlay.
 
 Audio: Light upbeat lifestyle BGM, voice clear and natural, BGM does not overpower spoken voice, [specific spot effects].
@@ -326,6 +343,7 @@ CRITICAL:
 - The above is a REFERENCE structure, not a fixed template. Adapt based on the actual product.
 - Subject gender = voice gender = narration gender. Always consistent.
 - For wearable products: the wearing body part MUST remain fully visible in EVERY shot.
+- PACING (decides whether speech sounds rushed): natural, conversational, slightly slow, with pauses and breathing room. Per-shot dialogue budget = shot_seconds × ~2 English words (~3.5 Chinese chars). ONE short line per 2-3s shot, never a paragraph. If a line is too long for its shot, shorten it or split it across shots. Leave silent action/product shots — not every shot needs speech. Write speed = slow/natural in the Voice block, never fast.
 - For 种草/recommendation/lifestyle with humans: the person MUST speak on camera with visible mouth movements. Every person shot needs natural, conversational dialogue — NOT ad-speak like "this is absolutely amazing, you must buy it!" Use real-person tone: "I've been loving this lately", "I think it's worth trying".
 - REALISTIC HUMAN (anti-AI) is mandatory whenever a person appears (see §4d): write real skin texture (visible pores, slight imperfections, fine lines — NOT flawless/plastic), realistic directional photographic lighting (soft key from front-upper-side, light fill keeping some shadow; if flash is used, 2-3 brief natural snap-flashes, never continuous strobe, never overexposed), stable non-morphing features, natural stray hairs, and restrained cinematic camera (gentle handheld breath, no wild shake). The face must read as a real photographed person, never an AI-rendered face.
 - Category-specific actions: perfume → spray + smell / food → eat + react / skincare → apply + show texture / watch → wear + match outfit / clothing → wear + turn around. Actions > display.
@@ -376,25 +394,25 @@ ${aspectRatio}竖屏，${secs}秒${platform || "产品"}种草视频。@图片1�
 ★ 重点要求（此段必须原样写入输出的提示词中）：
 人物必须真实开口说话，至少3个镜头清楚看到人物嘴部开合，口型与台词同步，表现为真实对镜种草口播，而不是只有旁白。可以穿插产品特写，但不能整条视频都变成配音广告片。
 
-[时间戳分镜——每段人物出镜先写人物说话镜头，再写产品插镜。每段必须有具体台词，用引号包裹]
-0-2s：快速切入，人物[品类特定动作，如手持产品/轻喷手腕/涂抹试用]，上半身出镜，清楚看到她开口说话。她自然地说：
-"[口语化感受——分享心情，不是说广告词]"
+[时间戳分镜——每段人物出镜先写人物说话镜头，再写产品插镜。台词要短、口语、像随口一句；每镜台词字数 ≤ 镜头秒数 × 3.5 字。短镜头只给一句很短的话，不是一段]
+0-2s：快速切入，人物[品类特定动作，如手持产品/轻喷手腕/涂抹试用]，上半身出镜，清楚看到她开口说话。她自然地说（≤约7字，语速偏慢）：
+"[一句很短的口语化感受]"
 [光线/氛围]
 
-2-5s：先给人物继续对镜说话的自然镜头，再切到产品近景特写。人物说：
-"[具体感受]"
-产品镜头展示[细节/质感/使用场景]，此时声音延续到产品镜头上变为短暂画外音。
+2-5s：先给人物继续对镜说话的自然镜头，再切到产品近景特写。人物说（≤约10字）：
+"[一句短感受]"
+产品镜头展示[细节/质感/使用场景]，此处可无台词、只有动作与音效，留出呼吸感；声音延续为短暂画外音。
 
-5-8s：[品类核心动作——喷+闻/涂抹+展示/佩戴+看/吃+表情]，人物做动作后给出真实反应，然后开口说话：
-"[使用后的真实感受]"
+5-8s：[品类核心动作——喷+闻/涂抹+展示/佩戴+看/吃+表情]，人物做动作、停半拍，给出真实反应后开口（≤约10字）：
+"[使用后的真实感受，短句]"
 
-8-11s：[生活场景——梳妆台/包包旁/办公桌/窗边/沙发]，先切回人物口播镜头，再展示场景。人物说：
-"[场景化推荐，口语化]"
+8-11s：[生活场景——梳妆台/包包旁/办公桌/窗边/沙发]，先切回人物口播镜头，再展示场景。人物说（≤约10字）：
+"[场景化推荐，一句话]"
 
-11-14.5s：人物回到正面对镜口播，自然微笑，收尾推荐：
-"[收尾推荐——像朋友分享，不是硬推销。禁止用'绝对值得一试''强烈推荐'等广告话术]"
+11-14.5s：人物回到正面对镜口播，自然微笑，收尾推荐（≤约12字，说完留半拍）：
+"[收尾推荐短句——像朋友分享，不是硬推销。禁止'绝对值得一试''强烈推荐']"
 
-14.5-15s：切到产品最终特写，缓慢推近，停留0.5秒方便后期叠加标题。画面干净高级。
+14.5-15s：无台词，切到产品最终特写，缓慢推近，停留0.5秒方便后期叠加标题。画面干净高级。
 
 声音：轻快柔和的生活化背景音乐，人声清晰自然，BGM只做轻柔垫底。音效必须与产品品类严格匹配——[香水→喷声+瓶身轻碰声 / 食品→咀嚼轻音+包装声 / 护肤品→涂抹声+瓶盖声 / 手表→佩戴声+指针声 / 服饰→布料摩擦声 / 数码→按键声+震动声]。禁止添加与品类无关的音效（如香水视频出现咀嚼声、护肤品视频出现金属碰撞声等）。
 
@@ -402,6 +420,7 @@ ${aspectRatio}竖屏，${secs}秒${platform || "产品"}种草视频。@图片1�
 - 以上结构是参考框架，不是死模板。根据产品类型和场景灵活组织，不要机械填空。
 - 主体性别 = 音色性别 = 旁白性别。三个地方性别必须一致。
 - 穿戴类产品：佩戴产品的身体部位必须在每一帧画面中完全可见。
+- ★ 语速铁律（直接决定成片"语速过快"）：语速必须自然、口语、略偏慢，有停顿有留白，绝不赶不连珠炮。音色描述里语速必须写[偏慢]或[自然]，禁止[偏快]。每镜台词字数 ≤ 镜头秒数 × 约3.5字（2秒≤7字，3秒≤10字）；台词太长就删短或拆到下一镜。要安排无台词的纯动作/产品安静片段，不要每秒都被说话填满。
 - 种草视频台词铁律：口语化、像朋友分享、不要说广告腔。禁止"大家好"开场、"绝对值得一试"、"强烈推荐"等话术。
 - 品类感知铁律：每个产品品类有专属核心动作。动作 > 展示。不要所有品类都是"拿着介绍"。
 - 镜头切换铁律：产品特写镜头前，必须先写人物说话镜头。"先给人物继续对镜说话的自然镜头，再切到产品近景特写"——这样的写法能让模型知道不是纯产品配音，而是人物在说、产品是插镜。

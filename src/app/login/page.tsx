@@ -322,17 +322,19 @@ function LoginForm() {
                 width: 180, height: 180, background: "#fff", borderRadius: 12,
                 display: "flex", alignItems: "center", justifyContent: "center",
               }}>
-                <div style={{
-                  width: 140, height: 140,
-                  background: "repeating-conic-gradient(#888 0% 25%, #fff 0% 50%) 0 0 / 8px 8px",
-                  borderRadius: 6,
-                }} />
+                <img
+                  src="/wechat-qr.png"
+                  alt={t("微信公众号二维码", "WeChat official account QR code")}
+                  width={152}
+                  height={152}
+                  style={{ width: 152, height: 152, borderRadius: 6, display: "block" }}
+                />
               </div>
-              <p style={{ color: tokens.textAlpha(0.5), fontSize: 13, margin: 0 }}>
-                {t("微信扫码登录，敬请期待", "WeChat login — coming soon")}
+              <p style={{ color: tokens.text, fontSize: 14, fontWeight: 600, margin: 0 }}>
+                {t("请使用微信扫码关注公众号", "Scan with WeChat to follow our account")}
               </p>
-              <p style={{ color: tokens.textAlpha(0.3), fontSize: 12, margin: 0 }}>
-                {t("请先使用验证码登录", "Please use SMS login for now")}
+              <p style={{ color: tokens.textAlpha(0.45), fontSize: 12, margin: 0, textAlign: "center" }}>
+                {t("扫码关注后自动登录，首次需绑定手机号", "Auto sign-in after following; bind your phone on first use")}
               </p>
             </div>
           ) : activeTab === "password" ? (

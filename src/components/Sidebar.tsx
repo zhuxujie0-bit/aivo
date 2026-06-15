@@ -513,13 +513,12 @@ export default function Sidebar() {
               justifyContent: "center",
             }}
           >
-            <div
-              style={{
-                width: 110,
-                height: 110,
-                background: "repeating-conic-gradient(#000 0% 25%, #fff 0% 50%) 0 0 / 6px 6px",
-                borderRadius: 4,
-              }}
+            <img
+              src="/wechat-qr.png"
+              alt={t("微信客服二维码", "WeChat support QR code")}
+              width={110}
+              height={110}
+              style={{ width: 110, height: 110, borderRadius: 4, display: "block" }}
             />
           </div>
         </div>

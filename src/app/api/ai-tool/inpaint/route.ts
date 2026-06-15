@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
+import { runAiToolCharge } from "@/lib/credit-guard";
 import sharp from "sharp";
 import { isAllowedImageHost } from "@/lib/url-allowlist";
 
@@ -16,6 +17,7 @@ const MAX_SIDE = 1536;
 
 export async function POST(req: NextRequest) {
   try {
+    return await runAiToolCharge(req, "inpaint", async () => {
     const { imageUrl, maskUrl, prompt } = await req.json();
     if (!imageUrl || !maskUrl) return NextResponse.json({ error: "imageUrl and maskUrl are required" }, { status: 400 });
     if (!isAllowedImageHost(imageUrl) || !isAllowedImageHost(maskUrl)) {
@@ -61,6 +63,7 @@ export async function POST(req: NextRequest) {
     const url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
     if (!url) throw new Error("No result from flux-pro/v1/fill");
     return NextResponse.json({ url });
+    });
   } catch (err) {
     console.error("[inpaint] error:", err);
     return NextResponse.json({ error: String(err) }, { status: 500 });

@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import { isAllowedImageHost, selectVideoModel } from "@/lib/fal-media";
+import {
+  resolveUserId,
+  chargeForGeneration,
+  GuardInsufficient,
+  insufficientCreditsResponse,
+} from "@/lib/credit-guard";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -72,31 +78,47 @@ export async function POST(req: NextRequest) {
       })
     );
 
+    // 扣费（提交前）。成本由 selectVideoModel 决定（与路由档位一致）。
+    // 余额不足 → 402；提交失败（含 fallback 也失败）→ 退款。
+    const userId = resolveUserId(req);
+    let charge;
+    try {
+      charge = await chargeForGeneration(userId, selected.cost, `video-${selected.kind}`);
+    } catch (e) {
+      if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
+      throw e;
+    }
+
     let submitModel = selected.model;
     let request_id: string;
     try {
-      const res = await fal.queue.submit(submitModel, {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        input: input as any,
-      });
-      request_id = res.request_id;
-    } catch (err) {
-      // Talking-avatar fal id wasn't 100% verifiable — fall back defensively.
-      if (selected.fallbackModel) {
-        console.warn(
-          "[generate-video] primary model failed, trying fallback:",
-          selected.fallbackModel,
-          String(err)
-        );
-        submitModel = selected.fallbackModel;
+      try {
         const res = await fal.queue.submit(submitModel, {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           input: input as any,
         });
         request_id = res.request_id;
-      } else {
-        throw err;
+      } catch (err) {
+        // Talking-avatar fal id wasn't 100% verifiable — fall back defensively.
+        if (selected.fallbackModel) {
+          console.warn(
+            "[generate-video] primary model failed, trying fallback:",
+            selected.fallbackModel,
+            String(err)
+          );
+          submitModel = selected.fallbackModel;
+          const res = await fal.queue.submit(submitModel, {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            input: input as any,
+          });
+          request_id = res.request_id;
+        } else {
+          throw err;
+        }
       }
+    } catch (err) {
+      await charge.refund();
+      throw err;
     }
 
     console.log("[generate-video] submitted, request_id:", request_id, "model:", submitModel);

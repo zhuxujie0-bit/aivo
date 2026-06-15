@@ -151,6 +151,77 @@ export async function getUserBalance(userId: string): Promise<number> {
   return Number((data as { credits?: number } | null)?.credits ?? 0);
 }
 
+// ── 算力扣费 / 退款 (consume_credits / refund_credits RPC) ──────────────────────
+
+/** 余额不足时抛此类型，调用方据此返回 HTTP 402。 */
+export class InsufficientCreditsError extends Error {
+  readonly balance: number;
+  readonly needed: number;
+  constructor(balance: number, needed: number) {
+    super("insufficient_credits");
+    this.name = "InsufficientCreditsError";
+    this.balance = balance;
+    this.needed = needed;
+  }
+}
+
+/**
+ * 原子扣费：调 consume_credits RPC（行锁 + 余额校验 + 写 -amount 流水）。
+ * - 余额不足 → 抛 InsufficientCreditsError（带当前余额 + 所需算力）。
+ * - 传 ref 时幂等：同一 ref 重试不会重复扣（RPC 内短路）。
+ * 返回扣费后的最新余额。
+ */
+export async function chargeCredits(
+  userId: string,
+  amount: number,
+  reason: string,
+  ref?: string,
+): Promise<number> {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error("supabase not configured");
+  const { data, error } = await supabase.rpc("consume_credits", {
+    p_user_id: userId,
+    p_amount: amount,
+    p_reason: reason,
+    p_ref: ref ?? null,
+  });
+  if (error) {
+    if (/insufficient_credits/.test(error.message)) {
+      const balance = await getUserBalance(userId).catch(() => 0);
+      throw new InsufficientCreditsError(balance, amount);
+    }
+    throw new Error("consume_credits rpc failed: " + error.message);
+  }
+  // RPC 返回 BIGINT（最新余额）
+  return Number(Array.isArray(data) ? data[0] : data);
+}
+
+/**
+ * 退款（失败回滚）：调 refund_credits RPC（+amount 流水）。
+ * ref 应与扣费 ref 不同（用 `refund:<chargeRef>`），否则会命中 ledger ref 唯一约束。
+ * 失败时吞掉异常（退款是尽力而为，不应再把错误抛回用户）——记录并返回 null。
+ */
+export async function refundCredits(
+  userId: string,
+  amount: number,
+  reason: string,
+  ref: string,
+): Promise<number | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc("refund_credits", {
+    p_user_id: userId,
+    p_amount: amount,
+    p_reason: reason,
+    p_ref: ref,
+  });
+  if (error) {
+    console.error("[refundCredits] rpc failed:", error.message);
+    return null;
+  }
+  return Number(Array.isArray(data) ? data[0] : data);
+}
+
 export interface CreditResult {
   credited: boolean;
   balance: number;

@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
+import {
+  resolveUserId,
+  chargeForGeneration,
+  GuardInsufficient,
+  insufficientCreditsResponse,
+} from "@/lib/credit-guard";
+import { VEO3_COST } from "@/lib/credit-costs";
 
 export const maxDuration = 300;
 
@@ -42,11 +49,27 @@ export async function POST(req: NextRequest) {
 
     console.log("[veo3] submitting to:", model, JSON.stringify({ ...input, prompt: input.prompt?.toString().slice(0, 80) }));
 
-    // Submit to queue — returns immediately with a request_id
-    const { request_id } = await fal.queue.submit(model, {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      input: input as any,
-    });
+    // 扣费（提交前）。余额不足 → 402；提交失败 → 退款。
+    const userId = resolveUserId(req);
+    let charge;
+    try {
+      charge = await chargeForGeneration(userId, VEO3_COST, "veo3-video");
+    } catch (e) {
+      if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
+      throw e;
+    }
+
+    let request_id: string;
+    try {
+      // Submit to queue — returns immediately with a request_id
+      ({ request_id } = await fal.queue.submit(model, {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        input: input as any,
+      }));
+    } catch (e) {
+      await charge.refund();
+      throw e;
+    }
 
     console.log("[veo3] submitted, request_id:", request_id);
     return NextResponse.json({ requestId: request_id, model });

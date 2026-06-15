@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
+import { runAiToolCharge } from "@/lib/credit-guard";
 
 fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 120;
@@ -14,6 +15,7 @@ export const maxDuration = 120;
  */
 export async function POST(req: NextRequest) {
   try {
+    return await runAiToolCharge(req, "regenerate", async () => {
     const { imageUrl } = await req.json();
     if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
 
@@ -36,6 +38,7 @@ export async function POST(req: NextRequest) {
     const url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
     if (!url) throw new Error("No result from gpt-image-2/edit");
     return NextResponse.json({ url });
+    });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }

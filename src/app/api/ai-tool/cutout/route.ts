@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
+import { runAiToolCharge } from "@/lib/credit-guard";
 import sharp from "sharp";
 import OpenAI from "openai";
 import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
@@ -65,6 +66,7 @@ async function maskToAlpha(
 
 export async function POST(req: NextRequest) {
   try {
+    return await runAiToolCharge(req, "cutout", async () => {
     const { imageUrl, prompt } = await req.json();
     if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
     if (!isAllowedImageHost(imageUrl)) return NextResponse.json({ error: "imageUrl host not allowed" }, { status: 400 });
@@ -99,6 +101,7 @@ export async function POST(req: NextRequest) {
     const url = (result.data as { image?: { url: string } })?.image?.url;
     if (!url) throw new Error("No result from cutout");
     return NextResponse.json({ url });
+    });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }

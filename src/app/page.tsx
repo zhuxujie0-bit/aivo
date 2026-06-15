@@ -1,22 +1,11 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { Inter, Noto_Sans_SC } from "next/font/google";
 import EnterpriseHome from "./EnterpriseHome";
 
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800", "900"],
-  display: "swap",
-  variable: "--font-inter",
-});
-
-const noto = Noto_Sans_SC({
-  subsets: ["latin"],
-  weight: ["400", "500", "700", "900"],
-  display: "swap",
-  variable: "--font-noto",
-});
+// 字体改由 layout.tsx 的 <link>（Google Fonts）在运行时加载 'Noto Sans SC'，
+// 不在此处用 next/font/google 做构建期拉取——代理环境下 Turbopack 拉字体会失败
+// 并连累所有路由 500（@vercel/turbopack-next/internal/font/google/font 解析失败）。
 
 export const metadata: Metadata = {
   title: "SZYQ AI · 为电商而生的 AI 内容生产引擎",
@@ -31,11 +20,10 @@ export default async function Home() {
 
   return (
     <div
-      className={`${inter.variable} ${noto.variable}`}
       style={{
         background: "#060612",
         color: "#ffffff",
-        fontFamily: "var(--font-inter), var(--font-noto), 'Noto Sans SC', system-ui, sans-serif",
+        fontFamily: "'Noto Sans SC', system-ui, sans-serif",
         minHeight: "100vh",
         overflowX: "hidden",
       }}

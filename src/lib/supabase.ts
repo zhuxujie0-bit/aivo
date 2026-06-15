@@ -55,13 +55,15 @@ export async function saveConversation(payload: {
 
 export interface UserRecord {
   id: string;
-  phone: string;
+  phone: string | null;
   nickname: string | null;
   credits: number;
   created_at: string;
+  openid?: string | null;
+  unionid?: string | null;
 }
 
-const USER_COLUMNS = "id, phone, nickname, credits, created_at";
+const USER_COLUMNS = "id, phone, nickname, credits, created_at, openid, unionid";
 
 export async function findUserByPhone(phone: string): Promise<UserRecord | null> {
   const supabase = getSupabase();
@@ -115,6 +117,26 @@ export async function findOrCreateUser(phone: string): Promise<UserRecord | null
     // Likely a unique-violation race — the row now exists, so re-fetch.
     console.error("[users] insert failed, re-fetching:", error.message);
     return findUserByPhone(phone);
+  }
+  return (data as unknown as UserRecord) ?? null;
+}
+
+/**
+ * Update the user's nickname (个人中心 edit). Returns the updated row, or null
+ * on failure. Only nickname is editable — phone/credits are not user-writable.
+ */
+export async function updateUserNickname(id: string, nickname: string): Promise<UserRecord | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("users")
+    .update({ nickname })
+    .eq("id", id)
+    .select(USER_COLUMNS)
+    .single();
+  if (error) {
+    console.error("[users] updateUserNickname failed:", error.message);
+    return null;
   }
   return (data as unknown as UserRecord) ?? null;
 }
@@ -207,4 +229,178 @@ export async function deleteSmsCode(id: string): Promise<void> {
   if (!supabase) return;
   const { error } = await supabase.from("sms_codes").delete().eq("id", id);
   if (error) console.error("[sms_codes] deleteSmsCode failed:", error.message);
+}
+
+// ── WeChat OA login (users.openid + wechat_login_scenes) ─────────────────────
+//
+// Helpers for 微信公众号扫码关注登录. See `.team/contracts/wechat-oa-login.md`.
+// All degrade gracefully (return null/false + log) when Supabase is unconfigured.
+
+/** Find a user by their WeChat openid. */
+export async function findUserByOpenid(openid: string): Promise<UserRecord | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("users")
+    .select(USER_COLUMNS)
+    .eq("openid", openid)
+    .maybeSingle();
+  if (error) {
+    console.error("[users] findUserByOpenid failed:", error.message);
+    return null;
+  }
+  return (data as unknown as UserRecord) ?? null;
+}
+
+/** Create a phone-less WeChat user (openid required, unionid optional). */
+export async function createWeChatUser(
+  openid: string,
+  unionid?: string | null,
+): Promise<UserRecord | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("users")
+    .insert({ openid, unionid: unionid ?? null })
+    .select(USER_COLUMNS)
+    .single();
+  if (error) {
+    // Likely a unique-violation race on openid — re-fetch the now-existing row.
+    console.error("[users] createWeChatUser failed, re-fetching:", error.message);
+    return findUserByOpenid(openid);
+  }
+  return (data as unknown as UserRecord) ?? null;
+}
+
+/** Attach (or update) a verified phone on a user. Returns the updated row. */
+export async function attachPhoneToUser(
+  id: string,
+  phone: string,
+): Promise<UserRecord | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("users")
+    .update({ phone })
+    .eq("id", id)
+    .select(USER_COLUMNS)
+    .single();
+  if (error) {
+    console.error("[users] attachPhoneToUser failed:", error.message);
+    return null;
+  }
+  return (data as unknown as UserRecord) ?? null;
+}
+
+/**
+ * Attach an openid (and optional unionid) to an existing (legacy phone-only)
+ * account, then delete the now-redundant phone-less WeChat stub. Used by the
+ * bind-phone merge path. Returns the merged (kept) row.
+ */
+export async function attachOpenidToUser(
+  id: string,
+  openid: string,
+  unionid: string | null,
+  deleteStubId: string,
+): Promise<UserRecord | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("users")
+    .update({ openid, unionid })
+    .eq("id", id)
+    .select(USER_COLUMNS)
+    .single();
+  if (error) {
+    console.error("[users] attachOpenidToUser failed:", error.message);
+    return null;
+  }
+  // Best-effort cleanup of the phone-less stub (only if distinct from the kept row).
+  if (deleteStubId && deleteStubId !== id) {
+    const { error: delErr } = await supabase.from("users").delete().eq("id", deleteStubId);
+    if (delErr) console.error("[users] stub delete failed:", delErr.message);
+  }
+  return (data as unknown as UserRecord) ?? null;
+}
+
+/** Delete a user row (used by the bind-phone merge to remove a redundant stub). */
+export async function deleteUser(id: string): Promise<void> {
+  const supabase = getSupabase();
+  if (!supabase) return;
+  const { error } = await supabase.from("users").delete().eq("id", id);
+  if (error) console.error("[users] deleteUser failed:", error.message);
+}
+
+export interface LoginSceneRow {
+  scene: string;
+  status: string;
+  openid: string | null;
+  user_id: string | null;
+  is_new_user: boolean | null;
+  ticket: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
+const SCENE_COLUMNS = "scene, status, openid, user_id, is_new_user, ticket, created_at, expires_at";
+
+/** Insert a pending login scene with the given absolute expiry (ISO). */
+export async function createLoginScene(
+  scene: string,
+  expiresAtISO: string,
+  ticket?: string | null,
+): Promise<boolean> {
+  const supabase = getSupabase();
+  if (!supabase) return false;
+  const { error } = await supabase
+    .from("wechat_login_scenes")
+    .insert({ scene, status: "pending", expires_at: expiresAtISO, ticket: ticket ?? null });
+  if (error) {
+    console.error("[wechat_login_scenes] createLoginScene failed:", error.message);
+    return false;
+  }
+  return true;
+}
+
+/** Read a login scene row by its scene string. */
+export async function getLoginScene(scene: string): Promise<LoginSceneRow | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("wechat_login_scenes")
+    .select(SCENE_COLUMNS)
+    .eq("scene", scene)
+    .maybeSingle();
+  if (error) {
+    console.error("[wechat_login_scenes] getLoginScene failed:", error.message);
+    return null;
+  }
+  return (data as unknown as LoginSceneRow) ?? null;
+}
+
+/** Mark a scene authorized and bind the scanned openid + user. */
+export async function authorizeScene(
+  scene: string,
+  openid: string,
+  userId: string,
+  isNewUser: boolean,
+): Promise<void> {
+  const supabase = getSupabase();
+  if (!supabase) return;
+  const { error } = await supabase
+    .from("wechat_login_scenes")
+    .update({ status: "authorized", openid, user_id: userId, is_new_user: isNewUser })
+    .eq("scene", scene);
+  if (error) console.error("[wechat_login_scenes] authorizeScene failed:", error.message);
+}
+
+/** Mark a scene consumed (single-use) after a successful authorized poll. */
+export async function consumeScene(scene: string): Promise<void> {
+  const supabase = getSupabase();
+  if (!supabase) return;
+  const { error } = await supabase
+    .from("wechat_login_scenes")
+    .update({ status: "consumed" })
+    .eq("scene", scene);
+  if (error) console.error("[wechat_login_scenes] consumeScene failed:", error.message);
 }

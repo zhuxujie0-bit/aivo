@@ -101,6 +101,20 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
   // 响应式：< 720px 收起左侧轮播，表单全宽
   const [narrow, setNarrow] = useState(false);
 
+  // ── 微信扫码关注登录 ────────────────────────────────────────────────────────
+  const [qrUrl, setQrUrl] = useState("");
+  const [qrStatus, setQrStatus] = useState<"loading" | "ready" | "expired" | "error">("loading");
+  const [qrError, setQrError] = useState("");
+  const [bindStep, setBindStep] = useState(false);
+  const [bindLoading, setBindLoading] = useState(false);
+  const [bindError, setBindError] = useState("");
+  // 轮询/过期定时器 + 在途守卫（避免泄漏与重复轮询）
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const qrExpiryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollInFlightRef = useRef(false);
+  // 手动刷新触发器：bump 后重跑二维码 effect
+  const [qrRefreshNonce, setQrRefreshNonce] = useState(0);
+
   // ── Narrow-viewport detection ──────────────────────────────────────────────
   useEffect(() => {
     if (!isOpen) return;
@@ -163,6 +177,17 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
     router.push(dest);
   }, [router, searchParams]);
 
+  // Shared post-login path — page mode redirects, modal mode hands the user up and closes.
+  // Reused by phone-OTP, password (page mode), and 微信扫码 success branches.
+  const finishLogin = useCallback((user?: LoginUser) => {
+    if (asPage) {
+      redirectAfterLogin();
+    } else {
+      if (user) onLogin?.(user);
+      handleClose();
+    }
+  }, [asPage, redirectAfterLogin, onLogin, handleClose]);
+
   const handleSendCode = async () => {
     setError("");
     setSuccessMsg("");
@@ -212,12 +237,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
       });
       const data = await res.json();
       if (res.ok && data.ok) {
-        if (asPage) {
-          redirectAfterLogin();
-        } else {
-          onLogin?.(data.user);
-          handleClose();
-        }
+        finishLogin(data.user);
       } else {
         setError(data.error || "登录失败");
       }
@@ -253,6 +273,36 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
     setLoading(false);
   };
 
+  // ── 微信扫码：绑定手机号（仅新用户/未绑定时出现）──────────────────────────
+  const handleBindPhone = async () => {
+    setBindError("");
+    if (!/^1[3-9]\d{9}$/.test(phone.trim())) {
+      setBindError("请输入有效的手机号");
+      return;
+    }
+    if (code.trim().length !== 6) {
+      setBindError("请输入 6 位验证码");
+      return;
+    }
+    setBindLoading(true);
+    try {
+      const res = await fetch("/api/auth/wechat/bind-phone", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: phone.trim(), code: code.trim() }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        finishLogin(data.user);
+      } else {
+        setBindError(data.error || "绑定失败，请重试");
+      }
+    } catch {
+      setBindError("网络异常，请稍后重试");
+    }
+    setBindLoading(false);
+  };
+
   const handlePhoneInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     const v = e.target.value.replace(/\D/g, "").slice(0, 11);
     setPhone(v);
@@ -267,6 +317,78 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
 
   const canSend = phone.trim().length === 11 && countdown === 0 && !loading;
   const canLogin = phone.trim().length === 11 && code.trim().length === 6 && agreed && !loading;
+
+  // finishLogin via ref so the 微信 QR effect doesn't re-create the QR when
+  // finishLogin's identity changes on unrelated re-renders.
+  const finishLoginRef = useRef(finishLogin);
+  useEffect(() => { finishLoginRef.current = finishLogin; }, [finishLogin]);
+
+  // ── 微信扫码：进入 wechat tab → 建二维码 + 轮询登录态（含手动刷新 nonce）──────
+  useEffect(() => {
+    if (!isOpen || activeTab !== "wechat" || bindStep) return;
+    let cancelled = false;
+
+    const stop = () => {
+      if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+      if (qrExpiryRef.current) { clearTimeout(qrExpiryRef.current); qrExpiryRef.current = null; }
+    };
+
+    const poll = async (scene: string) => {
+      if (pollInFlightRef.current) return;       // 在途守卫，避免重叠请求
+      pollInFlightRef.current = true;
+      try {
+        const res = await fetch(`/api/auth/wechat/status?scene=${encodeURIComponent(scene)}`);
+        const data = await res.json();
+        if (cancelled) return;
+        if (data.status === "authorized") {
+          stop();
+          if (data.needBindPhone) {
+            setBindStep(true);                   // 切到绑定步骤（effect 因 bindStep 守卫自停）
+          } else {
+            finishLoginRef.current();
+          }
+        } else if (data.status === "expired") {
+          stop();
+          setQrStatus("expired");
+        }
+        // pending → 继续轮询
+      } catch {
+        /* 网络抖动：下个 interval 再试 */
+      } finally {
+        pollInFlightRef.current = false;
+      }
+    };
+
+    const create = async () => {
+      setQrStatus("loading");
+      setQrError("");
+      setQrUrl("");
+      try {
+        const res = await fetch("/api/auth/wechat/qrcode", { method: "POST" });
+        const data = await res.json();
+        if (cancelled) return;
+        if (!res.ok || !data.qrUrl || !data.scene) {
+          setQrStatus("error");
+          setQrError(data.error || "二维码生成失败");
+          return;
+        }
+        setQrUrl(data.qrUrl);
+        setQrStatus("ready");
+        pollRef.current = setInterval(() => poll(data.scene), 1500);
+        const ms = (typeof data.expiresIn === "number" ? data.expiresIn : 600) * 1000;
+        qrExpiryRef.current = setTimeout(() => {
+          if (cancelled) return;
+          stop();
+          setQrStatus("expired");
+        }, ms);
+      } catch {
+        if (!cancelled) { setQrStatus("error"); setQrError("网络异常，请重试"); }
+      }
+    };
+
+    create();
+    return () => { cancelled = true; stop(); };
+  }, [isOpen, activeTab, bindStep, qrRefreshNonce]);
 
   // ── Keyboard submit ───────────────────────────────────────────────────────
   useEffect(() => {
@@ -448,27 +570,126 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
 
           {/* Tab content */}
           {activeTab === "wechat" ? (
-            <div style={{
-              padding: "32px 0", display: "flex", flexDirection: "column",
-              alignItems: "center", gap: 16,
-            }}>
-              <div style={{
-                width: 172, height: 172, borderRadius: 16,
-                background: BG, border: "1px dashed rgba(107,78,255,0.35)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}>
-                <svg width="56" height="56" viewBox="0 0 24 24" fill="none"
-                  stroke="rgba(255,255,255,0.25)" strokeWidth="1.6">
-                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-                </svg>
+            bindStep ? (
+              /* 首次微信登录 → 绑定手机号 */
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                <p style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", margin: "0 0 16px", textAlign: "center" }}>
+                  首次登录，请绑定手机号
+                </p>
+                <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+                  <div style={{
+                    ...inputBase, width: 62, flexShrink: 0,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: 14, color: "rgba(255,255,255,0.65)",
+                  }}>
+                    +86
+                  </div>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={handlePhoneInput}
+                    onFocus={() => setFocused("bindphone")}
+                    onBlur={() => setFocused(null)}
+                    placeholder="请输入手机号"
+                    maxLength={11}
+                    autoFocus
+                    style={fieldStyle("bindphone", { flex: 1 })}
+                  />
+                </div>
+                <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+                  <input
+                    type="text"
+                    value={code}
+                    onChange={handleCodeInput}
+                    onFocus={() => setFocused("bindcode")}
+                    onBlur={() => setFocused(null)}
+                    placeholder="请输入验证码"
+                    maxLength={6}
+                    style={fieldStyle("bindcode", { flex: 1 })}
+                  />
+                  <button
+                    onClick={handleSendCode}
+                    disabled={!canSend}
+                    style={{
+                      width: 128, flexShrink: 0, padding: "15px 0",
+                      borderRadius: 12, fontSize: 14, fontWeight: 600,
+                      fontFamily: FONT, transition: "all 0.2s",
+                      cursor: canSend ? "pointer" : "default",
+                      background: canSend ? "rgba(107,78,255,0.14)" : BG,
+                      border: canSend ? "1px solid rgba(107,78,255,0.32)" : "1px solid rgba(255,255,255,0.08)",
+                      color: canSend ? PURPLE_LITE : "rgba(255,255,255,0.3)",
+                    }}
+                  >
+                    {countdown > 0 ? `${countdown}s后重试` : "获取验证码"}
+                  </button>
+                </div>
+                <div style={{ minHeight: 18, marginTop: 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  {(bindError || error) && (
+                    <p style={{ fontSize: 12, color: "#ff6b6b", textAlign: "center", margin: 0 }}>{bindError || error}</p>
+                  )}
+                  {!(bindError || error) && successMsg && (
+                    <p style={{ fontSize: 12, color: "#4ade80", textAlign: "center", margin: 0 }}>{successMsg}</p>
+                  )}
+                </div>
+                <button
+                  onClick={handleBindPhone}
+                  disabled={bindLoading || phone.trim().length !== 11 || code.trim().length !== 6}
+                  style={{
+                    width: "100%", padding: 16, borderRadius: 12, border: "none",
+                    marginTop: 14, fontSize: 16, fontWeight: 700, letterSpacing: 4,
+                    color: "#fff", fontFamily: FONT,
+                    transition: "opacity 0.2s, box-shadow 0.2s",
+                    cursor: (bindLoading || phone.trim().length !== 11 || code.trim().length !== 6) ? "default" : "pointer",
+                    background: (bindLoading || phone.trim().length !== 11 || code.trim().length !== 6)
+                      ? "rgba(107,78,255,0.25)"
+                      : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                  }}
+                >
+                  {bindLoading ? "绑定中..." : "完成绑定"}
+                </button>
               </div>
-              <p style={{ fontSize: 13, color: "rgba(255,255,255,0.55)", margin: 0 }}>
-                微信扫码登录即将上线
-              </p>
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", margin: 0 }}>
-                请先使用验证码登录
-              </p>
-            </div>
+            ) : (
+              /* 扫码二维码 + 轮询态 */
+              <div style={{
+                padding: "20px 0", display: "flex", flexDirection: "column",
+                alignItems: "center", gap: 16,
+              }}>
+                <div style={{
+                  width: 200, height: 200, borderRadius: 16, background: "#fff",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  overflow: "hidden", position: "relative",
+                }}>
+                  {qrStatus === "ready" && qrUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={qrUrl} alt="微信登录二维码" width={184} height={184} style={{ display: "block" }} />
+                  ) : qrStatus === "loading" ? (
+                    <span style={{ fontSize: 13, color: "#888" }}>二维码生成中…</span>
+                  ) : (
+                    <div style={{
+                      position: "absolute", inset: 0, display: "flex", flexDirection: "column",
+                      alignItems: "center", justifyContent: "center", gap: 10,
+                      background: "rgba(13,13,26,0.92)",
+                    }}>
+                      <p style={{ fontSize: 13, color: "rgba(255,255,255,0.7)", margin: 0 }}>
+                        {qrStatus === "expired" ? "二维码已过期" : (qrError || "二维码生成失败")}
+                      </p>
+                      <button
+                        onClick={() => setQrRefreshNonce((n) => n + 1)}
+                        style={{
+                          padding: "8px 18px", borderRadius: 10, fontSize: 13, fontWeight: 600,
+                          fontFamily: FONT, cursor: "pointer", color: "#fff", border: "none",
+                          background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                        }}
+                      >
+                        点击刷新
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <p style={{ fontSize: 14, color: "#fff", fontWeight: 600, margin: 0 }}>请使用微信扫码关注公众号</p>
+                <p style={{ fontSize: 12, color: "rgba(255,255,255,0.4)", margin: 0 }}>扫码关注后自动登录，首次需绑定手机号</p>
+              </div>
+            )
           ) : activeTab === "password" ? (
             <div style={{ display: "flex", flexDirection: "column" }}>
               <input

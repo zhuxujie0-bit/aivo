@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { LogoMark } from "@/components/Logo";
 import WalletPanel from "@/components/Pay/WalletPanel";
@@ -75,10 +75,20 @@ export default function Sidebar() {
   const [showMobileSheet, setShowMobileSheet] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [showWallet, setShowWallet] = useState(false);
-  // 算力余额：当前无余额查询接口（contract: alipay-payment.md 未暴露 /api/user/credits，
-  // /api/user/me 也不含 credits）。先展示充值成功后返回的 balance；
-  // TODO(contract): 后端补充余额接口后，在此 fetch 初始余额。
+  // 算力余额：/api/user/me 现在返回 credits（登录用户）。挂载时拉一次初始余额，
+  // 充值成功 / 钱包面板回调再实时更新。
   const [balance, setBalance] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/user/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d && typeof d.credits === "number") setBalance(d.credits);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   function showToast(msg: string) {
     setToast(msg);
@@ -242,6 +252,69 @@ export default function Sidebar() {
         onClick={handleClickOutside}
       />
     )}
+    {/* 用户菜单 — 根层渲染，z-index 高于关闭遮罩，确保可点击 */}
+    {showUserMenu && (
+      <div
+        style={{
+          position: "fixed",
+          bottom: 80,
+          left: 95,
+          background: tokens.card,
+          border: `1px solid ${tokens.borderAlpha(0.1)}`,
+          borderRadius: 10,
+          padding: "4px 0",
+          zIndex: 200,
+          minWidth: 148,
+          boxShadow: "0 10px 30px rgba(0,0,0,0.45)",
+        }}
+      >
+        <button
+          onClick={() => {
+            setShowUserMenu(false);
+            router.push("/agent/userCenter");
+          }}
+          style={{
+            width: "100%",
+            padding: "9px 16px",
+            background: "none",
+            border: "none",
+            color: tokens.textAlpha(0.75),
+            fontSize: 13,
+            textAlign: "left",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
+          </svg>
+          {t("个人中心", "Profile")}
+        </button>
+        <button
+          onClick={handleLogout}
+          style={{
+            width: "100%",
+            padding: "9px 16px",
+            background: "none",
+            border: "none",
+            color: tokens.danger,
+            fontSize: 13,
+            textAlign: "left",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+            <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />
+          </svg>
+          {t("退出登录", "Log Out")}
+        </button>
+      </div>
+    )}
     <aside
       style={{
         position: "fixed",
@@ -397,67 +470,7 @@ export default function Sidebar() {
               <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
             </svg>
           </div>
-          {showUserMenu && (
-            <div
-              style={{
-                position: "fixed",
-                bottom: 80,
-                left: 95,
-                background: tokens.card,
-                border: `1px solid ${tokens.borderAlpha(0.1)}`,
-                borderRadius: 10,
-                padding: "4px 0",
-                zIndex: 200,
-                minWidth: 148,
-              }}
-            >
-              <button
-                onClick={() => {
-                  setShowUserMenu(false);
-                  setShowAccountModal(true);
-                }}
-                style={{
-                  width: "100%",
-                  padding: "9px 16px",
-                  background: "none",
-                  border: "none",
-                  color: tokens.textAlpha(0.75),
-                  fontSize: 13,
-                  textAlign: "left",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
-                </svg>
-                {t("个人资料", "Account")}
-              </button>
-              <button
-                onClick={handleLogout}
-                style={{
-                  width: "100%",
-                  padding: "9px 16px",
-                  background: "none",
-                  border: "none",
-                  color: tokens.danger,
-                  fontSize: 13,
-                  textAlign: "left",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />
-                </svg>
-                {t("退出登录", "Log Out")}
-              </button>
-            </div>
-          )}
+          {/* 用户菜单渲染在根层（见 return 顶部），避免被 aside 的 z-index 堆叠上下文困住 */}
         </div>
 
         {/* Compute Claim Badge */}

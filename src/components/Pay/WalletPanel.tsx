@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 
 // ---- Brand lock ----
@@ -122,6 +123,7 @@ export default function WalletPanel({
   balance: number | null;
   onPaid?: (balance: number) => void;
 }) {
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>("plan");
 
   // 套餐目录
@@ -142,6 +144,7 @@ export default function WalletPanel({
   const [errMsg, setErrMsg] = useState("");
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [paidBalance, setPaidBalance] = useState<number | null>(null);
+  const [payMethod, setPayMethod] = useState<"alipay" | "wechat">("alipay");
 
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollStart = useRef<number>(0);
@@ -204,10 +207,13 @@ export default function WalletPanel({
       .then((data) => {
         if (cancelled || !data) return;
         setProfile({ nickname: data.nickname || "用户", avatarUrl: data.avatarUrl || "" });
+        // 打开钱包时同步一次真实余额（/api/user/me 现在返回 credits），
+        // 通过 onPaid 回流给侧栏 badge + 钱包头部。
+        if (typeof data.credits === "number") onPaid?.(data.credits);
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, onPaid]);
 
   // 关闭/卸载清理轮询
   useEffect(() => {
@@ -248,7 +254,7 @@ export default function WalletPanel({
       });
   }, [clearPoll, onPaid]);
 
-  const createOrder = useCallback(async (packageId: string) => {
+  const createOrder = useCallback(async (packageId: string, provider: "alipay" | "wechat") => {
     if (!packageId) return; // 回退展示态：无真实 packageId 不下单
     setPhase("creating");
     setErrMsg("");
@@ -257,7 +263,7 @@ export default function WalletPanel({
       const res = await fetch("/api/payment/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ packageId }),
+        body: JSON.stringify({ packageId, provider }),
       });
       const data: CreateResp = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok || !data.orderId || !data.qrContent) {
@@ -295,8 +301,8 @@ export default function WalletPanel({
     setPaidBalance(null);
     setPhase("pick");
     setPayOpen(true);
-    createOrder(opts.packageId);
-  }, [clearPoll, createOrder]);
+    createOrder(opts.packageId, payMethod);
+  }, [clearPoll, createOrder, payMethod]);
 
   const closePay = useCallback(() => {
     clearPoll();
@@ -307,11 +313,22 @@ export default function WalletPanel({
     setErrMsg("");
   }, [clearPoll]);
 
+  // 切换支付渠道 → 用新渠道重新下单（换二维码）
+  const switchPayMethod = useCallback((m: "alipay" | "wechat") => {
+    setPayMethod((cur) => {
+      if (cur === m) return cur;
+      clearPoll();
+      orderIdRef.current = "";
+      createOrder(payPackageId, m);
+      return m;
+    });
+  }, [clearPoll, createOrder, payPackageId]);
+
   const retryPay = useCallback(() => {
     clearPoll();
     orderIdRef.current = "";
-    createOrder(payPackageId);
-  }, [clearPoll, createOrder, payPackageId]);
+    createOrder(payPackageId, payMethod);
+  }, [clearPoll, createOrder, payPackageId, payMethod]);
 
   // 支付成功后短暂展示再关闭支付视图（保留钱包面板）
   useEffect(() => {
@@ -383,7 +400,10 @@ export default function WalletPanel({
               <span style={{ fontSize: 16, fontWeight: 700, color: "#fff" }}>
                 {profile?.nickname || "用户"}
               </span>
-              <span style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", cursor: "pointer" }}>
+              <span
+                onClick={() => { onClose(); router.push("/agent/userCenter"); }}
+                style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", cursor: "pointer" }}
+              >
                 使用明细 ›
               </span>
             </div>
@@ -603,7 +623,7 @@ export default function WalletPanel({
                       onClick={() => buyable && startPayment({
                         packageId: p.packageId,
                         title: p.title,
-                        subtitle: `${p.credits} 算力 · 支付宝扫码`,
+                        subtitle: `${p.credits} 算力 · 扫码支付`,
                       })}
                       disabled={!buyable}
                       style={{
@@ -660,11 +680,35 @@ export default function WalletPanel({
               </button>
 
               <h3 style={{ fontSize: 18, fontWeight: 700, color: "#fff", margin: "0 0 4px" }}>{payTitle}</h3>
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", margin: "0 0 18px" }}>{paySubtitle}</p>
+              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", margin: "0 0 16px" }}>{paySubtitle}</p>
+
+              {/* 支付渠道切换（切换即用新渠道重新下单）*/}
+              {(phase === "creating" || phase === "polling") && (
+                <div style={{ display: "flex", gap: 8, justifyContent: "center", marginBottom: 18 }}>
+                  {([["alipay", "支付宝"], ["wechat", "微信支付"]] as const).map(([m, label]) => {
+                    const active = payMethod === m;
+                    return (
+                      <button
+                        key={m}
+                        onClick={() => switchPayMethod(m)}
+                        style={{
+                          padding: "7px 18px", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600,
+                          color: active ? "#fff" : "rgba(255,255,255,0.55)",
+                          border: `1px solid ${active ? PURPLE : "rgba(255,255,255,0.14)"}`,
+                          background: active ? "linear-gradient(135deg, rgba(107,78,255,0.28), rgba(107,78,255,0.12))" : "transparent",
+                          transition: "border-color 0.2s, background 0.2s, color 0.2s",
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {phase === "creating" && (
                 <div style={{ padding: "38px 0", color: "rgba(255,255,255,0.55)", fontSize: 14 }}>
-                  正在生成支付宝二维码…
+                  正在生成{payMethod === "wechat" ? "微信" : "支付宝"}二维码…
                 </div>
               )}
 
@@ -673,13 +717,13 @@ export default function WalletPanel({
                   <div style={{ background: "#fff", padding: 12, borderRadius: 14 }}>
                     {qrDataUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={qrDataUrl} alt="支付宝收款码" width={220} height={220} style={{ display: "block" }} />
+                      <img src={qrDataUrl} alt={payMethod === "wechat" ? "微信收款码" : "支付宝收款码"} width={220} height={220} style={{ display: "block" }} />
                     ) : (
                       <div style={{ width: 220, height: 220 }} />
                     )}
                   </div>
                   <div>
-                    <p style={{ fontSize: 14, color: "#fff", fontWeight: 600, margin: "0 0 4px" }}>请用支付宝扫码支付</p>
+                    <p style={{ fontSize: 14, color: "#fff", fontWeight: 600, margin: "0 0 4px" }}>请用{payMethod === "wechat" ? "微信" : "支付宝"}扫码支付</p>
                     <p style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", margin: 0 }}>扫码后将自动到账，请勿关闭本窗口</p>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, color: PURPLE, fontSize: 12 }}>
@@ -729,16 +773,7 @@ export default function WalletPanel({
                   </button>
                 </div>
               )}
-
-              {/* 支付方式：当前仅支付宝 */}
-              <div style={{
-                marginTop: 18, padding: "11px 14px", borderRadius: 12, background: BG,
-                border: `1px solid ${PURPLE}`, display: "flex", alignItems: "center", gap: 8,
-              }}>
-                <span style={{ width: 18, height: 18, borderRadius: 4, background: "#1677FF", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "#fff" }}>支</span>
-                <span style={{ fontSize: 13, color: "#fff", fontWeight: 500, flex: 1, textAlign: "left" }}>支付宝</span>
-                <span style={{ fontSize: 11, color: PURPLE }}>● 已选</span>
-              </div>
+              {/* 支付方式选择已在顶部 支付宝/微信 切换，此处不再重复 */}
             </div>
           </div>
         )}

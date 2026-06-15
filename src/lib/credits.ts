@@ -86,6 +86,7 @@ export async function createOrder(
   userId: string,
   pkg: CreditPackage,
   outTradeNo: string,
+  provider: "alipay" | "wechat" = "alipay",
 ): Promise<Order> {
   const supabase = getSupabase();
   if (!supabase) throw new Error("supabase not configured");
@@ -96,7 +97,7 @@ export async function createOrder(
       out_trade_no: outTradeNo,
       user_id: userId,
       package_id: pkg.id,
-      provider: "alipay",
+      provider,
       amount_fen: pkg.price_fen,
       credits: pkg.credits,
       status: "pending",
@@ -149,6 +150,48 @@ export async function getUserBalance(userId: string): Promise<number> {
   if (!supabase) throw new Error("supabase not configured");
   const { data } = await supabase.from("users").select("credits").eq("id", userId).single();
   return Number((data as { credits?: number } | null)?.credits ?? 0);
+}
+
+// 该用户近 30min 内仍 pending 的订单（≤10 条）。用于轮询时主动扫单兜底：
+// 用户可能开多个订单、实付的不一定是前端正在轮询的那一个。
+export async function listPendingOrders(userId: string): Promise<Order[]> {
+  const supabase = getSupabase();
+  if (!supabase) return [];
+  const since = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  const { data } = await supabase
+    .from("orders")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("status", "pending")
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(10);
+  return (data as Order[]) ?? [];
+}
+
+export interface LedgerEntry {
+  id: string;
+  delta: number;          // +充值 / -扣费
+  balance_after: number;
+  reason: string;         // topup / image-generate / veo3-video / cutout ...
+  created_at: string;
+}
+
+// 该用户的算力流水（充值 + 扣费），按时间倒序。用于「使用明细」。
+export async function listCreditLedger(userId: string, limit = 100): Promise<LedgerEntry[]> {
+  const supabase = getSupabase();
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from("credit_ledger")
+    .select("id, delta, balance_after, reason, created_at")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) {
+    console.error("[credits] listCreditLedger failed:", error.message);
+    return [];
+  }
+  return (data as LedgerEntry[]) ?? [];
 }
 
 // ── 算力扣费 / 退款 (consume_credits / refund_credits RPC) ──────────────────────

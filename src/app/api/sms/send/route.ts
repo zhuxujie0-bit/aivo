@@ -57,8 +57,23 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Dev bypass: SMS_DEV_LOG=true → skip the real Aliyun send (e.g. 运营商报备
+  // pending) and log the code so local testing can complete the OTP flow.
+  // Remove the env to switch back to real SMS once the signature is filed.
+  if (process.env.SMS_DEV_LOG === "true") {
+    console.log(`[sms][DEV] 验证码 for ${phone}: ${code}`);
+    return NextResponse.json({ ok: true, dev: true });
+  }
+
   const sent = await sendSmsCode(phone, code);
   if (!sent) {
+    // Dev fallback: when Aliyun SMS isn't configured (no creds), don't fail —
+    // log the plaintext code server-side so local testing can complete the OTP
+    // flow. Production (creds present + send genuinely failed) still errors.
+    if (!process.env.ALIYUN_SMS_ACCESS_KEY_ID) {
+      console.log(`[sms][DEV] 验证码 for ${phone}: ${code}`);
+      return NextResponse.json({ ok: true, dev: true });
+    }
     return NextResponse.json(
       { error: "验证码发送失败，请稍后再试" },
       { status: 500 },

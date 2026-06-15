@@ -8,6 +8,7 @@ import {
   fenToYuan,
 } from "@/lib/credits";
 import { aliPrecreate, isPayMock } from "@/lib/pay-alipay";
+import { wxNativeCreate } from "@/lib/pay-wechat";
 
 export const runtime = "nodejs";
 
@@ -33,6 +34,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "packageId required" }, { status: 400 });
     }
 
+    // 支付渠道：alipay（默认，当面付）| wechat（Native 扫码）
+    const provider: "alipay" | "wechat" = body?.provider === "wechat" ? "wechat" : "alipay";
+
     // 金额/算力以库为准，绝不信任前端
     const pkg = await getPackage(packageId);
     if (!pkg) {
@@ -40,15 +44,18 @@ export async function POST(req: NextRequest) {
     }
 
     const outTradeNo = genOutTradeNo();
-    const order = await createOrder(userId, pkg, outTradeNo);
+    const order = await createOrder(userId, pkg, outTradeNo, provider);
 
-    // 渠道下单 → 拿二维码内容串
+    // 渠道下单 → 拿二维码内容串（支付宝 qr_code / 微信 code_url，前端统一渲染成二维码）
     let qrContent: string;
     if (isPayMock()) {
-      qrContent = `mock://alipay/${outTradeNo}`;
+      qrContent = `mock://${provider}/${outTradeNo}`;
     } else {
       try {
-        qrContent = await aliPrecreate(outTradeNo, fenToYuan(pkg.price_fen), pkg.title);
+        qrContent =
+          provider === "wechat"
+            ? await wxNativeCreate(outTradeNo, pkg.price_fen, pkg.title)
+            : await aliPrecreate(outTradeNo, fenToYuan(pkg.price_fen), pkg.title);
       } catch (err) {
         await markOrderFailed(order.id);
         return NextResponse.json({ error: String(err) }, { status: 502 });

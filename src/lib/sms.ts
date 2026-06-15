@@ -41,6 +41,10 @@ function getClient(): Dysmsapi | null {
   // the service is reachable through the global endpoint for cn-hangzhou.
   config.endpoint = "dysmsapi.aliyuncs.com";
   config.regionId = process.env.ALIYUN_SMS_REGION || "cn-hangzhou";
+  // SDK 默认 connect/read 超时仅 3s/6s — 本机代理下首次连接易超时（RequestTimeoutError）。
+  // 调大到 15s（可用 ALIYUN_SMS_TIMEOUT_MS 覆盖）。
+  config.connectTimeout = Number(process.env.ALIYUN_SMS_TIMEOUT_MS) || 15000;
+  config.readTimeout = Number(process.env.ALIYUN_SMS_TIMEOUT_MS) || 15000;
 
   cachedClient = new Dysmsapi(config);
   return cachedClient;

@@ -96,14 +96,14 @@ export default function RecolorPage() {
 
   return (
     <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
-      <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
-        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13 }}>
+      <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: isMobile ? "12px 16px" : "14px 24px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 16 }}>
+        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13, padding: "4px 0", flexShrink: 0 }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
           {t("全部工具", "All Tools")}
         </Link>
         <span style={{ color: tokens.textAlpha(0.15) }}>·</span>
         <span style={{ fontSize: 14, fontWeight: 700, color: tokens.text }}>{t("商品换色", "Product Recolor")}</span>
-        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35), marginLeft: 4 }}>{t("智能改变产品颜色，保持材质光泽", "Change product colors while keeping material sheen")}</span>
+        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35), marginLeft: 4, display: isMobile ? "none" : "inline" }}>{t("智能改变产品颜色，保持材质光泽", "Change product colors while keeping material sheen")}</span>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "340px 1fr", gap: 24, padding: isMobile ? "16px 16px 84px" : 24, height: isMobile ? "auto" : "calc(100vh - 57px)" }}>
@@ -153,7 +153,7 @@ export default function RecolorPage() {
                 <button
                   key={c.label}
                   onClick={() => setPrompt(c.prompt)}
-                  style={{ padding: "5px 12px", background: prompt === c.prompt ? "rgba(107,78,255,0.2)" : tokens.textAlpha(0.05), border: `1px solid ${prompt === c.prompt ? "rgba(107,78,255,0.5)" : tokens.borderAlpha(0.08)}`, borderRadius: 6, color: prompt === c.prompt ? tokens.accentSoft : tokens.textAlpha(0.5), fontSize: 11, cursor: "pointer", ...FONT }}
+                  style={{ padding: isMobile ? "9px 14px" : "5px 12px", background: prompt === c.prompt ? "rgba(107,78,255,0.2)" : tokens.textAlpha(0.05), border: `1px solid ${prompt === c.prompt ? "rgba(107,78,255,0.5)" : tokens.borderAlpha(0.08)}`, borderRadius: 6, color: prompt === c.prompt ? tokens.accentSoft : tokens.textAlpha(0.5), fontSize: 12, cursor: "pointer", ...FONT }}
                 >
                   {t(c.label, c.labelEn)}
                 </button>
@@ -182,16 +182,16 @@ export default function RecolorPage() {
             </div>
           ) : result ? (
             <>
-              <div style={{ display: "flex", gap: 16, maxWidth: "100%", maxHeight: "calc(100% - 60px)", padding: "0 24px", alignItems: "center", justifyContent: "center" }}>
+              <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", gap: isMobile ? 10 : 16, maxWidth: "100%", maxHeight: "calc(100% - 60px)", padding: isMobile ? "12px 16px" : "0 24px", alignItems: "center", justifyContent: "center", overflowY: isMobile ? "auto" : "visible" }}>
                 {preview && (
                   <div style={{ textAlign: "center", flex: "0 0 auto" }}>
-                    <p style={{ fontSize: 11, color: tokens.textAlpha(0.3), marginBottom: 6 }}>{t("原图", "Original")}</p>
-                    <img src={preview} alt="original" style={{ maxWidth: 200, maxHeight: 300, objectFit: "contain", borderRadius: 8, border: `1px solid ${tokens.borderAlpha(0.06)}` }} />
+                    <p style={{ fontSize: 12, color: tokens.textAlpha(0.3), marginBottom: 6 }}>{t("原图", "Original")}</p>
+                    <img src={preview} alt="original" style={{ maxWidth: isMobile ? 130 : 200, maxHeight: isMobile ? 130 : 300, objectFit: "contain", borderRadius: 8, border: `1px solid ${tokens.borderAlpha(0.06)}` }} />
                   </div>
                 )}
                 <div style={{ textAlign: "center", flex: "0 0 auto" }}>
-                  <p style={{ fontSize: 11, color: "rgba(107,78,255,0.8)", marginBottom: 6 }}>{t("换色后", "Recolored")}</p>
-                  <img src={result} alt="recolored result" style={{ maxWidth: 280, maxHeight: 320, objectFit: "contain", borderRadius: 8, border: "1px solid rgba(107,78,255,0.2)" }} />
+                  <p style={{ fontSize: 12, color: "rgba(107,78,255,0.8)", marginBottom: 6 }}>{t("换色后", "Recolored")}</p>
+                  <img src={result} alt="recolored result" style={{ maxWidth: isMobile ? 180 : 280, maxHeight: isMobile ? 170 : 320, objectFit: "contain", borderRadius: 8, border: "1px solid rgba(107,78,255,0.2)" }} />
                 </div>
               </div>
               <div style={{ height: 60, display: "flex", alignItems: "center", justifyContent: "center", gap: 12, borderTop: `1px solid ${tokens.borderAlpha(0.06)}`, width: "100%" }}>

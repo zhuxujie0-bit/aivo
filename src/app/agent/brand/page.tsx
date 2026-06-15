@@ -27,8 +27,9 @@ function ComingSoonModal({ onClose }: { onClose: () => void }) {
           background: tokens.sidebar,
           border: `1px solid ${tokens.borderAlpha(0.1)}`,
           borderRadius: 20,
-          padding: "48px 40px",
-          width: 400,
+          padding: "48px 32px",
+          width: "min(400px, calc(100vw - 32px))",
+          boxSizing: "border-box",
           textAlign: "center",
           color: tokens.text,
           position: "relative",
@@ -49,6 +50,7 @@ function ComingSoonModal({ onClose }: { onClose: () => void }) {
           onClick={onClose}
           style={{
             padding: "11px 32px",
+            minHeight: 44,
             borderRadius: 999,
             border: "none",
             background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
@@ -166,7 +168,8 @@ export default function BrandPage() {
             onClick={() => setShowComingSoon(true)}
             style={{
               marginTop: 28,
-              padding: "10px 28px",
+              padding: "12px 28px",
+              minHeight: 44,
               borderRadius: 999,
               background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
               border: "none",
@@ -259,7 +262,8 @@ export default function BrandPage() {
             onClick={() => setShowComingSoon(true)}
             style={{
               marginTop: 28,
-              padding: "10px 28px",
+              padding: "12px 28px",
+              minHeight: 44,
               borderRadius: 999,
               background: "linear-gradient(135deg, #5FDFDF, #3B82F6)",
               border: "none",

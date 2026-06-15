@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { LogoMark } from "@/components/Logo";
 import { useI18n, useTheme } from "@/components/uiPrefs";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 // title/desc (zh) are also sent to the generation API as the prompt — do not
 // translate them at the source. titleEn/descEn are display-only.
@@ -56,6 +57,7 @@ function PosterGenerationContent() {
   const isAiTool = searchParams.get("type") === "AiTool";
   const { t } = useI18n();
   const { tokens } = useTheme();
+  const isMobile = useIsMobile();
   const [messages, setMessages] = useState<Array<{ type: "user" | "ai" | "gen"; content: string; selected?: number; generated?: boolean }>>([
     { type: "ai", content: "inquiry" },
   ]);
@@ -168,7 +170,8 @@ function PosterGenerationContent() {
             background: tokens.sidebar,
           }}
         >
-          <h1 style={{ fontSize: 22, fontWeight: "700", color: tokens.text }}>{t("爆款图片复刻", "Viral Image Remake")}</h1>
+          <h1 style={{ fontSize: isMobile ? 18 : 22, fontWeight: "700", color: tokens.text }}>{t("爆款图片复刻", "Viral Image Remake")}</h1>
+          {!isMobile && (
           <div style={{ display: "flex", gap: 8 }}>
             {[{ label: t("≡ 队列任务", "≡ Queue") }, { label: t("邀请好友 领算力", "Invite Friends, Earn Compute"), gradient: true }, { label: t("🕐 历史记录", "🕐 History") }, { label: t("⬇ 下载文件", "⬇ Downloads") }].map((btn) => (
               <button
@@ -187,14 +190,15 @@ function PosterGenerationContent() {
               </button>
             ))}
           </div>
+          )}
         </div>
 
         {/* Split Layout */}
-        <div style={{ display: "flex", flex: 1 }}>
+        <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", flex: 1 }}>
           {/* Left Panel */}
           <div
             style={{
-              width: 430,
+              width: isMobile ? "100%" : 430,
               flexShrink: 0,
               borderRight: `1px solid ${tokens.borderAlpha(0.06)}`,
               padding: 20,
@@ -423,7 +427,7 @@ function PosterGenerationContent() {
           </div>
 
           {/* Right Output Panel */}
-          <div style={{ flex: 1, background: tokens.bg, overflowY: "auto", padding: 24 }}>
+          <div style={{ flex: 1, minHeight: isMobile ? 360 : undefined, background: tokens.bg, overflowY: "auto", padding: 24 }}>
             {toolImages.length === 0 && !toolGenerating ? (
               <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 12 }}>
                 <svg width="48" height="48" fill="none" stroke={tokens.textAlpha(0.15)} strokeWidth="1.5" viewBox="0 0 24 24">
@@ -482,10 +486,11 @@ function PosterGenerationContent() {
           flexShrink: 0,
         }}
       >
-        <div>
-          <h2 style={{ fontSize: 16, fontWeight: "700", color: tokens.text, marginBottom: 2 }}>{t("Euhomy紧凑洗烘机详情", "Euhomy Compact Washer-Dryer Detail Page")}</h2>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h2 style={{ fontSize: 16, fontWeight: "700", color: tokens.text, marginBottom: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t("Euhomy紧凑洗烘机详情", "Euhomy Compact Washer-Dryer Detail Page")}</h2>
           <span style={{ fontSize: 11, color: tokens.textAlpha(0.3) }}>ID: a3f7b2c1d4e5...</span>
         </div>
+        {!isMobile && (
         <div style={{ display: "flex", gap: 8 }}>
           {[{ icon: "📝", label: t("新对话", "New Chat") }, { icon: "🕐", label: t("历史记录", "History") }, { icon: "⬇", label: t("收起", "Collapse") }].map((btn) => (
             <button
@@ -508,15 +513,16 @@ function PosterGenerationContent() {
             </button>
           ))}
         </div>
+        )}
       </div>
 
       {/* Three Column Layout */}
-      <div style={{ display: "flex", flex: 1, overflow: "hidden" }}>
+      <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", flex: 1, overflow: isMobile ? "visible" : "hidden" }}>
         {/* Left Chat Panel */}
         <div
           ref={chatRef}
           style={{
-            width: 490,
+            width: isMobile ? "100%" : 490,
             flexShrink: 0,
             borderRight: `1px solid ${tokens.borderAlpha(0.06)}`,
             padding: 20,
@@ -753,7 +759,7 @@ function PosterGenerationContent() {
           style={{
             flex: 1,
             background: tokens.bgDeep,
-            display: "flex",
+            display: isMobile ? "none" : "flex",
             alignItems: "center",
             justifyContent: "center",
           }}
@@ -808,7 +814,7 @@ function PosterGenerationContent() {
             background: tokens.bg,
             overflowY: "auto",
             padding: "10px 8px",
-            display: "flex",
+            display: isMobile ? "none" : "flex",
             flexDirection: "column",
             gap: 6,
           }}

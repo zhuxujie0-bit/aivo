@@ -85,14 +85,14 @@ export default function CutoutPage() {
   return (
     <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
       {/* Header */}
-      <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
-        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13 }}>
+      <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: isMobile ? "12px 16px" : "14px 24px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 16 }}>
+        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13, padding: "4px 0", flexShrink: 0 }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
           {t("全部工具", "All Tools")}
         </Link>
         <span style={{ color: tokens.textAlpha(0.15) }}>·</span>
         <span style={{ fontSize: 14, fontWeight: 700, color: tokens.text }}>{t("AI 抠图", "AI Cutout")}</span>
-        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35), marginLeft: 4 }}>{t("自动去除背景，输出透明 PNG", "Auto-removes the background, outputs transparent PNG")}</span>
+        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35), marginLeft: 4, display: isMobile ? "none" : "inline" }}>{t("自动去除背景，输出透明 PNG", "Auto-removes the background, outputs transparent PNG")}</span>
       </div>
 
       {/* Body */}

@@ -4,21 +4,24 @@ import { useState } from "react";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useI18n, useTheme } from "@/components/uiPrefs";
 
 const TOOLS = [
-  { label: "AI抠图", sub: "自动识别前景，精准智能抠图", badge: null, image: "/tool-demos/tool-cutout.jpg", grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout", cardClass: "tool-card-cutout", effectOverlayClass: null },
-  { label: "无损放大", sub: "4× 无损放大，保持原图清晰度", badge: null, image: "/tool-demos/tool-upscale.jpg", grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale", cardClass: "tool-card-upscale", effectOverlayClass: null },
-  { label: "AI超清", sub: "智能提升画质，让模糊变清晰", badge: null, image: "/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance", cardClass: "tool-card-enhance", effectOverlayClass: "enhance-blur-overlay" },
-  { label: "场景替换", sub: "AI智能替换产品背景场景", badge: null, image: "/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene", cardClass: "tool-card-scene", effectOverlayClass: "scene-before-overlay" },
-  { label: "商品换色", sub: "智能改变产品颜色，保持材质光泽", badge: null, image: "/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor", cardClass: "tool-card-recolor", effectOverlayClass: null },
+  { label: "AI抠图", labelEn: "AI Cutout", sub: "自动识别前景，精准智能抠图", subEn: "Auto-detects the subject for precise smart cutout", badge: null, image: "/tool-demos/tool-cutout.jpg", grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout", cardClass: "tool-card-cutout", effectOverlayClass: null },
+  { label: "无损放大", labelEn: "Lossless Upscale", sub: "4× 无损放大，保持原图清晰度", subEn: "4× lossless upscaling, keeps original sharpness", badge: null, image: "/tool-demos/tool-upscale.jpg", grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale", cardClass: "tool-card-upscale", effectOverlayClass: null },
+  { label: "AI超清", labelEn: "AI Enhance", sub: "智能提升画质，让模糊变清晰", subEn: "Smart quality boost that turns blur into clarity", badge: null, image: "/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance", cardClass: "tool-card-enhance", effectOverlayClass: "enhance-blur-overlay" },
+  { label: "场景替换", labelEn: "Scene Swap", sub: "AI智能替换产品背景场景", subEn: "AI replaces the product background scene", badge: null, image: "/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene", cardClass: "tool-card-scene", effectOverlayClass: "scene-before-overlay" },
+  { label: "商品换色", labelEn: "Product Recolor", sub: "智能改变产品颜色，保持材质光泽", subEn: "Change product colors while keeping material sheen", badge: null, image: "/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor", cardClass: "tool-card-recolor", effectOverlayClass: null },
 ];
 
 export default function AIToolPage() {
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const isMobile = useIsMobile();
+  const { t } = useI18n();
+  const { tokens } = useTheme();
 
   return (
-    <div style={{ minHeight: "100dvh", background: "#0d0d1a", padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}>
+    <div style={{ minHeight: "100dvh", background: tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}>
       <style>{`
         /* ─── Scan bar sweep ─── */
         @keyframes scanSweep {
@@ -194,11 +197,11 @@ export default function AIToolPage() {
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 32 }}>
         <div>
-          <h1 style={{ fontSize: 28, fontWeight: "900", color: "#fff", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ color: "#9B6BFF" }}>✦</span> AI 工具箱
+          <h1 style={{ fontSize: 28, fontWeight: "900", color: tokens.text, marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ color: "#9B6BFF" }}>✦</span> {t("AI 工具箱", "AI Toolbox")}
           </h1>
-          <p style={{ fontSize: 13, color: "rgba(255,255,255,0.45)" }}>
-            轻松实现真实场景中、建站、翻译、切图、配色等操作
+          <p style={{ fontSize: 13, color: tokens.textAlpha(0.45) }}>
+            {t("轻松实现真实场景中、建站、翻译、切图、配色等操作", "Easily handle scene swaps, upscaling, translation, cutouts, recoloring and more")}
           </p>
         </div>
         <div style={{ position: "relative" }}>
@@ -209,15 +212,15 @@ export default function AIToolPage() {
               alignItems: "center",
               gap: 6,
               padding: "8px 14px",
-              background: "#1e1e2d",
-              border: "1px solid rgba(255,255,255,0.1)",
+              background: tokens.card,
+              border: `1px solid ${tokens.borderAlpha(0.1)}`,
               borderRadius: 999,
-              color: "#fff",
+              color: tokens.text,
               fontSize: 13,
               cursor: "pointer",
             }}
           >
-            🕐 历史记录
+            🕐 {t("历史记录", "History")}
           </button>
           {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
         </div>
@@ -225,8 +228,8 @@ export default function AIToolPage() {
 
       {/* Section Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <span style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>全部工具</span>
-        <span style={{ fontSize: 12, color: "rgba(255,255,255,0.35)" }}>已上线5个工具</span>
+        <span style={{ fontSize: 15, fontWeight: "600", color: tokens.text }}>{t("全部工具", "All Tools")}</span>
+        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35) }}>{t("已上线5个工具", "5 tools live")}</span>
       </div>
 
       {/* Tool Grid */}
@@ -248,7 +251,7 @@ export default function AIToolPage() {
                 backgroundImage: tool.image ? `url('${tool.image}')` : undefined,
                 backgroundSize: "cover",
                 backgroundPosition: "center",
-                border: "1px solid rgba(255,255,255,0.06)",
+                border: `1px solid ${tokens.borderAlpha(0.06)}`,
                 position: "relative",
                 cursor: "pointer",
                 overflow: "hidden",
@@ -297,8 +300,8 @@ export default function AIToolPage() {
                 }}
               />
               <div style={{ position: "relative", zIndex: 4 }}>
-                <p style={{ fontSize: 14, fontWeight: "700", color: "#fff", marginBottom: 3 }}>{tool.label}</p>
-                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.55)" }}>{tool.sub}</p>
+                <p style={{ fontSize: 14, fontWeight: "700", color: "#fff", marginBottom: 3 }}>{t(tool.label, tool.labelEn)}</p>
+                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.55)" }}>{t(tool.sub, tool.subEn)}</p>
               </div>
             </div>
           </Link>
@@ -314,13 +317,13 @@ export default function AIToolPage() {
           width: 40,
           height: 40,
           borderRadius: "50%",
-          background: "#1e1e2d",
-          border: "1px solid rgba(255,255,255,0.1)",
+          background: tokens.card,
+          border: `1px solid ${tokens.borderAlpha(0.1)}`,
           cursor: "pointer",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          color: "rgba(255,255,255,0.7)",
+          color: tokens.textAlpha(0.7),
           zIndex: 100,
         }}
       >

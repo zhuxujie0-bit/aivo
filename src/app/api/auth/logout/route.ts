@@ -5,6 +5,7 @@ export async function POST() {
 
   const cookieNames = [
     "szyqai_auth",
+    "engintel_uid",
     "szyqai_user_id",
     "szyqai_user_phone",
     "szyqai_user_name",

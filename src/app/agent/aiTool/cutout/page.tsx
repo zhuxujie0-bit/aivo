@@ -2,11 +2,16 @@
 
 import { useState, useRef, useCallback } from "react";
 import Link from "next/link";
+import { useI18n, useTheme } from "@/components/uiPrefs";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
-const CARD = { background: "#111118", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 12 };
 const FONT = { fontFamily: "'Noto Sans SC', sans-serif" };
 
 export default function CutoutPage() {
+  const { t } = useI18n();
+  const { tokens } = useTheme();
+  const isMobile = useIsMobile();
+  const CARD = { background: tokens.sidebar, border: `1px solid ${tokens.borderAlpha(0.07)}`, borderRadius: 12 };
   const [preview, setPreview] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -26,10 +31,10 @@ export default function CutoutPage() {
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (data.url) setImageUrl(data.url);
-      else setError("上传失败");
-    } catch { setError("上传失败"); }
+      else setError(t("上传失败", "Upload failed"));
+    } catch { setError(t("上传失败", "Upload failed")); }
     setUploading(false);
-  }, []);
+  }, [t]);
 
   const openFilePicker = useCallback(async () => {
     if (typeof window !== "undefined" && "showOpenFilePicker" in window) {
@@ -58,7 +63,7 @@ export default function CutoutPage() {
       });
       const data = await res.json();
       if (data.url) setResult(data.url);
-      else setError(data.error || "生成失败");
+      else setError(data.error || t("生成失败", "Generation failed"));
     } catch (e) { setError(String(e)); }
     setLoading(false);
   };
@@ -78,20 +83,20 @@ export default function CutoutPage() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0d0d1a", ...FONT }}>
+    <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
       {/* Header */}
-      <div style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
-        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: "rgba(255,255,255,0.45)", textDecoration: "none", fontSize: 13 }}>
+      <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
+        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13 }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
-          全部工具
+          {t("全部工具", "All Tools")}
         </Link>
-        <span style={{ color: "rgba(255,255,255,0.15)" }}>·</span>
-        <span style={{ fontSize: 14, fontWeight: 700, color: "#fff" }}>AI 抠图</span>
-        <span style={{ fontSize: 12, color: "rgba(255,255,255,0.35)", marginLeft: 4 }}>自动去除背景，输出透明 PNG</span>
+        <span style={{ color: tokens.textAlpha(0.15) }}>·</span>
+        <span style={{ fontSize: 14, fontWeight: 700, color: tokens.text }}>{t("AI 抠图", "AI Cutout")}</span>
+        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35), marginLeft: 4 }}>{t("自动去除背景，输出透明 PNG", "Auto-removes the background, outputs transparent PNG")}</span>
       </div>
 
       {/* Body */}
-      <div style={{ display: "grid", gridTemplateColumns: "320px 1fr", gap: 24, padding: 24, height: "calc(100vh - 57px)" }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "320px 1fr", gap: 24, padding: isMobile ? "16px 16px 84px" : 24, height: isMobile ? "auto" : "calc(100vh - 57px)" }}>
         {/* Left: Upload + Controls */}
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div
@@ -121,8 +126,8 @@ export default function CutoutPage() {
                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
                   </svg>
                 </div>
-                <p style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", marginBottom: 4 }}>点击或拖拽上传图片</p>
-                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.25)" }}>支持 JPG、PNG、WebP</p>
+                <p style={{ fontSize: 13, color: tokens.textAlpha(0.6), marginBottom: 4 }}>{t("点击或拖拽上传图片", "Click or drag to upload an image")}</p>
+                <p style={{ fontSize: 11, color: tokens.textAlpha(0.25) }}>{t("支持 JPG、PNG、WebP", "Supports JPG, PNG, WebP")}</p>
               </>
             )}
           </div>
@@ -130,14 +135,14 @@ export default function CutoutPage() {
           {preview && (
             <button
               onClick={openFilePicker}
-              style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.5)", fontSize: 12, padding: "8px 0", cursor: "pointer" }}
+              style={{ background: tokens.textAlpha(0.05), border: `1px solid ${tokens.borderAlpha(0.08)}`, borderRadius: 8, color: tokens.textAlpha(0.5), fontSize: 12, padding: "8px 0", cursor: "pointer" }}
             >
-              重新上传
+              {t("重新上传", "Re-upload")}
             </button>
           )}
 
           {uploading && (
-            <div style={{ fontSize: 12, color: "rgba(107,78,255,0.8)", textAlign: "center" }}>上传中...</div>
+            <div style={{ fontSize: 12, color: "rgba(107,78,255,0.8)", textAlign: "center" }}>{t("上传中...", "Uploading...")}</div>
           )}
 
           {error && (
@@ -152,7 +157,7 @@ export default function CutoutPage() {
               background: (!imageUrl || loading || uploading) ? "rgba(107,78,255,0.2)" : "#6B4EFF",
               border: "none",
               borderRadius: 10,
-              color: (!imageUrl || loading || uploading) ? "rgba(255,255,255,0.35)" : "#fff",
+              color: (!imageUrl || loading || uploading) ? tokens.textAlpha(0.35) : "#fff",
               fontSize: 14,
               fontWeight: 700,
               cursor: (!imageUrl || loading || uploading) ? "not-allowed" : "pointer",
@@ -160,16 +165,16 @@ export default function CutoutPage() {
               ...FONT,
             }}
           >
-            {loading ? "抠图中..." : "开始抠图"}
+            {loading ? t("抠图中...", "Cutting out...") : t("开始抠图", "Start Cutout")}
           </button>
         </div>
 
         {/* Right: Result */}
-        <div style={{ ...CARD, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" }}>
+        <div style={{ ...CARD, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", height: isMobile ? 380 : undefined }}>
           {loading ? (
             <div style={{ textAlign: "center" }}>
               <div style={{ width: 48, height: 48, border: "3px solid rgba(107,78,255,0.2)", borderTopColor: "#6B4EFF", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 16px" }} />
-              <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13 }}>AI 正在识别前景...</p>
+              <p style={{ color: tokens.textAlpha(0.5), fontSize: 13 }}>{t("AI 正在识别前景...", "AI is detecting the subject...")}</p>
               <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
             </div>
           ) : result ? (
@@ -186,13 +191,13 @@ export default function CutoutPage() {
               }}>
                 <img src={result} alt="cutout result" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
               </div>
-              <div style={{ height: 60, display: "flex", alignItems: "center", justifyContent: "center", gap: 12, borderTop: "1px solid rgba(255,255,255,0.06)", width: "100%" }}>
+              <div style={{ height: 60, display: "flex", alignItems: "center", justifyContent: "center", gap: 12, borderTop: `1px solid ${tokens.borderAlpha(0.06)}`, width: "100%" }}>
                 <button
                   onClick={handleDownload}
                   style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "#6B4EFF", border: "none", borderRadius: 8, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}
                 >
                   <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
-                  下载 PNG（含透明）
+                  {t("下载 PNG（含透明）", "Download PNG (transparent)")}
                 </button>
               </div>
             </>
@@ -203,8 +208,8 @@ export default function CutoutPage() {
                   <path d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18" />
                 </svg>
               </div>
-              <p style={{ fontSize: 14, color: "rgba(255,255,255,0.4)", marginBottom: 6 }}>上传图片后点击"开始抠图"</p>
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.2)" }}>支持商品图、人像、产品包装等</p>
+              <p style={{ fontSize: 14, color: tokens.textAlpha(0.4), marginBottom: 6 }}>{t("上传图片后点击\"开始抠图\"", "Upload an image, then click \"Start Cutout\"")}</p>
+              <p style={{ fontSize: 12, color: tokens.textAlpha(0.2) }}>{t("支持商品图、人像、产品包装等", "Works with product shots, portraits, packaging and more")}</p>
             </div>
           )}
         </div>

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { logout } from "@/lib/logout";
 
 export default function LogoutPill() {
   const router = useRouter();
@@ -10,11 +11,7 @@ export default function LogoutPill() {
   async function handleLogout() {
     if (loading) return;
     setLoading(true);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } catch {}
-    router.push("/");
-    router.refresh();
+    await logout(router);
   }
 
   return (

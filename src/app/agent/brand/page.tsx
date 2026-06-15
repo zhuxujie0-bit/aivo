@@ -2,14 +2,17 @@
 
 import { useState } from "react";
 import { LogoMark } from "@/components/Logo";
+import { useI18n, useTheme } from "@/components/uiPrefs";
 
 function ComingSoonModal({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
+  const { tokens } = useTheme();
   return (
     <div
       style={{
         position: "fixed",
         inset: 0,
-        background: "rgba(0,0,0,0.7)",
+        background: tokens.overlay,
         backdropFilter: "blur(8px)",
         zIndex: 999,
         display: "flex",
@@ -21,26 +24,26 @@ function ComingSoonModal({ onClose }: { onClose: () => void }) {
     >
       <div
         style={{
-          background: "#111118",
-          border: "1px solid rgba(255,255,255,0.1)",
+          background: tokens.sidebar,
+          border: `1px solid ${tokens.borderAlpha(0.1)}`,
           borderRadius: 20,
           padding: "48px 40px",
           width: 400,
           textAlign: "center",
-          color: "#fff",
+          color: tokens.text,
           position: "relative",
         }}
       >
         <button
           onClick={onClose}
-          style={{ position: "absolute", top: 16, right: 20, background: "none", border: "none", color: "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: 22 }}
+          style={{ position: "absolute", top: 16, right: 20, background: "none", border: "none", color: tokens.textAlpha(0.4), cursor: "pointer", fontSize: 22 }}
         >
           ×
         </button>
         <div style={{ fontSize: 48, marginBottom: 16 }}>🔧</div>
-        <h3 style={{ fontSize: 20, fontWeight: 700, marginBottom: 10 }}>功能开发中</h3>
-        <p style={{ fontSize: 14, color: "rgba(255,255,255,0.45)", lineHeight: 1.7, marginBottom: 28 }}>
-          品牌功能正在紧张开发中，敬请期待。
+        <h3 style={{ fontSize: 20, fontWeight: 700, marginBottom: 10 }}>{t("功能开发中", "Coming Soon")}</h3>
+        <p style={{ fontSize: 14, color: tokens.textAlpha(0.45), lineHeight: 1.7, marginBottom: 28 }}>
+          {t("品牌功能正在紧张开发中，敬请期待。", "Brand features are under active development. Stay tuned.")}
         </p>
         <button
           onClick={onClose}
@@ -55,7 +58,7 @@ function ComingSoonModal({ onClose }: { onClose: () => void }) {
             cursor: "pointer",
           }}
         >
-          好的，期待
+          {t("好的，期待", "Can't wait")}
         </button>
       </div>
     </div>
@@ -64,12 +67,14 @@ function ComingSoonModal({ onClose }: { onClose: () => void }) {
 
 export default function BrandPage() {
   const [showComingSoon, setShowComingSoon] = useState(false);
+  const { t } = useI18n();
+  const { tokens } = useTheme();
 
   return (
     <div
       style={{
         minHeight: "100vh",
-        background: "#0d0d1a",
+        background: tokens.bg,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -77,16 +82,16 @@ export default function BrandPage() {
         padding: 32,
       }}
     >
-      <h1 style={{ fontSize: 24, fontWeight: "700", color: "#fff", marginBottom: 8, textAlign: "center" }}>品牌中心</h1>
-      <p style={{ fontSize: 13, color: "rgba(255,255,255,0.4)", marginBottom: 48, textAlign: "center" }}>
-        定制您的专属品牌形象与模版
+      <h1 style={{ fontSize: 24, fontWeight: "700", color: tokens.text, marginBottom: 8, textAlign: "center" }}>{t("品牌中心", "Brand Center")}</h1>
+      <p style={{ fontSize: 13, color: tokens.textAlpha(0.4), marginBottom: 48, textAlign: "center" }}>
+        {t("定制您的专属品牌形象与模版", "Customize your brand identity and templates")}
       </p>
 
       <div style={{ display: "flex", gap: 24, flexWrap: "wrap", justifyContent: "center" }}>
         {/* Card 1: Brand Model */}
         <div
           style={{
-            width: 360,
+            width: "min(360px, 100%)",
             height: 380,
             borderRadius: 20,
             background: "linear-gradient(160deg, #1a0a50 0%, #0d1a4a 100%)",
@@ -143,7 +148,7 @@ export default function BrandPage() {
             <LogoMark size={96} />
           </div>
 
-          <h2 style={{ fontSize: 22, fontWeight: "700", color: "#fff", marginBottom: 12, textAlign: "center" }}>品牌模型</h2>
+          <h2 style={{ fontSize: 22, fontWeight: "700", color: "#fff", marginBottom: 12, textAlign: "center" }}>{t("品牌模型", "Brand Model")}</h2>
           <p
             style={{
               fontSize: 13,
@@ -154,7 +159,7 @@ export default function BrandPage() {
               padding: "0 16px",
             }}
           >
-            定制属于您的专属个性化模型，定义品牌的语言、视觉与风格。
+            {t("定制属于您的专属个性化模型，定义品牌的语言、视觉与风格。", "Build your own personalized model that defines your brand's voice, visuals, and style.")}
           </p>
 
           <button
@@ -171,14 +176,14 @@ export default function BrandPage() {
               cursor: "pointer",
             }}
           >
-            立即创建
+            {t("立即创建", "Create Now")}
           </button>
         </div>
 
         {/* Card 2: Brand Templates */}
         <div
           style={{
-            width: 360,
+            width: "min(360px, 100%)",
             height: 380,
             borderRadius: 20,
             background: "linear-gradient(160deg, #0a2a3a 0%, #0a1a4a 100%)",
@@ -236,7 +241,7 @@ export default function BrandPage() {
             ))}
           </div>
 
-          <h2 style={{ fontSize: 22, fontWeight: "700", color: "#fff", marginBottom: 12, textAlign: "center" }}>品牌模版</h2>
+          <h2 style={{ fontSize: 22, fontWeight: "700", color: "#fff", marginBottom: 12, textAlign: "center" }}>{t("品牌模版", "Brand Templates")}</h2>
           <p
             style={{
               fontSize: 13,
@@ -247,7 +252,7 @@ export default function BrandPage() {
               padding: "0 16px",
             }}
           >
-            使用预设的专业模版，快速生成高质量的营销物料
+            {t("使用预设的专业模版，快速生成高质量的营销物料", "Use professional preset templates to quickly produce high-quality marketing assets")}
           </p>
 
           <button
@@ -264,7 +269,7 @@ export default function BrandPage() {
               cursor: "pointer",
             }}
           >
-            浏览模版
+            {t("浏览模版", "Browse Templates")}
           </button>
         </div>
       </div>

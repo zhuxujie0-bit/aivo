@@ -3,27 +3,38 @@
 import { useState, useRef, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { LogoMark } from "@/components/Logo";
+import { useI18n, useTheme } from "@/components/uiPrefs";
 
+// title/desc (zh) are also sent to the generation API as the prompt — do not
+// translate them at the source. titleEn/descEn are display-only.
 const DESIGN_OPTIONS = [
   {
     id: 1,
     title: "简约现代风格",
+    titleEn: "Minimal Modern Style",
     desc: "干净的白色背景，精致的产品展示，突出产品质感与细节",
+    descEn: "Clean white background with refined product display, highlighting texture and detail",
   },
   {
     id: 2,
     title: "生活场景风格",
+    titleEn: "Lifestyle Scene Style",
     desc: "将产品融入真实使用场景，传递使用价值与生活方式",
+    descEn: "Place the product in real-life scenes to convey value and lifestyle",
   },
   {
     id: 3,
     title: "高端大气风格",
+    titleEn: "Premium Style",
     desc: "深色背景加上光影效果，突显产品的高端质感与品牌调性",
+    descEn: "Dark background with dramatic lighting to emphasize premium quality and brand tone",
   },
   {
     id: 4,
     title: "促销活动风格",
+    titleEn: "Promotional Style",
     desc: "鲜明的色彩对比，清晰的促销信息，有效传递折扣与卖点",
+    descEn: "Bold color contrast and clear promo messaging to communicate discounts and selling points",
   },
 ];
 
@@ -43,6 +54,8 @@ const OUTPUT_GRADS = [
 function PosterGenerationContent() {
   const searchParams = useSearchParams();
   const isAiTool = searchParams.get("type") === "AiTool";
+  const { t } = useI18n();
+  const { tokens } = useTheme();
   const [messages, setMessages] = useState<Array<{ type: "user" | "ai" | "gen"; content: string; selected?: number; generated?: boolean }>>([
     { type: "ai", content: "inquiry" },
   ]);
@@ -50,7 +63,7 @@ function PosterGenerationContent() {
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState(false);
   const [imageCount, setImageCount] = useState(1);
-  const [model, setModel] = useState("SZYQAI Image 2");
+  const [model, setModel] = useState("ENGINTEL Image 2");
   const [ratio, setRatio] = useState("1:1");
   const [prompt, setPrompt] = useState("");
   const [showQueuePanel, setShowQueuePanel] = useState(false);
@@ -111,7 +124,7 @@ function PosterGenerationContent() {
 
   const handleSelectOption = async (id: number) => {
     setSelectedOption(id);
-    setMessages((prev) => [...prev, { type: "user", content: `选择第 ${id} 项` }]);
+    setMessages((prev) => [...prev, { type: "user", content: t(`选择第 ${id} 项`, `Selected option ${id}`) }]);
     setGenerating(true);
     const option = DESIGN_OPTIONS.find((o) => o.id === id);
     const optionPrompt = option ? `${option.title}: ${option.desc}` : `design option ${id}`;
@@ -142,7 +155,7 @@ function PosterGenerationContent() {
 
   if (isAiTool) {
     return (
-      <div style={{ minHeight: "100vh", background: "#0d0d1a", display: "flex", flexDirection: "column" }}>
+      <div style={{ minHeight: "100vh", background: tokens.bg, display: "flex", flexDirection: "column" }}>
         <input ref={productFileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={handleToolUpload} />
         {/* Top Bar */}
         <div
@@ -151,21 +164,21 @@ function PosterGenerationContent() {
             justifyContent: "space-between",
             alignItems: "center",
             padding: "16px 24px",
-            borderBottom: "1px solid rgba(255,255,255,0.06)",
-            background: "#111118",
+            borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`,
+            background: tokens.sidebar,
           }}
         >
-          <h1 style={{ fontSize: 22, fontWeight: "700", color: "#fff" }}>爆款图片复刻</h1>
+          <h1 style={{ fontSize: 22, fontWeight: "700", color: tokens.text }}>{t("爆款图片复刻", "Viral Image Remake")}</h1>
           <div style={{ display: "flex", gap: 8 }}>
-            {[{ label: "≡ 队列任务" }, { label: "邀请好友 领算力", gradient: true }, { label: "🕐 历史记录" }, { label: "⬇ 下载文件" }].map((btn) => (
+            {[{ label: t("≡ 队列任务", "≡ Queue") }, { label: t("邀请好友 领算力", "Invite Friends, Earn Compute"), gradient: true }, { label: t("🕐 历史记录", "🕐 History") }, { label: t("⬇ 下载文件", "⬇ Downloads") }].map((btn) => (
               <button
                 key={btn.label}
                 style={{
                   padding: "7px 14px",
                   borderRadius: 999,
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  background: btn.gradient ? "linear-gradient(135deg, #6B4EFF, #9B6BFF)" : "#1e1e2d",
-                  color: "#fff",
+                  border: `1px solid ${tokens.borderAlpha(0.1)}`,
+                  background: btn.gradient ? "linear-gradient(135deg, #6B4EFF, #9B6BFF)" : tokens.card,
+                  color: btn.gradient ? "#fff" : tokens.text,
                   fontSize: 12,
                   cursor: "pointer",
                 }}
@@ -183,7 +196,7 @@ function PosterGenerationContent() {
             style={{
               width: 430,
               flexShrink: 0,
-              borderRight: "1px solid rgba(255,255,255,0.06)",
+              borderRight: `1px solid ${tokens.borderAlpha(0.06)}`,
               padding: 20,
               overflowY: "auto",
               display: "flex",
@@ -193,12 +206,12 @@ function PosterGenerationContent() {
           >
             {/* Upload Reference */}
             <div>
-              <p style={{ fontSize: 13, fontWeight: "600", color: "rgba(255,255,255,0.7)", marginBottom: 10 }}>上传爆款参考内容</p>
+              <p style={{ fontSize: 13, fontWeight: "600", color: tokens.textAlpha(0.7), marginBottom: 10 }}>{t("上传爆款参考内容", "Upload viral reference")}</p>
               <div
                 style={{
                   borderRadius: 10,
-                  border: "1px dashed rgba(255,255,255,0.15)",
-                  background: "#1a1a2e",
+                  border: `1px dashed ${tokens.borderAlpha(0.15)}`,
+                  background: tokens.card,
                   padding: 24,
                   display: "flex",
                   flexDirection: "column",
@@ -224,20 +237,20 @@ function PosterGenerationContent() {
                     <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
                   </svg>
                 </div>
-                <span style={{ fontSize: 13, color: "#fff", fontWeight: "600" }}>上传爆款参考内容</span>
-                <span style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", textAlign: "center" }}>支持单张/多张PNG, JPG, 最大 10MB</span>
+                <span style={{ fontSize: 13, color: tokens.text, fontWeight: "600" }}>{t("上传爆款参考内容", "Upload viral reference")}</span>
+                <span style={{ fontSize: 11, color: tokens.textAlpha(0.35), textAlign: "center" }}>{t("支持单张/多张PNG, JPG, 最大 10MB", "Single/multiple PNG, JPG, max 10MB")}</span>
               </div>
             </div>
 
             {/* Upload Product */}
             <div>
-              <p style={{ fontSize: 13, fontWeight: "600", color: "rgba(255,255,255,0.7)", marginBottom: 10 }}>上传产品素材</p>
+              <p style={{ fontSize: 13, fontWeight: "600", color: tokens.textAlpha(0.7), marginBottom: 10 }}>{t("上传产品素材", "Upload product asset")}</p>
               <div
                 onClick={() => productFileRef.current?.click()}
                 style={{
                   borderRadius: 10,
-                  border: toolUploadPreview ? "2px solid #6B4EFF" : "1px dashed rgba(255,255,255,0.15)",
-                  background: "#1a1a2e",
+                  border: toolUploadPreview ? `2px solid ${tokens.accent}` : `1px dashed ${tokens.borderAlpha(0.15)}`,
+                  background: tokens.card,
                   padding: toolUploadPreview ? 0 : 24,
                   display: "flex",
                   flexDirection: "column",
@@ -255,7 +268,7 @@ function PosterGenerationContent() {
                     <img src={toolUploadPreview} alt="product" style={{ width: "100%", maxHeight: 180, objectFit: "cover" }} />
                     {toolUploading && (
                       <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <span style={{ fontSize: 13, color: "#fff" }}>上传中...</span>
+                        <span style={{ fontSize: 13, color: "#fff" }}>{t("上传中...", "Uploading...")}</span>
                       </div>
                     )}
                   </>
@@ -266,8 +279,8 @@ function PosterGenerationContent() {
                         <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
                       </svg>
                     </div>
-                    <span style={{ fontSize: 13, color: "#fff", fontWeight: "600" }}>上传产品素材</span>
-                    <span style={{ fontSize: 11, color: "rgba(255,255,255,0.35)" }}>支持 PNG, JPG, 最大 10MB</span>
+                    <span style={{ fontSize: 13, color: tokens.text, fontWeight: "600" }}>{t("上传产品素材", "Upload product asset")}</span>
+                    <span style={{ fontSize: 11, color: tokens.textAlpha(0.35) }}>{t("支持 PNG, JPG, 最大 10MB", "PNG, JPG, max 10MB")}</span>
                   </>
                 )}
               </div>
@@ -275,9 +288,9 @@ function PosterGenerationContent() {
 
             {/* Model */}
             <div>
-              <p style={{ fontSize: 13, fontWeight: "600", color: "rgba(255,255,255,0.7)", marginBottom: 10 }}>模型选择</p>
+              <p style={{ fontSize: 13, fontWeight: "600", color: tokens.textAlpha(0.7), marginBottom: 10 }}>{t("模型选择", "Model")}</p>
               <div style={{ display: "flex", gap: 8 }}>
-                {["SZYQAI Image 2", "SZYQAI 3.0", "SZYQAI 2.0"].map((m) => (
+                {["ENGINTEL Image 2", "ENGINTEL 3.0", "ENGINTEL 2.0"].map((m) => (
                   <button
                     key={m}
                     onClick={() => setModel(m)}
@@ -286,14 +299,14 @@ function PosterGenerationContent() {
                       padding: "7px 4px",
                       borderRadius: 999,
                       border: "none",
-                      background: model === m ? "#6B4EFF" : "#1e1e2d",
-                      color: "#fff",
+                      background: model === m ? tokens.accent : tokens.card,
+                      color: model === m ? "#fff" : tokens.text,
                       fontSize: 11,
                       cursor: "pointer",
                       fontWeight: model === m ? "700" : "400",
                     }}
                   >
-                    {m.replace("SZYQAI ", "")}
+                    {m.replace("ENGINTEL ", "")}
                   </button>
                 ))}
               </div>
@@ -301,7 +314,7 @@ function PosterGenerationContent() {
 
             {/* Count Slider */}
             <div>
-              <p style={{ fontSize: 13, fontWeight: "600", color: "rgba(255,255,255,0.7)", marginBottom: 10 }}>生成数量</p>
+              <p style={{ fontSize: 13, fontWeight: "600", color: tokens.textAlpha(0.7), marginBottom: 10 }}>{t("生成数量", "Image count")}</p>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <input
                   type="range"
@@ -309,15 +322,15 @@ function PosterGenerationContent() {
                   max={10}
                   value={imageCount}
                   onChange={(e) => setImageCount(Number(e.target.value))}
-                  style={{ flex: 1, accentColor: "#6B4EFF" }}
+                  style={{ flex: 1, accentColor: tokens.accent }}
                 />
-                <span style={{ fontSize: 14, fontWeight: "700", color: "#fff", minWidth: 40 }}>{imageCount} 张</span>
+                <span style={{ fontSize: 14, fontWeight: "700", color: tokens.text, minWidth: 40 }}>{t(`${imageCount} 张`, `${imageCount} imgs`)}</span>
               </div>
             </div>
 
             {/* Ratio */}
             <div>
-              <p style={{ fontSize: 13, fontWeight: "600", color: "rgba(255,255,255,0.7)", marginBottom: 10 }}>比例</p>
+              <p style={{ fontSize: 13, fontWeight: "600", color: tokens.textAlpha(0.7), marginBottom: 10 }}>{t("比例", "Ratio")}</p>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
                 {[
                   { label: "1:1", w: 1, h: 1 }, { label: "3:2", w: 3, h: 2 }, { label: "2:3", w: 2, h: 3 },
@@ -332,8 +345,8 @@ function PosterGenerationContent() {
                       style={{
                         padding: "6px 4px",
                         borderRadius: 6,
-                        border: `1px solid ${ratio === r.label ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
-                        background: ratio === r.label ? "rgba(107,78,255,0.2)" : "#1a1a2e",
+                        border: `1px solid ${ratio === r.label ? "rgba(107,78,255,0.6)" : tokens.borderAlpha(0.08)}`,
+                        background: ratio === r.label ? "rgba(107,78,255,0.2)" : tokens.card,
                         cursor: "pointer",
                         display: "flex",
                         flexDirection: "column",
@@ -342,9 +355,9 @@ function PosterGenerationContent() {
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 24 }}>
-                        <div style={{ width: r.w * scale, height: r.h * scale, border: `1.5px solid ${ratio === r.label ? "#9B6BFF" : "rgba(255,255,255,0.3)"}` }} />
+                        <div style={{ width: r.w * scale, height: r.h * scale, border: `1.5px solid ${ratio === r.label ? "#9B6BFF" : tokens.borderAlpha(0.3)}` }} />
                       </div>
-                      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.5)" }}>{r.label}</span>
+                      <span style={{ fontSize: 9, color: tokens.textAlpha(0.5) }}>{r.label}</span>
                     </button>
                   );
                 })}
@@ -353,19 +366,19 @@ function PosterGenerationContent() {
 
             {/* Prompt */}
             <div>
-              <p style={{ fontSize: 13, fontWeight: "600", color: "rgba(255,255,255,0.7)", marginBottom: 10 }}>补充提示词</p>
+              <p style={{ fontSize: 13, fontWeight: "600", color: tokens.textAlpha(0.7), marginBottom: 10 }}>{t("补充提示词", "Extra prompt")}</p>
               <textarea
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder="如：添加618促销氛围、突出产品卖点、增强质感、优化背景..."
+                placeholder={t("如：添加618促销氛围、突出产品卖点、增强质感、优化背景...", "e.g. add 618 promo vibe, highlight selling points, enhance texture, refine background...")}
                 style={{
                   width: "100%",
                   minHeight: 80,
-                  background: "#1a1a2e",
-                  border: "1px solid rgba(255,255,255,0.08)",
+                  background: tokens.card,
+                  border: `1px solid ${tokens.borderAlpha(0.08)}`,
                   borderRadius: 8,
                   padding: "10px 12px",
-                  color: "#fff",
+                  color: tokens.text,
                   fontSize: 13,
                   resize: "vertical",
                   outline: "none",
@@ -376,7 +389,7 @@ function PosterGenerationContent() {
 
             {/* Generate Button */}
             {toolError && (
-              <div style={{ padding: "10px 12px", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 8, color: "#f87171", fontSize: 12 }}>
+              <div style={{ padding: "10px 12px", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 8, color: tokens.danger, fontSize: 12 }}>
                 {toolError}
               </div>
             )}
@@ -404,44 +417,44 @@ function PosterGenerationContent() {
               <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                 <polygon points="5 3 19 12 5 21 5 3" fill="currentColor" />
               </svg>
-              {toolGenerating ? `生成中... (${imageCount}张)` : "开始生成"}
-              {!toolGenerating && <span style={{ fontSize: 11, color: "rgba(255,255,255,0.7)", fontWeight: "700" }}>{imageCount * 150}算力</span>}
+              {toolGenerating ? t(`生成中... (${imageCount}张)`, `Generating... (${imageCount})`) : t("开始生成", "Generate")}
+              {!toolGenerating && <span style={{ fontSize: 11, color: "rgba(255,255,255,0.7)", fontWeight: "700" }}>{imageCount * 150}{t("算力", " credits")}</span>}
             </button>
           </div>
 
           {/* Right Output Panel */}
-          <div style={{ flex: 1, background: "#0d0d1a", overflowY: "auto", padding: 24 }}>
+          <div style={{ flex: 1, background: tokens.bg, overflowY: "auto", padding: 24 }}>
             {toolImages.length === 0 && !toolGenerating ? (
               <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 12 }}>
-                <svg width="48" height="48" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="1.5" viewBox="0 0 24 24">
+                <svg width="48" height="48" fill="none" stroke={tokens.textAlpha(0.15)} strokeWidth="1.5" viewBox="0 0 24 24">
                   <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" />
                 </svg>
-                <span style={{ fontSize: 14, color: "rgba(255,255,255,0.3)" }}>暂无处理中的任务</span>
-                <span style={{ fontSize: 12, color: "rgba(255,255,255,0.15)" }}>上传产品图片并点击开始生成</span>
+                <span style={{ fontSize: 14, color: tokens.textAlpha(0.3) }}>{t("暂无处理中的任务", "No active tasks")}</span>
+                <span style={{ fontSize: 12, color: tokens.textAlpha(0.15) }}>{t("上传产品图片并点击开始生成", "Upload a product image and click Generate")}</span>
               </div>
             ) : toolGenerating ? (
               <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 16 }}>
                 <div style={{ display: "flex", gap: 8 }}>
                   {[0, 1, 2].map((i) => (
-                    <div key={i} style={{ width: 10, height: 10, borderRadius: "50%", background: "#6B4EFF", animation: `pulse 1.2s ease-in-out ${i * 0.2}s infinite` }} />
+                    <div key={i} style={{ width: 10, height: 10, borderRadius: "50%", background: tokens.accent, animation: `pulse 1.2s ease-in-out ${i * 0.2}s infinite` }} />
                   ))}
                 </div>
-                <span style={{ fontSize: 14, color: "rgba(255,255,255,0.5)" }}>AI 正在生成图片...</span>
+                <span style={{ fontSize: 14, color: tokens.textAlpha(0.5) }}>{t("AI 正在生成图片...", "AI is generating images...")}</span>
               </div>
             ) : (
               <div>
-                <p style={{ fontSize: 13, color: "rgba(255,255,255,0.5)", marginBottom: 16 }}>生成结果 ({toolImages.length} 张)</p>
+                <p style={{ fontSize: 13, color: tokens.textAlpha(0.5), marginBottom: 16 }}>{t(`生成结果 (${toolImages.length} 张)`, `Results (${toolImages.length})`)}</p>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
                   {toolImages.map((url, i) => (
-                    <div key={i} style={{ borderRadius: 10, overflow: "hidden", position: "relative", border: "2px solid #6B4EFF" }}>
+                    <div key={i} style={{ borderRadius: 10, overflow: "hidden", position: "relative", border: `2px solid ${tokens.accent}` }}>
                       <img src={url} alt="Generated" style={{ width: "100%", aspectRatio: "1", objectFit: "cover", display: "block" }} />
                       <a
                         href={url}
                         target="_blank"
                         rel="noreferrer"
-                        style={{ position: "absolute", bottom: 8, right: 8, background: "#6B4EFF", color: "#fff", fontSize: 11, padding: "4px 10px", borderRadius: 999, textDecoration: "none", fontWeight: "700" }}
+                        style={{ position: "absolute", bottom: 8, right: 8, background: tokens.accent, color: "#fff", fontSize: 11, padding: "4px 10px", borderRadius: 999, textDecoration: "none", fontWeight: "700" }}
                       >
-                        下载
+                        {t("下载", "Download")}
                       </a>
                     </div>
                   ))}
@@ -456,7 +469,7 @@ function PosterGenerationContent() {
 
   // Standard posterGeneration chat view
   return (
-    <div style={{ minHeight: "100vh", background: "#0d0d1a", display: "flex", flexDirection: "column" }}>
+    <div style={{ minHeight: "100vh", background: tokens.bg, display: "flex", flexDirection: "column" }}>
       {/* Top Bar */}
       <div
         style={{
@@ -464,17 +477,17 @@ function PosterGenerationContent() {
           justifyContent: "space-between",
           alignItems: "center",
           padding: "14px 24px",
-          borderBottom: "1px solid rgba(255,255,255,0.06)",
-          background: "#111118",
+          borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`,
+          background: tokens.sidebar,
           flexShrink: 0,
         }}
       >
         <div>
-          <h2 style={{ fontSize: 16, fontWeight: "700", color: "#fff", marginBottom: 2 }}>Euhomy紧凑洗烘机详情</h2>
-          <span style={{ fontSize: 11, color: "rgba(255,255,255,0.3)" }}>ID: a3f7b2c1d4e5...</span>
+          <h2 style={{ fontSize: 16, fontWeight: "700", color: tokens.text, marginBottom: 2 }}>{t("Euhomy紧凑洗烘机详情", "Euhomy Compact Washer-Dryer Detail Page")}</h2>
+          <span style={{ fontSize: 11, color: tokens.textAlpha(0.3) }}>ID: a3f7b2c1d4e5...</span>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
-          {[{ icon: "📝", label: "新对话" }, { icon: "🕐", label: "历史记录" }, { icon: "⬇", label: "收起" }].map((btn) => (
+          {[{ icon: "📝", label: t("新对话", "New Chat") }, { icon: "🕐", label: t("历史记录", "History") }, { icon: "⬇", label: t("收起", "Collapse") }].map((btn) => (
             <button
               key={btn.label}
               style={{
@@ -483,9 +496,9 @@ function PosterGenerationContent() {
                 gap: 5,
                 padding: "7px 12px",
                 borderRadius: 999,
-                border: "1px solid rgba(255,255,255,0.1)",
-                background: "#1e1e2d",
-                color: "rgba(255,255,255,0.7)",
+                border: `1px solid ${tokens.borderAlpha(0.1)}`,
+                background: tokens.card,
+                color: tokens.textAlpha(0.7),
                 fontSize: 12,
                 cursor: "pointer",
               }}
@@ -505,7 +518,7 @@ function PosterGenerationContent() {
           style={{
             width: 490,
             flexShrink: 0,
-            borderRight: "1px solid rgba(255,255,255,0.06)",
+            borderRight: `1px solid ${tokens.borderAlpha(0.06)}`,
             padding: 20,
             overflowY: "auto",
             display: "flex",
@@ -520,18 +533,18 @@ function PosterGenerationContent() {
               gap: 8,
               flexWrap: "wrap",
               padding: "8px 12px",
-              background: "#1a1a2e",
+              background: tokens.card,
               borderRadius: 8,
             }}
           >
-            {["详情图", "韩语", "默认模型", "智能比例"].map((tag, i) => (
+            {[t("详情图", "Detail Page"), t("韩语", "Korean"), t("默认模型", "Default Model"), t("智能比例", "Smart Ratio")].map((tag, i) => (
               <span
                 key={tag}
                 style={{
                   fontSize: 11,
-                  color: "rgba(255,255,255,0.5)",
+                  color: tokens.textAlpha(0.5),
                   paddingRight: i < 3 ? 8 : 0,
-                  borderRight: i < 3 ? "1px solid rgba(255,255,255,0.1)" : "none",
+                  borderRight: i < 3 ? `1px solid ${tokens.borderAlpha(0.1)}` : "none",
                 }}
               >
                 {tag}
@@ -550,7 +563,7 @@ function PosterGenerationContent() {
               }}
             >
               <p style={{ fontSize: 13, color: "#fff", lineHeight: 1.6 }}>
-                Euhomy紧凑洗烘机，超大容量2合1，主打节省空间，适合小户型使用
+                {t("Euhomy紧凑洗烘机，超大容量2合1，主打节省空间，适合小户型使用", "Euhomy compact washer-dryer, 2-in-1 large capacity, space-saving, ideal for small homes")}
               </p>
               <div
                 style={{
@@ -574,7 +587,7 @@ function PosterGenerationContent() {
           {messages.map((msg, i) => {
             if (msg.type === "ai") {
               return (
-                <div key={i} style={{ background: "#1a1a2e", borderRadius: 12, padding: 16, border: "1px solid rgba(255,255,255,0.06)" }}>
+                <div key={i} style={{ background: tokens.card, borderRadius: 12, padding: 16, border: `1px solid ${tokens.borderAlpha(0.06)}` }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
                     <div
                       style={{
@@ -589,10 +602,10 @@ function PosterGenerationContent() {
                     >
                       <span style={{ fontSize: 11 }}>✦</span>
                     </div>
-                    <span style={{ fontSize: 12, fontWeight: "600", color: "rgba(255,255,255,0.6)" }}>询问</span>
+                    <span style={{ fontSize: 12, fontWeight: "600", color: tokens.textAlpha(0.6) }}>{t("询问", "Inquiry")}</span>
                   </div>
-                  <p style={{ fontSize: 13, color: "rgba(255,255,255,0.75)", lineHeight: 1.6, marginBottom: 14 }}>
-                    我了解您想要为 Euhomy 紧凑洗烘机创建详情图。请选择一个设计方向：
+                  <p style={{ fontSize: 13, color: tokens.textAlpha(0.75), lineHeight: 1.6, marginBottom: 14 }}>
+                    {t("我了解您想要为 Euhomy 紧凑洗烘机创建详情图。请选择一个设计方向：", "I understand you want to create a detail page for the Euhomy compact washer-dryer. Please choose a design direction:")}
                   </p>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     {DESIGN_OPTIONS.map((opt) => (
@@ -602,21 +615,21 @@ function PosterGenerationContent() {
                         disabled={selectedOption !== null}
                         style={{
                           padding: "12px 14px",
-                          background: selectedOption === opt.id ? "rgba(107,78,255,0.25)" : "#2a2a3e",
-                          border: `1px solid ${selectedOption === opt.id ? "rgba(107,78,255,0.5)" : "rgba(255,255,255,0.06)"}`,
+                          background: selectedOption === opt.id ? "rgba(107,78,255,0.25)" : tokens.border,
+                          border: `1px solid ${selectedOption === opt.id ? "rgba(107,78,255,0.5)" : tokens.borderAlpha(0.06)}`,
                           borderRadius: 8,
                           cursor: selectedOption !== null ? "default" : "pointer",
                           textAlign: "left",
                           transition: "background 0.15s, border-color 0.15s",
                         }}
                       >
-                        <p style={{ fontSize: 13, fontWeight: "600", color: "#fff", marginBottom: 4 }}>{opt.id}. {opt.title}</p>
-                        <p style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", lineHeight: 1.5 }}>{opt.desc}</p>
+                        <p style={{ fontSize: 13, fontWeight: "600", color: tokens.text, marginBottom: 4 }}>{opt.id}. {t(opt.title, opt.titleEn)}</p>
+                        <p style={{ fontSize: 12, color: tokens.textAlpha(0.5), lineHeight: 1.5 }}>{t(opt.desc, opt.descEn)}</p>
                       </button>
                     ))}
                   </div>
-                  <p style={{ fontSize: 11, color: "rgba(255,255,255,0.3)", marginTop: 12, lineHeight: 1.5 }}>
-                    如果以上选项不完全符合，您也可以直接告诉我产品的具体特征或核心卖点。
+                  <p style={{ fontSize: 11, color: tokens.textAlpha(0.3), marginTop: 12, lineHeight: 1.5 }}>
+                    {t("如果以上选项不完全符合，您也可以直接告诉我产品的具体特征或核心卖点。", "If none of these fully fit, you can also tell me the product's specific features or key selling points.")}
                   </p>
                 </div>
               );
@@ -638,7 +651,7 @@ function PosterGenerationContent() {
             }
             if (msg.type === "gen") {
               return (
-                <div key={i} style={{ background: "#1a1a2e", borderRadius: 12, padding: 16, border: "1px solid rgba(255,255,255,0.06)" }}>
+                <div key={i} style={{ background: tokens.card, borderRadius: 12, padding: 16, border: `1px solid ${tokens.borderAlpha(0.06)}` }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
                     <div
                       style={{
@@ -653,7 +666,7 @@ function PosterGenerationContent() {
                     >
                       <span style={{ fontSize: 11 }}>✦</span>
                     </div>
-                    <span style={{ fontSize: 12, fontWeight: "600", color: "rgba(255,255,255,0.6)" }}>生成图片</span>
+                    <span style={{ fontSize: 12, fontWeight: "600", color: tokens.textAlpha(0.6) }}>{t("生成图片", "Generated Image")}</span>
                   </div>
                   {generatedImages.length > 0 ? (
                     <img
@@ -673,7 +686,7 @@ function PosterGenerationContent() {
                         justifyContent: "center",
                       }}
                     >
-                      <span style={{ fontSize: 14, color: "rgba(255,255,255,0.4)" }}>生成的图片将在此展示</span>
+                      <span style={{ fontSize: 14, color: "rgba(255,255,255,0.4)" }}>{t("生成的图片将在此展示", "Generated images will appear here")}</span>
                     </div>
                   )}
                   <button
@@ -690,7 +703,7 @@ function PosterGenerationContent() {
                       cursor: "pointer",
                     }}
                   >
-                    做同款
+                    {t("做同款", "Make Similar")}
                   </button>
                 </div>
               );
@@ -699,7 +712,7 @@ function PosterGenerationContent() {
           })}
 
           {generating && (
-            <div style={{ background: "#1a1a2e", borderRadius: 12, padding: 16, border: "1px solid rgba(255,255,255,0.06)" }}>
+            <div style={{ background: tokens.card, borderRadius: 12, padding: 16, border: `1px solid ${tokens.borderAlpha(0.06)}` }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <div
                   style={{
@@ -714,7 +727,7 @@ function PosterGenerationContent() {
                 >
                   <span style={{ fontSize: 11 }}>✦</span>
                 </div>
-                <span style={{ fontSize: 13, color: "rgba(255,255,255,0.6)" }}>正在生成图片...</span>
+                <span style={{ fontSize: 13, color: tokens.textAlpha(0.6) }}>{t("正在生成图片...", "Generating image...")}</span>
               </div>
               <div style={{ display: "flex", gap: 4, marginTop: 10, paddingLeft: 32 }}>
                 {[0, 1, 2].map((i) => (
@@ -724,7 +737,7 @@ function PosterGenerationContent() {
                       width: 6,
                       height: 6,
                       borderRadius: "50%",
-                      background: "#6B4EFF",
+                      background: tokens.accent,
                       animation: "pulse 1s ease-in-out infinite",
                       animationDelay: `${i * 0.2}s`,
                     }}
@@ -739,7 +752,7 @@ function PosterGenerationContent() {
         <div
           style={{
             flex: 1,
-            background: "#080810",
+            background: tokens.bgDeep,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -750,7 +763,7 @@ function PosterGenerationContent() {
               <div style={{ opacity: 0.4 }}>
                 <LogoMark size={56} />
               </div>
-              <span style={{ fontSize: 13, color: "rgba(255,255,255,0.2)" }}>选择设计方向后查看效果</span>
+              <span style={{ fontSize: 13, color: tokens.textAlpha(0.2) }}>{t("选择设计方向后查看效果", "Pick a design direction to preview results")}</span>
             </div>
           )}
           {generated && (
@@ -762,7 +775,7 @@ function PosterGenerationContent() {
                   maxWidth: 480,
                   maxHeight: 480,
                   borderRadius: 16,
-                  border: "1px solid rgba(255,255,255,0.06)",
+                  border: `1px solid ${tokens.borderAlpha(0.06)}`,
                   objectFit: "contain",
                   display: "block",
                 }}
@@ -777,10 +790,10 @@ function PosterGenerationContent() {
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  border: "1px solid rgba(255,255,255,0.06)",
+                  border: `1px solid ${tokens.borderAlpha(0.06)}`,
                 }}
               >
-                <span style={{ fontSize: 14, color: "rgba(255,255,255,0.3)" }}>已生成图片预览</span>
+                <span style={{ fontSize: 14, color: "rgba(255,255,255,0.3)" }}>{t("已生成图片预览", "Generated image preview")}</span>
               </div>
             )
           )}
@@ -791,8 +804,8 @@ function PosterGenerationContent() {
           style={{
             width: 110,
             flexShrink: 0,
-            borderLeft: "1px solid rgba(255,255,255,0.06)",
-            background: "#0d0d1a",
+            borderLeft: `1px solid ${tokens.borderAlpha(0.06)}`,
+            background: tokens.bg,
             overflowY: "auto",
             padding: "10px 8px",
             display: "flex",
@@ -800,7 +813,7 @@ function PosterGenerationContent() {
             gap: 6,
           }}
         >
-          <p style={{ fontSize: 9, color: "rgba(255,255,255,0.25)", textAlign: "center", marginBottom: 4 }}>生成结果</p>
+          <p style={{ fontSize: 9, color: tokens.textAlpha(0.25), textAlign: "center", marginBottom: 4 }}>{t("生成结果", "Results")}</p>
           {generated &&
             generatedImages.map((url, i) => (
               <div
@@ -825,8 +838,10 @@ function PosterGenerationContent() {
 }
 
 export default function PosterGenerationPage() {
+  const { t } = useI18n();
+  const { tokens } = useTheme();
   return (
-    <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0d0d1a", display: "flex", alignItems: "center", justifyContent: "center" }}><span style={{ color: "rgba(255,255,255,0.3)" }}>加载中...</span></div>}>
+    <Suspense fallback={<div style={{ minHeight: "100vh", background: tokens.bg, display: "flex", alignItems: "center", justifyContent: "center" }}><span style={{ color: tokens.textAlpha(0.3) }}>{t("加载中...", "Loading...")}</span></div>}>
       <PosterGenerationContent />
     </Suspense>
   );

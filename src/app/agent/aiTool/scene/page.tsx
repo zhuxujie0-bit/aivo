@@ -2,20 +2,25 @@
 
 import { useState, useRef, useCallback } from "react";
 import Link from "next/link";
+import { useI18n, useTheme } from "@/components/uiPrefs";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
-const CARD = { background: "#111118", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 12 };
 const FONT = { fontFamily: "'Noto Sans SC', sans-serif" };
 
 const SCENE_PRESETS = [
-  "白色简约摄影棚，柔和打光",
-  "现代木质桌面，自然光",
-  "户外绿植花园，阳光明媚",
-  "海边沙滩，蓝天白云",
-  "城市街景夜晚，霓虹灯效果",
-  "极简黑色背景，专业产品摄影",
+  { zh: "白色简约摄影棚，柔和打光", en: "Minimal white studio, soft lighting" },
+  { zh: "现代木质桌面，自然光", en: "Modern wooden tabletop, natural light" },
+  { zh: "户外绿植花园，阳光明媚", en: "Outdoor green garden, bright sunshine" },
+  { zh: "海边沙滩，蓝天白云", en: "Sandy beach, blue sky and white clouds" },
+  { zh: "城市街景夜晚，霓虹灯效果", en: "City street at night, neon light effect" },
+  { zh: "极简黑色背景，专业产品摄影", en: "Minimal black background, professional product photography" },
 ];
 
 export default function ScenePage() {
+  const { t } = useI18n();
+  const { tokens } = useTheme();
+  const isMobile = useIsMobile();
+  const CARD = { background: tokens.sidebar, border: `1px solid ${tokens.borderAlpha(0.07)}`, borderRadius: 12 };
   const [preview, setPreview] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -36,10 +41,10 @@ export default function ScenePage() {
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (data.url) setImageUrl(data.url);
-      else setError("上传失败");
-    } catch { setError("上传失败"); }
+      else setError(t("上传失败", "Upload failed"));
+    } catch { setError(t("上传失败", "Upload failed")); }
     setUploading(false);
-  }, []);
+  }, [t]);
 
   const openFilePicker = useCallback(async () => {
     if (typeof window !== "undefined" && "showOpenFilePicker" in window) {
@@ -68,7 +73,7 @@ export default function ScenePage() {
       });
       const data = await res.json();
       if (data.url) setResult(data.url);
-      else setError(data.error || "生成失败");
+      else setError(data.error || t("生成失败", "Generation failed"));
     } catch (e) { setError(String(e)); }
     setLoading(false);
   };
@@ -88,18 +93,18 @@ export default function ScenePage() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0d0d1a", ...FONT }}>
-      <div style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
-        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: "rgba(255,255,255,0.45)", textDecoration: "none", fontSize: 13 }}>
+    <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
+      <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
+        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13 }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
-          全部工具
+          {t("全部工具", "All Tools")}
         </Link>
-        <span style={{ color: "rgba(255,255,255,0.15)" }}>·</span>
-        <span style={{ fontSize: 14, fontWeight: 700, color: "#fff" }}>场景替换</span>
-        <span style={{ fontSize: 12, color: "rgba(255,255,255,0.35)", marginLeft: 4 }}>AI 智能替换产品背景场景</span>
+        <span style={{ color: tokens.textAlpha(0.15) }}>·</span>
+        <span style={{ fontSize: 14, fontWeight: 700, color: tokens.text }}>{t("场景替换", "Scene Swap")}</span>
+        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35), marginLeft: 4 }}>{t("AI 智能替换产品背景场景", "AI replaces the product background scene")}</span>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "340px 1fr", gap: 24, padding: 24, height: "calc(100vh - 57px)" }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "340px 1fr", gap: 24, padding: isMobile ? "16px 16px 84px" : 24, height: isMobile ? "auto" : "calc(100vh - 57px)" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 16, overflowY: "auto" }}>
           <div
             onClick={openFilePicker}
@@ -116,80 +121,83 @@ export default function ScenePage() {
                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
                   </svg>
                 </div>
-                <p style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", marginBottom: 4 }}>上传产品图片</p>
-                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.25)" }}>AI 会保留商品，替换背景</p>
+                <p style={{ fontSize: 13, color: tokens.textAlpha(0.6), marginBottom: 4 }}>{t("上传产品图片", "Upload a product image")}</p>
+                <p style={{ fontSize: 11, color: tokens.textAlpha(0.25) }}>{t("AI 会保留商品，替换背景", "AI keeps the product and replaces the background")}</p>
               </>
             )}
           </div>
 
           {preview && (
-            <button onClick={openFilePicker} style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, color: "rgba(255,255,255,0.5)", fontSize: 12, padding: "8px 0", cursor: "pointer" }}>
-              重新上传
+            <button onClick={openFilePicker} style={{ background: tokens.textAlpha(0.05), border: `1px solid ${tokens.borderAlpha(0.08)}`, borderRadius: 8, color: tokens.textAlpha(0.5), fontSize: 12, padding: "8px 0", cursor: "pointer" }}>
+              {t("重新上传", "Re-upload")}
             </button>
           )}
 
           <div style={{ ...CARD, padding: 14 }}>
-            <p style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", marginBottom: 10 }}>场景描述</p>
+            <p style={{ fontSize: 12, color: tokens.textAlpha(0.5), marginBottom: 10 }}>{t("场景描述", "Scene description")}</p>
             <textarea
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="描述你想要的背景场景，例如：白色摄影棚，柔和自然光"
+              placeholder={t("描述你想要的背景场景，例如：白色摄影棚，柔和自然光", "Describe the background you want, e.g. white studio with soft natural light")}
               rows={3}
-              style={{ width: "100%", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "#fff", fontSize: 13, padding: "8px 10px", resize: "none", outline: "none", boxSizing: "border-box", ...FONT }}
+              style={{ width: "100%", background: tokens.textAlpha(0.04), border: `1px solid ${tokens.borderAlpha(0.1)}`, borderRadius: 8, color: tokens.text, fontSize: 13, padding: "8px 10px", resize: "none", outline: "none", boxSizing: "border-box", ...FONT }}
             />
-            <p style={{ fontSize: 11, color: "rgba(255,255,255,0.25)", marginTop: 6 }}>支持中文或英文描述</p>
+            <p style={{ fontSize: 11, color: tokens.textAlpha(0.25), marginTop: 6 }}>{t("支持中文或英文描述", "Supports Chinese or English descriptions")}</p>
           </div>
 
           <div style={{ ...CARD, padding: 14 }}>
-            <p style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", marginBottom: 10 }}>快速选择场景</p>
+            <p style={{ fontSize: 11, color: tokens.textAlpha(0.35), marginBottom: 10 }}>{t("快速选择场景", "Quick scene picks")}</p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {SCENE_PRESETS.map((p) => (
-                <button
-                  key={p}
-                  onClick={() => setPrompt(p)}
-                  style={{ padding: "5px 10px", background: prompt === p ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.05)", border: `1px solid ${prompt === p ? "rgba(107,78,255,0.5)" : "rgba(255,255,255,0.08)"}`, borderRadius: 6, color: prompt === p ? "#c4b5ff" : "rgba(255,255,255,0.5)", fontSize: 11, cursor: "pointer", ...FONT }}
-                >
-                  {p}
-                </button>
-              ))}
+              {SCENE_PRESETS.map((p) => {
+                const text = t(p.zh, p.en);
+                return (
+                  <button
+                    key={p.zh}
+                    onClick={() => setPrompt(text)}
+                    style={{ padding: "5px 10px", background: prompt === text ? "rgba(107,78,255,0.2)" : tokens.textAlpha(0.05), border: `1px solid ${prompt === text ? "rgba(107,78,255,0.5)" : tokens.borderAlpha(0.08)}`, borderRadius: 6, color: prompt === text ? tokens.accentSoft : tokens.textAlpha(0.5), fontSize: 11, cursor: "pointer", ...FONT }}
+                  >
+                    {text}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {uploading && <div style={{ fontSize: 12, color: "rgba(107,78,255,0.8)", textAlign: "center" }}>上传中...</div>}
+          {uploading && <div style={{ fontSize: 12, color: "rgba(107,78,255,0.8)", textAlign: "center" }}>{t("上传中...", "Uploading...")}</div>}
           {error && <div style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", borderRadius: 8, padding: "8px 12px" }}>{error}</div>}
 
           <button
             onClick={handleGenerate}
             disabled={!imageUrl || !prompt.trim() || loading || uploading}
-            style={{ padding: "12px 0", background: (!imageUrl || !prompt.trim() || loading || uploading) ? "rgba(107,78,255,0.2)" : "#6B4EFF", border: "none", borderRadius: 10, color: (!imageUrl || !prompt.trim() || loading || uploading) ? "rgba(255,255,255,0.35)" : "#fff", fontSize: 14, fontWeight: 700, cursor: (!imageUrl || !prompt.trim() || loading || uploading) ? "not-allowed" : "pointer", ...FONT }}
+            style={{ padding: "12px 0", background: (!imageUrl || !prompt.trim() || loading || uploading) ? "rgba(107,78,255,0.2)" : "#6B4EFF", border: "none", borderRadius: 10, color: (!imageUrl || !prompt.trim() || loading || uploading) ? tokens.textAlpha(0.35) : "#fff", fontSize: 14, fontWeight: 700, cursor: (!imageUrl || !prompt.trim() || loading || uploading) ? "not-allowed" : "pointer", ...FONT }}
           >
-            {loading ? "替换中..." : "开始替换场景"}
+            {loading ? t("替换中...", "Swapping...") : t("开始替换场景", "Start Scene Swap")}
           </button>
         </div>
 
-        <div style={{ ...CARD, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" }}>
+        <div style={{ ...CARD, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", height: isMobile ? 380 : undefined }}>
           {loading ? (
             <div style={{ textAlign: "center" }}>
               <div style={{ width: 48, height: 48, border: "3px solid rgba(107,78,255,0.2)", borderTopColor: "#6B4EFF", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 16px" }} />
-              <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13 }}>AI 正在生成新场景...</p>
+              <p style={{ color: tokens.textAlpha(0.5), fontSize: 13 }}>{t("AI 正在生成新场景...", "AI is generating the new scene...")}</p>
               <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
             </div>
           ) : result ? (
             <>
               <img src={result} alt="scene result" style={{ maxWidth: "100%", maxHeight: "calc(100% - 60px)", objectFit: "contain", display: "block" }} />
-              <div style={{ height: 60, display: "flex", alignItems: "center", justifyContent: "center", gap: 12, borderTop: "1px solid rgba(255,255,255,0.06)", width: "100%" }}>
+              <div style={{ height: 60, display: "flex", alignItems: "center", justifyContent: "center", gap: 12, borderTop: `1px solid ${tokens.borderAlpha(0.06)}`, width: "100%" }}>
                 <button
                   onClick={() => setResult(null)}
-                  style={{ padding: "8px 16px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 13, cursor: "pointer", ...FONT }}
+                  style={{ padding: "8px 16px", background: tokens.textAlpha(0.05), border: `1px solid ${tokens.borderAlpha(0.1)}`, borderRadius: 8, color: tokens.textAlpha(0.6), fontSize: 13, cursor: "pointer", ...FONT }}
                 >
-                  重新生成
+                  {t("重新生成", "Regenerate")}
                 </button>
                 <button
                   onClick={handleDownload}
                   style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "#6B4EFF", border: "none", borderRadius: 8, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}
                 >
                   <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
-                  下载图片
+                  {t("下载图片", "Download Image")}
                 </button>
               </div>
             </>
@@ -200,8 +208,8 @@ export default function ScenePage() {
                   <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" />
                 </svg>
               </div>
-              <p style={{ fontSize: 14, color: "rgba(255,255,255,0.4)", marginBottom: 6 }}>上传图片并描述目标场景</p>
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.2)" }}>保留商品主体，智能替换背景</p>
+              <p style={{ fontSize: 14, color: tokens.textAlpha(0.4), marginBottom: 6 }}>{t("上传图片并描述目标场景", "Upload an image and describe the target scene")}</p>
+              <p style={{ fontSize: 12, color: tokens.textAlpha(0.2) }}>{t("保留商品主体，智能替换背景", "Keeps the product subject, smartly replaces the background")}</p>
             </div>
           )}
         </div>

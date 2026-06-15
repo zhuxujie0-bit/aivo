@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
+import { useI18n, useTheme } from "@/components/uiPrefs";
 
 const PURPLE = "#6B4EFF";
 const BG = "#0d0d1a";
@@ -12,58 +13,64 @@ const PLANS = [
   {
     id: "basic",
     name: "基础版",
+    nameEn: "Basic",
     badge: "7.9折",
+    badgeEn: "21% Off",
     price: 1980,
     credits: 25000,
     originalPrice: 2500,
     accentColor: "#9B6BFF",
     popular: false,
     features: [
-      "获得 25,000 算力",
-      "可生成约 2,500 张图片",
-      "团队 5 个席位",
-      "5 个品牌模型",
-      "同时进行 3 个任务",
-      "GPT Image 2 图片生成",
-      "套餐到期算力封存，续费继续使用",
+      ["获得 25,000 算力", "25,000 compute credits"],
+      ["可生成约 2,500 张图片", "Generate ~2,500 images"],
+      ["团队 5 个席位", "5 team seats"],
+      ["5 个品牌模型", "5 brand models"],
+      ["同时进行 3 个任务", "3 concurrent tasks"],
+      ["GPT Image 2 图片生成", "GPT Image 2 image generation"],
+      ["套餐到期算力封存，续费继续使用", "Unused credits frozen at expiry, restored on renewal"],
     ],
   },
   {
     id: "pro",
     name: "专业版",
+    nameEn: "Pro",
     badge: "最受欢迎",
+    badgeEn: "Most Popular",
     price: 4980,
     credits: 65500,
     originalPrice: 6550,
     accentColor: "#6B4EFF",
     popular: true,
     features: [
-      "获得 65,500 算力",
-      "可生成约 6,550 张图片",
-      "团队 20 个席位",
-      "15 个品牌模型",
-      "同时进行 8 个任务",
-      "GPT Image 2 + Veo3 视频生成",
-      "套餐到期算力封存，续费继续使用",
+      ["获得 65,500 算力", "65,500 compute credits"],
+      ["可生成约 6,550 张图片", "Generate ~6,550 images"],
+      ["团队 20 个席位", "20 team seats"],
+      ["15 个品牌模型", "15 brand models"],
+      ["同时进行 8 个任务", "8 concurrent tasks"],
+      ["GPT Image 2 + Veo3 视频生成", "GPT Image 2 + Veo3 video generation"],
+      ["套餐到期算力封存，续费继续使用", "Unused credits frozen at expiry, restored on renewal"],
     ],
   },
   {
     id: "enterprise",
     name: "旗舰版",
+    nameEn: "Ultimate",
     badge: "6.9折",
+    badgeEn: "31% Off",
     price: 9980,
     credits: 144600,
     originalPrice: 14460,
     accentColor: "#6B4EFF",
     popular: false,
     features: [
-      "获得 144,600 算力",
-      "可生成约 14,460 张图片",
-      "团队 50 个席位",
-      "30 个品牌模型",
-      "同时进行 20 个任务",
-      "全模型支持 + 优先队列",
-      "套餐到期算力封存，续费继续使用",
+      ["获得 144,600 算力", "144,600 compute credits"],
+      ["可生成约 14,460 张图片", "Generate ~14,460 images"],
+      ["团队 50 个席位", "50 team seats"],
+      ["30 个品牌模型", "30 brand models"],
+      ["同时进行 20 个任务", "20 concurrent tasks"],
+      ["全模型支持 + 优先队列", "All models + priority queue"],
+      ["套餐到期算力封存，续费继续使用", "Unused credits frozen at expiry, restored on renewal"],
     ],
   },
 ];
@@ -104,6 +111,8 @@ function PaymentModal({
   packagesLoaded: boolean;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
+  const { tokens } = useTheme();
   const [phase, setPhase] = useState<Phase>("pick");
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [errMsg, setErrMsg] = useState("");
@@ -199,8 +208,8 @@ function PaymentModal({
 
   useEffect(() => {
     if (phase !== "paid") return;
-    const t = setTimeout(close, 1800);
-    return () => clearTimeout(t);
+    const timer = setTimeout(close, 1800);
+    return () => clearTimeout(timer);
   }, [phase, close]);
 
   return (
@@ -208,7 +217,7 @@ function PaymentModal({
       style={{
         position: "fixed",
         inset: 0,
-        background: "rgba(0,0,0,0.75)",
+        background: tokens.overlay,
         backdropFilter: "blur(8px)",
         zIndex: 999,
         display: "flex",
@@ -227,19 +236,19 @@ function PaymentModal({
           padding: "26px 24px 28px",
           width: "min(420px, 92vw)",
           position: "relative",
-          color: "#fff",
+          color: tokens.text,
           textAlign: "center",
           boxShadow: "0 24px 60px rgba(0,0,0,0.55)",
         }}
       >
         <button
           onClick={close}
-          style={{ position: "absolute", top: 16, right: 20, background: "none", border: "none", color: "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: 22 }}
+          style={{ position: "absolute", top: 16, right: 20, background: "none", border: "none", color: tokens.textAlpha(0.4), cursor: "pointer", fontSize: 22 }}
         >
           ×
         </button>
 
-        <h3 style={{ fontSize: 20, fontWeight: 800, margin: "0 0 6px" }}>{plan.name}</h3>
+        <h3 style={{ fontSize: 20, fontWeight: 800, margin: "0 0 6px" }}>{t(plan.name, plan.nameEn)}</h3>
         <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13, lineHeight: 1.6, margin: "0 0 20px" }}>
           ¥{plan.price.toLocaleString()} / 年 · {plan.credits.toLocaleString()} 算力
         </p>
@@ -383,6 +392,8 @@ export default function PricingInner() {
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [packages, setPackages] = useState<PkgView[]>([]);
   const [packagesLoaded, setPackagesLoaded] = useState(false);
+  const { t } = useI18n();
+  const { tokens } = useTheme();
 
   useEffect(() => {
     let cancelled = false;
@@ -404,16 +415,17 @@ export default function PricingInner() {
   }, []);
 
   return (
-    <div style={{ padding: "40px 32px", fontFamily: FONT, color: "#fff", minHeight: "100vh" }}>
+    <div style={{ padding: "40px 32px", fontFamily: FONT, color: tokens.text, minHeight: "100vh" }}>
+
       <div style={{ maxWidth: 1000, margin: "0 auto" }}>
         {/* Header */}
         <div style={{ marginBottom: 48 }}>
-          <Link href="/agent/inspiration" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "rgba(255,255,255,0.4)", textDecoration: "none", marginBottom: 20 }}>
-            ← 返回平台
+          <Link href="/agent/inspiration" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: tokens.textAlpha(0.4), textDecoration: "none", marginBottom: 20 }}>
+            {t("← 返回平台", "← Back to Platform")}
           </Link>
-          <h1 style={{ fontSize: 32, fontWeight: 900, margin: "0 0 8px" }}>版本定价</h1>
-          <p style={{ fontSize: 14, color: "rgba(255,255,255,0.45)", margin: 0 }}>
-            灵活的VIP会员套餐，满足个人与团队需求
+          <h1 style={{ fontSize: 32, fontWeight: 900, margin: "0 0 8px" }}>{t("版本定价", "Plans & Pricing")}</h1>
+          <p style={{ fontSize: 14, color: tokens.textAlpha(0.45), margin: 0 }}>
+            {t("灵活的VIP会员套餐，满足个人与团队需求", "Flexible VIP plans for individuals and teams")}
           </p>
         </div>
 
@@ -425,8 +437,8 @@ export default function PricingInner() {
               style={{
                 background: plan.popular
                   ? "linear-gradient(135deg, rgba(107,78,255,0.12), rgba(107,78,255,0.04))"
-                  : "rgba(255,255,255,0.02)",
-                border: `1px solid ${plan.popular ? "rgba(107,78,255,0.45)" : "rgba(255,255,255,0.08)"}`,
+                  : tokens.textAlpha(0.02),
+                border: `1px solid ${plan.popular ? "rgba(107,78,255,0.45)" : tokens.borderAlpha(0.08)}`,
                 borderRadius: 18,
                 padding: "28px 24px",
                 display: "flex",
@@ -436,8 +448,8 @@ export default function PricingInner() {
               <span
                 style={{
                   display: "inline-block",
-                  background: plan.popular ? "#6B4EFF" : "rgba(255,255,255,0.07)",
-                  color: plan.popular ? "#fff" : "rgba(255,255,255,0.55)",
+                  background: plan.popular ? tokens.accent : tokens.textAlpha(0.07),
+                  color: plan.popular ? "#fff" : tokens.textAlpha(0.55),
                   fontSize: 11,
                   fontWeight: 700,
                   borderRadius: 6,
@@ -446,27 +458,27 @@ export default function PricingInner() {
                   alignSelf: "flex-start",
                 }}
               >
-                {plan.badge}
+                {t(plan.badge, plan.badgeEn)}
               </span>
 
-              <h3 style={{ fontSize: 20, fontWeight: 800, margin: "0 0 12px" }}>{plan.name}</h3>
+              <h3 style={{ fontSize: 20, fontWeight: 800, margin: "0 0 12px" }}>{t(plan.name, plan.nameEn)}</h3>
 
               <div style={{ display: "flex", alignItems: "baseline", gap: 4, marginBottom: 4 }}>
-                <span style={{ fontSize: 13, color: "rgba(255,255,255,0.5)" }}>¥</span>
+                <span style={{ fontSize: 13, color: tokens.textAlpha(0.5) }}>¥</span>
                 <span style={{ fontSize: 40, fontWeight: 900, lineHeight: 1 }}>{plan.price.toLocaleString()}</span>
-                <span style={{ fontSize: 13, color: "rgba(255,255,255,0.4)" }}>/年</span>
+                <span style={{ fontSize: 13, color: tokens.textAlpha(0.4) }}>{t("/年", "/yr")}</span>
               </div>
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.3)", textDecoration: "line-through", margin: "0 0 16px" }}>
-                ¥{plan.originalPrice.toLocaleString()} /年
+              <p style={{ fontSize: 12, color: tokens.textAlpha(0.3), textDecoration: "line-through", margin: "0 0 16px" }}>
+                ¥{plan.originalPrice.toLocaleString()} {t("/年", "/yr")}
               </p>
 
-              <div style={{ height: 1, background: "rgba(255,255,255,0.06)", margin: "0 0 16px" }} />
+              <div style={{ height: 1, background: tokens.borderAlpha(0.06), margin: "0 0 16px" }} />
 
               <ul style={{ listStyle: "none", padding: 0, margin: "0 0 24px", display: "flex", flexDirection: "column", gap: 9, flex: 1 }}>
                 {plan.features.map((f, i) => (
-                  <li key={i} style={{ display: "flex", alignItems: "flex-start", gap: 9, fontSize: 13, color: "rgba(255,255,255,0.65)" }}>
+                  <li key={i} style={{ display: "flex", alignItems: "flex-start", gap: 9, fontSize: 13, color: tokens.textAlpha(0.65) }}>
                     <span style={{ color: plan.accentColor, flexShrink: 0 }}>✓</span>
-                    {f}
+                    {t(f[0], f[1])}
                   </li>
                 ))}
               </ul>
@@ -479,22 +491,22 @@ export default function PricingInner() {
                   borderRadius: 10,
                   border: plan.popular ? "none" : "1px solid rgba(107,78,255,0.35)",
                   background: plan.popular ? "linear-gradient(135deg, #6B4EFF, #9B6BFF)" : "transparent",
-                  color: "#fff",
+                  color: plan.popular ? "#fff" : tokens.text,
                   fontSize: 14,
                   fontWeight: 700,
                   cursor: "pointer",
                   fontFamily: "'Noto Sans SC', sans-serif",
                 }}
               >
-                订阅 {plan.name}
+                {t("订阅", "Subscribe to")} {t(plan.name, plan.nameEn)}
               </button>
             </div>
           ))}
         </div>
 
-        <p style={{ textAlign: "center", fontSize: 13, color: "rgba(255,255,255,0.3)", marginTop: 28 }}>
-          需要定制企业方案？
-          <a href="mailto:support@szyqai.com" style={{ color: "#6B4EFF", marginLeft: 4, textDecoration: "none" }}>联系我们</a>
+        <p style={{ textAlign: "center", fontSize: 13, color: tokens.textAlpha(0.3), marginTop: 28 }}>
+          {t("需要定制企业方案？", "Need a custom enterprise plan?")}
+          <a href="mailto:support@szyqai.com" style={{ color: tokens.accent, marginLeft: 4, textDecoration: "none" }}>{t("联系我们", "Contact us")}</a>
         </p>
       </div>
 

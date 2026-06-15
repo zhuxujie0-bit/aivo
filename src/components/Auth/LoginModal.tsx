@@ -172,7 +172,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
     }
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/send-code", {
+      const res = await fetch("/api/sms/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phone: phone.trim() }),
@@ -202,13 +202,12 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
     }
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/verify-code", {
+      const res = await fetch("/api/sms/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phone: phone.trim(),
           code: code.trim(),
-          agreeTerms: agreed,
         }),
       });
       const data = await res.json();

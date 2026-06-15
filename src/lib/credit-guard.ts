@@ -12,9 +12,11 @@ import { getSupabase } from "@/lib/supabase";
 import { chargeCredits, refundCredits, InsufficientCreditsError } from "@/lib/credits";
 import { aiToolCost } from "@/lib/credit-costs";
 
-// 买家身份：优先 szyqai_user_id cookie；登录系统未上线前可用 DEV_USER_ID 兜底测试。
+// 买家身份：优先 engintel_uid（main 短信登录设的 user id cookie），
+// 兼容旧的 szyqai_user_id；登录前可用 DEV_USER_ID 兜底测试。
 export function resolveUserId(req: NextRequest): string | null {
-  const cookieUser = req.cookies.get("szyqai_user_id")?.value;
+  const cookieUser =
+    req.cookies.get("engintel_uid")?.value || req.cookies.get("szyqai_user_id")?.value;
   if (cookieUser) return cookieUser;
   return process.env.DEV_USER_ID || null;
 }

@@ -26,6 +26,14 @@ yarn-error.log*
 .env*.local
 !.env.example
 
+# api key store (hashes only, but never commit)
+/src/lib/api-keys.json
+/src/lib/api-keys.json.*.tmp
+
+# feedback file-store fallback (durable store is Supabase; this is local/dev only)
+/src/lib/feedback.json
+/src/lib/feedback.json.*.tmp
+
 # vercel
 .vercel
 
@@ -53,3 +61,7 @@ next-env.d.ts
 !/.claude/agents/
 !/.claude/commands/
 !/.claude/settings.json
+
+# agent/codex tooling working dirs
+.agents/
+.codex/

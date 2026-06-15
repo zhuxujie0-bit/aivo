@@ -130,7 +130,11 @@ export default function Sidebar() {
             zIndex: 50,
           }}
         >
-          {navItems.map((item) => {
+          {/* Mobile bottom nav is intentionally lean — only 创意 + 我的资产
+              (plus VIP + 我的 below). AI工具 and 品牌 are desktop-only. */}
+          {navItems
+            .filter((item) => item.href === "/agent/create" || item.href === "/agent/asset")
+            .map((item) => {
             const isActive = pathname.startsWith(item.href);
             return (
               <Link

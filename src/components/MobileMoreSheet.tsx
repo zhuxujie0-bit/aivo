@@ -162,6 +162,7 @@ export default function MobileMoreSheet({ onClose, onAccount, onFeedback }: Mobi
           zIndex: 401,
           maxHeight: "80dvh",
           overflowY: "auto",
+          overscrollBehavior: "contain",
           animation: "sheetUp 0.22s ease",
           boxShadow:
             mode === "light"

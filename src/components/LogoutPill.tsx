@@ -3,16 +3,23 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { logout } from "@/lib/logout";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 export default function LogoutPill() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const isMobile = useIsMobile();
 
   async function handleLogout() {
     if (loading) return;
     setLoading(true);
     await logout(router);
   }
+
+  // On mobile the fixed pill overlaps the bottom nav, and logout already lives
+  // in the "我的 / More" sheet — hide it on phones to avoid the overlap and the
+  // duplicate control.
+  if (isMobile) return null;
 
   return (
     <button

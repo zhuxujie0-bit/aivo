@@ -94,14 +94,14 @@ export default function ScenePage() {
 
   return (
     <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
-      <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
-        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13 }}>
+      <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: isMobile ? "12px 16px" : "14px 24px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 16 }}>
+        <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13, padding: "4px 0", flexShrink: 0 }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
           {t("全部工具", "All Tools")}
         </Link>
         <span style={{ color: tokens.textAlpha(0.15) }}>·</span>
         <span style={{ fontSize: 14, fontWeight: 700, color: tokens.text }}>{t("场景替换", "Scene Swap")}</span>
-        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35), marginLeft: 4 }}>{t("AI 智能替换产品背景场景", "AI replaces the product background scene")}</span>
+        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35), marginLeft: 4, display: isMobile ? "none" : "inline" }}>{t("AI 智能替换产品背景场景", "AI replaces the product background scene")}</span>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "340px 1fr", gap: 24, padding: isMobile ? "16px 16px 84px" : 24, height: isMobile ? "auto" : "calc(100vh - 57px)" }}>
@@ -154,7 +154,7 @@ export default function ScenePage() {
                   <button
                     key={p.zh}
                     onClick={() => setPrompt(text)}
-                    style={{ padding: "5px 10px", background: prompt === text ? "rgba(107,78,255,0.2)" : tokens.textAlpha(0.05), border: `1px solid ${prompt === text ? "rgba(107,78,255,0.5)" : tokens.borderAlpha(0.08)}`, borderRadius: 6, color: prompt === text ? tokens.accentSoft : tokens.textAlpha(0.5), fontSize: 11, cursor: "pointer", ...FONT }}
+                    style={{ padding: isMobile ? "9px 12px" : "5px 10px", background: prompt === text ? "rgba(107,78,255,0.2)" : tokens.textAlpha(0.05), border: `1px solid ${prompt === text ? "rgba(107,78,255,0.5)" : tokens.borderAlpha(0.08)}`, borderRadius: 6, color: prompt === text ? tokens.accentSoft : tokens.textAlpha(0.5), fontSize: 12, cursor: "pointer", textAlign: "left", ...FONT }}
                   >
                     {text}
                   </button>

@@ -65,3 +65,5 @@ next-env.d.ts
 # agent/codex tooling working dirs
 .agents/
 .codex/
+# Agent skills (installed via npx skills — local only)
+skills-lock.json

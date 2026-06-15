@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useIsMobile } from '@/hooks/useIsMobile';
 
 /* ============================================================================
  * CreateComposer — 1:1 replica of Flyelep「创意」multi-material composer.
@@ -176,8 +177,37 @@ function Slider({
    (defining it inside the component remounts the panel on every select → the
    ccPanelIn animation restarts → visible flicker). */
 function Dropdown({
-  width = 380, children, narrow,
-}: { width?: number; children: React.ReactNode; narrow?: boolean }) {
+  width = 380, children, narrow, mobile, onClose,
+}: { width?: number; children: React.ReactNode; narrow?: boolean; mobile?: boolean; onClose?: () => void }) {
+  // On mobile the per-pill absolute dropdown overflows the screen (a right-edge
+  // pill pushes a 380px panel off-screen). Render it as a centered modal with a
+  // dismissing backdrop instead, so the populated selection always sits in the
+  // middle of the viewport and tapping outside closes it.
+  if (mobile) {
+    return (
+      <>
+        <div
+          onMouseDown={(e) => { e.stopPropagation(); onClose?.(); }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 200 }}
+        />
+        <div
+          className="cc-panel"
+          style={{
+            position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%,-50%)',
+            zIndex: 201, width: 'calc(100vw - 32px)', maxWidth: 420,
+            background: PANEL_BG, borderRadius: 14,
+            border: '1px solid rgba(255,255,255,.08)',
+            boxShadow: '0 16px 50px rgba(0,0,0,.6)',
+            padding: 18, fontFamily: FONT,
+            maxHeight: '72vh', overflowY: 'auto', overscrollBehavior: 'contain',
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          {children}
+        </div>
+      </>
+    );
+  }
   return (
     <div
       className="cc-panel"
@@ -205,6 +235,7 @@ type PanelKey =
 export default function CreateComposer({ mode, onGenerate }: CreateComposerProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const isMobile = useIsMobile();
 
   const [openPanel, setOpenPanel] = useState<PanelKey>(null);
   const [faceModal, setFaceModal] = useState(false);
@@ -468,7 +499,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           <span style={{ position: 'relative' }}>
             <Pill icon={IconShop} label={ecom} panelKey="ecom" caret />
             {openPanel === 'ecom' && (
-              <Dropdown narrow>
+              <Dropdown narrow mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 {ECOM_CONTENT.map((o) => {
                   const on = o === ecom;
                   return (
@@ -510,7 +541,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               <span>{deliverable}</span>
             </button>
             {openPanel === 'deliv' && (
-              <Dropdown width={420}>
+              <Dropdown width={420} mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 <Section>
                   <PanelLabel>{mode === 'image' ? '图片类型' : '视频类型'}</PanelLabel>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -541,7 +572,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           <span style={{ position: 'relative' }}>
             <Pill icon={IconGlobe} label={crossLabel} panelKey="cross" />
             {openPanel === 'cross' && (
-              <Dropdown>
+              <Dropdown mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 <Section>
                   <PanelLabel>{mode === 'image' ? '海报类型' : '电商类型'}</PanelLabel>
                   <Segment options={crossTypeOptions} value={ecomType} onChange={setEcomType} />
@@ -569,7 +600,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             <Pill icon={IconSliders} label={mode === 'image' ? '图片参数' : '视频参数'}
               panelKey={mode === 'image' ? 'imgParam' : 'vidParam'} />
             {openPanel === 'imgParam' && mode === 'image' && (
-              <Dropdown>
+              <Dropdown mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 <Section>
                   <PanelLabel>图片张数</PanelLabel>
                   <Slider min={1} max={4} value={imgCount} onChange={setImgCount} suffix="张" />
@@ -591,7 +622,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               </Dropdown>
             )}
             {openPanel === 'vidParam' && mode === 'video' && (
-              <Dropdown>
+              <Dropdown mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 <Section>
                   <PanelLabel>视频时长</PanelLabel>
                   <Slider min={5} max={60} value={vidDuration} onChange={setVidDuration} suffix="秒" />
@@ -627,7 +658,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             <span style={{ position: 'relative' }}>
               <Pill icon={IconStyle} label="参考风格" panelKey="refStyle" />
               {openPanel === 'refStyle' && (
-                <Dropdown>
+                <Dropdown mobile={isMobile} onClose={() => setOpenPanel(null)}>
                   <Section last>
                     <div style={{ display: 'flex', gap: 8 }}>
                       {REF_STYLES.map((s) => (

@@ -3,10 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { useI18n, useTheme } from "@/components/uiPrefs";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 const PURPLE = "#6B4EFF";
 const BG = "#0d0d1a";
-const CARD = "#1a1a2e";
 const FONT = "'Noto Sans SC', sans-serif";
 
 const PLANS = [
@@ -113,6 +113,7 @@ function PaymentModal({
 }) {
   const { t } = useI18n();
   const { tokens } = useTheme();
+  const isMobile = useIsMobile();
   const [phase, setPhase] = useState<Phase>("pick");
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [errMsg, setErrMsg] = useState("");
@@ -223,18 +224,21 @@ function PaymentModal({
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
+        padding: 20,
+        boxSizing: "border-box",
         fontFamily: FONT,
-        padding: 16,
       }}
       onClick={e => { if (e.target === e.currentTarget) close(); }}
     >
       <div
         style={{
-          background: CARD,
-          border: "1px solid rgba(107,78,255,0.25)",
-          borderRadius: 18,
-          padding: "26px 24px 28px",
-          width: "min(420px, 92vw)",
+          background: tokens.sidebar,
+          border: `1px solid ${tokens.borderAlpha(0.1)}`,
+          borderRadius: 20,
+          padding: isMobile ? "40px 24px" : "48px 40px",
+          width: 440,
+          maxWidth: "100%",
+          boxSizing: "border-box",
           position: "relative",
           color: tokens.text,
           textAlign: "center",
@@ -394,6 +398,7 @@ export default function PricingInner() {
   const [packagesLoaded, setPackagesLoaded] = useState(false);
   const { t } = useI18n();
   const { tokens } = useTheme();
+  const isMobile = useIsMobile();
 
   useEffect(() => {
     let cancelled = false;
@@ -415,22 +420,21 @@ export default function PricingInner() {
   }, []);
 
   return (
-    <div style={{ padding: "40px 32px", fontFamily: FONT, color: tokens.text, minHeight: "100vh" }}>
-
+    <div style={{ padding: isMobile ? "28px 16px" : "40px 32px", fontFamily: FONT, color: tokens.text, minHeight: "100vh" }}>
       <div style={{ maxWidth: 1000, margin: "0 auto" }}>
         {/* Header */}
-        <div style={{ marginBottom: 48 }}>
+        <div style={{ marginBottom: isMobile ? 32 : 48 }}>
           <Link href="/agent/inspiration" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: tokens.textAlpha(0.4), textDecoration: "none", marginBottom: 20 }}>
             {t("← 返回平台", "← Back to Platform")}
           </Link>
-          <h1 style={{ fontSize: 32, fontWeight: 900, margin: "0 0 8px" }}>{t("版本定价", "Plans & Pricing")}</h1>
+          <h1 style={{ fontSize: isMobile ? 26 : 32, fontWeight: 900, margin: "0 0 8px" }}>{t("版本定价", "Plans & Pricing")}</h1>
           <p style={{ fontSize: 14, color: tokens.textAlpha(0.45), margin: 0 }}>
             {t("灵活的VIP会员套餐，满足个人与团队需求", "Flexible VIP plans for individuals and teams")}
           </p>
         </div>
 
         {/* Plans grid */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20 }}>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, 1fr)", gap: isMobile ? 14 : 20 }}>
           {PLANS.map(plan => (
             <div
               key={plan.id}
@@ -440,7 +444,7 @@ export default function PricingInner() {
                   : tokens.textAlpha(0.02),
                 border: `1px solid ${plan.popular ? "rgba(107,78,255,0.45)" : tokens.borderAlpha(0.08)}`,
                 borderRadius: 18,
-                padding: "28px 24px",
+                padding: isMobile ? "26px 22px" : "28px 24px",
                 display: "flex",
                 flexDirection: "column",
               }}
@@ -489,6 +493,7 @@ export default function PricingInner() {
                   width: "100%",
                   padding: "13px",
                   borderRadius: 10,
+                  boxSizing: "border-box",
                   border: plan.popular ? "none" : "1px solid rgba(107,78,255,0.35)",
                   background: plan.popular ? "linear-gradient(135deg, #6B4EFF, #9B6BFF)" : "transparent",
                   color: plan.popular ? "#fff" : tokens.text,

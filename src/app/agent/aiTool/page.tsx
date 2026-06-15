@@ -308,19 +308,19 @@ export default function AIToolPage() {
         ))}
       </div>
 
-      {/* Floating Help */}
+      {/* Floating Help — hidden on mobile: it overlaps the fixed 60px bottom nav and has no action */}
       <button
         style={{
           position: "fixed",
           bottom: 24,
           right: 24,
-          width: 40,
-          height: 40,
+          width: 44,
+          height: 44,
           borderRadius: "50%",
           background: tokens.card,
           border: `1px solid ${tokens.borderAlpha(0.1)}`,
           cursor: "pointer",
-          display: "flex",
+          display: isMobile ? "none" : "flex",
           alignItems: "center",
           justifyContent: "center",
           color: tokens.textAlpha(0.7),

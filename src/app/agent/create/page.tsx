@@ -8,11 +8,13 @@ import CreateHero from "@/components/create/CreateHero";
 import CreateComposer from "@/components/create/CreateComposer";
 import AIToolGallery from "@/components/create/AIToolGallery";
 import MasonryShowcase from "@/components/create/MasonryShowcase";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 // Flyelep「创意」landing replica. Compose here → 生成 jumps to the workspace
 // (/agent/inspiration), carrying the prompt + params via sessionStorage.
 export default function CreatePage() {
   const router = useRouter();
+  const isMobile = useIsMobile();
   const [mode, setMode] = useState<"image" | "video">("image");
   const [showQueue, setShowQueue] = useState(false);
 
@@ -26,8 +28,9 @@ export default function CreatePage() {
 
   return (
     <div style={{ position: "relative", height: "100dvh", overflow: "hidden", background: "#0d0d1a" }}>
-      {/* top-right global actions — glass pills so they read over any scrolled content */}
-      <div style={{ position: "absolute", top: 18, right: 24, display: "flex", gap: 10, zIndex: 60 }}>
+      {/* top-right global actions — glass pills so they read over any scrolled content.
+          Hidden on mobile to keep the generation view to the basics (composer only). */}
+      <div style={{ position: "absolute", top: 18, right: 24, display: isMobile ? "none" : "flex", gap: 10, zIndex: 60 }}>
         <div style={{ position: "relative" }}>
           <button
             onClick={() => setShowQueue((v) => !v)}
@@ -61,12 +64,18 @@ export default function CreatePage() {
           <div style={{ marginTop: 28, position: "relative", zIndex: 30 }}>
             <CreateComposer mode={mode} onGenerate={handleGenerate} />
           </div>
-          <div style={{ marginTop: 56, position: "relative", zIndex: 1 }}>
-            <AIToolGallery onToolClick={() => router.push("/agent/aiTool")} />
-          </div>
-          <div style={{ marginTop: 48, position: "relative", zIndex: 1 }}>
-            <MasonryShowcase />
-          </div>
+          {/* On mobile keep only the generation basics (hero + composer) — the
+              AI-tool gallery and the masonry showcase are desktop-only extras. */}
+          {!isMobile && (
+            <>
+              <div style={{ marginTop: 56, position: "relative", zIndex: 1 }}>
+                <AIToolGallery onToolClick={() => router.push("/agent/aiTool")} />
+              </div>
+              <div style={{ marginTop: 48, position: "relative", zIndex: 1 }}>
+                <MasonryShowcase />
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

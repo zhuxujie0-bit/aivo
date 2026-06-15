@@ -114,7 +114,7 @@ export default function AssetPage() {
             key={tb.key}
             onClick={() => setTab(tb.key as "projects" | "favorites")}
             style={{
-              padding: "7px 20px",
+              padding: isMobile ? "12px 20px" : "7px 20px",
               borderRadius: 999,
               border: "none",
               background: tab === tb.key ? tokens.border : "transparent",
@@ -152,7 +152,7 @@ export default function AssetPage() {
             style={{
               width: isMobile ? "100%" : 280,
               boxSizing: "border-box",
-              padding: "8px 12px 8px 32px",
+              padding: isMobile ? "12px 12px 12px 32px" : "8px 12px 8px 32px",
               background: tokens.card,
               border: `1px solid ${tokens.borderAlpha(0.08)}`,
               borderRadius: 999,

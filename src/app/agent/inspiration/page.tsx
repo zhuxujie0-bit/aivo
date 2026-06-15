@@ -2537,7 +2537,7 @@ export default function InspirationPage() {
   return (
     <div
       style={{
-        height: "100dvh",
+        height: isMobile ? "calc(100dvh - 60px)" : "100dvh",
         background: tokens.bg,
         display: "flex",
         overflow: "hidden",
@@ -2683,7 +2683,7 @@ export default function InspirationPage() {
           flexDirection: "column",
           background: "#111118",
           borderRight: "1px solid rgba(255,255,255,0.06)",
-          height: "100dvh",
+          height: isMobile ? "100%" : "100dvh",
           overflow: leftPanelCollapsed ? "hidden" : "visible",
           transition: "width 0.22s ease",
         }}

@@ -146,7 +146,11 @@ export default function Sidebar() {
             zIndex: 50,
           }}
         >
-          {navItems.map((item) => {
+          {/* Mobile bottom nav is intentionally lean — only 创意 + 我的资产
+              (plus VIP + 我的 below). AI工具 and 品牌 are desktop-only. */}
+          {navItems
+            .filter((item) => item.href === "/agent/create" || item.href === "/agent/asset")
+            .map((item) => {
             const isActive = pathname.startsWith(item.href);
             return (
               <Link
@@ -581,13 +585,12 @@ export default function Sidebar() {
               justifyContent: "center",
             }}
           >
-            <div
-              style={{
-                width: 110,
-                height: 110,
-                background: "repeating-conic-gradient(#000 0% 25%, #fff 0% 50%) 0 0 / 6px 6px",
-                borderRadius: 4,
-              }}
+            <img
+              src="/wechat-qr.png"
+              alt={t("微信客服二维码", "WeChat support QR code")}
+              width={110}
+              height={110}
+              style={{ width: 110, height: 110, borderRadius: 4, display: "block" }}
             />
           </div>
         </div>

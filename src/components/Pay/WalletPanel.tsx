@@ -1,0 +1,791 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import QRCode from "qrcode";
+
+// ---- Brand lock ----
+const BG = "#0d0d1a";
+const CARD = "#1a1a2e";
+const PURPLE = "#6B4EFF";
+const PURPLE_LITE = "#9B6BFF";
+const FONT = "'Noto Sans SC', 'PingFang SC', sans-serif";
+
+// ── Topup 种子清单 ──
+// 仅在 /api/payment/packages?type=topup 返回空（库/迁移未就绪）时用于展示。
+// 种子 id 为占位符（真实 id 为服务端随机 UUID），故回退态下支付禁用。
+const SEED_TOPUP: PkgView[] = [
+  { packageId: "", title: "体验包", amountFen: 990, credits: 100 },
+  { packageId: "", title: "标准包", amountFen: 4900, credits: 600 },
+  { packageId: "", title: "专业包", amountFen: 9900, credits: 1300 },
+];
+
+// ── VIP 订阅方案（卡片文案/特性来源，价格与 type=plan 套餐通过 title 匹配）──
+const PLANS = [
+  {
+    id: "basic",
+    name: "基础版",
+    badge: "7.9折",
+    audience: "适合个人卖家起步",
+    price: 1980,
+    originalPrice: 2500,
+    credits: 25000,
+    popular: false,
+    features: [
+      "获得 25,000 算力",
+      "可生成约 2,500 张图片",
+      "团队 5 个席位",
+      "5 个品牌模型",
+      "同时进行 3 个任务",
+      "GPT Image 2 图片生成",
+      "套餐到期算力封存，续费继续使用",
+    ],
+  },
+  {
+    id: "pro",
+    name: "专业版",
+    badge: "最受欢迎",
+    audience: "适合独立店主 / 团队",
+    price: 4980,
+    originalPrice: 6550,
+    credits: 65500,
+    popular: true,
+    features: [
+      "获得 65,500 算力",
+      "可生成约 6,550 张图片",
+      "团队 20 个席位",
+      "15 个品牌模型",
+      "同时进行 8 个任务",
+      "GPT Image 2 + Veo3 视频生成",
+      "套餐到期算力封存，续费继续使用",
+    ],
+  },
+  {
+    id: "enterprise",
+    name: "旗舰版",
+    badge: "6.9折",
+    audience: "适合规模化电商团队",
+    price: 9980,
+    originalPrice: 14460,
+    credits: 144600,
+    popular: false,
+    features: [
+      "获得 144,600 算力",
+      "可生成约 14,460 张图片",
+      "团队 50 个席位",
+      "30 个品牌模型",
+      "同时进行 20 个任务",
+      "全模型支持 + 优先队列",
+      "套餐到期算力封存，续费继续使用",
+    ],
+  },
+];
+
+interface PkgView {
+  packageId: string;
+  title: string;
+  amountFen: number;
+  credits: number;
+}
+
+interface Profile {
+  nickname: string;
+  avatarUrl: string;
+}
+
+type Tab = "plan" | "topup";
+type Phase = "pick" | "creating" | "polling" | "paid" | "expired" | "error";
+
+interface CreateResp {
+  ok?: boolean;
+  orderId?: string;
+  qrContent?: string;
+  error?: string;
+}
+
+interface StatusResp {
+  status?: "pending" | "paid" | "failed" | "expired";
+  balance?: number | null;
+  error?: string;
+}
+
+const POLL_MS = 2000;
+const MAX_POLL_MS = 5 * 60 * 1000; // ~5min，对齐订单 10min 过期窗口
+
+export default function WalletPanel({
+  open,
+  onClose,
+  balance,
+  onPaid,
+}: {
+  open: boolean;
+  onClose: () => void;
+  balance: number | null;
+  onPaid?: (balance: number) => void;
+}) {
+  const router = useRouter();
+  const [tab, setTab] = useState<Tab>("plan");
+
+  // 套餐目录
+  const [topupPkgs, setTopupPkgs] = useState<PkgView[]>([]);
+  const [topupLoaded, setTopupLoaded] = useState(false);
+  const [planPkgs, setPlanPkgs] = useState<PkgView[]>([]);
+  const [planLoaded, setPlanLoaded] = useState(false);
+
+  // 资料
+  const [profile, setProfile] = useState<Profile | null>(null);
+
+  // 共享支付状态机
+  const [payOpen, setPayOpen] = useState(false);
+  const [payTitle, setPayTitle] = useState("");      // 展示标题
+  const [paySubtitle, setPaySubtitle] = useState(""); // 展示副标题
+  const [payPackageId, setPayPackageId] = useState("");
+  const [phase, setPhase] = useState<Phase>("pick");
+  const [errMsg, setErrMsg] = useState("");
+  const [qrDataUrl, setQrDataUrl] = useState("");
+  const [paidBalance, setPaidBalance] = useState<number | null>(null);
+  const [payMethod, setPayMethod] = useState<"alipay" | "wechat">("alipay");
+
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollStart = useRef<number>(0);
+  const orderIdRef = useRef<string>("");
+
+  const clearPoll = useCallback(() => {
+    if (pollTimer.current) {
+      clearTimeout(pollTimer.current);
+      pollTimer.current = null;
+    }
+  }, []);
+
+  // 加载 topup 目录（空则回退种子展示态）
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setTopupLoaded(false);
+    fetch("/api/payment/packages?type=topup")
+      .then((r) => r.json())
+      .then((data: { packages?: PkgView[] }) => {
+        if (cancelled) return;
+        const list = Array.isArray(data?.packages) && data.packages.length > 0 ? data.packages : SEED_TOPUP;
+        setTopupPkgs(list);
+        setTopupLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setTopupPkgs(SEED_TOPUP);
+        setTopupLoaded(true);
+      });
+    return () => { cancelled = true; };
+  }, [open]);
+
+  // 加载 plan 目录（VIP package_type 列未落地前会返回空 —— 优雅降级，不回退种子）
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setPlanLoaded(false);
+    fetch("/api/payment/packages?type=plan")
+      .then((r) => r.json())
+      .then((data: { packages?: PkgView[] }) => {
+        if (cancelled) return;
+        setPlanPkgs(Array.isArray(data?.packages) ? data.packages : []);
+        setPlanLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPlanPkgs([]);
+        setPlanLoaded(true);
+      });
+    return () => { cancelled = true; };
+  }, [open]);
+
+  // 加载用户资料（失败静默，用回退头像/昵称）
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch("/api/user/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        setProfile({ nickname: data.nickname || "用户", avatarUrl: data.avatarUrl || "" });
+        // 打开钱包时同步一次真实余额（/api/user/me 现在返回 credits），
+        // 通过 onPaid 回流给侧栏 badge + 钱包头部。
+        if (typeof data.credits === "number") onPaid?.(data.credits);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [open, onPaid]);
+
+  // 关闭/卸载清理轮询
+  useEffect(() => {
+    if (!open) clearPoll();
+    return () => clearPoll();
+  }, [open, clearPoll]);
+
+  const poll = useCallback(() => {
+    const orderId = orderIdRef.current;
+    if (!orderId) return;
+    if (Date.now() - pollStart.current > MAX_POLL_MS) {
+      setPhase("expired");
+      return;
+    }
+    fetch(`/api/payment/status?orderId=${encodeURIComponent(orderId)}`)
+      .then((r) => r.json())
+      .then((data: StatusResp) => {
+        if (orderIdRef.current !== orderId) return; // 已重置
+        if (data.status === "paid") {
+          clearPoll();
+          setPaidBalance(typeof data.balance === "number" ? data.balance : null);
+          setPhase("paid");
+          if (typeof data.balance === "number") onPaid?.(data.balance);
+        } else if (data.status === "expired") {
+          clearPoll();
+          setPhase("expired");
+        } else if (data.status === "failed") {
+          clearPoll();
+          setErrMsg("支付失败，请重新发起");
+          setPhase("error");
+        } else {
+          pollTimer.current = setTimeout(poll, POLL_MS);
+        }
+      })
+      .catch(() => {
+        // 网络抖动不直接判失败，继续轮询
+        if (orderIdRef.current === orderId) pollTimer.current = setTimeout(poll, POLL_MS);
+      });
+  }, [clearPoll, onPaid]);
+
+  const createOrder = useCallback(async (packageId: string, provider: "alipay" | "wechat") => {
+    if (!packageId) return; // 回退展示态：无真实 packageId 不下单
+    setPhase("creating");
+    setErrMsg("");
+    setQrDataUrl("");
+    try {
+      const res = await fetch("/api/payment/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ packageId, provider }),
+      });
+      const data: CreateResp = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.orderId || !data.qrContent) {
+        setErrMsg(data.error ? `下单失败：${data.error}` : "下单失败，请重试");
+        setPhase("error");
+        return;
+      }
+      // qrContent 渲染成可扫二维码（白底为二维码必需衬底，非品牌色）
+      const url = await QRCode.toDataURL(data.qrContent, {
+        margin: 1,
+        width: 320,
+        color: { dark: BG, light: "#ffffff" },
+      });
+      orderIdRef.current = data.orderId;
+      setQrDataUrl(url);
+      setPhase("polling");
+      pollStart.current = Date.now();
+      clearPoll();
+      pollTimer.current = setTimeout(poll, POLL_MS);
+    } catch {
+      setErrMsg("网络异常，请重试");
+      setPhase("error");
+    }
+  }, [poll, clearPoll]);
+
+  // 打开支付视图并下单
+  const startPayment = useCallback((opts: { packageId: string; title: string; subtitle: string }) => {
+    clearPoll();
+    orderIdRef.current = "";
+    setPayPackageId(opts.packageId);
+    setPayTitle(opts.title);
+    setPaySubtitle(opts.subtitle);
+    setQrDataUrl("");
+    setErrMsg("");
+    setPaidBalance(null);
+    setPhase("pick");
+    setPayOpen(true);
+    createOrder(opts.packageId, payMethod);
+  }, [clearPoll, createOrder, payMethod]);
+
+  const closePay = useCallback(() => {
+    clearPoll();
+    orderIdRef.current = "";
+    setPayOpen(false);
+    setPhase("pick");
+    setQrDataUrl("");
+    setErrMsg("");
+  }, [clearPoll]);
+
+  // 切换支付渠道 → 用新渠道重新下单（换二维码）
+  const switchPayMethod = useCallback((m: "alipay" | "wechat") => {
+    setPayMethod((cur) => {
+      if (cur === m) return cur;
+      clearPoll();
+      orderIdRef.current = "";
+      createOrder(payPackageId, m);
+      return m;
+    });
+  }, [clearPoll, createOrder, payPackageId]);
+
+  const retryPay = useCallback(() => {
+    clearPoll();
+    orderIdRef.current = "";
+    createOrder(payPackageId, payMethod);
+  }, [clearPoll, createOrder, payPackageId, payMethod]);
+
+  // 支付成功后短暂展示再关闭支付视图（保留钱包面板）
+  useEffect(() => {
+    if (phase !== "paid") return;
+    const t = setTimeout(closePay, 1800);
+    return () => clearTimeout(t);
+  }, [phase, closePay]);
+
+  const handleClose = useCallback(() => {
+    closePay();
+    onClose();
+  }, [closePay, onClose]);
+
+  if (!open) return null;
+
+  const topupFallback = topupLoaded && topupPkgs.every((p) => !p.packageId);
+
+  return (
+    <div
+      onClick={handleClose}
+      style={{
+        position: "fixed", inset: 0, zIndex: 1000,
+        background: "rgba(5,5,12,0.78)",
+        backgroundImage: "radial-gradient(60% 50% at 50% 30%, rgba(107,78,255,0.18), transparent 70%)",
+        backdropFilter: "blur(4px)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        padding: 24, fontFamily: FONT,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: "min(1040px, 94vw)", maxHeight: "90vh", overflowY: "auto",
+          background: CARD, border: "1px solid rgba(107,78,255,0.2)",
+          borderRadius: 30, boxShadow: "0 30px 90px rgba(0,0,0,0.6)",
+          padding: "32px 36px 40px", position: "relative",
+        }}
+      >
+        {/* Close */}
+        <button
+          onClick={handleClose}
+          aria-label="关闭"
+          style={{
+            position: "absolute", top: 20, right: 20,
+            width: 32, height: 32, borderRadius: "50%",
+            background: BG, border: "1px solid rgba(255,255,255,0.1)",
+            color: "rgba(255,255,255,0.6)", fontSize: 17, lineHeight: 1,
+            cursor: "pointer", padding: 0, zIndex: 2,
+          }}
+        >
+          ×
+        </button>
+
+        {/* Header band */}
+        <div style={{
+          display: "flex", justifyContent: "space-between", alignItems: "center",
+          paddingBottom: 22, borderBottom: "1px solid rgba(255,255,255,0.07)", marginBottom: 26,
+          gap: 16, flexWrap: "wrap",
+        }}>
+          {/* Left: profile */}
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div style={{
+              width: 44, height: 44, borderRadius: "50%", flexShrink: 0,
+              background: profile?.avatarUrl
+                ? `center/cover url(${profile.avatarUrl})`
+                : "linear-gradient(135deg,#6B4EFF,#3B1F8C)",
+            }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: "#fff" }}>
+                {profile?.nickname || "用户"}
+              </span>
+              <span
+                onClick={() => { onClose(); router.push("/agent/userCenter"); }}
+                style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", cursor: "pointer" }}
+              >
+                使用明细 ›
+              </span>
+            </div>
+          </div>
+          {/* Right: balance */}
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+            <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>算力余额</span>
+            <div style={{ display: "flex", alignItems: "baseline" }}>
+              <span style={{ fontSize: 34, fontWeight: 800, color: "#fff", lineHeight: 1 }}>
+                {balance === null ? "—" : balance.toLocaleString()}
+              </span>
+              <span style={{ fontSize: 13, color: "rgba(255,255,255,0.5)", marginLeft: 6 }}>算力</span>
+            </div>
+            <span style={{ fontSize: 12, color: PURPLE_LITE, cursor: "pointer" }}>功能定价 ›</span>
+          </div>
+        </div>
+
+        {/* Segmented switcher */}
+        <div style={{ display: "flex", justifyContent: "center", marginBottom: 30 }}>
+          <div style={{
+            display: "inline-flex", padding: 5, borderRadius: 999,
+            background: BG, border: "1px solid rgba(255,255,255,0.07)",
+          }}>
+            {([["plan", "个人订阅"], ["topup", "算力包"]] as const).map(([key, label]) => {
+              const active = tab === key;
+              return (
+                <button
+                  key={key}
+                  onClick={() => setTab(key)}
+                  style={{
+                    padding: "10px 28px", borderRadius: 999, fontSize: 14, fontWeight: 600,
+                    cursor: "pointer", border: "none", transition: "all 0.2s", fontFamily: FONT,
+                    background: active ? "linear-gradient(135deg,#6B4EFF,#9B6BFF)" : "transparent",
+                    color: active ? "#fff" : "rgba(255,255,255,0.55)",
+                    boxShadow: active ? "0 2px 12px rgba(107,78,255,0.35)" : "none",
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+            <button
+              disabled
+              title="敬请期待"
+              style={{
+                padding: "10px 28px", borderRadius: 999, fontSize: 14, fontWeight: 600,
+                border: "none", background: "transparent", fontFamily: FONT,
+                color: "rgba(255,255,255,0.28)", cursor: "not-allowed",
+              }}
+            >
+              企业版
+            </button>
+          </div>
+        </div>
+
+        {/* ── 个人订阅 tab ── */}
+        {tab === "plan" && (
+          <>
+            <div style={{
+              display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20,
+            }}
+              className="wallet-plan-grid"
+            >
+              {PLANS.map((plan) => {
+                const pkg = planPkgs.find((p) => p.title === plan.name);
+                const buyable = !!pkg?.packageId;
+                return (
+                  <div
+                    key={plan.id}
+                    style={{
+                      position: "relative", borderRadius: 20, padding: "26px 22px",
+                      display: "flex", flexDirection: "column",
+                      background: plan.popular
+                        ? "linear-gradient(135deg, rgba(107,78,255,0.14), rgba(107,78,255,0.04))"
+                        : "rgba(255,255,255,0.02)",
+                      border: plan.popular
+                        ? "1px solid rgba(107,78,255,0.45)"
+                        : "1px solid rgba(255,255,255,0.08)",
+                      boxShadow: plan.popular ? "0 0 0 1px rgba(107,78,255,0.15)" : "none",
+                    }}
+                  >
+                    {/* Promo ribbon */}
+                    <span style={{
+                      position: "absolute", top: 18, right: 18,
+                      padding: "4px 10px", borderRadius: 8, fontSize: 11, fontWeight: 700,
+                      background: plan.popular ? PURPLE : "rgba(107,78,255,0.14)",
+                      color: plan.popular ? "#fff" : PURPLE_LITE,
+                    }}>
+                      {plan.badge}
+                    </span>
+
+                    {/* Audience tag */}
+                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.45)", marginBottom: 14 }}>
+                      {plan.audience}
+                    </div>
+
+                    {/* Name */}
+                    <h3 style={{ fontSize: 20, fontWeight: 800, color: "#fff", margin: "0 0 12px" }}>
+                      {plan.name}
+                    </h3>
+
+                    {/* Hero price */}
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+                      <span style={{ fontSize: 13, color: "rgba(255,255,255,0.5)", marginRight: 4 }}>低至</span>
+                      <span style={{ fontSize: 14, color: "rgba(255,255,255,0.55)" }}>¥</span>
+                      <span style={{ fontSize: 40, fontWeight: 900, color: "#fff", lineHeight: 1 }}>
+                        {plan.price.toLocaleString()}
+                      </span>
+                      <span style={{ fontSize: 13, color: "rgba(255,255,255,0.4)" }}>/年</span>
+                    </div>
+                    <p style={{
+                      fontSize: 12, color: "rgba(255,255,255,0.3)", textDecoration: "line-through",
+                      margin: "6px 0 16px",
+                    }}>
+                      原价 ¥{plan.originalPrice.toLocaleString()} /年
+                    </p>
+
+                    <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginBottom: 16 }} />
+
+                    {/* Benefits */}
+                    <ul style={{
+                      listStyle: "none", padding: 0, margin: "0 0 22px",
+                      display: "flex", flexDirection: "column", gap: 9, flex: 1,
+                    }}>
+                      {plan.features.map((f, i) => (
+                        <li key={i} style={{
+                          display: "flex", alignItems: "flex-start", gap: 9,
+                          fontSize: 13, color: "rgba(255,255,255,0.65)",
+                        }}>
+                          <span style={{ color: PURPLE, flexShrink: 0 }}>✓</span>
+                          {f}
+                        </li>
+                      ))}
+                    </ul>
+
+                    {/* CTA */}
+                    <button
+                      onClick={() => buyable && startPayment({
+                        packageId: pkg!.packageId,
+                        title: `订阅 ${plan.name}`,
+                        subtitle: `¥${plan.price.toLocaleString()} / 年 · ${plan.credits.toLocaleString()} 算力`,
+                      })}
+                      disabled={!buyable}
+                      title={!buyable ? (planLoaded ? "套餐目录暂不可用" : "正在读取套餐…") : ""}
+                      style={{
+                        padding: 13, borderRadius: 12, fontSize: 14, fontWeight: 700,
+                        color: "#fff", fontFamily: FONT,
+                        cursor: buyable ? "pointer" : "not-allowed",
+                        border: plan.popular ? "none" : "1px solid rgba(107,78,255,0.35)",
+                        background: !buyable
+                          ? "rgba(107,78,255,0.18)"
+                          : plan.popular
+                          ? "linear-gradient(135deg,#6B4EFF,#9B6BFF)"
+                          : "transparent",
+                        boxShadow: plan.popular && buyable ? "0 6px 18px rgba(107,78,255,0.3)" : "none",
+                        opacity: buyable ? 1 : 0.6,
+                      }}
+                    >
+                      订阅 {plan.name}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Graceful-empty notice when plan catalog isn't applied yet */}
+            {planLoaded && planPkgs.length === 0 && (
+              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.4)", textAlign: "center", margin: "16px 0 0", lineHeight: 1.6 }}>
+                VIP 套餐目录即将开放，敬请期待。当前可先使用「算力包」充值。
+              </p>
+            )}
+
+            {/* Footer notes */}
+            <div style={{
+              marginTop: 18, padding: "14px 16px", borderRadius: 12,
+              background: BG, border: "1px solid rgba(255,255,255,0.06)",
+              display: "flex", gap: 24, flexWrap: "wrap",
+            }}>
+              <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>套餐到期后算力封存 3 个月，续费可继续使用</span>
+              <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>续订或切换会员，权益与剩余算力可叠加</span>
+            </div>
+          </>
+        )}
+
+        {/* ── 算力包 tab ── */}
+        {tab === "topup" && (
+          <>
+            <div style={{
+              display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 16,
+              maxWidth: 720, margin: "0 auto",
+            }}
+              className="wallet-topup-grid"
+            >
+              {!topupLoaded && (
+                <div style={{ gridColumn: "1 / -1", fontSize: 13, color: "rgba(255,255,255,0.4)", textAlign: "center", padding: "24px 0" }}>
+                  套餐加载中…
+                </div>
+              )}
+              {topupLoaded && topupPkgs.map((p, i) => {
+                const buyable = !!p.packageId;
+                return (
+                  <div
+                    key={p.packageId || `seed-${i}`}
+                    style={{
+                      position: "relative", borderRadius: 18, padding: "24px 20px",
+                      background: BG, border: "1.5px solid rgba(255,255,255,0.08)",
+                      display: "flex", flexDirection: "column", alignItems: "center", gap: 14,
+                    }}
+                  >
+                    <span style={{ fontSize: 14, fontWeight: 600, color: "#fff" }}>{p.title}</span>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 5 }}>
+                      <span style={{ color: PURPLE, fontSize: 16 }}>✦</span>
+                      <span style={{ fontSize: 24, fontWeight: 800, color: "#fff" }}>{p.credits}</span>
+                      <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>算力</span>
+                    </div>
+                    <button
+                      onClick={() => buyable && startPayment({
+                        packageId: p.packageId,
+                        title: p.title,
+                        subtitle: `${p.credits} 算力 · 扫码支付`,
+                      })}
+                      disabled={!buyable}
+                      style={{
+                        width: "100%", padding: "12px 0", borderRadius: 999, border: "none",
+                        fontSize: 15, fontWeight: 700, color: "#fff", fontFamily: FONT,
+                        cursor: buyable ? "pointer" : "not-allowed",
+                        background: buyable ? "linear-gradient(135deg,#6B4EFF,#9B6BFF)" : "rgba(107,78,255,0.3)",
+                        opacity: buyable ? 1 : 0.6,
+                      }}
+                    >
+                      ¥{(p.amountFen / 100) % 1 === 0 ? (p.amountFen / 100).toFixed(0) : (p.amountFen / 100).toFixed(2)}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {topupFallback && (
+              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.4)", textAlign: "center", margin: "16px auto 0", maxWidth: 720, lineHeight: 1.6 }}>
+                套餐目录暂不可用（需执行 0002 迁移）。当前为示例展示，支付暂不可用。
+              </p>
+            )}
+          </>
+        )}
+
+        {/* ── Shared payment sub-view (overlays panel body) ── */}
+        {payOpen && (
+          <div
+            onClick={closePay}
+            style={{
+              position: "fixed", inset: 0, zIndex: 1001,
+              background: "rgba(5,5,12,0.78)", backdropFilter: "blur(4px)",
+              display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "min(420px, 92vw)", background: CARD,
+                border: "1px solid rgba(107,78,255,0.25)", borderRadius: 18,
+                boxShadow: "0 24px 60px rgba(0,0,0,0.55)", padding: "26px 24px 28px",
+                position: "relative", textAlign: "center",
+              }}
+            >
+              <button
+                onClick={closePay}
+                aria-label="关闭"
+                style={{
+                  position: "absolute", top: 14, right: 16, background: "none", border: "none",
+                  color: "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: 22, lineHeight: 1,
+                }}
+              >
+                ×
+              </button>
+
+              <h3 style={{ fontSize: 18, fontWeight: 700, color: "#fff", margin: "0 0 4px" }}>{payTitle}</h3>
+              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", margin: "0 0 16px" }}>{paySubtitle}</p>
+
+              {/* 支付渠道切换（切换即用新渠道重新下单）*/}
+              {(phase === "creating" || phase === "polling") && (
+                <div style={{ display: "flex", gap: 8, justifyContent: "center", marginBottom: 18 }}>
+                  {([["alipay", "支付宝"], ["wechat", "微信支付"]] as const).map(([m, label]) => {
+                    const active = payMethod === m;
+                    return (
+                      <button
+                        key={m}
+                        onClick={() => switchPayMethod(m)}
+                        style={{
+                          padding: "7px 18px", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600,
+                          color: active ? "#fff" : "rgba(255,255,255,0.55)",
+                          border: `1px solid ${active ? PURPLE : "rgba(255,255,255,0.14)"}`,
+                          background: active ? "linear-gradient(135deg, rgba(107,78,255,0.28), rgba(107,78,255,0.12))" : "transparent",
+                          transition: "border-color 0.2s, background 0.2s, color 0.2s",
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {phase === "creating" && (
+                <div style={{ padding: "38px 0", color: "rgba(255,255,255,0.55)", fontSize: 14 }}>
+                  正在生成{payMethod === "wechat" ? "微信" : "支付宝"}二维码…
+                </div>
+              )}
+
+              {phase === "polling" && (
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
+                  <div style={{ background: "#fff", padding: 12, borderRadius: 14 }}>
+                    {qrDataUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={qrDataUrl} alt={payMethod === "wechat" ? "微信收款码" : "支付宝收款码"} width={220} height={220} style={{ display: "block" }} />
+                    ) : (
+                      <div style={{ width: 220, height: 220 }} />
+                    )}
+                  </div>
+                  <div>
+                    <p style={{ fontSize: 14, color: "#fff", fontWeight: 600, margin: "0 0 4px" }}>请用{payMethod === "wechat" ? "微信" : "支付宝"}扫码支付</p>
+                    <p style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", margin: 0 }}>扫码后将自动到账，请勿关闭本窗口</p>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, color: PURPLE, fontSize: 12 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: "50%", background: PURPLE, animation: "pixelPulse 1.2s ease-in-out infinite" }} />
+                    等待支付中…
+                  </div>
+                </div>
+              )}
+
+              {phase === "paid" && (
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "18px 0" }}>
+                  <div style={{
+                    width: 56, height: 56, borderRadius: "50%",
+                    background: "rgba(107,78,255,0.15)", border: `2px solid ${PURPLE}`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                  }}>
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke={PURPLE} strokeWidth="3">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  </div>
+                  <p style={{ fontSize: 17, fontWeight: 700, color: "#fff", margin: 0 }}>支付成功</p>
+                  {paidBalance !== null && (
+                    <p style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", margin: 0 }}>
+                      当前算力余额：<span style={{ color: PURPLE, fontWeight: 700 }}>{paidBalance.toLocaleString()}</span>
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {(phase === "expired" || phase === "error") && (
+                <div style={{ padding: "18px 0 0" }}>
+                  <p style={{ fontSize: 15, color: "#fff", fontWeight: 700, margin: "0 0 8px" }}>
+                    {phase === "expired" ? "二维码已过期" : "支付未完成"}
+                  </p>
+                  <p style={{ fontSize: 12, color: phase === "error" ? "#ff6b6b" : "rgba(255,255,255,0.45)", margin: "0 0 18px", lineHeight: 1.6 }}>
+                    {errMsg || "请重新发起支付"}
+                  </p>
+                  <button
+                    onClick={retryPay}
+                    style={{
+                      width: "100%", padding: 13, borderRadius: 12, border: "none",
+                      background: PURPLE, color: "#fff", fontSize: 15, fontWeight: 700,
+                      cursor: "pointer", fontFamily: FONT,
+                    }}
+                  >
+                    重新生成二维码
+                  </button>
+                </div>
+              )}
+              {/* 支付方式选择已在顶部 支付宝/微信 切换，此处不再重复 */}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 响应式网格 */}
+      <style>{`
+        @media (max-width: 860px) {
+          .wallet-plan-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)) !important; }
+          .wallet-topup-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) !important; }
+        }
+      `}</style>
+    </div>
+  );
+}

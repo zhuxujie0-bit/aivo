@@ -5,6 +5,7 @@ import OpenAI from "openai";
 import { PLATFORM_EXAMPLES, PLATFORM_RULES } from "@/lib/knowledge-base";
 import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 import { buildCOTSystemPrompt, buildVideoCOTSystemPrompt } from "@/lib/prompt-framework";
+import { runVideoScriptPipeline } from "@/lib/video-script-pipeline";
 
 let _openai: OpenAI | null = null;
 const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
@@ -137,16 +138,32 @@ export async function POST(req: NextRequest) {
           ]
         : userText;
 
-    const response = await getOpenAI().chat.completions.create({
-      model: OPENAI_TEXT_MODEL,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userContent },
-      ],
-      max_completion_tokens: 1200,
-    });
-
-    let raw = response.choices[0]?.message?.content?.trim();
+    let raw: string;
+    if (isVideo) {
+      // Video: multi-step reasoning pipeline (PLAN → WRITE → SELF-CRITIQUE)
+      // instead of a single shot. Fixes 语速过快 + uneven quality.
+      raw = (
+        await runVideoScriptPipeline({
+          openai: getOpenAI(),
+          systemPrompt,
+          userText,
+          userContent,
+          isVeo3: imageModel === "veo3",
+          durationSecs: videoDuration ?? 8,
+          outputLanguage,
+        })
+      ).trim();
+    } else {
+      const response = await getOpenAI().chat.completions.create({
+        model: OPENAI_TEXT_MODEL,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userContent },
+        ],
+        max_completion_tokens: 1200,
+      });
+      raw = response.choices[0]?.message?.content?.trim() ?? "";
+    }
     if (!raw) throw new Error("LLM returned empty output");
 
     let expandedPrompt = raw;

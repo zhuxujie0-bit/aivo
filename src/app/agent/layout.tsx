@@ -1,5 +1,4 @@
 import Sidebar from "@/components/Sidebar";
-import LogoutPill from "@/components/LogoutPill";
 import AgentMain from "@/components/AgentMain";
 
 export default function AgentLayout({ children }: { children: React.ReactNode }) {
@@ -7,7 +6,6 @@ export default function AgentLayout({ children }: { children: React.ReactNode })
     <>
       <Sidebar />
       <AgentMain>{children}</AgentMain>
-      <LogoutPill />
     </>
   );
 }

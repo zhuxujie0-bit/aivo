@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
+import {
+  resolveUserId,
+  chargeForGeneration,
+  GuardInsufficient,
+  insufficientCreditsResponse,
+} from "@/lib/credit-guard";
+import { SEEDANCE_COST } from "@/lib/credit-costs";
 
 export const maxDuration = 300;
 
@@ -36,8 +43,24 @@ export async function POST(req: NextRequest) {
     if (imageUrls?.length) input.image_urls = imageUrls;
     else if (imageUrl) input.image_urls = [imageUrl];
 
-    // Submit to queue — returns immediately with a request_id
-    const { request_id } = await fal.queue.submit(MODEL, { input });
+    // 扣费（提交前）。余额不足 → 402；提交失败 → 退款。
+    const userId = resolveUserId(req);
+    let charge;
+    try {
+      charge = await chargeForGeneration(userId, SEEDANCE_COST, "seeddance-video");
+    } catch (e) {
+      if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
+      throw e;
+    }
+
+    let request_id: string;
+    try {
+      // Submit to queue — returns immediately with a request_id
+      ({ request_id } = await fal.queue.submit(MODEL, { input }));
+    } catch (e) {
+      await charge.refund();
+      throw e;
+    }
     console.log("[seeddance] submitted, request_id:", request_id);
 
     return NextResponse.json({ requestId: request_id, model: MODEL });

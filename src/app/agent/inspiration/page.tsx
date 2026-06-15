@@ -6,6 +6,16 @@ import { saveGeneration } from "@/lib/supabase-generations";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import VersionModal from "@/components/VersionModal";
+import CropOverlay from "@/components/canvas/CropOverlay";
+import MaskBrush from "@/components/canvas/MaskBrush";
+import UploadTray from "@/components/UploadTray";
+import {
+  deriveVideoRoute,
+  UPLOAD_CAPS,
+  CAP_TOAST,
+  type UploadedFile,
+  type UploadKind,
+} from "@/components/videoRouting";
 import { useWorkflow } from "@/hooks/useWorkflow";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -576,6 +586,10 @@ function relativeTime(ts: number): string {
 export default function InspirationPage() {
   const wf = useWorkflow();
   const { orchestration, contextTrail } = wf;
+  // Live mirror of the current engine, so async upload callbacks read the
+  // up-to-date mode without re-creating the callback on every engine switch.
+  const wfRef = useRef(wf);
+  wfRef.current = wf;
   const { t } = useI18n();
   const { tokens, mode } = useTheme();
   const isMobile = useIsMobile();
@@ -613,8 +627,12 @@ export default function InspirationPage() {
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [showVersionModal, setShowVersionModal] = useState(true);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
-  const [uploadedPreview, setUploadedPreview] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  // ── Multi-modal upload tray (images ≤7 / video ≤3 / audio ≤1). This is the
+  // source of truth for the new chat-box. `uploadedImageUrl` above is kept
+  // anchored to the FIRST image via an effect so every existing flow
+  // (image-edit, expand-prompt, 详情图, image→video) keeps working untouched.
+  const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [genPhase, setGenPhase] = useState<"idle" | "thinking" | "generating">("idle");
@@ -638,6 +656,14 @@ export default function InspirationPage() {
   const [showSceneInput, setShowSceneInput] = useState(false);
   const [recolorPrompt, setRecolorPrompt] = useState("");
   const [showRecolorInput, setShowRecolorInput] = useState(false);
+  // new AI-tool UIs (translate / outpaint panels + crop / inpaint overlays)
+  const [showTranslateInput, setShowTranslateInput] = useState(false);
+  const [showOutpaintPanel, setShowOutpaintPanel] = useState(false);
+  const [outpaintDir, setOutpaintDir] = useState<"up" | "down" | "left" | "right" | "all">("all");
+  const [outpaintAmount, setOutpaintAmount] = useState(256);
+  const [cropTarget, setCropTarget] = useState<ImageItem | null>(null);
+  const [inpaintTarget, setInpaintTarget] = useState<ImageItem | null>(null);
+  const [inpaintPrompt, setInpaintPrompt] = useState("");
   // C1 — tool mode (select vs hand/pan), transient space-hand, right-click menu
   const [canvasTool, setCanvasTool] = useState<"select" | "hand" | "text">("select");
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -771,10 +797,20 @@ export default function InspirationPage() {
       const intl = payload.ecomType === "跨境设计" || payload.ecomType === "国际电商";
       setEcomType(intl ? "international" : "domestic");
     }
-    // carried reference material (uploaded product image → image-to-image)
+    // carried reference material (uploaded product image → image-to-image).
+    // Seed the multi-modal tray (the new source of truth); the anchor effect
+    // then mirrors it onto uploadedImageUrl/uploadedPreview.
     if (typeof payload.uploadedImageUrl === "string" && payload.uploadedImageUrl) {
-      setUploadedImageUrl(payload.uploadedImageUrl);
-      setUploadedPreview(payload.uploadedImageUrl);
+      const url = payload.uploadedImageUrl;
+      setUploadedFiles([{
+        id: `up_handoff_${Date.now()}`,
+        url,
+        kind: "image",
+        mime: "image/jpeg",
+        name: "reference",
+        preview: url,
+        uploading: false,
+      }]);
     }
 
     if (prompt && promptRef.current) {
@@ -959,6 +995,10 @@ export default function InspirationPage() {
         setCanvasSelectedIds(new Set());
         setShowSceneInput(false);
         setShowRecolorInput(false);
+        setShowTranslateInput(false);
+        setShowOutpaintPanel(false);
+        setCropTarget(null);
+        setInpaintTarget(null);
         setContextMenu(null);
       }
     };
@@ -998,6 +1038,20 @@ export default function InspirationPage() {
   selectedVideoRef.current = selectedVideo;
   const canvasSelectedRef = useRef(canvasSelectedIds);
   canvasSelectedRef.current = canvasSelectedIds;
+
+  // Bug 1 fix — the per-image tool panels (换背景/换色/图片翻译/智能延展) used to
+  // leak across selections: opening 图片翻译 on image A and then clicking image B
+  // kept the language picker showing (re-anchored to B). Reset every tool-panel
+  // flag whenever the selected item *identity* changes (not on every Set
+  // re-creation), so a fresh selection always starts with no panel open.
+  const selectionKey = [...canvasSelectedIds].sort().join(",");
+  useEffect(() => {
+    setShowSceneInput(false);
+    setShowRecolorInput(false);
+    setShowTranslateInput(false);
+    setShowOutpaintPanel(false);
+  }, [selectionKey]);
+
   const canvasToolRef = useRef(canvasTool);
   canvasToolRef.current = canvasTool;
   const spaceHeldRef = useRef(spaceHeld);
@@ -1176,7 +1230,41 @@ export default function InspirationPage() {
           newAspect = desiredH / startW;
         }
       }
-      const newH = newW * newAspect;
+      let newH = newW * newAspect;
+
+      // ── smart alignment while resizing: snap the moving edge/corner to other
+      //    items' edges/centres + show guide lines (axis-aligned items only) ──
+      if (rot === 0) {
+        const TH = 6 / zoom;
+        const others = canvasItemsRef.current.filter((o) => o.id !== id && !o.hidden);
+        const vLines: number[] = [], hLines: number[] = [];
+        for (const o of others) {
+          const cs = itemCorners(o);
+          const xs = cs.map((p) => p.x), ys = cs.map((p) => p.y);
+          const oL = Math.min(...xs), oR = Math.max(...xs), oT = Math.min(...ys), oB = Math.max(...ys);
+          vLines.push(oL, (oL + oR) / 2, oR);
+          hLines.push(oT, (oT + oB) / 2, oB);
+        }
+        let guideV: number | null = null, guideH: number | null = null;
+        if (isCorner) {
+          const ex = anchor.x + sxDir * newW, ey = anchor.y + syDir * newH;
+          let bx = TH, lnx: number | null = null; for (const ln of vLines) { const d = Math.abs(ex - ln); if (d < bx) { bx = d; lnx = ln; } }
+          let by = TH, lny: number | null = null; for (const ln of hLines) { const d = Math.abs(ey - ln); if (d < by) { by = d; lny = ln; } }
+          if (lnx !== null && (lny === null || bx <= by)) { newW = Math.max(40, sxDir * (lnx - anchor.x)); guideV = lnx; }
+          else if (lny !== null) { newW = Math.max(40, (syDir * (lny - anchor.y)) / aspect); guideH = lny; }
+          newH = newW * newAspect;
+        } else if (sxDir !== 0) {
+          const ex = anchor.x + sxDir * newW;
+          let b = TH, ln: number | null = null; for (const l of vLines) { const d = Math.abs(ex - l); if (d < b) { b = d; ln = l; } }
+          if (ln !== null) { newW = Math.max(40, sxDir * (ln - anchor.x)); if (!ev.shiftKey) newAspect = startH / newW; newH = newW * newAspect; guideV = ln; }
+        } else if (syDir !== 0) {
+          const ey = anchor.y + syDir * newH;
+          let b = TH, ln: number | null = null; for (const l of hLines) { const d = Math.abs(ey - l); if (d < b) { b = d; ln = l; } }
+          if (ln !== null) { const nh = Math.max(40, syDir * (ln - anchor.y)); if (ev.shiftKey) { newW = Math.max(40, nh / aspect); } else { newAspect = nh / newW; } newH = newW * newAspect; guideH = ln; }
+        }
+        setAlignGuides({ v: guideV !== null ? [guideV] : [], h: guideH !== null ? [guideH] : [] });
+      }
+
       // new center = anchor + rotate(local center offset)
       const lx = sxDir === 0 ? 0 : (sxDir * newW) / 2;
       const ly = syDir === 0 ? 0 : (syDir * newH) / 2;
@@ -1190,7 +1278,7 @@ export default function InspirationPage() {
         return isCorner ? { ...base, fontSize: Math.max(6, startFontSize * (newW / startW)) } : base;
       }));
     };
-    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); setAlignGuides({ v: [], h: [] }); };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   }, []);
@@ -1346,40 +1434,69 @@ export default function InspirationPage() {
     setAiToolLoading((m) => { const n = { ...m }; delete n[sourceImg.id]; return n; });
   }, [addImageToCanvas, t]);
 
-  const orchestrationRef = useRef(orchestration);
-  orchestrationRef.current = orchestration;
+  // Viewport-space rect of an image item (for the crop / mask overlays which
+  // render with position:fixed). Uses the AABB — overlays target unrotated items.
+  const screenRectOf = useCallback((it: ImageItem) => {
+    const z = canvasZoomRef.current, off = canvasOffsetRef.current;
+    const r = canvasRef.current?.getBoundingClientRect();
+    const bx = r?.left ?? 0, by = r?.top ?? 0;
+    return { left: bx + off.x + it.x * z, top: by + off.y + it.y * z, width: it.width * z, height: it.width * (it.aspect || 0.75) * z };
+  }, []);
 
-  // 重新生成 — re-run the generation that produced this image, using its stored prompt.
-  // imageQuality forced to "medium" (Vercel 60s P0); ratio read from a ref to avoid stale closure.
+  // Anchor a tool input-panel right next to the selected image (above it, or
+  // below if there's no room) instead of floating at the canvas top-centre —
+  // keeps the controls close to the object being edited (Canva-style).
+  const panelAnchorStyle = useCallback((img: ImageItem, panelW = 290): React.CSSProperties => {
+    const z = canvasZoom, off = canvasOffset;
+    const left = off.x + img.x * z;
+    const top = off.y + img.y * z;
+    const h = img.width * (img.aspect || 0.75) * z;
+    const vpW = canvasRef.current?.clientWidth ?? 1200;
+    const above = top > 150;
+    return {
+      position: "absolute",
+      left: Math.max(8, Math.min(left, vpW - panelW - 16)),
+      top: above ? top - 10 : top + h + 10,
+      transform: above ? "translateY(-100%)" : "none",
+      zIndex: 160,
+    };
+  }, [canvasZoom, canvasOffset]);
+
+  // 局部重绘: paint a mask → upload it → FLUX Fill inpaint with the prompt.
+  const runInpaint = useCallback(async (target: ImageItem, maskBlob: Blob, prompt: string) => {
+    setInpaintTarget(null);
+    setAiToolLoading((m) => ({ ...m, [target.id]: "局部重绘" }));
+    try {
+      const fd = new FormData();
+      fd.append("file", new File([maskBlob], "mask.png", { type: "image/png" }));
+      const up = await fetch("/api/upload", { method: "POST", body: fd });
+      const upData = await up.json();
+      if (!upData.url) throw new Error("mask upload failed");
+      const res = await fetch("/api/ai-tool/inpaint", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ imageUrl: target.url, maskUrl: upData.url, prompt }) });
+      const data = await res.json();
+      if (data.url) addImageToCanvas(data.url, undefined, { x: target.x + target.width + 30, y: target.y, width: target.width });
+      else showToast("局部重绘失败");
+    } catch { showToast("局部重绘请求失败"); }
+    setAiToolLoading((m) => { const n = { ...m }; delete n[target.id]; return n; });
+  }, [addImageToCanvas]);
+
+  // 重新生成 — produce a fresh variation of this image. Bug 4 fix: the old flow
+  // did text-to-image from the stored sourcePrompt, which drifted the product
+  // (a phone sticker became an outfit). Now we run image-to-image via
+  // /api/ai-tool/regenerate (gpt-image-2/edit) seeded with the source image, so
+  // the product stays identical and only styling/background/composition vary.
   const regenerateCanvasImage = useCallback(async (img: ImageItem) => {
-    if (!img.sourcePrompt || aiToolLoading[img.id]) return;
+    if (aiToolLoading[img.id]) return;
     setAiToolLoading((m) => ({ ...m, [img.id]: t("重新生成", "Regenerating") }));
     try {
-      const res = await fetch("/api/generate-stream", {
+      const res = await fetch("/api/ai-tool/regenerate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: img.sourcePrompt, ratio: orchestrationRef.current.effectiveRatio, numImages: 1, imageQuality: "medium" }),
+        body: JSON.stringify({ imageUrl: img.url }),
       });
-      if (!res.body) throw new Error("no body");
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let got = false;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          try {
-            const data = JSON.parse(line.slice(6));
-            if (data.event === "result" && data.imageUrls?.[0]) { addImageToCanvas(data.imageUrls[0], img.sourcePrompt); got = true; }
-          } catch { /* skip malformed SSE */ }
-        }
-      }
-      if (!got) showToast(t("重新生成失败", "Regeneration failed"));
+      const data = await res.json();
+      if (data.url) addImageToCanvas(data.url, img.sourcePrompt, { x: img.x + img.width + 30, y: img.y, width: img.width });
+      else showToast(t("重新生成失败", "Regeneration failed"));
     } catch { showToast(t("重新生成失败", "Regeneration failed")); }
     setAiToolLoading((m) => { const n = { ...m }; delete n[img.id]; return n; });
   }, [addImageToCanvas, aiToolLoading, t]);
@@ -1415,86 +1532,270 @@ export default function InspirationPage() {
     setShowDownloadModal(true);
   };
 
-  const uploadFile = useCallback(async (file: File) => {
-    const isImage = file.type.startsWith("image/") || file.name.match(/\.(heic|heif|jpg|jpeg|png|webp|gif|bmp|tiff?)$/i);
-    if (!isImage) {
-      setToast(t("请上传图片文件", "Please upload an image file"));
-      setTimeout(() => setToast(null), 2000);
-      return;
-    }
-    setUploadedPreview(URL.createObjectURL(file));
-    setIsUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      if (!res.ok) {
-        const text = await res.text();
-        console.error("[upload] HTTP error:", res.status, text);
-        setToast(`${t("上传失败", "Upload failed")} (${res.status})`);
-        setTimeout(() => setToast(null), 2000);
-        setUploadedPreview(null);
-        return;
+  // Classify a File into one of the three upload kinds (extension fallback for
+  // browsers that don't set a MIME type for HEIC etc.).
+  const classifyFile = (file: File): UploadKind | null => {
+    if (file.type.startsWith("image/") || /\.(heic|heif|jpg|jpeg|png|webp|gif|bmp|tiff?)$/i.test(file.name)) return "image";
+    if (file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(file.name)) return "video";
+    if (file.type.startsWith("audio/") || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) return "audio";
+    return null;
+  };
+
+  // ── Multi-file upload: bucket by kind, respect caps, POST all via `files`. ──
+  const uploadFiles = useCallback(
+    async (picked: File[]) => {
+      if (picked.length === 0) return;
+
+      const inVideoMode = wfRef.current?.engine === "视频生成";
+
+      // Snapshot current per-kind counts to enforce caps as we add.
+      setUploadedFiles((prev) => {
+        const counts: Record<UploadKind, number> = { image: 0, audio: 0, video: 0 };
+        prev.forEach((f) => { counts[f.kind]++; });
+
+        const accepted: { file: File; kind: UploadKind; entry: UploadedFile }[] = [];
+        let capHit: UploadKind | null = null;
+        let rejectedType = false;
+
+        for (const file of picked) {
+          const kind = classifyFile(file);
+          if (!kind) { rejectedType = true; continue; }
+          // In 图片生成 mode only images are meaningful as input.
+          if (!inVideoMode && kind !== "image") { rejectedType = true; continue; }
+          if (counts[kind] >= UPLOAD_CAPS[kind]) { capHit = kind; continue; }
+          counts[kind]++;
+          const entry: UploadedFile = {
+            id: `up_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            url: null,
+            kind,
+            mime: file.type,
+            name: file.name,
+            preview: URL.createObjectURL(file),
+            uploading: true,
+          };
+          accepted.push({ file, kind, entry });
+        }
+
+        if (capHit) showToast(CAP_TOAST[capHit]);
+        else if (rejectedType && accepted.length === 0) showToast(inVideoMode ? t("仅支持图片 / 音频 / 视频", "Only images / audio / video are supported") : t("请上传图片文件", "Please upload an image file"));
+
+        if (accepted.length === 0) return prev;
+
+        // Fire the upload for the accepted batch (outside this setState updater).
+        void (async () => {
+          try {
+            const fd = new FormData();
+            accepted.forEach(({ file }) => fd.append("files", file));
+            const res = await fetch("/api/upload", { method: "POST", body: fd });
+            if (!res.ok) {
+              const text = await res.text();
+              console.error("[upload] HTTP error:", res.status, text);
+              showToast(`${t("上传失败", "Upload failed")} (${res.status})`);
+              setUploadedFiles((cur) => cur.filter((f) => !accepted.some((a) => a.entry.id === f.id)));
+              return;
+            }
+            const data = await res.json();
+            const returned: Array<{ url: string; kind: string }> = data.files ?? (data.url ? [{ url: data.url, kind: "image" }] : []);
+            if (returned.length === 0) {
+              showToast(`${t("上传失败", "Upload failed")}: ${data.error || t("未知错误", "unknown error")}`);
+              setUploadedFiles((cur) => cur.filter((f) => !accepted.some((a) => a.entry.id === f.id)));
+              return;
+            }
+            // Map returned urls back onto the optimistic entries in order.
+            setUploadedFiles((cur) =>
+              cur.map((f) => {
+                const idx = accepted.findIndex((a) => a.entry.id === f.id);
+                if (idx === -1 || !returned[idx]) return f;
+                return { ...f, url: returned[idx].url, uploading: false };
+              })
+            );
+          } catch (err) {
+            console.error("[upload] error:", err);
+            showToast(t("上传失败，请重试", "Upload failed, please retry"));
+            setUploadedFiles((cur) => cur.filter((f) => !accepted.some((a) => a.entry.id === f.id)));
+          }
+        })();
+
+        return [...prev, ...accepted.map((a) => a.entry)];
+      });
+    },
+    [t]
+  );
+
+  const removeUploadedFile = useCallback((id: string) => {
+    setUploadedFiles((prev) => {
+      const target = prev.find((f) => f.id === id);
+      if (target && target.preview.startsWith("blob:")) {
+        try { URL.revokeObjectURL(target.preview); } catch { /* noop */ }
       }
-      const data = await res.json();
-      if (data.url) {
-        setUploadedImageUrl(data.url);
-      } else {
-        console.error("[upload] no url:", data);
-        setToast(`${t("上传失败", "Upload failed")}: ${data.error || t("未知错误", "unknown error")}`);
-        setTimeout(() => setToast(null), 2000);
-        setUploadedPreview(null);
-      }
-    } catch (err) {
-      console.error("[upload] error:", err);
-      setToast(t("上传失败，请重试", "Upload failed, please retry"));
-      setTimeout(() => setToast(null), 2000);
-      setUploadedPreview(null);
-    } finally {
-      setIsUploading(false);
-    }
-  }, [t]);
+      return prev.filter((f) => f.id !== id);
+    });
+  }, []);
 
   const handleFileSelect = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (file) uploadFile(file);
+      const files = Array.from(e.target.files ?? []);
+      if (files.length) uploadFiles(files);
+      if (e.target) e.target.value = ""; // allow re-picking the same file
     },
-    [uploadFile]
+    [uploadFiles]
   );
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      const file = e.dataTransfer.files?.[0];
-      if (file) uploadFile(file);
+      const files = Array.from(e.dataTransfer.files ?? []);
+      if (files.length) uploadFiles(files);
     },
-    [uploadFile]
+    [uploadFiles]
   );
 
-  const openFilePicker = useCallback(async () => {
-    if (typeof window !== "undefined" && "showOpenFilePicker" in window) {
-      try {
-        const [handle] = await (window as Window & { showOpenFilePicker: (opts: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker({
-          types: [{ description: "Images", accept: { "image/*": [".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".bmp", ".tiff"] } }],
-          multiple: false,
-        });
-        const file = await handle.getFile();
-        uploadFile(file);
-        return;
-      } catch (err) {
-        if ((err as Error).name === "AbortError") return;
-      }
-    }
+  const openFilePicker = useCallback(() => {
     fileInputRef.current?.click();
-  }, [uploadFile]);
+  }, []);
+
+  // ── Anchor the legacy single-image state to the FIRST uploaded image. ──
+  // Every existing flow reads `uploadedImageUrl`; by keeping it pointed at the
+  // first ready image we don't have to touch any of those code paths.
+  const firstImage = uploadedFiles.find((f) => f.kind === "image");
+  useEffect(() => {
+    setUploadedImageUrl(firstImage?.url ?? null);
+    setIsUploading(!!firstImage?.uploading);
+  }, [firstImage?.id, firstImage?.url, firstImage?.uploading]);
+
+  // Multi-modal buckets for the 视频生成 path (only urls that finished uploading).
+  const readyImages = uploadedFiles.filter((f) => f.kind === "image" && f.url);
+  const audioFile = uploadedFiles.find((f) => f.kind === "audio" && f.url);
+  const videoFile = uploadedFiles.find((f) => f.kind === "video" && f.url);
+  const anyUploading = uploadedFiles.some((f) => f.uploading);
+
+  // Which fal path the current 视频 inputs will route to (cost / label / ETA).
+  const videoRoute = deriveVideoRoute({
+    imageCount: readyImages.length,
+    hasAudio: !!audioFile,
+    hasVideo: !!videoFile,
+  });
+
+  // ── Multi-modal video generation via POST /api/generate-video. ──
+  // Submits images/audio/video (fal urls) + optional prompt, the backend
+  // auto-selects the fal model, returns { requestId, model, cost }, then we
+  // poll the existing /api/video-status until COMPLETED and drop the clip on
+  // the canvas — reusing the same result/save plumbing as the legacy path.
+  const handleGenerateMultiModalVideo = async (userText: string) => {
+    if (isGenerating) return;
+    const { effectiveRatio } = orchestration;
+    const context = (contextTrail || "视频生成") + " · " + videoRoute.label;
+    const route = videoRoute; // snapshot for cost display after completion
+
+    setIsGenerating(true);
+    setGenPhase("generating");
+    setDetailSections([]);
+    setMessages((prev) => [
+      ...prev,
+      ...(userText ? [{ type: "user" as const, text: userText, context, ratio: effectiveRatio }] : []),
+      { type: "loading" as const, elapsed: 0, isVideo: true },
+    ]);
+
+    let elapsed = 0;
+    videoTimerRef.current = setInterval(() => {
+      elapsed++;
+      if (elapsed > 600) return;
+      setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m)));
+    }, 1000);
+
+    try {
+      const submitRes = await fetch("/api/generate-video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: userText || undefined,
+          images: readyImages.map((f) => f.url).filter(Boolean),
+          audioUrl: audioFile?.url ?? undefined,
+          videoUrl: videoFile?.url ?? undefined,
+          model: "auto",
+          ratio: effectiveRatio,
+          duration: wf.videoDuration,
+        }),
+      });
+      const submitData = await submitRes.json();
+      if (!submitRes.ok || !submitData.requestId) {
+        throw new Error(submitData.error || "Failed to submit video job");
+      }
+      const { requestId, model: falModel, cost } = submitData;
+      if (typeof cost === "number") showToast(`已提交 · ${route.label} · ${cost} 算力`);
+
+      const MAX_POLLS = 120;
+      const POLL_INTERVAL = 5000;
+      const FETCH_TIMEOUT = 15000;
+      let videoUrl: string | null = null;
+
+      for (let i = 0; i < MAX_POLLS; i++) {
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+        const ac = new AbortController();
+        const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+        try {
+          const statusRes = await fetch(
+            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}`,
+            { signal: ac.signal }
+          );
+          clearTimeout(timeoutId);
+          if (!statusRes.ok) continue;
+          const statusData = await statusRes.json();
+          if (statusData.status === "COMPLETED") {
+            if (statusData.videoUrl) { videoUrl = statusData.videoUrl; break; }
+            throw new Error(statusData.error || "Video completed but no URL returned");
+          }
+          if (statusData.status === "FAILED") {
+            throw new Error(statusData.error || "Video generation failed");
+          }
+        } catch (pollErr) {
+          clearTimeout(timeoutId);
+          if (pollErr instanceof Error && pollErr.name === "AbortError") continue;
+          throw pollErr;
+        }
+      }
+
+      if (!videoUrl) throw new Error("Video generation timed out after 10 minutes");
+      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.type !== "loading");
+        return [...without, { type: "video", videoUrl: videoUrl as string, context }];
+      });
+      setSelectedVideo(videoUrl); setSelectedImage(null);
+      saveGeneration({ thumbnailUrl: videoUrl, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl, context }).catch(() => {});
+    } catch (err) {
+      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.type !== "loading");
+        return [...without, { type: "error", text: String(err) }];
+      });
+    } finally {
+      setIsGenerating(false); setGenPhase("idle");
+    }
+  };
 
   // ── Phase 1: expand prompt → show 3-option selection card ──────────────────
   // directOverride=true (used by the 创意 handoff) skips the variant picker and
   // generates the image directly — 1:1 with Flyelep's submit→photo flow.
   const handleGenerate = async (directOverride?: boolean) => {
     const userText = promptRef.current?.textContent?.trim() ?? "";
+    // ── Multi-modal video path (NEW /api/generate-video). Triggered in 视频生成
+    // mode whenever the inputs go beyond a single image (≥2 images, or any
+    // audio/video). For lipsync (video+audio) a text prompt is optional. ──
+    if (orchestration.isVideoMode && videoRoute.useGenerateVideo) {
+      if (anyUploading) { showToast(t("素材上传中，请稍候", "Uploading assets, please wait")); return; }
+      if (isGenerating) return;
+      lastUserTextRef.current = userText;
+      if (promptRef.current) promptRef.current.textContent = "";
+      setHasInputText(false);
+      setShowParams(false);
+      setOpenDropdown(null);
+      handleGenerateMultiModalVideo(userText);
+      return;
+    }
+
     if (!userText) { showToast(t("请输入内容后再生成", "Enter a description before generating")); return; }
     if (isGenerating) return;
 
@@ -3593,31 +3894,50 @@ export default function InspirationPage() {
                 </div>
               </div>
 
-              {/* Image-to-image mode indicator */}
-              {uploadedImageUrl && !isUploading && (
-                <div style={{ padding: "4px 12px 0", display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(107,78,255,0.2)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
-                    图生图模式
-                  </span>
-                  <span style={{ fontSize: 9, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    已上传参考图，将基于原图生成新效果
-                  </span>
+              {/* ── Multi-modal mode badge ── */}
+              {uploadedFiles.length > 0 && (
+                <div style={{ padding: "4px 12px 0", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {orchestration.isVideoMode ? (
+                    <>
+                      <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(107,78,255,0.2)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
+                        {videoRoute.label}
+                      </span>
+                      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        {videoRoute.kind === "lipsync" ? "视频 + 音频，自动对口型"
+                          : videoRoute.kind === "talkingAvatar" ? "图片 + 音频，生成口播数字人"
+                          : videoRoute.kind === "firstLastFrame" ? "多张图片，首尾帧运镜成片"
+                          : "将基于素材生成商业视频"}
+                      </span>
+                    </>
+                  ) : uploadedImageUrl && !isUploading ? (
+                    <>
+                      <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(107,78,255,0.2)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
+                        图生图模式
+                      </span>
+                      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        已上传参考图，将基于原图生成新效果
+                      </span>
+                    </>
+                  ) : null}
                 </div>
               )}
 
-              {/* ── Upload + Prompt ── */}
+              {/* ── Upload tray (thumbnails + per-item remove + counter) ── */}
+              <UploadTray files={uploadedFiles} onRemove={removeUploadedFile} />
+
+              {/* ── Upload entry + Prompt ── */}
               <div
                 style={{
                   padding: "4px 12px 8px",
                   display: "flex",
                   gap: 8,
                   alignItems: "flex-start",
-                  borderTop: uploadedImageUrl ? "none" : "1px solid rgba(255,255,255,0.04)",
+                  borderTop: uploadedFiles.length ? "none" : "1px solid rgba(255,255,255,0.04)",
                 }}
               >
-                {/* Upload button */}
+                {/* Upload entry — opens the multi-file picker */}
                 <div
-                  title={orchestration.uploadLabel}
+                  title={orchestration.isVideoMode ? "上传图片 / 音频 / 视频（图片≤7·视频≤3·音频≤1）" : "上传图片（≤7张）"}
                   onClick={openFilePicker}
                   style={{
                     width: 36,
@@ -3633,41 +3953,15 @@ export default function InspirationPage() {
                     justifyContent: "center",
                     gap: 2,
                     color: "rgba(255,255,255,0.25)",
-                    overflow: "visible",
                     position: "relative",
                   }}
                 >
-                  {uploadedPreview ? (
-                    <>
-                      <img src={uploadedPreview} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                      {isUploading ? (
-                        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
-                          <div style={{ width: 10, height: 10, border: "1.5px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
-                        </div>
-                      ) : (
-                        <div
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setUploadedPreview(null);
-                            setUploadedImageUrl(null);
-                            if (fileInputRef.current) fileInputRef.current.value = "";
-                          }}
-                          style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0)", display: "flex", alignItems: "center", justifyContent: "center", opacity: 0, transition: "opacity 0.15s", zIndex: 9999 }}
-                          onMouseEnter={e => (e.currentTarget.style.opacity = "1", e.currentTarget.style.background = "rgba(0,0,0,0.55)")}
-                          onMouseLeave={e => (e.currentTarget.style.opacity = "0", e.currentTarget.style.background = "rgba(0,0,0,0)")}
-                        >
-                          <span style={{ fontSize: 14, color: "#fff", fontWeight: 700, lineHeight: 1 }}>✕</span>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                        <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                      </svg>
-                      <span style={{ fontSize: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>图片</span>
-                    </>
-                  )}
+                  <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  <span style={{ fontSize: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    {orchestration.isVideoMode ? "素材" : "图片"}
+                  </span>
                 </div>
 
                 <div
@@ -3977,13 +4271,25 @@ export default function InspirationPage() {
                     <span style={{ fontSize: 11 }}>✦</span>
                   ))}
                   <span>
-                    {genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : "生成"}
+                    {genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : orchestration.isVideoMode ? "生成视频" : "生成图片"}
                   </span>
-                  {!isGenerating && (
-                    <span style={{ fontSize: 10, opacity: 0.7, background: "rgba(255,255,255,0.12)", padding: "1px 5px", borderRadius: 999 }}>
-                      {displayCost}算力
-                    </span>
-                  )}
+                  {!isGenerating && (() => {
+                    // Cost + rough ETA. In 视频生成 the multi-modal route owns the
+                    // per-path cost (lipsync 45 / 口播 55 / 首尾帧 50 / 单图·文生 40);
+                    // single-image / text-only video still uses the legacy estimate.
+                    const cost = orchestration.isVideoMode && videoRoute.useGenerateVideo ? videoRoute.cost : displayCost;
+                    const eta = orchestration.isVideoMode
+                      ? videoRoute.etaLabel
+                      : `约 ${15 + (wf.numImages - 1) * 8}s`;
+                    return (
+                      <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                        <span style={{ fontSize: 10, opacity: 0.85, background: "rgba(255,255,255,0.12)", padding: "1px 5px", borderRadius: 999 }}>
+                          {cost}算力
+                        </span>
+                        <span style={{ fontSize: 9, opacity: 0.6 }}>{eta}</span>
+                      </span>
+                    );
+                  })()}
                 </button>
               </div>
             </div>
@@ -4314,10 +4620,14 @@ export default function InspirationPage() {
 
         {/* ── Multi-select toolbar (≥2 items) ── */}
         {!selectedVideo && detailSections.length === 0 && canvasSelectedIds.size >= 2 && (() => {
-          const busy = Object.keys(aiToolLoading).length > 0;
           // Compute selection bounding box → screen coords to float toolbar just above
           const selItems = canvasItems.filter((ci) => canvasSelectedIds.has(ci.id) && !ci.hidden);
           if (selItems.length < 2) return null;
+          // Bug 3 fix — only disable the batch buttons when EVERY selected image is
+          // already in-flight (nothing left to start). A batch run skips images that
+          // are already processing, so partial overlap stays interactive & concurrent.
+          const selImageItems = selItems.filter((ci): ci is ImageItem => ci.kind === "image");
+          const busy = selImageItems.length > 0 && selImageItems.every((ci) => !!aiToolLoading[ci.id]);
           let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity;
           for (const it of selItems) for (const p of itemCorners(it)) {
             if (p.x < bMinX) bMinX = p.x; if (p.x > bMaxX) bMaxX = p.x; if (p.y < bMinY) bMinY = p.y;
@@ -4344,14 +4654,14 @@ export default function InspirationPage() {
               {ibtn("cutout",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>,
                 "批量抠图", () => {
-                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
+                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id) && !aiToolLoading[ci.id]);
                   if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量AI抠图，确定?`)) return;
                   sel.forEach((img) => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图"));
                 })}
               {ibtn("upscale",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>,
                 "批量放大", () => {
-                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id));
+                  const sel = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && canvasSelectedIds.has(ci.id) && !aiToolLoading[ci.id]);
                   if (sel.length > 8 && !window.confirm(`将对 ${sel.length} 张图批量无损放大，确定?`)) return;
                   sel.forEach((img) => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大"));
                 })}
@@ -4402,18 +4712,22 @@ export default function InspirationPage() {
           const menuX = flipLeft ? Math.max(8, leftX - GAP - MENU_W) : rightX + GAP;
           let menuY = Math.max(8, topY);
           if (menuY + ROWS * ROW_H > vpH) menuY = Math.max(8, vpH - ROWS * ROW_H - 8);
-          const busy = Object.keys(aiToolLoading).length > 0;
+          // Bug 3 fix — scope the busy-disable to THIS image only. Previously any
+          // in-flight tool on any image disabled every menu row, so the user
+          // couldn't start a tool on image B while image A was still processing.
+          // aiToolLoading is a per-id map; gate on the selected image's own entry.
+          const busy = !!aiToolLoading[img.id];
           const I = (d: string) => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d={d} /></svg>;
           const rows: { label: string; icon: React.ReactNode; cost?: string; soon?: boolean; on?: () => void; reason?: string; divider?: boolean }[] = [
             { label: "AI抠图", icon: I("M6 9a3 3 0 100-6 3 3 0 000 6zm0 12a3 3 0 100-6 3 3 0 000 6zM20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"), cost: "5", on: () => applyAITool("/api/ai-tool/cutout", { imageUrl: img.url }, img, "AI抠图") },
-            { label: "裁剪", icon: I("M6 2v14a2 2 0 002 2h14M18 22V8a2 2 0 00-2-2H2"), soon: true },
-            { label: "局部重绘", icon: I("M12 19l7-7 3 3-7 7-3-3zM18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5zM2 2l7.586 7.586M11 13a2 2 0 100-4 2 2 0 000 4z"), cost: "10", soon: true },
-            { label: "智能延展", icon: I("M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"), cost: "10", soon: true },
+            { label: "裁剪", icon: I("M6 2v14a2 2 0 002 2h14M18 22V8a2 2 0 00-2-2H2"), cost: "0", on: () => { setCropTarget(img); } },
+            { label: "局部重绘", icon: I("M12 19l7-7 3 3-7 7-3-3zM18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5zM2 2l7.586 7.586M11 13a2 2 0 100-4 2 2 0 000 4z"), cost: "10", on: () => { setInpaintTarget(img); setInpaintPrompt(""); } },
+            { label: "智能延展", icon: I("M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"), cost: "10", on: () => { setShowOutpaintPanel((v) => !v); setShowSceneInput(false); setShowRecolorInput(false); setShowTranslateInput(false); } },
             { label: "无损放大", icon: I("M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"), cost: "10", on: () => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大") },
-            { label: "图片翻译", icon: I("M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"), cost: "5", soon: true },
-            { label: "AI超清", icon: I("M12 3l1.9 5.7a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"), cost: "5", soon: true },
-            { label: "图文分离", icon: I("M16 4h4v4M8 20H4v-4M20 4l-6 6M4 20l6-6M14 14h6v6h-6zM4 4h6v6H4z"), cost: "10", soon: true },
-            { label: "重新生成", icon: I("M21 12a9 9 0 11-2.6-6.3M21 3v6h-6"), cost: "30", on: () => regenerateCanvasImage(img), reason: img.sourcePrompt ? "" : "无原始提示词", divider: true },
+            { label: "图片翻译", icon: I("M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"), cost: "5", on: () => { setShowTranslateInput((v) => !v); setShowSceneInput(false); setShowRecolorInput(false); setShowOutpaintPanel(false); } },
+            { label: "AI超清", icon: I("M12 3l1.9 5.7a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"), cost: "5", on: () => applyAITool("/api/ai-tool/enhance", { imageUrl: img.url }, img, "AI超清") },
+            { label: "图文分离", icon: I("M16 4h4v4M8 20H4v-4M20 4l-6 6M4 20l6-6M14 14h6v6h-6zM4 4h6v6H4z"), cost: "10", on: () => applyAITool("/api/ai-tool/text-removal", { imageUrl: img.url }, img, "图文分离") },
+            { label: "重新生成", icon: I("M21 12a9 9 0 11-2.6-6.3M21 3v6h-6"), cost: "30", on: () => regenerateCanvasImage(img), divider: true },
             { label: "换色", icon: I("M12 22a7 7 0 007-7c0-2-1-3.9-2-5.5S14.5 6 12 2C9.5 6 8 7.9 7 9.5S5 13 5 15a7 7 0 007 7z"), on: () => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); } },
             { label: "换背景", icon: I("M3 5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5zM3 16l5-5 4 4M14 14l2-2 5 5M8.5 9.5a1 1 0 100-2 1 1 0 000 2z"), on: () => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); } },
           ];
@@ -4443,8 +4757,11 @@ export default function InspirationPage() {
         })()}
 
         {/* ── Scene prompt input ── */}
-        {showSceneInput && canvasSelectedIds.size === 1 && (
-          <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", gap: 6 }}
+        {showSceneInput && canvasSelectedIds.size === 1 && (() => {
+          const img = canvasItems.find((ci): ci is ImageItem => ci.id === [...canvasSelectedIds][0] && ci.kind === "image");
+          if (!img) return null;
+          return (
+          <div style={{ ...panelAnchorStyle(img, 310), display: "flex", gap: 6 }}
             onClick={(e) => e.stopPropagation()}>
             <input value={scenePrompt} onChange={(e) => setScenePrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); } }}
@@ -4453,11 +4770,15 @@ export default function InspirationPage() {
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); }}
               style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
-        )}
+          );
+        })()}
 
         {/* ── Recolor prompt input ── */}
-        {showRecolorInput && canvasSelectedIds.size === 1 && (
-          <div style={{ position: "absolute", top: 58, left: "50%", transform: "translateX(-50%)", zIndex: 160, display: "flex", gap: 6 }}
+        {showRecolorInput && canvasSelectedIds.size === 1 && (() => {
+          const img = canvasItems.find((ci): ci is ImageItem => ci.id === [...canvasSelectedIds][0] && ci.kind === "image");
+          if (!img) return null;
+          return (
+          <div style={{ ...panelAnchorStyle(img, 310), display: "flex", gap: 6 }}
             onClick={(e) => e.stopPropagation()}>
             <input value={recolorPrompt} onChange={(e) => setRecolorPrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); } }}
@@ -4466,6 +4787,73 @@ export default function InspirationPage() {
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); }}
               style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
+          );
+        })()}
+
+        {/* ── 图片翻译: target-language picker ── */}
+        {showTranslateInput && canvasSelectedIds.size === 1 && (() => {
+          const id = [...canvasSelectedIds][0];
+          const img = canvasItems.find((ci): ci is ImageItem => ci.id === id && ci.kind === "image");
+          if (!img) return null;
+          const LANGS = ["英文", "日文", "中文", "西班牙文", "法文", "德文", "韩文", "阿拉伯文"];
+          return (
+            <div style={{ ...panelAnchorStyle(img, 320), width: 320, display: "flex", flexWrap: "wrap", gap: 6, padding: 10, background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 10, backdropFilter: "blur(12px)" }} onClick={(e) => e.stopPropagation()}>
+              <span style={{ width: "100%", fontSize: 10, color: "rgba(255,255,255,0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>把图中文字翻译为：</span>
+              {LANGS.map((l) => (
+                <button key={l} onClick={() => { applyAITool("/api/ai-tool/translate", { imageUrl: img.url, targetLang: l }, img, "图片翻译"); setShowTranslateInput(false); }}
+                  style={{ padding: "5px 12px", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{l}</button>
+              ))}
+            </div>
+          );
+        })()}
+
+        {/* ── 智能延展: direction + amount ── */}
+        {showOutpaintPanel && canvasSelectedIds.size === 1 && (() => {
+          const id = [...canvasSelectedIds][0];
+          const img = canvasItems.find((ci): ci is ImageItem => ci.id === id && ci.kind === "image");
+          if (!img) return null;
+          const dirs: [string, typeof outpaintDir][] = [["四周", "all"], ["上", "up"], ["下", "down"], ["左", "left"], ["右", "right"]];
+          return (
+            <div style={{ ...panelAnchorStyle(img, 290), padding: 12, background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 10, backdropFilter: "blur(12px)", width: 290, fontFamily: "'Noto Sans SC', sans-serif" }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", marginBottom: 6 }}>延展方向</div>
+              <div style={{ display: "flex", gap: 5, marginBottom: 12 }}>
+                {dirs.map(([lbl, d]) => (
+                  <button key={d} onClick={() => setOutpaintDir(d)} style={{ flex: 1, height: 30, borderRadius: 7, border: outpaintDir === d ? "1px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)", background: outpaintDir === d ? "rgba(107,78,255,0.22)" : "rgba(255,255,255,0.05)", color: outpaintDir === d ? "#c4b5ff" : "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{lbl}</button>
+                ))}
+              </div>
+              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", marginBottom: 6 }}>延展幅度 {outpaintAmount}px</div>
+              <input type="range" min={64} max={700} value={outpaintAmount} onChange={(e) => setOutpaintAmount(Number(e.target.value))} style={{ width: "100%", marginBottom: 12, accentColor: "#6B4EFF" }} />
+              <button onClick={() => { applyAITool("/api/ai-tool/outpaint", { imageUrl: img.url, direction: outpaintDir, amount: outpaintAmount }, img, "智能延展"); setShowOutpaintPanel(false); }}
+                style={{ width: "100%", height: 32, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>开始延展</button>
+            </div>
+          );
+        })()}
+
+        {/* ── 裁剪 overlay ── */}
+        {cropTarget && (
+          <CropOverlay
+            rect={screenRectOf(cropTarget)}
+            onCancel={() => setCropTarget(null)}
+            onConfirm={(crop) => { applyAITool("/api/ai-tool/crop", { imageUrl: cropTarget.url, ...crop }, cropTarget, "裁剪"); setCropTarget(null); }}
+          />
+        )}
+
+        {/* ── 局部重绘 overlay (mask brush + prompt) ── */}
+        {inpaintTarget && (
+          <>
+            <div style={{ position: "fixed", top: 22, left: "50%", transform: "translateX(-50%)", zIndex: 320 }} onMouseDown={(e) => e.stopPropagation()}>
+              <input value={inpaintPrompt} onChange={(e) => setInpaintPrompt(e.target.value)} autoFocus
+                placeholder="涂抹要重绘的区域，并描述新内容（如：换成红色 / 加个logo）"
+                style={{ width: 360, padding: "9px 14px", background: "rgba(14,14,22,0.97)", border: "1px solid rgba(107,78,255,0.45)", borderRadius: 9, color: "#fff", fontSize: 12, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }} />
+            </div>
+            <MaskBrush
+              rect={screenRectOf(inpaintTarget)}
+              naturalWidth={1024}
+              naturalHeight={Math.round(1024 * (inpaintTarget.aspect || 0.75))}
+              onCancel={() => setInpaintTarget(null)}
+              onConfirm={(blob) => { if (!inpaintPrompt.trim()) { showToast("请先输入重绘描述"); return; } runInpaint(inpaintTarget, blob, inpaintPrompt); }}
+            />
+          </>
         )}
 
         {/* ── Empty state ── */}
@@ -4923,11 +5311,12 @@ export default function InspirationPage() {
       )}
 
 
-      {/* Hidden file input — fallback for browsers without showOpenFilePicker (Safari) */}
+      {/* Hidden file input — multi-file; 视频生成 mode also accepts audio + video */}
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*,.heic,.heif"
+        multiple
+        accept={orchestration.isVideoMode ? "image/*,audio/*,video/*,.heic,.heif" : "image/*,.heic,.heif"}
         onChange={handleFileSelect}
         style={{ position: "fixed", top: -200, left: -200, width: 1, height: 1, opacity: 0 }}
       />

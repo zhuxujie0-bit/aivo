@@ -3,6 +3,14 @@ import OpenAI from "openai";
 import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 import { fal } from "@fal-ai/client";
 import { DETAIL_PAGE_FORMAT_CHINESE, DETAIL_PAGE_FORMAT_WESTERN } from "@/lib/knowledge-base";
+import {
+  resolveUserId,
+  chargeForGeneration,
+  GuardInsufficient,
+  insufficientCreditsSSE,
+  type ChargeHandle,
+} from "@/lib/credit-guard";
+import { detailPageCost } from "@/lib/credit-costs";
 
 export const maxDuration = 300;
 
@@ -120,6 +128,17 @@ export async function POST(req: NextRequest) {
   const maxSections = isChinese ? 8 : 6;
   const encoder = new TextEncoder();
 
+  // 扣费（开流前）：按最大 section 数计费（中文 8 / 海外 6）。
+  // 余额不足 → 402 SSE 帧；生成失败 → stream catch 里退款。
+  const userId = resolveUserId(req);
+  let charge: ChargeHandle;
+  try {
+    charge = await chargeForGeneration(userId, detailPageCost(maxSections), "detail-page");
+  } catch (e) {
+    if (e instanceof GuardInsufficient) return insufficientCreditsSSE(e.balance, e.needed, SSE_HEADERS);
+    throw e;
+  }
+
   const stream = new ReadableStream({
     async start(controller) {
       const send = (data: object) => {
@@ -225,6 +244,8 @@ export async function POST(req: NextRequest) {
           })
         );
       } catch (err) {
+        // 规划/生成失败 → 退回已扣算力（幂等）。
+        await charge.refund();
         send({ event: "error", message: String(err) });
       } finally {
         controller.close();

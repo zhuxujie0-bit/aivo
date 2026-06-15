@@ -143,6 +143,12 @@ input[type='range']::-webkit-slider-thumb {
   100% { background-position: 0% center; }
 }
 
+/* Top-up modal "等待支付中" pulse dot */
+@keyframes pixelPulse {
+  0%, 100% { opacity: 0.25; }
+  50%      { opacity: 1; }
+}
+
 @keyframes sheetUp {
   from { transform: translateY(100%); }
   to   { transform: translateY(0); }

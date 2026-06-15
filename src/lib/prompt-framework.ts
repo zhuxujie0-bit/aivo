@@ -155,8 +155,8 @@ export interface VideoCOTParams {
   seedanceSkillContext?: string;
 }
 
-const VEO3_PROHIBITED = "Prohibited: subtitles, logos, watermarks, distortion, color shift, gibberish text, mouth not moving during speech, lip sync mismatch, person not looking at camera";
-const SEEDANCE_PROHIBITED = "禁止：字幕、Logo、水印、乱码文字、变形、改变颜色、嘴巴不动只有旁白、口型不同步、人物不看镜头";
+const VEO3_PROHIBITED = "Prohibited: subtitles, logos, watermarks, distortion, color shift, gibberish text, mouth not moving during speech, lip sync mismatch, person not looking at camera, AI-look, plastic/waxy skin, over-smoothed or over-retouched skin, beauty-filter face, zero-pore flawless skin, influencer face, distorted or morphing features, misaligned/drifting eyes, heavy fake eyelashes, heavy makeup, cartoon/CG/anime look, unrealistic strobe flicker, overexposure, blown-out highlights, shaky face, wild/dizzy camera shake, low-quality hair";
+const SEEDANCE_PROHIBITED = "禁止：字幕、Logo、水印、乱码文字、变形、改变颜色、嘴巴不动只有旁白、口型不同步、人物不看镜头、AI感、塑料皮/蜡像皮、过度磨皮、过度美颜、零毛孔无瑕皮、网红脸、五官变形/漂移、眼睛错位乱飘、假睫毛过重、浓妆、卡通感/CG感/二次元、闪光灯频闪不合理、过曝/高光溢出、脸部抖动、镜头乱晃/眩晕、低质发丝";
 
 export function buildVideoCOTSystemPrompt(params: VideoCOTParams): string {
   const { model, hasReferenceImage, platform, deliverable, style, mood, audience, ecomType, duration, ratio, seedanceSkillContext } = params;
@@ -176,6 +176,23 @@ Structure the video by timed shots covering the full ${secs}s. Each segment = wh
 - First 2s = DEATH LINE. Strong visual hook required. NEVER open with "slowly push in" / "gradually reveal".
 - Final segment: end with ~0.5s hold for post-editing title overlay.
 - Shot duration: 2-4s each. Cover full duration with zero gaps.
+
+## 1b. 语速与台词预算 / Speech Pacing & Per-Shot Dialogue Budget (CRITICAL — 决定视频"语速过快"还是"自然")
+最常见的失败：每个镜头塞了太多台词，模型为了念完只能加快语速，结果"语速过快"、像机器念稿。必须从源头控制每镜台词量。
+
+铁律（中英两条路径都必须遵守）：
+- 语速基调：自然、口语化、**略偏慢**，有自然停顿、有留白、有换气。不要赶、不要连珠炮、不要一口气念完。说话像真人聊天分享，不是播音员快读广告。明确写入"音色描述"里：语速[偏慢/自然]。
+- **每镜台词预算 = 时长 × 约 3.5 个中文字/秒**（口语自然语速，已为换气/停顿留出余量）。例如：2 秒镜头 ≤ 约 7 字（一句很短的话）；3 秒镜头 ≤ 约 10 字；4 秒镜头 ≤ 约 14 字。英文按约 2 个单词/秒。
+- 一个 2-3 秒的镜头只给**一句短台词**，绝不是一段话。台词要短、要像随口说的一句。
+- 如果某句台词对它所在镜头来说太长：要么删短，要么拆成两句分到相邻镜头，要么把镜头时长拉长。绝不允许"长台词硬塞短镜头"。
+- 不要每一秒都被说话填满。要主动留白：穿插"只有动作/产品镜头、没有台词"的安静片段（配轻微环境音/音效），让节奏有呼吸感。并不是每个镜头都必须说话。
+- 自然停顿：在台词中或镜头之间安排短停顿（一个动作后停半拍再说、句子之间留气口）。
+
+Speech pacing & dialogue budget (English path — same rules):
+- Pacing: natural, conversational, **slightly slow**, with real pauses and breathing room. Never rushed, never a run-on. Write speed = [slow/natural] in the Voice block.
+- **Per-shot dialogue budget = shot_seconds × ~2 English words/sec** (≈ 3.5 Chinese chars/sec). A 2s shot ≤ ~4 words (one short line); a 3s shot ≤ ~6 words. ONE short line per 2-3s shot, never a paragraph.
+- If a line is too long for its shot: shorten it, split it across adjacent shots, or lengthen the shot. Never cram a long line into a short shot.
+- Leave breathing room: include silent action/product shots with no dialogue. Not every shot must have speech.
 
 ## 2. Camera Movement
 Natural-language precision (no Z/Y/X codes required, but precision please):
@@ -239,6 +256,22 @@ CRITICAL: 种草视频的灵魂是"真人开口推荐"。人物必须真实开�
 
 关键原则：用户看种草视频是想看到"这个产品用起来是什么样的"，不是"这个产品长什么样"。动作 > 展示。
 
+## 4d. 真人质感与反AI感（CRITICAL — 任何真人出镜时强制注入，决定视频"像真人"还是"像AI"）
+人物必须真实，绝不能有AI塑料感。核心目标：**避免AI感，人物像被摄影师真实抓拍的真人，不是渲染出来的脸。** 以下要求必须落进提示词文本里：
+
+皮肤真实（最重要）：清晰可见毛孔、轻微皮肤纹理、自然肤质不均、极轻微卡粉、轻微痘印/极浅痘坑、眼下细纹、鼻翼与脸颊自然凹凸、唇纹。妆容是"精致但不完美的高级淡妆"——底妆微微服帖但不是无瑕零毛孔，眼妆干净，睫毛真实自然不夸张，唇部有轻微光泽感。禁止：过度磨皮、过度美颜、零毛孔蜡像皮、塑料皮、网红脸、浓妆假睫毛。
+五官真实：高级脸、五官精致但不过分完美，脸型流畅、鼻梁自然、嘴唇饱满、眼神有内容。五官必须稳定——不变形、不漂移，眼睛不错位不乱飘，说话时口型自然不乱动。不要二次元感、不要夸张整形脸。
+发丝真实：黑色或深棕色头发，有自然碎发和发丝边缘、轻微凌乱感（可有一缕碎发自然落在脸侧），不要根根分明的CG发或一丝不乱的假发。
+
+光线真实（必须符合现实摄影逻辑，像真实摄影师现场拍摄，不要乱打光）：
+- 主光为柔和但有方向性的面部主光，从人物正前偏侧上方打来，形成自然的脸部明暗层次；辅光很轻，保留部分阴影增强五官立体感。
+- 环境中可有柔和的冷色边缘光 / 现场反射光（展厅灯光、失焦霓虹、金属高光反射），让脸部更立体；背景虚化，不突出具体品牌和可读文字。
+- 闪光灯（仅当场景适合，如活动现场/发布会/拍摄抓拍）：可出现2-3次短暂闪光，像真实摄影师现场抓拍——只在某些瞬间快速亮一下就过，造成面部高光短暂增强、瞳孔高光更明显、皮肤反光更亮；但绝不能整段频闪、不能过曝、脸部不过曝、闪光后皮肤细节仍清晰可见。禁止不合逻辑的炫光和频闪。
+
+镜头真实（高级、平滑、克制、电影时尚摄影感）：像高端摄影师手持稳定器或轻微手持拍摄——自然的呼吸式浮动和极轻微位移；不要大幅乱晃、不要眩晕感、不要夸张AI运镜、不要无理由突然拉远。运镜围绕人物表现五官、发丝和皮肤质感。
+
+整体风格定调：真实电影级时尚人像 / 自然皮肤质感 / 真实镜头焦外与自然景深 / 现场感与克制的高级感。不是网红自拍、不是直播间滤镜、不是韩式磨皮、不是低质AI脸、不是影棚假面。
+
 ## 5. Visual Quality & Realism
 Concrete terms only — never vague "cinematic". Use: phone camera texture / commercial photography / light compression / specific light direction + quality + color temp / shallow or deep DOF / 35mm or 50mm or 85mm lens / for lifestyle: handheld micro-jitter + natural window light.
 
@@ -289,18 +322,18 @@ Voice: gender [M/F — must match subject gender], age [N], tone [...], pitch [.
 Key requirement: The person must genuinely speak on camera with visible mouth movements. Each shot with the person must include dialogue in quotes. Use "person speaks → cut to product detail → back to person speaking" rhythm.
 
 [Timestamp breakdown — each person shot includes dialogue:]
-0-2s: Fast cut, [person on camera description], clearly speaking to camera with visible mouth movements. She looks at camera and says:
-"[natural recommendation dialogue]"
+0-2s: Fast cut, [person on camera description], clearly speaking to camera with visible mouth movements. She looks at camera and says (≤~4 words, slightly slow):
+"[one short natural line]"
 [lighting/mood]
 
-2-5s: [Continue speaking or alternate person speaking + product action insert]
-"[dialogue]"
-[camera/lighting]
+2-5s: [Continue speaking or alternate person speaking + product action insert] (≤~6 words)
+"[short line]"
+[camera/lighting] — product-detail shots can run with no dialogue (action + SFX only) to leave breathing room.
 
-... (every person shot has quoted dialogue; product detail shots can briefly use voiceover)
+... (every person shot has ONE short quoted line within its per-second budget; product detail shots can briefly use voiceover or stay silent)
 
-Final segment: Person gives closing remark to camera:
-"[closing line]"
+Final segment: Person gives a short closing remark to camera (≤~6 words, then a half-beat pause):
+"[short closing line]"
 Then cut to product hero close-up, slow push in, 0.5s hold for title overlay.
 
 Audio: Light upbeat lifestyle BGM, voice clear and natural, BGM does not overpower spoken voice, [specific spot effects].
@@ -310,7 +343,9 @@ CRITICAL:
 - The above is a REFERENCE structure, not a fixed template. Adapt based on the actual product.
 - Subject gender = voice gender = narration gender. Always consistent.
 - For wearable products: the wearing body part MUST remain fully visible in EVERY shot.
+- PACING (decides whether speech sounds rushed): natural, conversational, slightly slow, with pauses and breathing room. Per-shot dialogue budget = shot_seconds × ~2 English words (~3.5 Chinese chars). ONE short line per 2-3s shot, never a paragraph. If a line is too long for its shot, shorten it or split it across shots. Leave silent action/product shots — not every shot needs speech. Write speed = slow/natural in the Voice block, never fast.
 - For 种草/recommendation/lifestyle with humans: the person MUST speak on camera with visible mouth movements. Every person shot needs natural, conversational dialogue — NOT ad-speak like "this is absolutely amazing, you must buy it!" Use real-person tone: "I've been loving this lately", "I think it's worth trying".
+- REALISTIC HUMAN (anti-AI) is mandatory whenever a person appears (see §4d): write real skin texture (visible pores, slight imperfections, fine lines — NOT flawless/plastic), realistic directional photographic lighting (soft key from front-upper-side, light fill keeping some shadow; if flash is used, 2-3 brief natural snap-flashes, never continuous strobe, never overexposed), stable non-morphing features, natural stray hairs, and restrained cinematic camera (gentle handheld breath, no wild shake). The face must read as a real photographed person, never an AI-rendered face.
 - Category-specific actions: perfume → spray + smell / food → eat + react / skincare → apply + show texture / watch → wear + match outfit / clothing → wear + turn around. Actions > display.
 - Output ONLY the prompt text. No preamble, no fences.`;
   }
@@ -359,25 +394,25 @@ ${aspectRatio}竖屏，${secs}秒${platform || "产品"}种草视频。@图片1�
 ★ 重点要求（此段必须原样写入输出的提示词中）：
 人物必须真实开口说话，至少3个镜头清楚看到人物嘴部开合，口型与台词同步，表现为真实对镜种草口播，而不是只有旁白。可以穿插产品特写，但不能整条视频都变成配音广告片。
 
-[时间戳分镜——每段人物出镜先写人物说话镜头，再写产品插镜。每段必须有具体台词，用引号包裹]
-0-2s：快速切入，人物[品类特定动作，如手持产品/轻喷手腕/涂抹试用]，上半身出镜，清楚看到她开口说话。她自然地说：
-"[口语化感受——分享心情，不是说广告词]"
+[时间戳分镜——每段人物出镜先写人物说话镜头，再写产品插镜。台词要短、口语、像随口一句；每镜台词字数 ≤ 镜头秒数 × 3.5 字。短镜头只给一句很短的话，不是一段]
+0-2s：快速切入，人物[品类特定动作，如手持产品/轻喷手腕/涂抹试用]，上半身出镜，清楚看到她开口说话。她自然地说（≤约7字，语速偏慢）：
+"[一句很短的口语化感受]"
 [光线/氛围]
 
-2-5s：先给人物继续对镜说话的自然镜头，再切到产品近景特写。人物说：
-"[具体感受]"
-产品镜头展示[细节/质感/使用场景]，此时声音延续到产品镜头上变为短暂画外音。
+2-5s：先给人物继续对镜说话的自然镜头，再切到产品近景特写。人物说（≤约10字）：
+"[一句短感受]"
+产品镜头展示[细节/质感/使用场景]，此处可无台词、只有动作与音效，留出呼吸感；声音延续为短暂画外音。
 
-5-8s：[品类核心动作——喷+闻/涂抹+展示/佩戴+看/吃+表情]，人物做动作后给出真实反应，然后开口说话：
-"[使用后的真实感受]"
+5-8s：[品类核心动作——喷+闻/涂抹+展示/佩戴+看/吃+表情]，人物做动作、停半拍，给出真实反应后开口（≤约10字）：
+"[使用后的真实感受，短句]"
 
-8-11s：[生活场景——梳妆台/包包旁/办公桌/窗边/沙发]，先切回人物口播镜头，再展示场景。人物说：
-"[场景化推荐，口语化]"
+8-11s：[生活场景——梳妆台/包包旁/办公桌/窗边/沙发]，先切回人物口播镜头，再展示场景。人物说（≤约10字）：
+"[场景化推荐，一句话]"
 
-11-14.5s：人物回到正面对镜口播，自然微笑，收尾推荐：
-"[收尾推荐——像朋友分享，不是硬推销。禁止用'绝对值得一试''强烈推荐'等广告话术]"
+11-14.5s：人物回到正面对镜口播，自然微笑，收尾推荐（≤约12字，说完留半拍）：
+"[收尾推荐短句——像朋友分享，不是硬推销。禁止'绝对值得一试''强烈推荐']"
 
-14.5-15s：切到产品最终特写，缓慢推近，停留0.5秒方便后期叠加标题。画面干净高级。
+14.5-15s：无台词，切到产品最终特写，缓慢推近，停留0.5秒方便后期叠加标题。画面干净高级。
 
 声音：轻快柔和的生活化背景音乐，人声清晰自然，BGM只做轻柔垫底。音效必须与产品品类严格匹配——[香水→喷声+瓶身轻碰声 / 食品→咀嚼轻音+包装声 / 护肤品→涂抹声+瓶盖声 / 手表→佩戴声+指针声 / 服饰→布料摩擦声 / 数码→按键声+震动声]。禁止添加与品类无关的音效（如香水视频出现咀嚼声、护肤品视频出现金属碰撞声等）。
 
@@ -385,11 +420,13 @@ ${aspectRatio}竖屏，${secs}秒${platform || "产品"}种草视频。@图片1�
 - 以上结构是参考框架，不是死模板。根据产品类型和场景灵活组织，不要机械填空。
 - 主体性别 = 音色性别 = 旁白性别。三个地方性别必须一致。
 - 穿戴类产品：佩戴产品的身体部位必须在每一帧画面中完全可见。
+- ★ 语速铁律（直接决定成片"语速过快"）：语速必须自然、口语、略偏慢，有停顿有留白，绝不赶不连珠炮。音色描述里语速必须写[偏慢]或[自然]，禁止[偏快]。每镜台词字数 ≤ 镜头秒数 × 约3.5字（2秒≤7字，3秒≤10字）；台词太长就删短或拆到下一镜。要安排无台词的纯动作/产品安静片段，不要每秒都被说话填满。
 - 种草视频台词铁律：口语化、像朋友分享、不要说广告腔。禁止"大家好"开场、"绝对值得一试"、"强烈推荐"等话术。
 - 品类感知铁律：每个产品品类有专属核心动作。动作 > 展示。不要所有品类都是"拿着介绍"。
 - 镜头切换铁律：产品特写镜头前，必须先写人物说话镜头。"先给人物继续对镜说话的自然镜头，再切到产品近景特写"——这样的写法能让模型知道不是纯产品配音，而是人物在说、产品是插镜。
 - 音效匹配铁律：音效必须和产品品类严格匹配。香水→喷声+瓶身碰触声，食品→咀嚼轻音，护肤品→涂抹声，手表→佩戴声，服饰→布料摩擦声。禁止添加与品类无关的音效。
 - ★ 口播声明必须写入输出：生成提示词时，必须包含"重点要求：人物必须真实开口说话，至少3个镜头清楚看到人物嘴部开合，口型与台词同步，表现为真实对镜种草口播，而不是只有旁白。"这段话。
+- ★ 真人质感铁律（见§4d，有真人出镜时必须写入输出）：人物必须真实、反AI感——皮肤要有可见毛孔和轻微瑕疵（不是无瑕塑料皮）、高级淡妆不是零毛孔、五官稳定不变形、发丝有自然碎发；光线符合现实摄影逻辑（柔和有方向性的主光+轻辅光保留阴影，若用闪光灯则2-3次短暂自然抓拍式闪光、绝不频闪不过曝）；运镜高级平滑克制、自然呼吸式浮动、不乱晃。脸必须像真实摄影抓拍的真人，绝不能是AI渲染脸。
 - 禁止输出"场景设置/商品描述/镜头运动/灯光/情绪/节奏/音效"这类泛泛分段标题。
 - 不描述字幕或文字叠加。
 - 总字符数 ≤2000。`;

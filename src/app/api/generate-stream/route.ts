@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
 import { fal } from "@fal-ai/client";
+import {
+  resolveUserId,
+  chargeForGeneration,
+  GuardInsufficient,
+  insufficientCreditsSSE,
+  type ChargeHandle,
+} from "@/lib/credit-guard";
+import { IMAGE_COST } from "@/lib/credit-costs";
 
 export const maxDuration = 300;
 
@@ -47,6 +55,18 @@ export async function POST(req: NextRequest) {
 
   const encoder = new TextEncoder();
 
+  // 扣费（开流前）。每张图按 IMAGE_COST 计；余额不足直接返回 402 SSE 帧。
+  // 生成失败（开流后抛错）→ 在 stream 的 catch 里退款。
+  const count = Math.min(Math.max(1, Number(numImages) || 1), 4);
+  const userId = resolveUserId(req);
+  let charge: ChargeHandle;
+  try {
+    charge = await chargeForGeneration(userId, IMAGE_COST * count, "image-generate");
+  } catch (e) {
+    if (e instanceof GuardInsufficient) return insufficientCreditsSSE(e.balance, e.needed, SSE_HEADERS);
+    throw e;
+  }
+
   const stream = new ReadableStream({
     async start(controller) {
       const send = (data: object) => {
@@ -70,7 +90,6 @@ export async function POST(req: NextRequest) {
 
         const image_size = ratioToSize(ratio ?? "1:1");
         const quality = imageQuality === "high" ? "high" : imageQuality === "low" ? "low" : "medium";
-        const count = Math.min(Math.max(1, Number(numImages) || 1), 4);
 
         let imageUrls: string[];
 
@@ -118,6 +137,8 @@ export async function POST(req: NextRequest) {
         send({ event: "queue_status", data: { status: "finished" } });
       } catch (err) {
         if (timerId) clearInterval(timerId);
+        // 生成失败 → 退回已扣算力（幂等，安全）。
+        await charge.refund();
         send({ event: "error", message: String(err) });
       } finally {
         controller.close();

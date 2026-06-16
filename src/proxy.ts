@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 // NOTE: /api/sms/send and /api/sms/verify are intentionally PUBLIC (a user
 // logging in is not yet authenticated). /api/account is PROTECTED.
-const PROTECTED_PREFIXES = ['/agent', '/api/generate', '/api/expand-prompt', '/api/upload', '/api/add-overlay', '/api/generate-detail-page', '/api/payment/create', '/api/payment/status', '/api/video-status', '/api/ai-tool', '/api/download', '/api/export', '/api/merge', '/api/api-key', '/api/feedback', '/api/account']
+const PROTECTED_PREFIXES = ['/agent', '/api/generate', '/api/expand-prompt', '/api/upload', '/api/add-overlay', '/api/generate-detail-page', '/api/payment/create', '/api/payment/status', '/api/video-status', '/api/ai-tool', '/api/download', '/api/export', '/api/merge', '/api/api-key', '/api/feedback', '/api/generations', '/api/account']
 
 // ── Admin gate (fully independent of the user szyqai_auth cookie) ────────────
 // Everything under /admin and /api/admin requires the engintel_admin cookie,

@@ -78,16 +78,30 @@ export default function Sidebar() {
   // 算力余额：/api/user/me 现在返回 credits（登录用户）。挂载时拉一次初始余额，
   // 充值成功 / 钱包面板回调再实时更新。
   const [balance, setBalance] = useState<number | null>(null);
+  // 头像：同一次 /api/user/me 拉到 avatarUrl，与个人中心保持同步。
+  const [avatarUrl, setAvatarUrl] = useState<string>("");
 
   useEffect(() => {
     let cancelled = false;
     fetch("/api/user/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!cancelled && d && typeof d.credits === "number") setBalance(d.credits);
+        if (cancelled || !d) return;
+        if (typeof d.credits === "number") setBalance(d.credits);
+        if (typeof d.avatarUrl === "string") setAvatarUrl(d.avatarUrl);
       })
       .catch(() => {});
     return () => { cancelled = true; };
+  }, []);
+
+  // 个人中心保存头像后会 dispatch 此事件 → 无需整页刷新即时同步侧栏头像。
+  useEffect(() => {
+    function onAvatarChanged(e: Event) {
+      const next = (e as CustomEvent<{ avatarUrl?: string }>).detail?.avatarUrl;
+      if (typeof next === "string") setAvatarUrl(next);
+    }
+    window.addEventListener("engintel:avatar-changed", onAvatarChanged);
+    return () => window.removeEventListener("engintel:avatar-changed", onAvatarChanged);
   }, []);
 
   function showToast(msg: string) {
@@ -453,7 +467,7 @@ export default function Sidebar() {
           <span style={{ fontSize: 11, fontWeight: "bold", color: "#fff" }}>{t("开会员", "Join VIP")}</span>
         </button>
 
-        {/* User Avatar + Logout */}
+        {/* User Avatar + Logout —— 有头像渲染图片（圆形 cover），否则通用人形图标 */}
         <div style={{ position: "relative" }}>
           <div
             onClick={() => {
@@ -469,12 +483,23 @@ export default function Sidebar() {
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
+              overflow: "hidden",
               border: `1px solid ${tokens.borderAlpha(0.1)}`,
             }}
           >
-            <svg width="18" height="18" fill={tokens.textAlpha(0.5)} viewBox="0 0 24 24">
-              <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
-            </svg>
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt={t("用户头像", "User avatar")}
+                width={36}
+                height={36}
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
+            ) : (
+              <svg width="18" height="18" fill={tokens.textAlpha(0.5)} viewBox="0 0 24 24">
+                <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
+              </svg>
+            )}
           </div>
           {/* 用户菜单渲染在根层（见 return 顶部），避免被 aside 的 z-index 堆叠上下文困住 */}
         </div>

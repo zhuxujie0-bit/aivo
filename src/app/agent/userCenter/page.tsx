@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { logout } from "@/lib/logout";
+import { PRESET_AVATARS } from "@/lib/avatars";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -10,9 +11,14 @@ interface UserProfile {
   id: string;
   phone: string;
   nickname: string;
+  avatarUrl: string;
   credits: number;
   createdAt: string;
 }
+
+// Broadcast an avatar change so the sidebar (and any other live listener) can
+// update without a full reload. Sidebar listens for this on mount.
+export const AVATAR_CHANGED_EVENT = "engintel:avatar-changed";
 
 interface LedgerEntry {
   id: string;
@@ -107,6 +113,12 @@ export default function UserCenterPage() {
 
   const [nickname, setNickname] = useState("");
 
+  // 头像：selectedAvatar 是「待保存」的选择（预设路径或上传后的 fal CDN URL）。
+  // 空串表示用默认渐变头像。uploading 标记上传中（禁用交互）。
+  const [selectedAvatar, setSelectedAvatar] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   // 使用明细
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [ledgerLoading, setLedgerLoading] = useState(true);
@@ -124,6 +136,7 @@ export default function UserCenterPage() {
           const data = await res.json();
           setProfile(data);
           setNickname(data.nickname || "");
+          setSelectedAvatar(data.avatarUrl || "");
         }
       } catch {
         setError("加载用户信息失败");
@@ -146,7 +159,38 @@ export default function UserCenterPage() {
     return () => { cancelled = true; };
   }, []);
 
-  // ── Save ─────────────────────────────────────────────────────────────────
+  // ── 上传自定义头像 ─────────────────────────────────────────────────────────
+  // 复用 /api/upload（sharp 转 JPEG → 上传 fal 存储 → 返回 CDN URL）。
+  // 拿到 URL 后只是「选中」，真正落库在「保存更改」时统一 PUT。
+  const handleUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // 允许重复选同一文件再次触发 onChange
+    if (e.target) e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("请选择图片文件");
+      return;
+    }
+    setError("");
+    setSuccess("");
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (res.ok && typeof data.url === "string" && data.url) {
+        setSelectedAvatar(data.url);
+      } else {
+        setError(data.error ? "上传失败" : "上传失败，请重试");
+      }
+    } catch {
+      setError("上传失败，请检查网络后重试");
+    }
+    setUploading(false);
+  }, []);
+
+  // ── Save（昵称 + 头像）─────────────────────────────────────────────────────
   const handleSave = useCallback(async () => {
     setError("");
     setSuccess("");
@@ -160,14 +204,21 @@ export default function UserCenterPage() {
       const res = await fetch("/api/user/me", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nickname: nickname.trim() }),
+        body: JSON.stringify({ nickname: nickname.trim(), avatarUrl: selectedAvatar }),
       });
       const data = await res.json();
       if (res.ok) {
         setProfile(data);
         setNickname(data.nickname || "");
+        setSelectedAvatar(data.avatarUrl || "");
         setSuccess("保存成功");
         setTimeout(() => setSuccess(""), 2500);
+        // 通知侧栏（及其它监听者）头像已变，无需整页刷新即可同步。
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent(AVATAR_CHANGED_EVENT, { detail: { avatarUrl: data.avatarUrl || "" } }),
+          );
+        }
       } else {
         setError(data.error || "保存失败");
       }
@@ -175,7 +226,7 @@ export default function UserCenterPage() {
       setError("网络异常，请稍后重试");
     }
     setSaving(false);
-  }, [profile, nickname]);
+  }, [profile, nickname, selectedAvatar]);
 
   // ── Loading ─────────────────────────────────────────────────────────────
   if (loading) {
@@ -268,19 +319,120 @@ export default function UserCenterPage() {
           padding: "32px",
           display: "flex", flexDirection: "column", gap: 24,
         }}>
-          {/* Avatar */}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+          {/* ── Avatar 头像 ── */}
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
+            {/* 当前头像（大）—— 选中的头像 / 上传图，否则默认渐变 + 首字母 */}
             <div style={{
-              width: 80, height: 80, borderRadius: "50%",
-              background: "linear-gradient(135deg, #6B4EFF, #3B1F8C)",
+              width: 96, height: 96, borderRadius: "50%",
+              position: "relative",
+              background: selectedAvatar
+                ? `center/cover no-repeat url(${selectedAvatar})`
+                : "linear-gradient(135deg, #6B4EFF, #3B1F8C)",
               display: "flex", alignItems: "center", justifyContent: "center",
               border: "3px solid rgba(107,78,255,0.35)",
               overflow: "hidden",
             }}>
-              <span style={{ color: "#fff", fontSize: 28, fontWeight: 700 }}>
-                {initial}
-              </span>
+              {!selectedAvatar && (
+                <span style={{ color: "#fff", fontSize: 34, fontWeight: 700 }}>
+                  {initial}
+                </span>
+              )}
+              {uploading && (
+                <div style={{
+                  position: "absolute", inset: 0,
+                  background: "rgba(13,13,26,0.6)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: 11, color: "#fff",
+                }}>
+                  上传中...
+                </div>
+              )}
             </div>
+
+            {/* 预设头像网格（点击选择） */}
+            <div style={{ width: "100%" }}>
+              <div style={{ ...labelStyle, textAlign: "center" }}>选择头像</div>
+              <div style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(4, 1fr)",
+                gap: 12,
+                marginTop: 4,
+              }}>
+                {PRESET_AVATARS.map((url) => {
+                  const isSelected = selectedAvatar === url;
+                  return (
+                    <button
+                      key={url}
+                      type="button"
+                      onClick={() => { setSelectedAvatar(url); setError(""); setSuccess(""); }}
+                      aria-label="选择预设头像"
+                      aria-pressed={isSelected}
+                      style={{
+                        position: "relative",
+                        aspectRatio: "1 / 1",
+                        width: "100%",
+                        borderRadius: "50%",
+                        padding: 0,
+                        cursor: "pointer",
+                        overflow: "hidden",
+                        background: `center/cover no-repeat url(${url})`,
+                        border: isSelected
+                          ? "2px solid #6B4EFF"
+                          : "2px solid rgba(255,255,255,0.1)",
+                        boxShadow: isSelected ? "0 0 0 3px rgba(107,78,255,0.3)" : "none",
+                        transition: "border-color 0.15s, box-shadow 0.15s",
+                      }}
+                    >
+                      {isSelected && (
+                        <span style={{
+                          position: "absolute", right: 2, bottom: 2,
+                          width: 18, height: 18, borderRadius: "50%",
+                          background: "#6B4EFF", color: "#fff",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                          fontSize: 11, fontWeight: 700,
+                          border: "2px solid #111118",
+                        }}>
+                          ✓
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 上传自定义头像 */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleUpload}
+              style={{ display: "none" }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              style={{
+                padding: "9px 18px",
+                borderRadius: 10,
+                border: "1px solid rgba(107,78,255,0.4)",
+                background: "rgba(107,78,255,0.1)",
+                color: "#9B6BFF",
+                fontSize: 13, fontWeight: 600,
+                cursor: uploading ? "default" : "pointer",
+                opacity: uploading ? 0.6 : 1,
+                fontFamily: "'Noto Sans SC', sans-serif",
+                display: "flex", alignItems: "center", gap: 6,
+              }}
+            >
+              <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              {uploading ? "上传中..." : "上传头像"}
+            </button>
           </div>
 
           {/* Nickname */}

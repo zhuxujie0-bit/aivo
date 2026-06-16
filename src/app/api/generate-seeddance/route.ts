@@ -7,6 +7,7 @@ import {
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
 import { SEEDANCE_COST } from "@/lib/credit-costs";
+import { getModelCost } from "@/lib/model-configs";
 
 export const maxDuration = 300;
 
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest) {
     const userId = resolveUserId(req);
     let charge;
     try {
-      charge = await chargeForGeneration(userId, SEEDANCE_COST, "seeddance-video");
+      charge = await chargeForGeneration(userId, await getModelCost("seeddance-video", SEEDANCE_COST), "seeddance-video");
     } catch (e) {
       if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
       throw e;

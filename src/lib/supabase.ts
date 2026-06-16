@@ -61,9 +61,10 @@ export interface UserRecord {
   created_at: string;
   openid?: string | null;
   unionid?: string | null;
+  disabled?: boolean;
 }
 
-const USER_COLUMNS = "id, phone, nickname, credits, created_at, openid, unionid";
+const USER_COLUMNS = "id, phone, nickname, credits, created_at, openid, unionid, disabled";
 
 export async function findUserByPhone(phone: string): Promise<UserRecord | null> {
   const supabase = getSupabase();

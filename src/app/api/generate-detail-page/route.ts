@@ -10,7 +10,8 @@ import {
   insufficientCreditsSSE,
   type ChargeHandle,
 } from "@/lib/credit-guard";
-import { detailPageCost } from "@/lib/credit-costs";
+import { DETAIL_PAGE_PER_SECTION } from "@/lib/credit-costs";
+import { getModelCost } from "@/lib/model-configs";
 
 export const maxDuration = 300;
 
@@ -133,7 +134,8 @@ export async function POST(req: NextRequest) {
   const userId = resolveUserId(req);
   let charge: ChargeHandle;
   try {
-    charge = await chargeForGeneration(userId, detailPageCost(maxSections), "detail-page");
+    const perSection = await getModelCost("detail-page", DETAIL_PAGE_PER_SECTION);
+    charge = await chargeForGeneration(userId, perSection * Math.max(1, maxSections), "detail-page");
   } catch (e) {
     if (e instanceof GuardInsufficient) return insufficientCreditsSSE(e.balance, e.needed, SSE_HEADERS);
     throw e;

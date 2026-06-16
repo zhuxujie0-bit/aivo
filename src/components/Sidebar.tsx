@@ -572,7 +572,7 @@ export default function Sidebar() {
             ×
           </button>
           <p style={{ fontSize: 11, color: tokens.text, marginBottom: 8, lineHeight: 1.4 }}>
-            {t("新用户添加客服 领算力", "New users: add support to claim credits")}
+            {t("关注公众号 · 领算力", "Follow our WeChat Official Account · claim credits")}
           </p>
           <div
             style={{
@@ -587,7 +587,7 @@ export default function Sidebar() {
           >
             <img
               src="/wechat-qr.png"
-              alt={t("微信客服二维码", "WeChat support QR code")}
+              alt={t("引擎数智公众号二维码", "Engintel WeChat Official Account QR")}
               width={110}
               height={110}
               style={{ width: 110, height: 110, borderRadius: 4, display: "block" }}

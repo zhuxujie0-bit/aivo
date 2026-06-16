@@ -149,7 +149,9 @@ export default function MasonryShowcase() {
   const [filter, setFilter] = useState<FilterKind>('image');
 
   const visible =
-    filter === 'video' ? CARDS.filter((c) => c.video) : CARDS;
+    filter === 'video'
+      ? CARDS.filter((c) => c.video)
+      : CARDS.filter((c) => !c.video);
 
   return (
     <section style={{ width: '100%', fontFamily: FONT }}>

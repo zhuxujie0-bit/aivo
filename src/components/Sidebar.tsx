@@ -14,6 +14,7 @@ import AccountModal from "@/components/AccountModal";
 import FeedbackModal from "@/components/FeedbackModal";
 import MobileMoreSheet from "@/components/MobileMoreSheet";
 import Toast from "@/components/Toast";
+import AbstractAvatar, { avatarSeed } from "@/components/Auth/AbstractAvatar";
 
 const navItems = [
   {
@@ -78,13 +79,20 @@ export default function Sidebar() {
   // 算力余额：/api/user/me 现在返回 credits（登录用户）。挂载时拉一次初始余额，
   // 充值成功 / 钱包面板回调再实时更新。
   const [balance, setBalance] = useState<number | null>(null);
+  // 头像种子：登录态及种子均来自 /api/user/me（与个人中心同源）。
+  // 该接口未登录时返回 401 → avatarUser 保持 null → 显示占位人形图标 / 登录入口。
+  // 已登录时用其返回的（脱敏）phone + nickname 作种子，确保侧栏(36px)与
+  // 个人中心(80px)对同一用户渲染出完全一致的抽象头像。
+  const [avatarUser, setAvatarUser] = useState<{ phone: string; nickname: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     fetch("/api/user/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!cancelled && d && typeof d.credits === "number") setBalance(d.credits);
+        if (cancelled || !d) return;
+        if (typeof d.credits === "number") setBalance(d.credits);
+        setAvatarUser({ phone: d.phone || "", nickname: d.nickname || "" });
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -462,7 +470,8 @@ export default function Sidebar() {
               width: 36,
               height: 36,
               borderRadius: "50%",
-              background: tokens.border,
+              background: avatarUser ? "#1a1a2e" : tokens.border,
+              overflow: "hidden",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -470,9 +479,13 @@ export default function Sidebar() {
               border: `1px solid ${tokens.borderAlpha(0.1)}`,
             }}
           >
-            <svg width="18" height="18" fill={tokens.textAlpha(0.5)} viewBox="0 0 24 24">
-              <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
-            </svg>
+            {avatarUser ? (
+              <AbstractAvatar seed={avatarSeed(avatarUser.phone, avatarUser.nickname)} />
+            ) : (
+              <svg width="18" height="18" fill={tokens.textAlpha(0.5)} viewBox="0 0 24 24">
+                <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
+              </svg>
+            )}
           </div>
           {/* 用户菜单渲染在根层（见 return 顶部），避免被 aside 的 z-index 堆叠上下文困住 */}
         </div>

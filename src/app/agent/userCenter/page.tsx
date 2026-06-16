@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { logout } from "@/lib/logout";
+import AbstractAvatar, { avatarSeed } from "@/components/Auth/AbstractAvatar";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -192,9 +193,7 @@ export default function UserCenterPage() {
   }
 
   // ── Render ──────────────────────────────────────────────────────────────
-  const initial = nickname?.charAt(0)?.toUpperCase()
-    || profile?.phone?.slice(-1)
-    || "U";
+  const seed = avatarSeed(profile?.phone, nickname);
 
   return (
     <div style={{
@@ -272,14 +271,12 @@ export default function UserCenterPage() {
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
             <div style={{
               width: 80, height: 80, borderRadius: "50%",
-              background: "linear-gradient(135deg, #6B4EFF, #3B1F8C)",
+              background: "#1a1a2e",
               display: "flex", alignItems: "center", justifyContent: "center",
               border: "3px solid rgba(107,78,255,0.35)",
               overflow: "hidden",
             }}>
-              <span style={{ color: "#fff", fontSize: 28, fontWeight: 700 }}>
-                {initial}
-              </span>
+              <AbstractAvatar seed={seed} title="用户头像" />
             </div>
           </div>
 

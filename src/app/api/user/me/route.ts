@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { findUserById, updateUserNickname } from "@/lib/supabase";
+import { findUserById, updateUserNickname, updateUserAvatar, type UserRecord } from "@/lib/supabase";
+import { isValidAvatarUrl } from "@/lib/avatars";
 
 function maskPhone(phone: string | null): string {
   // WeChat users may not have bound a phone yet → return "" (not "***").
@@ -9,6 +10,19 @@ function maskPhone(phone: string | null): string {
 
 function getUserId(req: NextRequest): string | null {
   return req.cookies.get("engintel_uid")?.value || req.cookies.get("szyqai_user_id")?.value || null;
+}
+
+// Single source of truth for the public profile shape returned by GET and PUT.
+function profileResponse(user: UserRecord) {
+  return {
+    id: user.id,
+    phone: maskPhone(user.phone),
+    nickname: user.nickname || "",
+    avatarUrl: user.avatar_url || "",
+    bio: "",
+    credits: user.credits,
+    createdAt: user.created_at,
+  };
 }
 
 /**
@@ -27,20 +41,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "用户不存在" }, { status: 404 });
   }
 
-  return NextResponse.json({
-    id: user.id,
-    phone: maskPhone(user.phone),
-    nickname: user.nickname || "",
-    avatarUrl: "",
-    bio: "",
-    credits: user.credits,
-    createdAt: user.created_at,
-  });
+  return NextResponse.json(profileResponse(user));
 }
 
 /**
- * PUT /api/user/me — 个人中心编辑（目前仅昵称可改）。
+ * PUT /api/user/me — 个人中心编辑（昵称 + 头像）。
  * 自守卫：无 engintel_uid → 401（与 GET 一致，前端据此跳登录）。
+ *
+ * 头像安全：avatarUrl 只接受预设头像路径或 /api/upload 返回的 fal CDN URL，
+ * 任意外链一律拒绝（见 isValidAvatarUrl）。昵称与头像可单独或一并提交。
  */
 export async function PUT(req: NextRequest) {
   const userId = getUserId(req);
@@ -48,30 +57,51 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
   }
 
-  let body: { nickname?: unknown };
+  let body: { nickname?: unknown; avatarUrl?: unknown };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "请求格式错误" }, { status: 400 });
   }
 
-  const nickname = typeof body.nickname === "string" ? body.nickname.trim() : "";
-  if (nickname.length > 50) {
-    return NextResponse.json({ error: "昵称不能超过50个字符" }, { status: 400 });
+  const hasNickname = typeof body.nickname === "string";
+  const hasAvatar = typeof body.avatarUrl === "string";
+
+  // Validate avatar up-front so an invalid value never reaches the DB.
+  let avatarUrl = "";
+  if (hasAvatar) {
+    avatarUrl = (body.avatarUrl as string).trim();
+    if (!isValidAvatarUrl(avatarUrl)) {
+      return NextResponse.json({ error: "头像无效" }, { status: 400 });
+    }
   }
 
-  const user = await updateUserNickname(userId, nickname);
-  if (!user) {
-    return NextResponse.json({ error: "保存失败，请稍后重试" }, { status: 500 });
+  if (hasNickname) {
+    const nickname = (body.nickname as string).trim();
+    if (nickname.length > 50) {
+      return NextResponse.json({ error: "昵称不能超过50个字符" }, { status: 400 });
+    }
+    const updated = await updateUserNickname(userId, nickname);
+    if (!updated) {
+      return NextResponse.json({ error: "保存失败，请稍后重试" }, { status: 500 });
+    }
   }
 
-  return NextResponse.json({
-    id: user.id,
-    phone: maskPhone(user.phone),
-    nickname: user.nickname || "",
-    avatarUrl: "",
-    bio: "",
-    credits: user.credits,
-    createdAt: user.created_at,
-  });
+  // Apply the avatar after the nickname so the response reflects both. If only
+  // the avatar changed, this is the sole write; if neither field was sent, we
+  // fall through and just return the current profile.
+  let user: UserRecord | null = null;
+  if (hasAvatar) {
+    user = await updateUserAvatar(userId, avatarUrl);
+    if (!user) {
+      return NextResponse.json({ error: "保存失败，请稍后重试" }, { status: 500 });
+    }
+  } else {
+    user = await findUserById(userId);
+    if (!user) {
+      return NextResponse.json({ error: "用户不存在" }, { status: 404 });
+    }
+  }
+
+  return NextResponse.json(profileResponse(user));
 }

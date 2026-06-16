@@ -57,6 +57,7 @@ export interface UserRecord {
   id: string;
   phone: string | null;
   nickname: string | null;
+  avatar_url: string | null;
   credits: number;
   created_at: string;
   openid?: string | null;
@@ -64,7 +65,7 @@ export interface UserRecord {
   disabled?: boolean;
 }
 
-const USER_COLUMNS = "id, phone, nickname, credits, created_at, openid, unionid, disabled";
+const USER_COLUMNS = "id, phone, nickname, avatar_url, credits, created_at, openid, unionid, disabled";
 
 export async function findUserByPhone(phone: string): Promise<UserRecord | null> {
   const supabase = getSupabase();
@@ -137,6 +138,28 @@ export async function updateUserNickname(id: string, nickname: string): Promise<
     .single();
   if (error) {
     console.error("[users] updateUserNickname failed:", error.message);
+    return null;
+  }
+  return (data as unknown as UserRecord) ?? null;
+}
+
+/**
+ * Update the user's avatar (个人中心 头像). `avatarUrl` is a preset path
+ * (`/avatars/preset-NN.png`) or a fal CDN URL from `/api/upload` — the caller
+ * (PUT /api/user/me) is responsible for validating it before persisting.
+ * Returns the updated row, or null on failure.
+ */
+export async function updateUserAvatar(id: string, avatarUrl: string): Promise<UserRecord | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("users")
+    .update({ avatar_url: avatarUrl })
+    .eq("id", id)
+    .select(USER_COLUMNS)
+    .single();
+  if (error) {
+    console.error("[users] updateUserAvatar failed:", error.message);
     return null;
   }
   return (data as unknown as UserRecord) ?? null;

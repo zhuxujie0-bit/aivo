@@ -160,6 +160,35 @@ input[type='range']::-webkit-slider-thumb {
   to   { opacity: 1; transform: translateY(0); }
 }
 
+/* Login surface: two slow-drifting purple glows behind the auth card.
+   Locked palette (#6B4EFF only); offset timings so the blobs never sync. */
+@keyframes loginGlowA {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to   { transform: translate3d(6%, 8%, 0) scale(1.18); }
+}
+@keyframes loginGlowB {
+  from { transform: translate3d(0, 0, 0) scale(1.12); }
+  to   { transform: translate3d(-8%, -6%, 0) scale(1); }
+}
+.login-glow {
+  position: absolute;
+  inset: -25%;
+  pointer-events: none;
+  will-change: transform;
+}
+.login-glow-a {
+  background: radial-gradient(circle at 25% 30%, rgba(107, 78, 255, 0.10), transparent 60%);
+  animation: loginGlowA 40s ease-in-out infinite alternate;
+}
+.login-glow-b {
+  background: radial-gradient(circle at 75% 70%, rgba(107, 78, 255, 0.08), transparent 60%);
+  animation: loginGlowB 45s ease-in-out infinite alternate;
+  animation-delay: -10s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-glow-a, .login-glow-b { animation: none; }
+}
+
 /* Engintel sidebar mark: subtle purple-only hover (locked palette) */
 .engintel-sidebar-mark {
   border-radius: 10px;

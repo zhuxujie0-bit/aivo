@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { logout } from "@/lib/logout";
 import { PRESET_AVATARS } from "@/lib/avatars";
+import AbstractAvatar, { avatarSeed } from "@/components/Auth/AbstractAvatar";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -243,9 +244,7 @@ export default function UserCenterPage() {
   }
 
   // ── Render ──────────────────────────────────────────────────────────────
-  const initial = nickname?.charAt(0)?.toUpperCase()
-    || profile?.phone?.slice(-1)
-    || "U";
+  const seed = avatarSeed(profile?.phone, nickname);
 
   return (
     <div style={{
@@ -327,15 +326,13 @@ export default function UserCenterPage() {
               position: "relative",
               background: selectedAvatar
                 ? `center/cover no-repeat url(${selectedAvatar})`
-                : "linear-gradient(135deg, #6B4EFF, #3B1F8C)",
+                : "#1a1a2e",
               display: "flex", alignItems: "center", justifyContent: "center",
               border: "3px solid rgba(107,78,255,0.35)",
               overflow: "hidden",
             }}>
               {!selectedAvatar && (
-                <span style={{ color: "#fff", fontSize: 34, fontWeight: 700 }}>
-                  {initial}
-                </span>
+                <AbstractAvatar seed={seed} title="用户头像" />
               )}
               {uploading && (
                 <div style={{

@@ -14,6 +14,7 @@ import AccountModal from "@/components/AccountModal";
 import FeedbackModal from "@/components/FeedbackModal";
 import MobileMoreSheet from "@/components/MobileMoreSheet";
 import Toast from "@/components/Toast";
+import AbstractAvatar, { avatarSeed } from "@/components/Auth/AbstractAvatar";
 
 const navItems = [
   {
@@ -78,8 +79,11 @@ export default function Sidebar() {
   // 算力余额：/api/user/me 现在返回 credits（登录用户）。挂载时拉一次初始余额，
   // 充值成功 / 钱包面板回调再实时更新。
   const [balance, setBalance] = useState<number | null>(null);
-  // 头像：同一次 /api/user/me 拉到 avatarUrl，与个人中心保持同步。
+  // 头像：自定义头像 avatarUrl（预设/上传，优先显示，与个人中心同步）；
+  // avatarUser 是 phone+nickname 种子，未设自定义头像时用它画确定性抽象头像；
+  // 两者都来自同一次 /api/user/me。未登录 → avatarUser=null → 占位人形图标。
   const [avatarUrl, setAvatarUrl] = useState<string>("");
+  const [avatarUser, setAvatarUser] = useState<{ phone: string; nickname: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,6 +93,7 @@ export default function Sidebar() {
         if (cancelled || !d) return;
         if (typeof d.credits === "number") setBalance(d.credits);
         if (typeof d.avatarUrl === "string") setAvatarUrl(d.avatarUrl);
+        setAvatarUser({ phone: d.phone || "", nickname: d.nickname || "" });
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -478,7 +483,7 @@ export default function Sidebar() {
               width: 36,
               height: 36,
               borderRadius: "50%",
-              background: tokens.border,
+              background: avatarUrl || avatarUser ? "#1a1a2e" : tokens.border,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -495,6 +500,8 @@ export default function Sidebar() {
                 height={36}
                 style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
               />
+            ) : avatarUser ? (
+              <AbstractAvatar seed={avatarSeed(avatarUser.phone, avatarUser.nickname)} />
             ) : (
               <svg width="18" height="18" fill={tokens.textAlpha(0.5)} viewBox="0 0 24 24">
                 <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />

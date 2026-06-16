@@ -427,9 +427,19 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
       }}
       onClick={asPage ? undefined : handleClose}
     >
+      {/* Motion background: two slow-drifting purple glows behind the card.
+          pointerEvents:none keeps overlay click-to-close working; CSS handles
+          the prefers-reduced-motion fallback (glows stay static). */}
+      <div aria-hidden style={{ position: "absolute", inset: 0, zIndex: 0, overflow: "hidden", pointerEvents: "none" }}>
+        <div className="login-glow login-glow-a" />
+        <div className="login-glow login-glow-b" />
+      </div>
+
       {/* Split card */}
       <div
         style={{
+          position: "relative",
+          zIndex: 1,
           width: showCarousel ? "min(790px, 94vw)" : "min(440px, 94vw)",
           maxHeight: "92dvh",
           background: CARD,

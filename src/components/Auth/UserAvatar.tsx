@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import AbstractAvatar, { avatarSeed } from "./AbstractAvatar";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -126,7 +127,7 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
   }
 
   // ── Logged in ────────────────────────────────────────────────────────────
-  const initial = user.nickname?.charAt(0)?.toUpperCase() || user.phone.slice(-1);
+  const seed = avatarSeed(user.phone, user.nickname);
 
   return (
     <div style={{ position: "relative" }} ref={menuRef}>
@@ -140,7 +141,7 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
           boxShadow: "0 2px 8px rgba(107,78,255,0.2)",
           transition: "transform 0.15s, box-shadow 0.15s",
           display: "flex", alignItems: "center", justifyContent: "center",
-          background: "linear-gradient(135deg, #6B4EFF, #3B1F8C)",
+          background: "#1a1a2e",
           flexShrink: 0,
         }}
       >
@@ -151,12 +152,7 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
             style={{ width: "100%", height: "100%", objectFit: "cover" }}
           />
         ) : (
-          <span style={{
-            color: "#fff", fontSize: 16, fontWeight: 700,
-            fontFamily: "'Inter', 'Noto Sans SC', sans-serif",
-          }}>
-            {initial}
-          </span>
+          <AbstractAvatar seed={seed} />
         )}
       </div>
 
@@ -184,11 +180,15 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
           }}>
             <div style={{
               width: 42, height: 42, borderRadius: "50%",
-              background: "linear-gradient(135deg, #6B4EFF, #3B1F8C)",
+              background: "#1a1a2e", overflow: "hidden",
               display: "flex", alignItems: "center", justifyContent: "center",
               flexShrink: 0,
             }}>
-              <span style={{ color: "#fff", fontSize: 17, fontWeight: 700 }}>{initial}</span>
+              {user.avatarUrl ? (
+                <img src={user.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              ) : (
+                <AbstractAvatar seed={seed} />
+              )}
             </div>
             <div style={{ overflow: "hidden" }}>
               <div style={{ color: "#fff", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>

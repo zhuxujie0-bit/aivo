@@ -1,0 +1,86 @@
+name: Deploy to ECS
+
+# Builds the Next.js app on the GitHub-hosted runner, then deploys the build
+# artifacts to the Aliyun ECS over SSH and reloads the pm2 process.
+#
+# Required repository Secrets (Settings → Secrets and variables → Actions):
+#   ECS_HOST     — the server IP/host (e.g. 39.105.153.148)
+#   ECS_USER     — the SSH user (e.g. root)
+#   ECS_SSH_KEY  — the PRIVATE deploy key (contents of ~/engintel-ci-deploy-key)
+#   ECS_APP_DIR  — the app dir on the server (e.g. /opt/engintel/app)
+#
+# The server already holds /opt/engintel/.env (runtime secrets) and
+# /opt/engintel/start.sh (pm2 entry). This workflow never touches those.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ecs-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
+          # Build-time public env. Safe to expose (NEXT_PUBLIC_*); kept in Secrets
+          # so the runner build matches the server runtime. Non-public secrets are
+          # NOT needed at build time for this app and live only in /opt/engintel/.env.
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - name: Prepare deploy bundle
+        # Ship only what `next start` needs at runtime: the build output,
+        # public assets, and the dependency manifests (deps are installed on
+        # the server with --omit=dev so native modules match the server arch).
+        run: |
+          rm -rf deploy-bundle
+          mkdir -p deploy-bundle
+          cp -r .next deploy-bundle/
+          cp -r public deploy-bundle/ 2>/dev/null || true
+          cp package.json package-lock.json deploy-bundle/
+          cp next.config.ts deploy-bundle/ 2>/dev/null || true
+
+      - name: Configure SSH
+        run: |
+          install -d -m 700 ~/.ssh
+          echo "${{ secrets.ECS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.ECS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Rsync build to ECS
+        run: |
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+            deploy-bundle/ \
+            "${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }}:${{ secrets.ECS_APP_DIR }}/"
+
+      - name: Install prod deps + reload on ECS
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }}" \
+            "ECS_APP_DIR='${{ secrets.ECS_APP_DIR }}' bash -s" < scripts/deploy.sh
+
+      - name: Cleanup key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

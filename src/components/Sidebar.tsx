@@ -79,10 +79,10 @@ export default function Sidebar() {
   // 算力余额：/api/user/me 现在返回 credits（登录用户）。挂载时拉一次初始余额，
   // 充值成功 / 钱包面板回调再实时更新。
   const [balance, setBalance] = useState<number | null>(null);
-  // 头像种子：登录态及种子均来自 /api/user/me（与个人中心同源）。
-  // 该接口未登录时返回 401 → avatarUser 保持 null → 显示占位人形图标 / 登录入口。
-  // 已登录时用其返回的（脱敏）phone + nickname 作种子，确保侧栏(36px)与
-  // 个人中心(80px)对同一用户渲染出完全一致的抽象头像。
+  // 头像：自定义头像 avatarUrl（预设/上传，优先显示，与个人中心同步）；
+  // avatarUser 是 phone+nickname 种子，未设自定义头像时用它画确定性抽象头像；
+  // 两者都来自同一次 /api/user/me。未登录 → avatarUser=null → 占位人形图标。
+  const [avatarUrl, setAvatarUrl] = useState<string>("");
   const [avatarUser, setAvatarUser] = useState<{ phone: string; nickname: string } | null>(null);
 
   useEffect(() => {
@@ -92,10 +92,21 @@ export default function Sidebar() {
       .then((d) => {
         if (cancelled || !d) return;
         if (typeof d.credits === "number") setBalance(d.credits);
+        if (typeof d.avatarUrl === "string") setAvatarUrl(d.avatarUrl);
         setAvatarUser({ phone: d.phone || "", nickname: d.nickname || "" });
       })
       .catch(() => {});
     return () => { cancelled = true; };
+  }, []);
+
+  // 个人中心保存头像后会 dispatch 此事件 → 无需整页刷新即时同步侧栏头像。
+  useEffect(() => {
+    function onAvatarChanged(e: Event) {
+      const next = (e as CustomEvent<{ avatarUrl?: string }>).detail?.avatarUrl;
+      if (typeof next === "string") setAvatarUrl(next);
+    }
+    window.addEventListener("engintel:avatar-changed", onAvatarChanged);
+    return () => window.removeEventListener("engintel:avatar-changed", onAvatarChanged);
   }, []);
 
   function showToast(msg: string) {
@@ -200,8 +211,8 @@ export default function Sidebar() {
             <span style={{ fontSize: 16, color: "#6B4EFF" }}>✦</span>
             <span style={{ fontSize: 10, fontWeight: "700", color: "#6B4EFF" }}>{t("钱包", "Wallet")}</span>
           </button>
-          <Link
-            href="/agent/pricing"
+          <button
+            onClick={() => setShowWallet(true)}
             style={{
               display: "flex",
               flexDirection: "column",
@@ -210,12 +221,14 @@ export default function Sidebar() {
               gap: 2,
               flex: 1,
               height: "100%",
-              textDecoration: "none",
+              background: "none",
+              border: "none",
+              cursor: "pointer",
             }}
           >
             <span style={{ fontSize: 16, color: "#FFD700" }}>✦</span>
             <span style={{ fontSize: 10, fontWeight: "700", color: "#FFD700" }}>VIP</span>
-          </Link>
+          </button>
           {/* 我的 / More — the only door to account, notifications, feedback,
               support, theme and language on mobile */}
           <button
@@ -440,9 +453,9 @@ export default function Sidebar() {
           <span style={{ fontSize: 9, color: tokens.textAlpha(0.55) }}>{t("算力余额", "Credits")}</span>
         </button>
 
-        {/* 充值 / VIP 入口 */}
-        <Link
-          href="/agent/pricing"
+        {/* 充值 / VIP 入口 —— 打开钱包面板（含 个人订阅/算力包/企业版），不再跳旧定价页 */}
+        <button
+          onClick={() => setShowWallet(true)}
           style={{
             display: "flex",
             alignItems: "center",
@@ -450,16 +463,16 @@ export default function Sidebar() {
             gap: 4,
             padding: "6px 14px",
             borderRadius: 14,
-            textDecoration: "none",
+            cursor: "pointer",
             border: "1px solid rgba(255,215,0,0.35)",
             background: "linear-gradient(135deg, rgba(255,215,0,0.16), rgba(255,215,0,0.05))",
           }}
         >
           <span style={{ fontSize: 12, color: "#FFD700" }}>✦</span>
           <span style={{ fontSize: 11, fontWeight: "bold", color: "#fff" }}>{t("开会员", "Join VIP")}</span>
-        </Link>
+        </button>
 
-        {/* User Avatar + Logout */}
+        {/* User Avatar + Logout —— 有头像渲染图片（圆形 cover），否则通用人形图标 */}
         <div style={{ position: "relative" }}>
           <div
             onClick={() => {
@@ -470,16 +483,24 @@ export default function Sidebar() {
               width: 36,
               height: 36,
               borderRadius: "50%",
-              background: avatarUser ? "#1a1a2e" : tokens.border,
-              overflow: "hidden",
+              background: avatarUrl || avatarUser ? "#1a1a2e" : tokens.border,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
+              overflow: "hidden",
               border: `1px solid ${tokens.borderAlpha(0.1)}`,
             }}
           >
-            {avatarUser ? (
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt={t("用户头像", "User avatar")}
+                width={36}
+                height={36}
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
+            ) : avatarUser ? (
               <AbstractAvatar seed={avatarSeed(avatarUser.phone, avatarUser.nickname)} />
             ) : (
               <svg width="18" height="18" fill={tokens.textAlpha(0.5)} viewBox="0 0 24 24">

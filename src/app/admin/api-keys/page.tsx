@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Card, Table, Th, Td, PageTitle, Button, Badge, Toast,
+  TableSkeleton, EmptyState, ErrorState,
   fmtDate, MUTED,
 } from "@/components/Admin/ui";
 
@@ -18,6 +19,7 @@ export default function ApiKeysPage() {
   const [keys, setKeys] = useState<KeyRow[]>([]);
   const [legacy, setLegacy] = useState<KeyRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; kind: "ok" | "bad" }>({ msg: "", kind: "ok" });
 
@@ -28,10 +30,11 @@ export default function ApiKeysPage() {
 
   const load = useCallback(() => {
     setLoading(true);
+    setError(false);
     fetch("/api/admin/api-keys")
-      .then((r) => r.json())
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then((d) => { setKeys(d.keys ?? []); setLegacy(d.legacyKeys ?? []); })
-      .catch(() => {})
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, []);
 
@@ -85,9 +88,11 @@ export default function ApiKeysPage() {
           <Badge kind="ok">文件存储</Badge>
         </div>
         {loading ? (
-          <p style={{ color: MUTED }}>加载中…</p>
+          <TableSkeleton rows={4} cols={4} />
+        ) : error ? (
+          <ErrorState onRetry={load} />
         ) : keys.length === 0 ? (
-          <p style={{ color: MUTED, fontSize: 13 }}>暂无密钥</p>
+          <EmptyState title="暂无密钥" hint="用户创建 API 密钥后将在此显示" />
         ) : (
           renderTable(keys, "file")
         )}

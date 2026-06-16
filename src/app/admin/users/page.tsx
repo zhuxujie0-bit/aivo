@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Card, Table, Th, Td, Pager, PageTitle, Button, Input, Badge, Toast,
+  TableSkeleton, EmptyState, ErrorState, useDebounced,
   fmtDate, fenToYuan, MUTED, MUTED_2, BG, FONT, PURPLE_LITE,
 } from "@/components/Admin/ui";
 
@@ -37,9 +38,10 @@ export default function UsersPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const pageSize = 20;
-  const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const search = useDebounced(searchInput.trim(), 350);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; kind: "ok" | "bad" }>({ msg: "", kind: "ok" });
 
@@ -48,16 +50,20 @@ export default function UsersPage() {
     setTimeout(() => setToast({ msg: "", kind }), 2400);
   };
 
+  // 防抖搜索变更时回到第一页。
+  useEffect(() => { setPage(1); }, [search]);
+
   const load = useCallback(() => {
     setLoading(true);
+    setError(false);
     const q = new URLSearchParams({ page: String(page), pageSize: String(pageSize), search });
     fetch(`/api/admin/users?${q}`)
-      .then((r) => r.json())
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then((d) => {
         setRows(d.rows ?? []);
         setTotal(d.total ?? 0);
       })
-      .catch(() => {})
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, [page, search]);
 
@@ -69,28 +75,36 @@ export default function UsersPage() {
         title="用户管理"
         subtitle="查看 / 搜索全部用户，调整算力、封禁解封"
         right={
-          <form
-            onSubmit={(e) => { e.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}
-            style={{ display: "flex", gap: 8 }}
-          >
-            <Input
-              placeholder="搜索手机号 / 昵称 / ID"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              style={{ width: 240 }}
-            />
-            <Button type="submit" variant="ghost">搜索</Button>
-          </form>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div style={{ position: "relative" }}>
+              <Input
+                placeholder="搜索手机号 / 昵称 / ID"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                style={{ width: 260, paddingRight: searchInput ? 30 : 12 }}
+              />
+              {searchInput && (
+                <button
+                  onClick={() => setSearchInput("")}
+                  aria-label="清空搜索"
+                  style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: MUTED, cursor: "pointer", fontSize: 16 }}
+                >×</button>
+              )}
+            </div>
+          </div>
         }
       />
 
       <Card>
         {loading ? (
-          <p style={{ color: MUTED }}>加载中…</p>
+          <TableSkeleton rows={8} cols={6} />
+        ) : error ? (
+          <ErrorState onRetry={load} />
         ) : rows.length === 0 ? (
-          <p style={{ color: MUTED }}>没有匹配的用户</p>
+          <EmptyState title={search ? "没有匹配的用户" : "暂无用户"} hint={search ? "试试其它关键词" : undefined} />
         ) : (
           <>
+            <div style={{ fontSize: 12, color: MUTED, marginBottom: 12 }}>共 {total.toLocaleString()} 位用户{search && ` · 匹配 “${search}”`}</div>
             <Table>
               <thead>
                 <tr>
@@ -148,24 +162,33 @@ function UserDrawer({
   const [ledger, setLedger] = useState<Ledger[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [delta, setDelta] = useState("");
   const [reason, setReason] = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
+    setError(false);
     fetch(`/api/admin/users/${userId}`)
-      .then((r) => r.json())
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then((d) => {
         setUser(d.user ?? null);
         setLedger(d.ledger ?? []);
         setOrders(d.orders ?? []);
       })
-      .catch(() => {})
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, [userId]);
 
   useEffect(() => { load(); }, [load]);
+
+  // ESC 关闭抽屉。
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onClose]);
 
   const adjust = async () => {
     const n = Number(delta);
@@ -215,8 +238,15 @@ function UserDrawer({
           <button onClick={onClose} aria-label="关闭" style={{ background: "none", border: "none", color: MUTED, fontSize: 24, cursor: "pointer" }}>×</button>
         </div>
 
-        {loading || !user ? (
-          <p style={{ color: MUTED }}>加载中…</p>
+        {loading ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <TableSkeleton rows={4} cols={2} />
+            <TableSkeleton rows={4} cols={4} />
+          </div>
+        ) : error ? (
+          <ErrorState onRetry={load} />
+        ) : !user ? (
+          <EmptyState title="用户不存在" />
         ) : (
           <>
             <Card style={{ marginBottom: 18 }}>

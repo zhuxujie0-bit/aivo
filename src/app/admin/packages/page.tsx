@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Card, Table, Th, Td, PageTitle, Button, Badge, Toast, StatCard,
-  fmtDate, fenToYuan, MUTED, BG, FONT, BORDER,
+  TableSkeleton, EmptyState, ErrorState,
+  fmtDate, fenToYuan, MUTED, MUTED_2, BG, FONT, BORDER,
 } from "@/components/Admin/ui";
 import { OrderStatus } from "@/app/admin/users/page";
 
@@ -32,6 +33,7 @@ export default function PackagesPage() {
   const [orders, setOrders] = useState<PlanOrder[]>([]);
   const [summary, setSummary] = useState<{ total: number; paid: number; revenueFen: number } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Pkg | null>(null);
   const [creating, setCreating] = useState(false);
@@ -44,16 +46,17 @@ export default function PackagesPage() {
 
   const load = useCallback(() => {
     setLoading(true);
+    setError(false);
     Promise.all([
-      fetch("/api/admin/packages").then((r) => r.json()),
-      fetch("/api/admin/plan-orders").then((r) => r.json()),
+      fetch("/api/admin/packages").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }),
+      fetch("/api/admin/plan-orders").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }),
     ])
       .then(([p, o]) => {
         setPkgs(p.packages ?? []);
         setOrders(o.orders ?? []);
         setSummary(o.summary ?? null);
       })
-      .catch(() => {})
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, []);
 
@@ -93,7 +96,13 @@ export default function PackagesPage() {
       )}
 
       {loading ? (
-        <p style={{ color: MUTED }}>加载中…</p>
+        <>
+          <Card style={{ marginBottom: 18 }}><TableSkeleton rows={4} cols={6} /></Card>
+          <Card style={{ marginBottom: 18 }}><TableSkeleton rows={4} cols={6} /></Card>
+          <Card><TableSkeleton rows={5} cols={6} /></Card>
+        </>
+      ) : error ? (
+        <Card><ErrorState onRetry={load} /></Card>
       ) : (
         <>
           <PkgTable title="订阅套餐 (plan)" rows={plan} onEdit={setEditing} onToggle={toggleActive} busy={busy} />
@@ -102,7 +111,7 @@ export default function PackagesPage() {
           <Card style={{ marginTop: 8 }}>
             <h3 style={{ fontSize: 15, fontWeight: 700, color: "#fff", margin: "0 0 14px" }}>订阅订单</h3>
             {orders.length === 0 ? (
-              <p style={{ color: MUTED, fontSize: 13 }}>暂无订阅订单</p>
+              <EmptyState title="暂无订阅订单" />
             ) : (
               <Table>
                 <thead>
@@ -152,7 +161,7 @@ function PkgTable({
     <Card style={{ marginBottom: 18 }}>
       <h3 style={{ fontSize: 15, fontWeight: 700, color: "#fff", margin: "0 0 14px" }}>{title}</h3>
       {rows.length === 0 ? (
-        <p style={{ color: MUTED, fontSize: 13 }}>暂无套餐</p>
+        <p style={{ color: MUTED_2, fontSize: 13, padding: "8px 0" }}>暂无套餐</p>
       ) : (
         <Table>
           <thead>

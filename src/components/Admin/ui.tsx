@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useEffect, useState } from "react";
 
 // ── Brand lock ──
 export const BG = "#0d0d1a";
@@ -229,6 +230,75 @@ export function PageTitle({ title, subtitle, right }: { title: string; subtitle?
       {right}
     </div>
   );
+}
+
+// ── 加载骨架（表格占位）──────────────────────────────────────────────────────
+export function TableSkeleton({ rows = 6, cols = 5 }: { rows?: number; cols?: number }) {
+  return (
+    <div style={{ border: BORDER, borderRadius: 14, overflow: "hidden" }}>
+      <div style={{ display: "flex", gap: 0, background: PANEL, padding: "12px 14px", borderBottom: BORDER }}>
+        {Array.from({ length: cols }).map((_, i) => (
+          <div key={i} style={{ flex: 1, height: 11, margin: "0 8px", borderRadius: 4, background: "rgba(255,255,255,0.08)" }} />
+        ))}
+      </div>
+      {Array.from({ length: rows }).map((_, r) => (
+        <div key={r} style={{ display: "flex", padding: "13px 14px", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+          {Array.from({ length: cols }).map((_, c) => (
+            <div key={c}
+              style={{
+                flex: 1, height: 12, margin: "0 8px", borderRadius: 4,
+                width: `${60 + ((r + c) % 4) * 10}%`,
+                background: "linear-gradient(100deg, rgba(255,255,255,0.05) 30%, rgba(107,78,255,0.12) 50%, rgba(255,255,255,0.05) 70%)",
+                backgroundSize: "200% 100%",
+                animation: `adminShimmer 1.4s ease-in-out ${(r % 3) * 0.15}s infinite`,
+              }} />
+          ))}
+        </div>
+      ))}
+      <style>{`@keyframes adminShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}`}</style>
+    </div>
+  );
+}
+
+// ── 空态 ─────────────────────────────────────────────────────────────────────
+export function EmptyState({ icon = "∅", title, hint }: { icon?: string; title: string; hint?: string }) {
+  return (
+    <div style={{ padding: "44px 20px", textAlign: "center" }}>
+      <div style={{ fontSize: 30, color: MUTED_2, marginBottom: 10 }}>{icon}</div>
+      <div style={{ color: "rgba(255,255,255,0.7)", fontSize: 14, fontWeight: 600 }}>{title}</div>
+      {hint && <div style={{ color: MUTED, fontSize: 12, marginTop: 6 }}>{hint}</div>}
+    </div>
+  );
+}
+
+// ── 错误态（可重试）─────────────────────────────────────────────────────────
+export function ErrorState({ message = "数据加载失败", onRetry }: { message?: string; onRetry?: () => void }) {
+  return (
+    <div style={{ padding: "36px 20px", textAlign: "center" }}>
+      <div style={{ fontSize: 26, marginBottom: 10 }}>⚠️</div>
+      <div style={{ color: "#ff6b6b", fontSize: 14, fontWeight: 600 }}>{message}</div>
+      {onRetry && (
+        <div style={{ marginTop: 14 }}>
+          <Button small variant="ghost" onClick={onRetry}>重试</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── 防抖 hook（搜索输入）─────────────────────────────────────────────────────
+export function useDebounced<T>(value: T, delay = 350): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(t);
+  }, [value, delay]);
+  return debounced;
+}
+
+// ── 数字千分位 ───────────────────────────────────────────────────────────────
+export function fmtNum(n: number | null | undefined): string {
+  return Number(n ?? 0).toLocaleString("zh-CN");
 }
 
 // 简易 toast：成功/失败短提示。

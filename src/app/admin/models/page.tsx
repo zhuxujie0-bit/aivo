@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Card, Table, Th, Td, PageTitle, Button, Input, Badge, Toast,
+  TableSkeleton, EmptyState, ErrorState,
   MUTED, PURPLE_LITE,
 } from "@/components/Admin/ui";
 
@@ -18,6 +19,7 @@ interface Model {
 export default function ModelsPage() {
   const [models, setModels] = useState<Model[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; kind: "ok" | "bad" }>({ msg: "", kind: "ok" });
@@ -29,10 +31,11 @@ export default function ModelsPage() {
 
   const load = useCallback(() => {
     setLoading(true);
+    setError(false);
     fetch("/api/admin/models")
-      .then((r) => r.json())
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then((d) => setModels(d.models ?? []))
-      .catch(() => {})
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, []);
 
@@ -67,9 +70,11 @@ export default function ModelsPage() {
 
       <Card>
         {loading ? (
-          <p style={{ color: MUTED }}>加载中…</p>
+          <TableSkeleton rows={8} cols={5} />
+        ) : error ? (
+          <ErrorState onRetry={load} />
         ) : models.length === 0 ? (
-          <p style={{ color: MUTED }}>暂无模型配置（请确认 0006 迁移已执行）</p>
+          <EmptyState title="暂无模型配置" hint="请确认 0006 迁移已执行" />
         ) : (
           <Table>
             <thead>

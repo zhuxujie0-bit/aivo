@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Card, Table, Th, Td, Pager, PageTitle, Button, Input, StatCard,
-  fmtDate, MUTED, PURPLE_LITE,
+  TableSkeleton, EmptyState, ErrorState,
+  fmtDate, MUTED, MUTED_2, PURPLE_LITE,
 } from "@/components/Admin/ui";
 
 interface LedgerRow {
@@ -28,6 +29,7 @@ export default function CreditsPage() {
   const [page, setPage] = useState(1);
   const pageSize = 50;
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   // filters
   const [fUser, setFUser] = useState("");
@@ -42,15 +44,16 @@ export default function CreditsPage() {
 
   const load = useCallback(() => {
     setLoading(true);
+    setError(false);
     const q = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (applied.userId) q.set("userId", applied.userId);
     if (applied.reason) q.set("reason", applied.reason);
     if (applied.since) q.set("since", new Date(applied.since).toISOString());
     if (applied.until) q.set("until", new Date(applied.until).toISOString());
     fetch(`/api/admin/ledger?${q}`)
-      .then((r) => r.json())
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then((d) => { setRows(d.rows ?? []); setTotal(d.total ?? 0); })
-      .catch(() => {})
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, [page, applied]);
 
@@ -70,13 +73,21 @@ export default function CreditsPage() {
     <>
       <PageTitle title="算力管理" subtitle="全局算力统计与流水审计" />
 
-      {stats && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16, marginBottom: 24 }}>
-          <StatCard label="算力余额总量" value={stats.totalCreditsOutstanding.toLocaleString()} accent />
-          <StatCard label="累计发放算力" value={stats.creditsIssued.toLocaleString()} />
-          <StatCard label="累计消耗算力" value={stats.creditsConsumed.toLocaleString()} />
-        </div>
-      )}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16, marginBottom: 24 }}>
+        {stats ? (
+          <>
+            <StatCard label="算力余额总量" value={stats.totalCreditsOutstanding.toLocaleString()} accent />
+            <StatCard label="累计发放算力" value={stats.creditsIssued.toLocaleString()} />
+            <StatCard label="累计消耗算力" value={stats.creditsConsumed.toLocaleString()} />
+          </>
+        ) : (
+          <>
+            <StatCard label="算力余额总量" value="—" accent />
+            <StatCard label="累计发放算力" value="—" />
+            <StatCard label="累计消耗算力" value="—" />
+          </>
+        )}
+      </div>
 
       <Card style={{ marginBottom: 18 }}>
         <h3 style={{ fontSize: 14, fontWeight: 700, color: "#fff", margin: "0 0 14px" }}>流水筛选</h3>
@@ -92,11 +103,14 @@ export default function CreditsPage() {
 
       <Card>
         {loading ? (
-          <p style={{ color: MUTED }}>加载中…</p>
+          <TableSkeleton rows={10} cols={5} />
+        ) : error ? (
+          <ErrorState onRetry={load} />
         ) : rows.length === 0 ? (
-          <p style={{ color: MUTED }}>无流水记录</p>
+          <EmptyState title="无流水记录" hint="调整筛选条件或清空筛选" />
         ) : (
           <>
+            <div style={{ fontSize: 12, color: MUTED, marginBottom: 12 }}>共 {total.toLocaleString()} 条流水</div>
             <Table>
               <thead>
                 <tr>
@@ -111,7 +125,9 @@ export default function CreditsPage() {
                 {rows.map((l) => (
                   <tr key={l.id}>
                     <Td style={{ color: MUTED }}>{fmtDate(l.created_at)}</Td>
-                    <Td style={{ fontFamily: "monospace", fontSize: 11 }}>{l.user_id.slice(0, 12)}…</Td>
+                    <Td style={{ fontFamily: "monospace", fontSize: 11 }}>
+                      {l.user_id.slice(0, 12)}<span style={{ color: MUTED_2 }}>…</span>
+                    </Td>
                     <Td>{l.reason}</Td>
                     <Td style={{ textAlign: "right", color: l.delta >= 0 ? PURPLE_LITE : "#ff6b6b", fontWeight: 700 }}>
                       {l.delta >= 0 ? "+" : ""}{l.delta.toLocaleString()}

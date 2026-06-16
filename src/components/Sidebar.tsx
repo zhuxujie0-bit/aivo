@@ -192,8 +192,8 @@ export default function Sidebar() {
             <span style={{ fontSize: 16, color: "#6B4EFF" }}>✦</span>
             <span style={{ fontSize: 10, fontWeight: "700", color: "#6B4EFF" }}>{t("钱包", "Wallet")}</span>
           </button>
-          <Link
-            href="/agent/pricing"
+          <button
+            onClick={() => setShowWallet(true)}
             style={{
               display: "flex",
               flexDirection: "column",
@@ -202,12 +202,14 @@ export default function Sidebar() {
               gap: 2,
               flex: 1,
               height: "100%",
-              textDecoration: "none",
+              background: "none",
+              border: "none",
+              cursor: "pointer",
             }}
           >
             <span style={{ fontSize: 16, color: "#FFD700" }}>✦</span>
             <span style={{ fontSize: 10, fontWeight: "700", color: "#FFD700" }}>VIP</span>
-          </Link>
+          </button>
           {/* 我的 / More — the only door to account, notifications, feedback,
               support, theme and language on mobile */}
           <button
@@ -432,9 +434,9 @@ export default function Sidebar() {
           <span style={{ fontSize: 9, color: tokens.textAlpha(0.55) }}>{t("算力余额", "Credits")}</span>
         </button>
 
-        {/* 充值 / VIP 入口 */}
-        <Link
-          href="/agent/pricing"
+        {/* 充值 / VIP 入口 —— 打开钱包面板（含 个人订阅/算力包/企业版），不再跳旧定价页 */}
+        <button
+          onClick={() => setShowWallet(true)}
           style={{
             display: "flex",
             alignItems: "center",
@@ -442,14 +444,14 @@ export default function Sidebar() {
             gap: 4,
             padding: "6px 14px",
             borderRadius: 14,
-            textDecoration: "none",
+            cursor: "pointer",
             border: "1px solid rgba(255,215,0,0.35)",
             background: "linear-gradient(135deg, rgba(255,215,0,0.16), rgba(255,215,0,0.05))",
           }}
         >
           <span style={{ fontSize: 12, color: "#FFD700" }}>✦</span>
           <span style={{ fontSize: 11, fontWeight: "bold", color: "#fff" }}>{t("开会员", "Join VIP")}</span>
-        </Link>
+        </button>
 
         {/* User Avatar + Logout */}
         <div style={{ position: "relative" }}>

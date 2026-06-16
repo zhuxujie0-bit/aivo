@@ -234,6 +234,126 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   };
 }
 
+// ── 仪表盘时序图表 ──────────────────────────────────────────────────────────
+//
+// 首选路径：admin_timeseries(p_days) RPC，全部聚合在 SQL 内完成（见
+// supabase/migrations/0007_admin_stats.sql）。若该函数尚未在库里建好（迁移未跑），
+// 退回一个轻量 JS 兜底——只拉聚合所需的最小列，按 Asia/Shanghai 自然日分桶——
+// 这样图表在迁移落地前也能渲染，落地后自动走 SQL 路径。
+
+export interface TimeseriesPoint {
+  d: string;          // MM-DD（轴标签）
+  date: string;       // YYYY-MM-DD
+  revenueFen: number;
+  orders: number;
+  signups: number;
+  issued: number;
+  consumed: number;
+}
+export interface ReasonSlice { reason: string; consumed: number }
+export interface StatusSlice { status: string; count: number }
+export interface TimeseriesResult {
+  days: number;
+  series: TimeseriesPoint[];
+  byReason: ReasonSlice[];
+  byStatus: StatusSlice[];
+}
+
+const CN_TZ = "Asia/Shanghai";
+
+/** 把 ISO 时间戳折算到 Asia/Shanghai 的自然日（YYYY-MM-DD）。 */
+function cnDayKey(iso: string): string {
+  // en-CA 输出 YYYY-MM-DD；timeZone 让它按 UTC+8 切日。
+  return new Intl.DateTimeFormat("en-CA", { timeZone: CN_TZ }).format(new Date(iso));
+}
+
+/** 仪表盘时序聚合。range 取 7 / 30 / 90（其它值夹取到 1..365）。 */
+export async function getTimeseries(days: number): Promise<TimeseriesResult> {
+  const clamped = Math.min(365, Math.max(1, Math.floor(days) || 30));
+  const supabase = getSupabase();
+  if (!supabase) return { days: clamped, series: [], byReason: [], byStatus: [] };
+
+  // 1) 首选 SQL RPC。
+  const rpc = await supabase.rpc("admin_timeseries", { p_days: clamped });
+  if (!rpc.error && rpc.data) {
+    const r = rpc.data as TimeseriesResult;
+    return {
+      days: r.days ?? clamped,
+      series: r.series ?? [],
+      byReason: r.byReason ?? [],
+      byStatus: r.byStatus ?? [],
+    };
+  }
+  // RPC 不存在以外的错误也记一笔，方便排查。
+  if (rpc.error) console.warn("[admin-data] admin_timeseries RPC unavailable, JS fallback:", rpc.error.message);
+
+  // 2) JS 兜底（仍只拉最小列；聚合逻辑与 SQL 等价）。
+  return jsTimeseries(supabase, clamped);
+}
+
+type SB = NonNullable<ReturnType<typeof getSupabase>>;
+
+async function jsTimeseries(supabase: SB, days: number): Promise<TimeseriesResult> {
+  // 连续日期轴（CN 自然日，含今天，往前 days-1 天），空缺补 0。
+  const todayKey = cnDayKey(new Date().toISOString());
+  const axis: string[] = [];
+  // 用 UTC 正午基准避免 DST/边界漂移（CN 无夏令时，但保持稳健）。
+  const base = new Date(`${todayKey}T12:00:00Z`);
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(base.getTime() - i * 86400000);
+    axis.push(d.toISOString().slice(0, 10));
+  }
+  const sinceIso = new Date(`${axis[0]}T00:00:00+08:00`).toISOString();
+
+  const empty = () => ({ revenueFen: 0, orders: 0, signups: 0, issued: 0, consumed: 0 });
+  const buckets = new Map<string, ReturnType<typeof empty>>();
+  for (const k of axis) buckets.set(k, empty());
+
+  const [revRes, signupRes, ledgerRes, statusRes] = await Promise.all([
+    supabase.from("orders").select("amount_fen, paid_at").eq("status", "paid").not("paid_at", "is", null).gte("paid_at", sinceIso),
+    supabase.from("users").select("created_at").gte("created_at", sinceIso),
+    supabase.from("credit_ledger").select("delta, reason, created_at").gte("created_at", sinceIso),
+    supabase.from("orders").select("status"),
+  ]);
+
+  for (const r of (revRes.data ?? []) as { amount_fen: number; paid_at: string }[]) {
+    const b = buckets.get(cnDayKey(r.paid_at));
+    if (b) { b.revenueFen += Number(r.amount_fen ?? 0); b.orders += 1; }
+  }
+  for (const r of (signupRes.data ?? []) as { created_at: string }[]) {
+    const b = buckets.get(cnDayKey(r.created_at));
+    if (b) b.signups += 1;
+  }
+  const byReason = new Map<string, number>();
+  for (const r of (ledgerRes.data ?? []) as { delta: number; reason: string; created_at: string }[]) {
+    const delta = Number(r.delta ?? 0);
+    const b = buckets.get(cnDayKey(r.created_at));
+    if (b) {
+      if (delta > 0) b.issued += delta;
+      else b.consumed += -delta;
+    }
+    if (delta < 0) {
+      const key = (r.reason ?? "").split(":")[0] || "other";
+      byReason.set(key, (byReason.get(key) ?? 0) + -delta);
+    }
+  }
+  const byStatus = new Map<string, number>();
+  for (const r of (statusRes.data ?? []) as { status: string }[]) {
+    byStatus.set(r.status, (byStatus.get(r.status) ?? 0) + 1);
+  }
+
+  const series: TimeseriesPoint[] = axis.map((date) => {
+    const b = buckets.get(date)!;
+    return { d: date.slice(5), date, ...b };
+  });
+  return {
+    days,
+    series,
+    byReason: [...byReason.entries()].map(([reason, consumed]) => ({ reason, consumed })).sort((a, b) => b.consumed - a.consumed),
+    byStatus: [...byStatus.entries()].map(([status, count]) => ({ status, count })).sort((a, b) => b.count - a.count),
+  };
+}
+
 export interface TopConsumer {
   user_id: string;
   phone: string | null;

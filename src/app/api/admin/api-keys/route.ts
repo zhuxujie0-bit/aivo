@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { listApiKeysMetadata, revokeApiKey } from "@/lib/api-keys";
-import { getSupabase } from "@/lib/supabase";
+import { getPool } from "@/lib/pg";
 import { writeAudit } from "@/lib/admin-audit";
 
 // 接入方式 (API keys) 管理。
 //
 // 当前生效的密钥系统是文件存储（src/lib/api-keys.ts，单 "default" 用户，show-once）。
-// Supabase 的 api_keys 表为早期遗留（无代码写入），也一并展示以便后台审查。
+// PG 的 api_keys 表为早期遗留（无代码写入），也一并展示以便后台审查。
 //
 // GET /api/admin/api-keys — 列出全部密钥元数据（永不暴露 hash / 原文）。
 export async function GET(req: NextRequest) {
@@ -16,20 +16,24 @@ export async function GET(req: NextRequest) {
   try {
     const fileKeys = await listApiKeysMetadata();
 
-    // 遗留 Supabase 表（如有），合并展示。
+    // 遗留 PG 表（如有），合并展示。读失败不阻断（文件密钥仍可展示）。
     let dbKeys: { userId: string; prefix: string | null; last4: string | null; createdAt: string | null }[] = [];
-    const supabase = getSupabase();
-    if (supabase) {
-      const { data } = await supabase
-        .from("api_keys")
-        .select("user_id, prefix, last4, created_at")
-        .order("created_at", { ascending: false });
-      dbKeys = (data ?? []).map((r: { user_id: string; prefix: string | null; last4: string | null; created_at: string | null }) => ({
-        userId: r.user_id,
-        prefix: r.prefix,
-        last4: r.last4,
-        createdAt: r.created_at,
-      }));
+    const pool = getPool();
+    if (pool) {
+      try {
+        const { rows } = await pool.query(
+          `SELECT user_id, prefix, last4, created_at FROM api_keys ORDER BY created_at DESC`,
+        );
+        dbKeys = (rows as { user_id: string; prefix: string | null; last4: string | null; created_at: Date | string | null }[]).map((r) => ({
+          userId: r.user_id,
+          prefix: r.prefix,
+          last4: r.last4,
+          // created_at 是 timestamptz → pg 给 Date 对象；统一成 ISO 字符串（与旧形状一致）。
+          createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : (r.created_at ?? null),
+        }));
+      } catch (err) {
+        console.error("[admin/api-keys] legacy PG read failed:", (err as Error).message);
+      }
     }
 
     return NextResponse.json({
@@ -43,7 +47,7 @@ export async function GET(req: NextRequest) {
 }
 
 // DELETE /api/admin/api-keys?userId=&source= — 吊销一个密钥。
-//   source=file（默认）→ 文件存储；source=db → 遗留 Supabase 表。
+//   source=file（默认）→ 文件存储；source=db → 遗留 PG 表。
 export async function DELETE(req: NextRequest) {
   const denied = requireAdmin(req);
   if (denied) return denied;
@@ -55,10 +59,16 @@ export async function DELETE(req: NextRequest) {
   try {
     let revoked = false;
     if (source === "db") {
-      const supabase = getSupabase();
-      if (supabase) {
-        const { error } = await supabase.from("api_keys").delete().eq("user_id", userId);
-        revoked = !error;
+      const pool = getPool();
+      if (pool) {
+        try {
+          const res = await pool.query(`DELETE FROM api_keys WHERE user_id = $1`, [userId]);
+          // 删到 ≥1 行才算吊销成功（与 Supabase 无错=成功的语义对齐，但更精确）。
+          revoked = (res.rowCount ?? 0) > 0;
+        } catch (err) {
+          console.error("[admin/api-keys] legacy PG delete failed:", (err as Error).message);
+          revoked = false;
+        }
       }
     } else {
       revoked = await revokeApiKey(userId);

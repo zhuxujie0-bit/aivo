@@ -8,7 +8,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
-import { getSupabase } from "@/lib/supabase";
+import { getPool } from "@/lib/pg";
 import { chargeCredits, refundCredits, InsufficientCreditsError } from "@/lib/credits";
 import { aiToolCost } from "@/lib/credit-costs";
 
@@ -71,10 +71,10 @@ export async function chargeForGeneration(
 ): Promise<ChargeHandle> {
   const noop: ChargeHandle = { charged: false, userId, refund: async () => {} };
 
-  // crop 等 0 成本工具、未登录、未配置 Supabase → 不扣费。
+  // crop 等 0 成本工具、未登录、未配置 DB → 不扣费。
   if (!amount || amount <= 0) return noop;
   if (!userId) return noop;
-  if (!getSupabase()) return noop;
+  if (!getPool()) return noop;
 
   const chargeRef = ref || randomUUID();
   let balance: number;

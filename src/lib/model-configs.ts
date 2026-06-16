@@ -1,4 +1,4 @@
-import { getSupabase } from "@/lib/supabase";
+import { getPool } from "@/lib/pg";
 import {
   IMAGE_COST,
   IMAGE_COST_WHITE_BG,
@@ -41,19 +41,17 @@ const CACHE_TTL_MS = 60 * 1000;
 
 async function loadAll(force = false): Promise<ModelConfig[]> {
   if (!force && cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.rows;
-  const supabase = getSupabase();
-  if (!supabase) return cache?.rows ?? [];
-  const { data, error } = await supabase
-    .from("model_configs")
-    .select(SELECT)
-    .order("sort", { ascending: true });
-  if (error) {
-    console.error("[model-configs] load failed:", error.message);
+  const pool = getPool();
+  if (!pool) return cache?.rows ?? [];
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT} FROM model_configs ORDER BY sort ASC`);
+    const list = (rows as ModelConfig[]) ?? [];
+    cache = { at: Date.now(), rows: list };
+    return list;
+  } catch (err) {
+    console.error("[model-configs] load failed:", (err as Error).message);
     return cache?.rows ?? [];
   }
-  const rows = (data as ModelConfig[]) ?? [];
-  cache = { at: Date.now(), rows };
-  return rows;
 }
 
 /** 失效缓存（后台写操作后调用，让改价/启停尽快生效）。 */
@@ -90,25 +88,31 @@ export async function updateModelConfig(
   key: string,
   patch: Partial<Pick<ModelConfig, "cost" | "enabled" | "label" | "sort">>,
 ): Promise<ModelConfig | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const clean: Record<string, unknown> = {};
-  if (typeof patch.cost === "number" && patch.cost >= 0) clean.cost = Math.floor(patch.cost);
-  if (typeof patch.enabled === "boolean") clean.enabled = patch.enabled;
-  if (typeof patch.label === "string" && patch.label.trim()) clean.label = patch.label.trim();
-  if (typeof patch.sort === "number") clean.sort = Math.floor(patch.sort);
-  if (Object.keys(clean).length === 0) return null;
+  const pool = getPool();
+  if (!pool) return null;
+  // 仅更新有效字段；动态拼字段名（白名单）+ 参数化取值。
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  const push = (col: string, val: unknown) => {
+    params.push(val);
+    sets.push(`${col} = $${params.length}`);
+  };
+  if (typeof patch.cost === "number" && patch.cost >= 0) push("cost", Math.floor(patch.cost));
+  if (typeof patch.enabled === "boolean") push("enabled", patch.enabled);
+  if (typeof patch.label === "string" && patch.label.trim()) push("label", patch.label.trim());
+  if (typeof patch.sort === "number") push("sort", Math.floor(patch.sort));
+  if (sets.length === 0) return null;
 
-  const { data, error } = await supabase
-    .from("model_configs")
-    .update(clean)
-    .eq("key", key)
-    .select(SELECT)
-    .single();
-  if (error) {
-    console.error("[model-configs] update failed:", error.message);
+  params.push(key);
+  try {
+    const { rows } = await pool.query(
+      `UPDATE model_configs SET ${sets.join(", ")} WHERE key = $${params.length} RETURNING ${SELECT}`,
+      params,
+    );
+    invalidateModelCache();
+    return (rows[0] as ModelConfig) ?? null;
+  } catch (err) {
+    console.error("[model-configs] update failed:", (err as Error).message);
     return null;
   }
-  invalidateModelCache();
-  return (data as ModelConfig) ?? null;
 }

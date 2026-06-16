@@ -79,8 +79,10 @@ export default function Sidebar() {
   // 算力余额：/api/user/me 现在返回 credits（登录用户）。挂载时拉一次初始余额，
   // 充值成功 / 钱包面板回调再实时更新。
   const [balance, setBalance] = useState<number | null>(null);
-  // 头像种子：登录态由 cookie 决定。仅在挂载后读取，避免 SSR 水合不一致；
-  // 未登录（无 phone）时保留占位人形图标 / 登录入口。
+  // 头像种子：登录态及种子均来自 /api/user/me（与个人中心同源）。
+  // 该接口未登录时返回 401 → avatarUser 保持 null → 显示占位人形图标 / 登录入口。
+  // 已登录时用其返回的（脱敏）phone + nickname 作种子，确保侧栏(36px)与
+  // 个人中心(80px)对同一用户渲染出完全一致的抽象头像。
   const [avatarUser, setAvatarUser] = useState<{ phone: string; nickname: string } | null>(null);
 
   useEffect(() => {
@@ -88,24 +90,12 @@ export default function Sidebar() {
     fetch("/api/user/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!cancelled && d && typeof d.credits === "number") setBalance(d.credits);
+        if (cancelled || !d) return;
+        if (typeof d.credits === "number") setBalance(d.credits);
+        setAvatarUser({ phone: d.phone || "", nickname: d.nickname || "" });
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    const read = (name: string) => {
-      const m = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
-      return m ? decodeURIComponent(m[1]) : "";
-    };
-    const sync = () => {
-      const phone = read("szyqai_user_phone");
-      setAvatarUser(phone ? { phone, nickname: read("szyqai_user_name") } : null);
-    };
-    sync();
-    window.addEventListener("focus", sync);
-    return () => window.removeEventListener("focus", sync);
   }, []);
 
   function showToast(msg: string) {

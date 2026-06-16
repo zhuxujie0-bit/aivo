@@ -8,6 +8,7 @@ import {
   type ChargeHandle,
 } from "@/lib/credit-guard";
 import { IMAGE_COST } from "@/lib/credit-costs";
+import { getModelCost } from "@/lib/model-configs";
 
 export const maxDuration = 300;
 
@@ -61,7 +62,8 @@ export async function POST(req: NextRequest) {
   const userId = resolveUserId(req);
   let charge: ChargeHandle;
   try {
-    charge = await chargeForGeneration(userId, IMAGE_COST * count, "image-generate");
+    const unitCost = await getModelCost("image-generate", IMAGE_COST);
+    charge = await chargeForGeneration(userId, unitCost * count, "image-generate");
   } catch (e) {
     if (e instanceof GuardInsufficient) return insufficientCreditsSSE(e.balance, e.needed, SSE_HEADERS);
     throw e;

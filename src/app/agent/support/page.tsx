@@ -107,17 +107,16 @@ export default function SupportPage(): React.JSX.Element {
                   flexShrink: 0,
                 }}
               >
-                <div
-                  style={{
-                    width: 110,
-                    height: 110,
-                    background: "repeating-conic-gradient(#000 0% 25%, #fff 0% 50%) 0 0 / 6px 6px",
-                    borderRadius: 4,
-                  }}
+                <img
+                  src="/wechat-qr.png"
+                  alt={t("引擎数智公众号二维码", "Engintel WeChat Official Account QR")}
+                  width={110}
+                  height={110}
+                  style={{ width: 110, height: 110, borderRadius: 4, display: "block" }}
                 />
               </div>
               <span style={{ fontSize: 12, color: tokens.textAlpha(0.55), textAlign: "center" }}>
-                {t("扫码添加客服", "Scan to add support")}
+                {t("扫码关注公众号", "Scan to follow our Official Account")}
               </span>
             </div>
 

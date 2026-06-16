@@ -51,6 +51,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "登录失败，请稍后再试" }, { status: 500 });
   }
 
+  // 后台封禁的账号不可登录（不发会话 cookie）。
+  if (user.disabled) {
+    return NextResponse.json({ error: "该账号已被禁用，请联系客服" }, { status: 403 });
+  }
+
   // Invalidate the used code (best-effort).
   await deleteSmsCode(row.id);
 

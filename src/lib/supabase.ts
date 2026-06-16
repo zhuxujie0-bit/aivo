@@ -61,9 +61,10 @@ export interface UserRecord {
   created_at: string;
   openid?: string | null;
   unionid?: string | null;
+  disabled?: boolean;
 }
 
-const USER_COLUMNS = "id, phone, nickname, credits, created_at, openid, unionid";
+const USER_COLUMNS = "id, phone, nickname, credits, created_at, openid, unionid, disabled";
 
 export async function findUserByPhone(phone: string): Promise<UserRecord | null> {
   const supabase = getSupabase();
@@ -305,6 +306,20 @@ export async function attachOpenidToUser(
 ): Promise<UserRecord | null> {
   const supabase = getSupabase();
   if (!supabase) return null;
+  // Free the unique openid from the phone-less stub BEFORE attaching it to the
+  // kept account — otherwise the UPDATE below violates uq_users_openid because
+  // the stub still holds the same openid (this was the bind-phone 500 bug).
+  // Null it (no FK issues) rather than delete-first, then best-effort delete after.
+  if (deleteStubId && deleteStubId !== id) {
+    const { error: clrErr } = await supabase
+      .from("users")
+      .update({ openid: null, unionid: null })
+      .eq("id", deleteStubId);
+    if (clrErr) {
+      console.error("[users] stub openid clear failed:", clrErr.message);
+      return null;
+    }
+  }
   const { data, error } = await supabase
     .from("users")
     .update({ openid, unionid })
@@ -315,10 +330,11 @@ export async function attachOpenidToUser(
     console.error("[users] attachOpenidToUser failed:", error.message);
     return null;
   }
-  // Best-effort cleanup of the phone-less stub (only if distinct from the kept row).
+  // Best-effort cleanup of the now-emptied stub (ignore FK failures — a phone-less,
+  // openid-less, credit-less row is harmless).
   if (deleteStubId && deleteStubId !== id) {
     const { error: delErr } = await supabase.from("users").delete().eq("id", deleteStubId);
-    if (delErr) console.error("[users] stub delete failed:", delErr.message);
+    if (delErr) console.error("[users] stub delete (best-effort) failed:", delErr.message);
   }
   return (data as unknown as UserRecord) ?? null;
 }

@@ -147,6 +147,35 @@ export async function rotateApiKey(
 }
 
 /**
+ * List all API-key records as metadata (admin console). Never exposes hashes.
+ * Sorted newest-first.
+ */
+export async function listApiKeysMetadata(): Promise<(ApiKeyMetadata & { userId: string })[]> {
+  const store = await readStore();
+  return store
+    .map((r) => ({
+      userId: r.userId,
+      exists: true,
+      prefix: r.prefix,
+      last4: r.last4,
+      createdAt: r.createdAt,
+    }))
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+}
+
+/**
+ * Revoke (delete) a user's API key (admin console). Returns true if a record
+ * was removed. Atomic write (temp + rename), same as rotate.
+ */
+export async function revokeApiKey(userId: string): Promise<boolean> {
+  const store = await readStore();
+  const next = store.filter((r) => r.userId !== userId);
+  if (next.length === store.length) return false;
+  await writeStore(next);
+  return true;
+}
+
+/**
  * Verify a presented API key (e.g. from `Authorization: Bearer ek_live_...`).
  * Hashes and compares in constant time. Returns the owning userId, or null.
  * Exported for future programmatic-API auth.

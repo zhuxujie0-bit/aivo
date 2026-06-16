@@ -4,9 +4,41 @@ import { NextRequest, NextResponse } from 'next/server'
 // logging in is not yet authenticated). /api/account is PROTECTED.
 const PROTECTED_PREFIXES = ['/agent', '/api/generate', '/api/expand-prompt', '/api/upload', '/api/add-overlay', '/api/generate-detail-page', '/api/payment/create', '/api/payment/status', '/api/video-status', '/api/ai-tool', '/api/download', '/api/export', '/api/merge', '/api/api-key', '/api/feedback', '/api/account']
 
+// ── Admin gate (fully independent of the user szyqai_auth cookie) ────────────
+// Everything under /admin and /api/admin requires the engintel_admin cookie,
+// EXCEPT the login page (/admin/login) and the auth API (/api/admin/auth) which
+// must stay reachable to obtain that cookie in the first place.
+const ADMIN_COOKIE = 'engintel_admin'
+const ADMIN_COOKIE_VALUE = 'valid'
+
+function isAdminPath(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/') || pathname.startsWith('/api/admin')
+}
+
+function isAdminPublic(pathname: string): boolean {
+  return pathname === '/admin/login' || pathname.startsWith('/api/admin/auth')
+}
+
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
 
+  // 1) Admin gate first — a normal USER cookie must NOT grant admin access.
+  if (isAdminPath(pathname)) {
+    if (isAdminPublic(pathname)) return NextResponse.next()
+
+    const admin = req.cookies.get(ADMIN_COOKIE)
+    if (admin?.value === ADMIN_COOKIE_VALUE) return NextResponse.next()
+
+    // API → 401 JSON; pages → redirect to the admin login.
+    if (pathname.startsWith('/api/admin')) {
+      return NextResponse.json({ error: '未授权' }, { status: 401 })
+    }
+    const loginUrl = req.nextUrl.clone()
+    loginUrl.pathname = '/admin/login'
+    return NextResponse.redirect(loginUrl)
+  }
+
+  // 2) Normal user gate (unchanged).
   const isProtected = PROTECTED_PREFIXES.some(p => pathname.startsWith(p))
   if (!isProtected) return NextResponse.next()
 

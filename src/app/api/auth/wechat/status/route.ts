@@ -51,6 +51,11 @@ export async function GET(req: NextRequest) {
   // Single-use: mark consumed so a leaked scene/QR can't re-auth.
   await consumeScene(scene);
 
+  // 后台封禁的账号不可登录（不发会话 cookie）。
+  if (user.disabled) {
+    return NextResponse.json({ status: "disabled", error: "该账号已被禁用，请联系客服" }, { status: 403 });
+  }
+
   const res = NextResponse.json({
     status: "authorized",
     isNewUser: Boolean(row.is_new_user),

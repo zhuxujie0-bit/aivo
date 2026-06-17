@@ -6,11 +6,12 @@ import {
   deleteSmsCode,
   findOrCreateUser,
 } from "@/lib/supabase";
+import { signUid, SESSION_COOKIE_OPTS } from "@/lib/session-cookie";
 
 // POST /api/sms/verify — verify an OTP, find-or-create the user, establish session.
-// Contract: .team/contracts/sms-accounts.md
+// Contract: .team/contracts/sms-accounts.md · .team/contracts/signed-session.md
 // Auth: PUBLIC. On success sets the SAME szyqai_auth cookie /api/auth sets,
-// plus an httpOnly engintel_uid cookie for /api/account.
+// plus an httpOnly, HMAC-SIGNED engintel_uid cookie identifying the user.
 
 const PHONE_RE = /^1[3-9]\d{9}$/;
 const CODE_RE = /^\d{6}$/;
@@ -76,13 +77,8 @@ export async function POST(req: NextRequest) {
     path: "/",
     maxAge: SESSION_MAX_AGE,
   });
-  // Identifies the user for /api/account. Server-read only.
-  res.cookies.set("engintel_uid", user.id, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_MAX_AGE,
-  });
+  // Identifies the user. HMAC-SIGNED so it can't be forged; server-read only.
+  res.cookies.set("engintel_uid", signUid(user.id), SESSION_COOKIE_OPTS);
 
   return res;
 }

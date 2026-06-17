@@ -102,7 +102,19 @@ export function OfficialBackdrop() {
   );
 }
 
-// 平滑滚动到锚点（顶部留 72px 给固定导航）。target 为站内 id；http(s)/mailto 直接跳。
+// /official 的滚动容器是 <body>，不是 window —— 全局 globals.css 的 `html,body{height:100%}`
+// 把 html 钳在视口高度（不滚动），溢出落到 body。所以 `window.scrollTo` / `window.scrollY`
+// 在本页一律无效，必须作用于真正的滚动容器。优先取真正可滚动的 scrollingElement，
+// 否则回退到 body（当前布局即 body）。
+export function getOfficialScroller(): HTMLElement {
+  const se = document.scrollingElement;
+  if (se instanceof HTMLElement && se.scrollHeight > se.clientHeight) return se;
+  return document.body;
+}
+
+// 平滑滚动到锚点。target 为站内 id；http(s)/mailto 直接跳。
+// 用容器无关的 scrollIntoView（自动滚动正确的祖先容器）；固定导航栏的顶部偏移
+// 由 site.css 的 `scroll-margin-top` 处理，不再手算 window 偏移。
 export function scrollToSection(target: string) {
   if (/^(https?:|mailto:)/i.test(target)) {
     window.open(target, target.startsWith("mailto:") ? "_self" : "_blank");
@@ -110,9 +122,7 @@ export function scrollToSection(target: string) {
   }
   const el = document.getElementById(target);
   if (el) {
-    window.scrollTo({ top: el.getBoundingClientRect().top + window.pageYOffset - 72, behavior: "smooth" });
-  } else {
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 }
 
@@ -127,10 +137,17 @@ export function OfficialNav({
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 20);
+    // 滚动发生在 body（见 getOfficialScroller 注释），window 的 scroll 事件不会触发，
+    // 故监听真正的滚动容器；同时保留 window 兜底，以防未来布局改为 window 滚动。
+    const scroller = getOfficialScroller();
+    const onScroll = () => setScrolled((scroller.scrollTop || window.scrollY) > 20);
     onScroll();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, []);
 
   const go = (target: string) => {
@@ -142,7 +159,11 @@ export function OfficialNav({
     <>
       <nav className={`nav${scrolled ? " scrolled" : ""}`}>
         <div className="nav-inner">
-          <a className="nav-logo" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+          <a
+            className="nav-logo"
+            style={{ cursor: "pointer" }}
+            onClick={() => getOfficialScroller().scrollTo({ top: 0, behavior: "smooth" })}
+          >
             {brand}
           </a>
           <ul className="nav-links">

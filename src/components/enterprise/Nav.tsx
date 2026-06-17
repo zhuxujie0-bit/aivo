@@ -5,13 +5,42 @@ import { motion } from "framer-motion";
 import { NAV_ITEMS, COPY } from "./shared/data";
 import { tokens, containerMax } from "./shared/tokens";
 
+// 真正的滚动容器：globals.css 的 `html,body{height:100%}` 让 <body> 成为滚动容器，
+// window.scrollTo / window.scrollY 在此布局下无效（与 /official 同源问题）。优先取真正
+// 可滚动的 scrollingElement，否则回退到 body。
+function getScroller(): HTMLElement {
+  const se = document.scrollingElement;
+  if (se instanceof HTMLElement && se.scrollHeight > se.clientHeight) return se;
+  return document.body;
+}
+
+// 平滑滚动到站内锚点（与 /official 一致）。用容器无关的 scrollIntoView，顶部固定导航栏
+// 的偏移由各 section 的 scroll-margin-top 处理。命中锚点才拦截默认跳转；未命中则保留
+// 原生行为（不做处理），避免点击无目标的菜单项时把页面跳到顶部。
+function scrollToHash(e: React.MouseEvent, href: string | undefined) {
+  if (!href || !href.startsWith("#")) return;
+  const el = document.getElementById(href.slice(1));
+  if (el) {
+    e.preventDefault();
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
 export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
-    const h = () => setScrolled(window.scrollY > 40);
-    window.addEventListener("scroll", h);
-    return () => window.removeEventListener("scroll", h);
+    // 滚动发生在 body（见 getScroller 注释），window 的 scroll 事件不触发，故监听真正的
+    // 滚动容器；保留 window 兜底，以防未来布局改为 window 滚动。
+    const scroller = getScroller();
+    const h = () => setScrolled((scroller.scrollTop || window.scrollY) > 40);
+    h();
+    scroller.addEventListener("scroll", h, { passive: true });
+    window.addEventListener("scroll", h, { passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", h);
+      window.removeEventListener("scroll", h);
+    };
   }, []);
 
   return (
@@ -43,7 +72,14 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
           gap: 32,
         }}
       >
-        <a href="#hero" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
+        <a
+          href="#hero"
+          onClick={(e) => {
+            e.preventDefault();
+            getScroller().scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}
+        >
           <div
             style={{
               width: 32,
@@ -87,6 +123,7 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
             <a
               key={item.href}
               href={item.href}
+              onClick={(e) => scrollToHash(e, item.href)}
               style={{
                 fontSize: 14,
                 color: tokens.textMuted,

@@ -26,7 +26,7 @@ export default async function OfficialPage() {
       {/* 字体 Rajdhani 由 site.css 的 @import 加载（仅 /official）；Noto Sans SC 由全局 layout 提供。 */}
       <OfficialBackdrop />
 
-      <OfficialNav brand={<LogoMark logo={c.logo} size={28} />} links={c.nav.links} />
+      <OfficialNav brand={<LogoMark logo={c.logo} size={40} />} links={c.nav.links} />
 
       <main>
         {/* Hero */}
@@ -46,9 +46,6 @@ export default async function OfficialPage() {
               </h1>
               <p className="hero-sub">{c.hero.sub}</p>
               <div className="hero-ctas">
-                <AnchorLink target={c.products.items[0]?.href || "products"} className="btn btn-primary btn-lg">
-                  {c.hero.ctaPrimaryLabel}
-                </AnchorLink>
                 <AnchorLink target="products" className="btn btn-outline btn-lg">
                   {c.hero.ctaSecondaryLabel}
                 </AnchorLink>
@@ -230,7 +227,7 @@ export default async function OfficialPage() {
           <div className="footer-grid">
             <div className="footer-brand">
               <a className="nav-logo" style={{ fontSize: 17 }}>
-                <LogoMark logo={c.logo} size={24} />
+                <LogoMark logo={c.logo} size={34} />
               </a>
               <p>{c.footer.brandTagline}</p>
             </div>
@@ -257,9 +254,10 @@ export default async function OfficialPage() {
   );
 }
 
-// 页脚链接：http(s)/mailto 用 <a> 直接跳；站内锚点用 AnchorLink 平滑滚动。
+// 页脚链接：http(s)/mailto 外链与站内绝对路径（如 /chenyu-geo.html）都用 <a> 直接跳；
+// 其余（裸 id）才当站内锚点用 AnchorLink 平滑滚动。
 function FooterLinkEl({ link }: { link: { label: string; target: string } }) {
-  if (/^(https?:|mailto:)/i.test(link.target)) {
+  if (/^(https?:|mailto:|\/)/i.test(link.target)) {
     const external = link.target.startsWith("http");
     return (
       <a href={link.target} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined}>

@@ -59,6 +59,11 @@
   padding: 0;
   box-sizing: border-box;
 }
+/* 锚点滚动时，给顶部固定导航栏（约 73px）留出空隙，避免标题被遮挡。
+   scrollToSection() 用 scrollIntoView，会遵循该 scroll-margin。 */
+.official-root section[id] {
+  scroll-margin-top: 88px;
+}
 .official-root .container {
   max-width: 1200px;
   margin: 0 auto;

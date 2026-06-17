@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>宸域 AI-GEO · 生成式引擎优化平台</title>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#070b16; --bg2:#0b1124; --card:#0e1530; --card2:#111a3a;
+    --border:rgba(120,150,255,.14); --border2:rgba(120,150,255,.28);
+    --blue:#4f8bff; --indigo:#6c63ff; --cyan:#38d6ff;
+    --txt:#eef2ff; --muted:#9fb0d8; --dim:#6f7da6;
+    --grad:linear-gradient(135deg,#4f8bff,#6c63ff);
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    font-family:'Noto Sans SC',sans-serif;background:var(--bg);color:var(--txt);
+    line-height:1.7;overflow-x:hidden;
+    background-image:
+      radial-gradient(900px 500px at 80% -10%,rgba(79,139,255,.18),transparent),
+      radial-gradient(700px 500px at 0% 20%,rgba(108,99,255,.14),transparent);
+  }
+  h1,h2,h3,.num{font-family:'Rajdhani','Noto Sans SC',sans-serif}
+  .wrap{max-width:1160px;margin:0 auto;padding:0 24px}
+  a{color:inherit;text-decoration:none;cursor:pointer}
+  .gradient-text{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+  /* NAV */
+  nav{position:fixed;top:0;left:0;right:0;z-index:50;backdrop-filter:blur(14px);
+      background:rgba(7,11,22,.72);border-bottom:1px solid var(--border)}
+  .nav-inner{max-width:1160px;margin:0 auto;padding:14px 24px;display:flex;align-items:center;justify-content:space-between}
+  .logo{display:flex;align-items:center;font-weight:700;font-size:19px;letter-spacing:.5px}
+  .logo-svg{height:54px;width:auto;display:block}
+  .logo .mark{width:34px;height:34px;border-radius:9px;background:var(--grad);display:grid;place-items:center}
+  .nav-links{display:flex;gap:30px;list-style:none}
+  .nav-links a{color:var(--muted);font-size:14.5px;transition:.2s}
+  .nav-links a:hover{color:var(--txt)}
+  .nav-cta{padding:9px 20px;border-radius:9px;background:var(--grad);font-weight:600;font-size:14px;
+    box-shadow:0 8px 24px rgba(79,139,255,.35);transition:.2s}
+  .nav-cta:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(79,139,255,.5)}
+
+  /* HERO */
+  header{padding:160px 0 90px;text-align:center;position:relative}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:7px 16px;border-radius:999px;
+    border:1px solid var(--border2);background:rgba(79,139,255,.08);font-size:13px;color:var(--blue);margin-bottom:28px}
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+  header h1{font-size:clamp(38px,6vw,68px);font-weight:700;line-height:1.15;letter-spacing:1px}
+  header p.sub{max-width:680px;margin:24px auto 0;color:var(--muted);font-size:clamp(16px,2vw,19px)}
+  .hero-btns{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:42px}
+  .btn{padding:15px 34px;border-radius:11px;font-weight:600;font-size:16px;border:1px solid transparent;transition:.22s;cursor:pointer}
+  .btn-primary{background:var(--grad);color:#fff;box-shadow:0 14px 36px rgba(79,139,255,.4)}
+  .btn-primary:hover{transform:translateY(-3px);box-shadow:0 20px 44px rgba(79,139,255,.55)}
+  .btn-ghost{background:rgba(255,255,255,.03);border-color:var(--border2);color:var(--txt)}
+  .btn-ghost:hover{border-color:var(--blue);background:rgba(79,139,255,.1)}
+  .engines{margin-top:60px;display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+  .engine-chip{padding:9px 18px;border-radius:999px;border:1px solid var(--border);background:var(--card);
+    font-size:14px;color:var(--muted)}
+
+  /* STATS */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:80px}
+  .stat{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:30px 20px;text-align:center;transition:.25s}
+  .stat:hover{transform:translateY(-5px);border-color:var(--border2);box-shadow:0 18px 40px rgba(0,0,0,.35)}
+  .stat .num{font-size:46px;font-weight:700;line-height:1}
+  .stat .lbl{color:var(--dim);font-size:14px;margin-top:10px}
+
+  /* SECTION */
+  section{padding:96px 0}
+  .sec-head{text-align:center;max-width:680px;margin:0 auto 56px}
+  .sec-head .label{color:var(--blue);font-weight:600;letter-spacing:3px;font-size:13px;text-transform:uppercase}
+  .sec-head h2{font-size:clamp(28px,4vw,42px);font-weight:700;margin:14px 0 12px;letter-spacing:.5px}
+  .sec-head p{color:var(--muted);font-size:16px}
+
+  /* FLOW / closed loop */
+  .flow{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+  .flow-step{position:relative;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:30px 24px}
+  .flow-step .step-no{font-family:'Rajdhani';font-size:14px;font-weight:700;color:var(--blue);letter-spacing:2px}
+  .flow-step h3{font-size:21px;margin:10px 0 8px}
+  .flow-step p{color:var(--muted);font-size:14.5px}
+  .flow-step .arrow{position:absolute;right:-13px;top:50%;transform:translateY(-50%);color:var(--blue);font-size:22px;z-index:2}
+  .flow-step:last-child .arrow{display:none}
+
+  /* FEATURES */
+  .features{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  .feat{background:linear-gradient(160deg,var(--card),var(--bg2));border:1px solid var(--border);
+    border-radius:18px;padding:32px;transition:.25s}
+  .feat:hover{transform:translateY(-6px);border-color:var(--border2);box-shadow:0 22px 50px rgba(0,0,0,.4)}
+  .feat .ic{width:54px;height:54px;border-radius:13px;background:rgba(79,139,255,.12);border:1px solid var(--border2);
+    display:grid;place-items:center;font-size:26px;margin-bottom:18px}
+  .feat h3{font-size:20px;margin-bottom:10px}
+  .feat p{color:var(--muted);font-size:14.5px}
+
+  /* SCENES */
+  .scenes{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .scene{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:28px;transition:.25s}
+  .scene:hover{border-color:var(--border2);transform:translateY(-4px)}
+  .scene .s-ic{font-size:30px;margin-bottom:12px}
+  .scene h4{font-size:18px;margin-bottom:6px}
+  .scene .tag{display:inline-block;margin-top:6px;font-size:12.5px;color:var(--blue)}
+  .scene p{color:var(--muted);font-size:14px;margin-top:8px}
+
+  /* PRICING */
+  .plans{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:stretch}
+  .plan{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:34px 30px;display:flex;flex-direction:column}
+  .plan.featured{border-color:var(--blue);background:linear-gradient(170deg,var(--card2),var(--bg2));box-shadow:0 20px 50px rgba(79,139,255,.18);position:relative}
+  .plan.featured::before{content:'最受欢迎';position:absolute;top:-12px;left:50%;transform:translateX(-50%);
+    background:var(--grad);padding:5px 16px;border-radius:999px;font-size:12px;font-weight:600}
+  .plan h3{font-size:22px}
+  .plan .price{font-family:'Rajdhani';font-size:42px;font-weight:700;margin:14px 0 4px}
+  .plan .price span{font-size:15px;color:var(--dim);font-weight:400}
+  .plan ul{list-style:none;margin:22px 0;flex:1}
+  .plan li{padding:8px 0;color:var(--muted);font-size:14.5px;display:flex;gap:10px}
+  .plan li::before{content:'✓';color:var(--cyan);font-weight:700}
+  .plan .btn{width:100%;text-align:center}
+
+  /* CTA */
+  .cta-band{margin:0 24px;border-radius:24px;background:linear-gradient(135deg,rgba(79,139,255,.16),rgba(108,99,255,.14));
+    border:1px solid var(--border2);padding:64px 30px;text-align:center}
+  .cta-band h2{font-size:clamp(26px,4vw,40px);font-weight:700;letter-spacing:.5px}
+  .cta-band p{color:var(--muted);margin:14px auto 30px;max-width:560px}
+
+  /* FOOTER */
+  footer{border-top:1px solid var(--border);padding:54px 0 40px;margin-top:60px}
+  .foot-grid{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;gap:32px}
+  .foot-grid p.ftitle{font-weight:600;margin-bottom:14px;font-size:15px}
+  .foot-grid ul{list-style:none}
+  .foot-grid li{margin:9px 0}
+  .foot-grid a{color:var(--muted);font-size:14px;transition:.2s}
+  .foot-grid a:hover{color:var(--blue)}
+  .foot-desc{color:var(--dim);font-size:14px;max-width:280px;margin-top:14px}
+  .copyright{text-align:center;color:var(--dim);font-size:13px;margin-top:40px;border-top:1px solid var(--border);padding-top:24px}
+
+  .reveal{opacity:0;transform:translateY(28px);transition:.7s cubic-bezier(.2,.7,.2,1)}
+  .reveal.in{opacity:1;transform:none}
+
+  @media(max-width:900px){
+    .nav-links{display:none}
+    .stats,.flow,.features,.scenes,.plans{grid-template-columns:1fr 1fr}
+    .flow-step .arrow{display:none}
+    .foot-grid{grid-template-columns:1fr 1fr}
+  }
+  @media(max-width:560px){
+    .stats,.flow,.features,.scenes,.plans,.foot-grid{grid-template-columns:1fr}
+    header{padding:130px 0 70px}
+  }
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-inner">
+    <a class="logo" href="#top" aria-label="GEOVERIS 宸域数智">
+      <svg class="logo-svg" viewBox="0 0 820 560" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <title>GEOVERIS 宸域数智 — AI Visibility. Measurable Impact.</title>
+        <g stroke="#ffffff" fill="none" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M505,150 L457.5,67.7 L362.5,67.7 L315,150 L362.5,232.3 L457.5,232.3 Z" stroke-width="17"/>
+          <path d="M453.5,129.7 A48,48 0 1 0 453.5,170.3 L410,170.3 L410,150" stroke-width="15"/>
+        </g>
+        <g fill="#ffffff" text-anchor="middle" font-family="'Century Gothic','Futura','Avenir Next','Helvetica Neue',Arial,sans-serif">
+          <text x="410" y="330" font-size="70" font-weight="300" textLength="540" lengthAdjust="spacingAndGlyphs">GEOVERIS</text>
+          <text x="410" y="423" font-size="74" font-weight="400" textLength="380" lengthAdjust="spacingAndGlyphs"
+                font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',sans-serif">宸域数智</text>
+          <text x="410" y="482" font-size="20" font-weight="300" textLength="600" lengthAdjust="spacingAndGlyphs" fill-opacity="0.82">AI VISIBILITY. MEASURABLE IMPACT.</text>
+        </g>
+      </svg>
+    </a>
+    <ul class="nav-links">
+      <li><a href="#how">工作原理</a></li>
+      <li><a href="#features">核心能力</a></li>
+      <li><a href="#scenes">应用场景</a></li>
+      <li><a href="#pricing">方案价格</a></li>
+    </ul>
+    <a class="nav-cta" href="javascript:void(0)" data-coming-soon="1" target="_blank">进入控制台 →</a>
+  </div>
+</nav>
+
+<!-- HERO -->
+<header id="top">
+  <div class="wrap">
+    <div class="pill"><span class="dot"></span> 生成式引擎优化 · AI 时代的 SEO</div>
+    <h1>让你的品牌<br><span class="gradient-text">在 AI 时代被看见</span></h1>
+    <p class="sub">宸域 AI-GEO 帮助品牌在豆包、DeepSeek、通义千问等主流 AI 入口中被看见、被推荐、被收录。构建「训练 → 创作 → 发布 → 收录」的完整闭环，24 小时无人值守，持续提升品牌在 AI 回答中的曝光与可信度。</p>
+    <div class="hero-btns">
+      <a class="btn btn-primary" href="javascript:void(0)" data-coming-soon="1" target="_blank">免费开始优化</a>
+      <a class="btn btn-ghost" href="#how">了解工作原理</a>
+    </div>
+    <div class="engines">
+      <span class="engine-chip">豆包</span>
+      <span class="engine-chip">DeepSeek</span>
+      <span class="engine-chip">通义千问</span>
+      <span class="engine-chip">Kimi</span>
+      <span class="engine-chip">文心一言</span>
+      <span class="engine-chip">腾讯元宝</span>
+      <span class="engine-chip">百度 AI</span>
+    </div>
+
+    <div class="stats reveal">
+      <div class="stat"><p class="num gradient-text">7</p><p class="lbl">AI 模型覆盖</p></div>
+      <div class="stat"><p class="num gradient-text">11</p><p class="lbl">自媒体平台</p></div>
+      <div class="stat"><p class="num gradient-text">6h</p><p class="lbl">轮询周期</p></div>
+      <div class="stat"><p class="num gradient-text">24h</p><p class="lbl">无人值守</p></div>
+    </div>
+  </div>
+</header>
+
+<!-- HOW IT WORKS -->
+<section id="how">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="label">How it works</p>
+      <h2>训练 → 创作 → 发布 → 收录</h2>
+      <p>四步闭环，让 AI 真正「记住」并主动推荐你的品牌</p>
+    </div>
+    <div class="flow reveal">
+      <div class="flow-step">
+        <p class="step-no">STEP 01</p>
+        <h3>训练</h3>
+        <p>构建品牌知识库与问答语料，让 AI 准确理解你的产品、卖点与行业定位。</p>
+        <span class="arrow">→</span>
+      </div>
+      <div class="flow-step">
+        <p class="step-no">STEP 02</p>
+        <h3>创作</h3>
+        <p>AI 批量生成符合各平台规范的优质内容，覆盖品牌核心关键词与高频提问。</p>
+        <span class="arrow">→</span>
+      </div>
+      <div class="flow-step">
+        <p class="step-no">STEP 03</p>
+        <h3>发布</h3>
+        <p>一键分发至 11 大自媒体平台，自动适配格式，持续铺设品牌内容矩阵。</p>
+        <span class="arrow">→</span>
+      </div>
+      <div class="flow-step">
+        <p class="step-no">STEP 04</p>
+        <h3>收录</h3>
+        <p>6 小时轮询监测 7 大 AI 入口收录情况，量化品牌在 AI 回答中的曝光表现。</p>
+        <span class="arrow">→</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FEATURES -->
+<section id="features" style="background:var(--bg2)">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="label">Capabilities</p>
+      <h2>核心能力</h2>
+      <p>从内容生产到收录监测，GEO 全链路自动化</p>
+    </div>
+    <div class="features reveal">
+      <div class="feat">
+        <div class="ic">🧠</div>
+        <h3>品牌认知训练</h3>
+        <p>沉淀品牌专属语料库，让 AI 模型在回答相关问题时优先理解并引用你的品牌信息。</p>
+      </div>
+      <div class="feat">
+        <div class="ic">✍️</div>
+        <h3>AI 内容批量创作</h3>
+        <p>围绕高价值关键词自动生成种草笔记、问答、测评与科普内容，覆盖用户真实提问场景。</p>
+      </div>
+      <div class="feat">
+        <div class="ic">🚀</div>
+        <h3>多平台一键发布</h3>
+        <p>支持 11 大主流自媒体平台自动分发，统一排期、统一格式，省去重复搬运。</p>
+      </div>
+      <div class="feat">
+        <div class="ic">📡</div>
+        <h3>7 大 AI 入口监测</h3>
+        <p>每 6 小时轮询豆包、DeepSeek、通义千问、Kimi、文心一言等入口，实时追踪收录与排名。</p>
+      </div>
+      <div class="feat">
+        <div class="ic">📊</div>
+        <h3>可视化数据看板</h3>
+        <p>品牌曝光、收录率、推荐占比一目了然，用数据驱动 GEO 策略持续优化。</p>
+      </div>
+      <div class="feat">
+        <div class="ic">🌙</div>
+        <h3>24h 无人值守</h3>
+        <p>训练—创作—发布—收录全流程自动运转，无需人工盯守，品牌曝光全天候积累。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SCENES -->
+<section id="scenes">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="label">Use cases</p>
+      <h2>应用场景</h2>
+      <p>需要在 AI 搜索中建立可见性与权威性的品牌，都适用</p>
+    </div>
+    <div class="scenes reveal">
+      <div class="scene"><div class="s-ic">💄</div><h4>医美 / 大健康</h4><p>让品牌在 AI 推荐的机构与方案中被优先提及。</p><span class="tag">高信任决策行业</span></div>
+      <div class="scene"><div class="s-ic">⚖️</div><h4>法律 / 咨询</h4><p>专业服务通过 AI 问答触达高意向客户。</p><span class="tag">专业服务机构</span></div>
+      <div class="scene"><div class="s-ic">🏭</div><h4>B2B / 制造</h4><p>在采购方的 AI 调研中成为被推荐供应商。</p><span class="tag">企业获客</span></div>
+      <div class="scene"><div class="s-ic">🛒</div><h4>电商 / 消费品</h4><p>新品种草内容被 AI 收录，影响购买决策。</p><span class="tag">品牌种草</span></div>
+      <div class="scene"><div class="s-ic">🎓</div><h4>教育 / 培训</h4><p>课程与机构在 AI 答案中获得稳定曝光。</p><span class="tag">招生获客</span></div>
+      <div class="scene"><div class="s-ic">🏢</div><h4>本地服务</h4><p>区域品牌在本地相关 AI 提问中被看见。</p><span class="tag">本地流量</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- PRICING -->
+<section id="pricing" style="background:var(--bg2)">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="label">Pricing</p>
+      <h2>选择适合的方案</h2>
+      <p>从单品牌起步到代理贴牌，灵活满足不同规模需求</p>
+    </div>
+    <div class="plans reveal">
+      <div class="plan">
+        <h3>商家版</h3>
+        <p class="price">敬请期待</p>
+        <p style="color:var(--dim);font-size:14px">单品牌入门，快速验证效果</p>
+        <ul>
+          <li>1 个品牌账号</li>
+          <li>7 大 AI 入口监测</li>
+          <li>5 大平台内容发布</li>
+          <li>基础数据看板</li>
+          <li>每日内容额度</li>
+        </ul>
+        <a class="btn btn-ghost" href="javascript:void(0)" data-coming-soon="1" target="_blank">进入商家端</a>
+      </div>
+      <div class="plan featured">
+        <h3>企业版</h3>
+        <p class="price">敬请期待</p>
+        <p style="color:var(--dim);font-size:14px">多品牌矩阵，全链路自动化</p>
+        <ul>
+          <li>多品牌 / 多账号</li>
+          <li>11 大平台全量发布</li>
+          <li>6h 高频轮询监测</li>
+          <li>高级数据看板与报表</li>
+          <li>24h 无人值守运营</li>
+          <li>专属客户成功支持</li>
+        </ul>
+        <a class="btn btn-primary" href="javascript:void(0)" data-coming-soon="1" target="_blank">进入总控端</a>
+      </div>
+      <div class="plan">
+        <h3>代理 / OEM</h3>
+        <p class="price">敬请期待</p>
+        <p style="color:var(--dim);font-size:14px">贴牌开通，服务你的客户</p>
+        <ul>
+          <li>OEM 品牌贴牌</li>
+          <li>多级代理分销体系</li>
+          <li>客户子账号管理</li>
+          <li>独立域名与界面</li>
+          <li>专属对接与培训</li>
+        </ul>
+        <a class="btn btn-ghost" href="javascript:void(0)" data-coming-soon="1" target="_blank">进入 OEM 端</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CTA -->
+<section style="padding:60px 0">
+  <div class="cta-band reveal">
+    <h2>让品牌进入 AI 的「推荐名单」</h2>
+    <p>现在开始构建你的 GEO 闭环，抢占生成式搜索时代的品牌入口。</p>
+    <a class="btn btn-primary" href="javascript:void(0)" data-coming-soon="1" target="_blank">立即免费开始 →</a>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="logo" href="#top" aria-label="GEOVERIS 宸域数智">
+          <svg class="logo-svg" viewBox="0 0 820 560" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <title>GEOVERIS 宸域数智 — AI Visibility. Measurable Impact.</title>
+            <g stroke="#ffffff" fill="none" stroke-linejoin="round" stroke-linecap="round">
+              <path d="M505,150 L457.5,67.7 L362.5,67.7 L315,150 L362.5,232.3 L457.5,232.3 Z" stroke-width="17"/>
+              <path d="M453.5,129.7 A48,48 0 1 0 453.5,170.3 L410,170.3 L410,150" stroke-width="15"/>
+            </g>
+            <g fill="#ffffff" text-anchor="middle" font-family="'Century Gothic','Futura','Avenir Next','Helvetica Neue',Arial,sans-serif">
+              <text x="410" y="330" font-size="70" font-weight="300" textLength="540" lengthAdjust="spacingAndGlyphs">GEOVERIS</text>
+              <text x="410" y="423" font-size="74" font-weight="400" textLength="380" lengthAdjust="spacingAndGlyphs"
+                    font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',sans-serif">宸域数智</text>
+              <text x="410" y="482" font-size="20" font-weight="300" textLength="600" lengthAdjust="spacingAndGlyphs" fill-opacity="0.82">AI VISIBILITY. MEASURABLE IMPACT.</text>
+            </g>
+          </svg>
+        </a>
+        <p class="foot-desc">生成式引擎优化平台 · 让你的品牌在 AI 时代被看见、被推荐、被收录。</p>
+      </div>
+      <div>
+        <p class="ftitle">产品</p>
+        <ul>
+          <li><a href="#how">工作原理</a></li>
+          <li><a href="#features">核心能力</a></li>
+          <li><a href="#pricing">方案价格</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="ftitle">登录入口</p>
+        <ul>
+          <li><a href="javascript:void(0)" data-coming-soon="1" target="_blank">总控端</a></li>
+          <li><a href="javascript:void(0)" data-coming-soon="1" target="_blank">OEM 贴牌端</a></li>
+          <li><a href="javascript:void(0)" data-coming-soon="1" target="_blank">代理端</a></li>
+          <li><a href="javascript:void(0)" data-coming-soon="1" target="_blank">商家端</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="ftitle">公司</p>
+        <ul>
+          <li><a href="javascript:void(0)" data-coming-soon="1" target="_blank">官网首页</a></li>
+          <li><a href="mailto:contact@yqsz.ai">联系我们</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="copyright">© 2026 宸域 AI-GEO · 生成式引擎优化平台 · All rights reserved.</p>
+  </div>
+</footer>
+
+<script>
+  // scroll reveal
+  const io=new IntersectionObserver((es)=>{
+    es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})
+  },{threshold:.12});
+  document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+</script>
+
+<!-- 开发中提示：外部登录/控制台入口暂未上线，点击给出 toast 提示 -->
+<div id="coming-soon-toast" role="status" aria-live="polite"></div>
+<style>
+  #coming-soon-toast{
+    position:fixed; left:50%; bottom:42px; transform:translateX(-50%) translateY(20px);
+    background:linear-gradient(135deg,#4f8bff,#6c63ff); color:#fff;
+    padding:14px 28px; border-radius:14px; font-size:15px; font-weight:600;
+    letter-spacing:.5px; white-space:nowrap;
+    box-shadow:0 14px 44px rgba(79,139,255,.45);
+    opacity:0; pointer-events:none; transition:opacity .3s ease, transform .3s ease;
+    z-index:9999; font-family:'Noto Sans SC',sans-serif;
+  }
+  #coming-soon-toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+</style>
+<script>
+  (function(){
+    var toast=document.getElementById('coming-soon-toast'), timer=null;
+    function show(){
+      toast.textContent='正在开发中····马上就能见面';
+      toast.classList.add('show');
+      if(timer) clearTimeout(timer);
+      timer=setTimeout(function(){ toast.classList.remove('show'); },2400);
+    }
+    document.addEventListener('click',function(e){
+      var el=e.target.closest('[data-coming-soon]');
+      if(el){ e.preventDefault(); show(); }
+    });
+  })();
+</script>
+</body>
+</html>

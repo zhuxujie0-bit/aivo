@@ -1,25 +1,39 @@
-import { createClient } from "@supabase/supabase-js";
+// ── Data-access layer (node-postgres) ────────────────────────────────────────
+//
+// Rewritten from the Supabase JS client to node-postgres (`pg`) so the app runs
+// against the self-hosted PostgreSQL on the Aliyun ECS. Every exported function
+// keeps its original signature; only the query bodies changed. All queries are
+// parameterised ($1, $2, …) and wrapped in try/catch to reproduce the previous
+// graceful-degrade contract (log + return null/false/[] instead of 500-looping).
+//
+// `getPool()` returns null when DATABASE_URL is unset — same "unconfigured →
+// null" semantics the old getSupabase() had.
+//
+// Note: this module historically exported getSupabase(); that abstraction is
+// gone. All former importers now use getPool() from "@/lib/pg" directly.
+import { getPool } from "@/lib/pg";
 
 const CONV_ID = "admin";
 
-export function getSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key || url === "your_supabase_url_here") return null;
-  return createClient(url, key);
-}
-
 // ── Conversation (legacy) ────────────────────────────────────────────────────
+//
+// UNUSED on this branch (no callers anywhere in src/), and the `conversations`
+// table is NOT part of the ECS baseline schema. Ported for signature parity +
+// graceful degradation only; slated for deletion at decommission (runbook §d).
 
 export async function loadConversation() {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data } = await supabase
-    .from("conversations")
-    .select("messages, selected_image, selected_video")
-    .eq("id", CONV_ID)
-    .single();
-  return data ?? null;
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      "SELECT messages, selected_image, selected_video FROM conversations WHERE id = $1",
+      [CONV_ID],
+    );
+    return rows[0] ?? null;
+  } catch (err) {
+    console.error("[conversations] loadConversation failed:", (err as Error).message);
+    return null;
+  }
 }
 
 export async function saveConversation(payload: {
@@ -27,31 +41,31 @@ export async function saveConversation(payload: {
   selected_image: string | null;
   selected_video: string | null;
 }) {
-  const supabase = getSupabase();
-  if (!supabase) return;
-  await supabase.from("conversations").upsert({
-    id: CONV_ID,
-    messages: payload.messages,
-    selected_image: payload.selected_image,
-    selected_video: payload.selected_video,
-    updated_at: new Date().toISOString(),
-  });
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    await pool.query(
+      `INSERT INTO conversations (id, messages, selected_image, selected_video, updated_at)
+       VALUES ($1, $2, $3, $4, now())
+       ON CONFLICT (id) DO UPDATE SET
+         messages = EXCLUDED.messages,
+         selected_image = EXCLUDED.selected_image,
+         selected_video = EXCLUDED.selected_video,
+         updated_at = now()`,
+      [CONV_ID, JSON.stringify(payload.messages), payload.selected_image, payload.selected_video],
+    );
+  } catch (err) {
+    console.error("[conversations] saveConversation failed:", (err as Error).message);
+  }
 }
 
 // ── Phone-OTP accounts (users + sms_codes) ───────────────────────────────────
 //
-// Real per-user accounts backed by Supabase. OTP codes are stored HASHED
-// (never plaintext) with a per-attempt counter and a 5-minute expiry.
-//
-// Schema + RLS to run once in the Supabase SQL editor: see
-// .team/contracts/sms-accounts.md. All helpers degrade gracefully — if
-// Supabase is unconfigured or the table is missing, they return null/false
-// (with a server-side log) instead of throwing, so a request surfaces a clean
-// error rather than a 500 loop.
-//
-// Security: getSupabase() prefers SUPABASE_SERVICE_ROLE_KEY. Set it in
-// production so these tables (phone numbers, code hashes) are not readable
-// through the public anon key. See the contract's security notes.
+// Real per-user accounts. OTP codes are stored HASHED (never plaintext) with a
+// per-attempt counter and a 5-minute expiry. All helpers degrade gracefully —
+// if the DB is unconfigured or a query fails, they return null/false (with a
+// server-side log) instead of throwing, so a request surfaces a clean error
+// rather than a 500 loop.
 
 export interface UserRecord {
   id: string;
@@ -67,34 +81,41 @@ export interface UserRecord {
 
 const USER_COLUMNS = "id, phone, nickname, avatar_url, credits, created_at, openid, unionid, disabled";
 
+// users.credits is BIGINT → pg returns it as a string. Normalise to a JS number
+// so callers (and the UserRecord type) keep working unchanged.
+function mapUser(row: Record<string, unknown> | undefined): UserRecord | null {
+  if (!row) return null;
+  return { ...(row as unknown as UserRecord), credits: Number((row as { credits?: unknown }).credits ?? 0) };
+}
+
 export async function findUserByPhone(phone: string): Promise<UserRecord | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("users")
-    .select(USER_COLUMNS)
-    .eq("phone", phone)
-    .maybeSingle();
-  if (error) {
-    console.error("[users] findUserByPhone failed:", error.message);
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${USER_COLUMNS} FROM users WHERE phone = $1`,
+      [phone],
+    );
+    return mapUser(rows[0]);
+  } catch (err) {
+    console.error("[users] findUserByPhone failed:", (err as Error).message);
     return null;
   }
-  return (data as unknown as UserRecord) ?? null;
 }
 
 export async function findUserById(id: string): Promise<UserRecord | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("users")
-    .select(USER_COLUMNS)
-    .eq("id", id)
-    .maybeSingle();
-  if (error) {
-    console.error("[users] findUserById failed:", error.message);
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${USER_COLUMNS} FROM users WHERE id = $1`,
+      [id],
+    );
+    return mapUser(rows[0]);
+  } catch (err) {
+    console.error("[users] findUserById failed:", (err as Error).message);
     return null;
   }
-  return (data as unknown as UserRecord) ?? null;
 }
 
 /**
@@ -106,21 +127,20 @@ export async function findOrCreateUser(phone: string): Promise<UserRecord | null
   const existing = await findUserByPhone(phone);
   if (existing) return existing;
 
-  const supabase = getSupabase();
-  if (!supabase) return null;
+  const pool = getPool();
+  if (!pool) return null;
 
-  const { data, error } = await supabase
-    .from("users")
-    .insert({ phone })
-    .select(USER_COLUMNS)
-    .single();
-
-  if (error) {
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO users (phone) VALUES ($1) RETURNING ${USER_COLUMNS}`,
+      [phone],
+    );
+    return mapUser(rows[0]);
+  } catch (err) {
     // Likely a unique-violation race — the row now exists, so re-fetch.
-    console.error("[users] insert failed, re-fetching:", error.message);
+    console.error("[users] insert failed, re-fetching:", (err as Error).message);
     return findUserByPhone(phone);
   }
-  return (data as unknown as UserRecord) ?? null;
 }
 
 /**
@@ -128,19 +148,18 @@ export async function findOrCreateUser(phone: string): Promise<UserRecord | null
  * on failure. Only nickname is editable — phone/credits are not user-writable.
  */
 export async function updateUserNickname(id: string, nickname: string): Promise<UserRecord | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("users")
-    .update({ nickname })
-    .eq("id", id)
-    .select(USER_COLUMNS)
-    .single();
-  if (error) {
-    console.error("[users] updateUserNickname failed:", error.message);
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE users SET nickname = $1 WHERE id = $2 RETURNING ${USER_COLUMNS}`,
+      [nickname, id],
+    );
+    return mapUser(rows[0]);
+  } catch (err) {
+    console.error("[users] updateUserNickname failed:", (err as Error).message);
     return null;
   }
-  return (data as unknown as UserRecord) ?? null;
 }
 
 /**
@@ -150,19 +169,18 @@ export async function updateUserNickname(id: string, nickname: string): Promise<
  * Returns the updated row, or null on failure.
  */
 export async function updateUserAvatar(id: string, avatarUrl: string): Promise<UserRecord | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("users")
-    .update({ avatar_url: avatarUrl })
-    .eq("id", id)
-    .select(USER_COLUMNS)
-    .single();
-  if (error) {
-    console.error("[users] updateUserAvatar failed:", error.message);
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE users SET avatar_url = $1 WHERE id = $2 RETURNING ${USER_COLUMNS}`,
+      [avatarUrl, id],
+    );
+    return mapUser(rows[0]);
+  } catch (err) {
+    console.error("[users] updateUserAvatar failed:", (err as Error).message);
     return null;
   }
-  return (data as unknown as UserRecord) ?? null;
 }
 
 export interface SmsCodeRow {
@@ -174,17 +192,19 @@ export interface SmsCodeRow {
 
 /** Insert a hashed OTP with a 5-minute expiry. Returns false on failure. */
 export async function insertSmsCode(phone: string, codeHash: string): Promise<boolean> {
-  const supabase = getSupabase();
-  if (!supabase) return false;
+  const pool = getPool();
+  if (!pool) return false;
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // 5 min
-  const { error } = await supabase
-    .from("sms_codes")
-    .insert({ phone, code_hash: codeHash, expires_at: expiresAt });
-  if (error) {
-    console.error("[sms_codes] insert failed:", error.message);
+  try {
+    await pool.query(
+      `INSERT INTO sms_codes (phone, code_hash, expires_at) VALUES ($1, $2, $3)`,
+      [phone, codeHash, expiresAt],
+    );
+    return true;
+  } catch (err) {
+    console.error("[sms_codes] insert failed:", (err as Error).message);
     return false;
   }
-  return true;
 }
 
 /**
@@ -196,84 +216,84 @@ export async function getRecentSmsActivity(
   phone: string,
   windowMs: number,
 ): Promise<{ count: number; lastSentAt: string | null }> {
-  const supabase = getSupabase();
-  if (!supabase) return { count: 0, lastSentAt: null };
+  const pool = getPool();
+  if (!pool) return { count: 0, lastSentAt: null };
   const since = new Date(Date.now() - windowMs).toISOString();
-  const { data, error } = await supabase
-    .from("sms_codes")
-    .select("created_at")
-    .eq("phone", phone)
-    .gte("created_at", since)
-    .order("created_at", { ascending: false });
-  if (error) {
-    console.error("[sms_codes] getRecentSmsActivity failed:", error.message);
+  try {
+    const { rows } = await pool.query(
+      `SELECT created_at FROM sms_codes WHERE phone = $1 AND created_at >= $2 ORDER BY created_at DESC`,
+      [phone, since],
+    );
+    return {
+      count: rows.length,
+      lastSentAt: rows.length > 0 ? (rows[0] as { created_at: string }).created_at : null,
+    };
+  } catch (err) {
+    console.error("[sms_codes] getRecentSmsActivity failed:", (err as Error).message);
     return { count: 0, lastSentAt: null };
   }
-  const rows = data ?? [];
-  return {
-    count: rows.length,
-    lastSentAt: rows.length > 0 ? (rows[0] as { created_at: string }).created_at : null,
-  };
 }
 
 /** Latest unexpired code row for a phone (for verification). */
 export async function getLatestUnexpiredSmsCode(phone: string): Promise<SmsCodeRow | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
+  const pool = getPool();
+  if (!pool) return null;
   const now = new Date().toISOString();
-  const { data, error } = await supabase
-    .from("sms_codes")
-    .select("id, code_hash, expires_at, attempts")
-    .eq("phone", phone)
-    .gt("expires_at", now)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) {
-    console.error("[sms_codes] getLatestUnexpiredSmsCode failed:", error.message);
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, code_hash, expires_at, attempts FROM sms_codes
+       WHERE phone = $1 AND expires_at > $2
+       ORDER BY created_at DESC LIMIT 1`,
+      [phone, now],
+    );
+    return (rows[0] as unknown as SmsCodeRow) ?? null;
+  } catch (err) {
+    console.error("[sms_codes] getLatestUnexpiredSmsCode failed:", (err as Error).message);
     return null;
   }
-  return (data as unknown as SmsCodeRow) ?? null;
 }
 
 /** Increment the attempt counter on a wrong-code submission. */
 export async function incrementSmsAttempts(id: string, current: number): Promise<void> {
-  const supabase = getSupabase();
-  if (!supabase) return;
-  const { error } = await supabase
-    .from("sms_codes")
-    .update({ attempts: current + 1 })
-    .eq("id", id);
-  if (error) console.error("[sms_codes] incrementSmsAttempts failed:", error.message);
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    await pool.query(`UPDATE sms_codes SET attempts = $1 WHERE id = $2`, [current + 1, id]);
+  } catch (err) {
+    console.error("[sms_codes] incrementSmsAttempts failed:", (err as Error).message);
+  }
 }
 
 /** Invalidate a code after successful use (delete the row). */
 export async function deleteSmsCode(id: string): Promise<void> {
-  const supabase = getSupabase();
-  if (!supabase) return;
-  const { error } = await supabase.from("sms_codes").delete().eq("id", id);
-  if (error) console.error("[sms_codes] deleteSmsCode failed:", error.message);
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    await pool.query(`DELETE FROM sms_codes WHERE id = $1`, [id]);
+  } catch (err) {
+    console.error("[sms_codes] deleteSmsCode failed:", (err as Error).message);
+  }
 }
 
 // ── WeChat OA login (users.openid + wechat_login_scenes) ─────────────────────
 //
 // Helpers for 微信公众号扫码关注登录. See `.team/contracts/wechat-oa-login.md`.
-// All degrade gracefully (return null/false + log) when Supabase is unconfigured.
+// All degrade gracefully (return null/false + log) when the DB is unconfigured.
 
 /** Find a user by their WeChat openid. */
 export async function findUserByOpenid(openid: string): Promise<UserRecord | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("users")
-    .select(USER_COLUMNS)
-    .eq("openid", openid)
-    .maybeSingle();
-  if (error) {
-    console.error("[users] findUserByOpenid failed:", error.message);
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${USER_COLUMNS} FROM users WHERE openid = $1`,
+      [openid],
+    );
+    return mapUser(rows[0]);
+  } catch (err) {
+    console.error("[users] findUserByOpenid failed:", (err as Error).message);
     return null;
   }
-  return (data as unknown as UserRecord) ?? null;
 }
 
 /** Create a phone-less WeChat user (openid required, unionid optional). */
@@ -281,19 +301,19 @@ export async function createWeChatUser(
   openid: string,
   unionid?: string | null,
 ): Promise<UserRecord | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("users")
-    .insert({ openid, unionid: unionid ?? null })
-    .select(USER_COLUMNS)
-    .single();
-  if (error) {
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO users (openid, unionid) VALUES ($1, $2) RETURNING ${USER_COLUMNS}`,
+      [openid, unionid ?? null],
+    );
+    return mapUser(rows[0]);
+  } catch (err) {
     // Likely a unique-violation race on openid — re-fetch the now-existing row.
-    console.error("[users] createWeChatUser failed, re-fetching:", error.message);
+    console.error("[users] createWeChatUser failed, re-fetching:", (err as Error).message);
     return findUserByOpenid(openid);
   }
-  return (data as unknown as UserRecord) ?? null;
 }
 
 /** Attach (or update) a verified phone on a user. Returns the updated row. */
@@ -301,19 +321,18 @@ export async function attachPhoneToUser(
   id: string,
   phone: string,
 ): Promise<UserRecord | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("users")
-    .update({ phone })
-    .eq("id", id)
-    .select(USER_COLUMNS)
-    .single();
-  if (error) {
-    console.error("[users] attachPhoneToUser failed:", error.message);
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE users SET phone = $1 WHERE id = $2 RETURNING ${USER_COLUMNS}`,
+      [phone, id],
+    );
+    return mapUser(rows[0]);
+  } catch (err) {
+    console.error("[users] attachPhoneToUser failed:", (err as Error).message);
     return null;
   }
-  return (data as unknown as UserRecord) ?? null;
 }
 
 /**
@@ -327,47 +346,55 @@ export async function attachOpenidToUser(
   unionid: string | null,
   deleteStubId: string,
 ): Promise<UserRecord | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
+  const pool = getPool();
+  if (!pool) return null;
   // Free the unique openid from the phone-less stub BEFORE attaching it to the
   // kept account — otherwise the UPDATE below violates uq_users_openid because
   // the stub still holds the same openid (this was the bind-phone 500 bug).
   // Null it (no FK issues) rather than delete-first, then best-effort delete after.
   if (deleteStubId && deleteStubId !== id) {
-    const { error: clrErr } = await supabase
-      .from("users")
-      .update({ openid: null, unionid: null })
-      .eq("id", deleteStubId);
-    if (clrErr) {
-      console.error("[users] stub openid clear failed:", clrErr.message);
+    try {
+      await pool.query(
+        `UPDATE users SET openid = NULL, unionid = NULL WHERE id = $1`,
+        [deleteStubId],
+      );
+    } catch (err) {
+      console.error("[users] stub openid clear failed:", (err as Error).message);
       return null;
     }
   }
-  const { data, error } = await supabase
-    .from("users")
-    .update({ openid, unionid })
-    .eq("id", id)
-    .select(USER_COLUMNS)
-    .single();
-  if (error) {
-    console.error("[users] attachOpenidToUser failed:", error.message);
+  let kept: UserRecord | null;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE users SET openid = $1, unionid = $2 WHERE id = $3 RETURNING ${USER_COLUMNS}`,
+      [openid, unionid, id],
+    );
+    kept = mapUser(rows[0]);
+  } catch (err) {
+    console.error("[users] attachOpenidToUser failed:", (err as Error).message);
     return null;
   }
   // Best-effort cleanup of the now-emptied stub (ignore FK failures — a phone-less,
   // openid-less, credit-less row is harmless).
   if (deleteStubId && deleteStubId !== id) {
-    const { error: delErr } = await supabase.from("users").delete().eq("id", deleteStubId);
-    if (delErr) console.error("[users] stub delete (best-effort) failed:", delErr.message);
+    try {
+      await pool.query(`DELETE FROM users WHERE id = $1`, [deleteStubId]);
+    } catch (err) {
+      console.error("[users] stub delete (best-effort) failed:", (err as Error).message);
+    }
   }
-  return (data as unknown as UserRecord) ?? null;
+  return kept;
 }
 
 /** Delete a user row (used by the bind-phone merge to remove a redundant stub). */
 export async function deleteUser(id: string): Promise<void> {
-  const supabase = getSupabase();
-  if (!supabase) return;
-  const { error } = await supabase.from("users").delete().eq("id", id);
-  if (error) console.error("[users] deleteUser failed:", error.message);
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    await pool.query(`DELETE FROM users WHERE id = $1`, [id]);
+  } catch (err) {
+    console.error("[users] deleteUser failed:", (err as Error).message);
+  }
 }
 
 export interface LoginSceneRow {
@@ -389,32 +416,35 @@ export async function createLoginScene(
   expiresAtISO: string,
   ticket?: string | null,
 ): Promise<boolean> {
-  const supabase = getSupabase();
-  if (!supabase) return false;
-  const { error } = await supabase
-    .from("wechat_login_scenes")
-    .insert({ scene, status: "pending", expires_at: expiresAtISO, ticket: ticket ?? null });
-  if (error) {
-    console.error("[wechat_login_scenes] createLoginScene failed:", error.message);
+  const pool = getPool();
+  if (!pool) return false;
+  try {
+    await pool.query(
+      `INSERT INTO wechat_login_scenes (scene, status, expires_at, ticket)
+       VALUES ($1, 'pending', $2, $3)`,
+      [scene, expiresAtISO, ticket ?? null],
+    );
+    return true;
+  } catch (err) {
+    console.error("[wechat_login_scenes] createLoginScene failed:", (err as Error).message);
     return false;
   }
-  return true;
 }
 
 /** Read a login scene row by its scene string. */
 export async function getLoginScene(scene: string): Promise<LoginSceneRow | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("wechat_login_scenes")
-    .select(SCENE_COLUMNS)
-    .eq("scene", scene)
-    .maybeSingle();
-  if (error) {
-    console.error("[wechat_login_scenes] getLoginScene failed:", error.message);
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${SCENE_COLUMNS} FROM wechat_login_scenes WHERE scene = $1`,
+      [scene],
+    );
+    return (rows[0] as unknown as LoginSceneRow) ?? null;
+  } catch (err) {
+    console.error("[wechat_login_scenes] getLoginScene failed:", (err as Error).message);
     return null;
   }
-  return (data as unknown as LoginSceneRow) ?? null;
 }
 
 /** Mark a scene authorized and bind the scanned openid + user. */
@@ -424,22 +454,30 @@ export async function authorizeScene(
   userId: string,
   isNewUser: boolean,
 ): Promise<void> {
-  const supabase = getSupabase();
-  if (!supabase) return;
-  const { error } = await supabase
-    .from("wechat_login_scenes")
-    .update({ status: "authorized", openid, user_id: userId, is_new_user: isNewUser })
-    .eq("scene", scene);
-  if (error) console.error("[wechat_login_scenes] authorizeScene failed:", error.message);
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    await pool.query(
+      `UPDATE wechat_login_scenes
+       SET status = 'authorized', openid = $1, user_id = $2, is_new_user = $3
+       WHERE scene = $4`,
+      [openid, userId, isNewUser, scene],
+    );
+  } catch (err) {
+    console.error("[wechat_login_scenes] authorizeScene failed:", (err as Error).message);
+  }
 }
 
 /** Mark a scene consumed (single-use) after a successful authorized poll. */
 export async function consumeScene(scene: string): Promise<void> {
-  const supabase = getSupabase();
-  if (!supabase) return;
-  const { error } = await supabase
-    .from("wechat_login_scenes")
-    .update({ status: "consumed" })
-    .eq("scene", scene);
-  if (error) console.error("[wechat_login_scenes] consumeScene failed:", error.message);
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    await pool.query(
+      `UPDATE wechat_login_scenes SET status = 'consumed' WHERE scene = $1`,
+      [scene],
+    );
+  } catch (err) {
+    console.error("[wechat_login_scenes] consumeScene failed:", (err as Error).message);
+  }
 }

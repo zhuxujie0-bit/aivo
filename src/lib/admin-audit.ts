@@ -1,4 +1,4 @@
-import { getSupabase } from "@/lib/supabase";
+import { getPool } from "@/lib/pg";
 
 // ── 后台审计日志 ─────────────────────────────────────────────────────────────
 //
@@ -19,7 +19,7 @@ export interface AdminAuditEntry {
  * @param action      动作名，如 "credit-adjust" / "user-ban" / "model-update"
  * @param targetType  实体类型，如 "user" / "model" / "package" / "api-key"
  * @param targetId    实体 id
- * @param detail      任意上下文（金额、原因、改前改后值…）
+ * @param detail      任意上下文（金额、原因、改前改后值…）—— 落 JSONB 列
  */
 export async function writeAudit(
   action: string,
@@ -27,29 +27,34 @@ export async function writeAudit(
   targetId: string | null,
   detail?: Record<string, unknown>,
 ): Promise<void> {
-  const supabase = getSupabase();
-  if (!supabase) return;
-  const { error } = await supabase.from("admin_audit_log").insert({
-    action,
-    target_type: targetType,
-    target_id: targetId,
-    detail: detail ?? null,
-  });
-  if (error) console.error("[admin-audit] insert failed:", error.message);
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    // detail 是 JSONB 列；显式 JSON.stringify 后用 $4::jsonb 入库（null 透传）。
+    await pool.query(
+      `INSERT INTO admin_audit_log (action, target_type, target_id, detail)
+       VALUES ($1, $2, $3, $4::jsonb)`,
+      [action, targetType, targetId, detail != null ? JSON.stringify(detail) : null],
+    );
+  } catch (err) {
+    console.error("[admin-audit] insert failed:", (err as Error).message);
+  }
 }
 
 /** 最近的审计记录（倒序）。 */
 export async function listAudit(limit = 100): Promise<AdminAuditEntry[]> {
-  const supabase = getSupabase();
-  if (!supabase) return [];
-  const { data, error } = await supabase
-    .from("admin_audit_log")
-    .select("id, action, target_type, target_id, detail, created_at")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) {
-    console.error("[admin-audit] list failed:", error.message);
+  const pool = getPool();
+  if (!pool) return [];
+  try {
+    // pg 把 jsonb 列直接解析成 JS 对象，detail 无需再 JSON.parse。
+    const { rows } = await pool.query(
+      `SELECT id, action, target_type, target_id, detail, created_at
+       FROM admin_audit_log ORDER BY created_at DESC LIMIT $1`,
+      [limit],
+    );
+    return (rows as AdminAuditEntry[]) ?? [];
+  } catch (err) {
+    console.error("[admin-audit] list failed:", (err as Error).message);
     return [];
   }
-  return (data as AdminAuditEntry[]) ?? [];
 }

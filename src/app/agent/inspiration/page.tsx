@@ -2,7 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch, type SetStateAction } from "react";
 import { listProjects, getProject, saveProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectMeta } from "@/lib/projects";
-import { saveGeneration } from "@/lib/supabase-generations";
+import type { SaveGenerationInput } from "@/lib/generations";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import VersionModal from "@/components/VersionModal";
@@ -36,6 +36,18 @@ import {
   type Audience,
   type Mood,
 } from "@/lib/workflow";
+
+// 保存一条生成历史 → POST /api/generations（服务端写 PG）。
+// 旧版直接 import 服务端的 saveGeneration（anon-key Supabase，可跑在浏览器）；迁到
+// node-postgres 后数据层仅服务端可用，故客户端改走这个 fire-and-forget 的 fetch。
+// 形状与旧 saveGeneration 一致，调用点（.catch(()=>{})）无需改动。
+async function saveGeneration(p: SaveGenerationInput): Promise<void> {
+  await fetch("/api/generations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(p),
+  });
+}
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 

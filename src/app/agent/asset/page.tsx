@@ -3,9 +3,24 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { listProjects, deleteProject, newProjectId, type ProjectMeta } from "@/lib/projects";
-import { loadGenerations, type Generation } from "@/lib/supabase-generations";
+import type { Generation } from "@/lib/generations";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+
+// 读取生成历史 → GET /api/generations（服务端读 PG）。
+// 旧版直接 import 服务端 loadGenerations（anon-key Supabase，可跑在浏览器）；迁到
+// node-postgres 后数据层仅服务端可用，故客户端改走这个 fetch。出错时返回 []（与旧
+// 数据层的优雅降级一致），调用点的 .then((data)=>...) 无需改动。
+async function loadGenerations(): Promise<Generation[]> {
+  try {
+    const res = await fetch("/api/generations");
+    if (!res.ok) return [];
+    const json = (await res.json()) as { generations?: Generation[] };
+    return json.generations ?? [];
+  } catch {
+    return [];
+  }
+}
 
 type TimeFilter = "all" | "today" | "7d" | "30d";
 

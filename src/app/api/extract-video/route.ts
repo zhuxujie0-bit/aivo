@@ -1,28 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fal } from "@fal-ai/client";
 import { isAllowedImageHost } from "@/lib/fal-media";
 
-export const maxDuration = 30;
+export const runtime = "nodejs";
+export const maxDuration = 120; // resolve + download + re-host can take a bit
 
-// Stage 2 (front half): a 抖音/小红书 share link → downloadable media.
+fal.config({ credentials: process.env.FAL_KEY });
+
+// Stage 2 (front half): a 抖音/小红书 share link → a fal-hosted, no-watermark
+// video URL that ASR (/api/extract-script) and the render step can consume.
 //
-// ┌─ INTERFACE (stable — wire the real parser behind this without UI churn) ──┐
-// │ POST { url } → { videoUrl, audioUrl?, title?, desc? }                     │
-// └──────────────────────────────────────────────────────────────────────────┘
+//   POST { url } → { videoUrl, audioUrl?, title?, desc? }
 //
-// ⚠️ STUBBED. The real 抖音/小红书 extraction (defeating msToken / X-Bogus
-// anti-scrape, fetching a no-watermark direct link, re-uploading to fal.storage)
-// is being researched separately — see the wanyi-watermark / 第三方解析 API
-// research track in `.team/research/`. Until that lands this route:
-//
-//   1. If `url` is ALREADY a fal CDN url (a video the user uploaded via
-//      /api/upload), it passes it straight through as `videoUrl` — so the
-//      "manual fallback" (paste a direct fal video url) works end-to-end TODAY.
-//   2. Otherwise it returns 501 not_implemented with a clear message, and the
-//      wizard falls back to "直接粘贴文案 / 上传视频" (which always works).
-//
-// TODO(extraction): replace the 501 branch with the real parser:
-//   douyin/xhs url → resolve → no-watermark direct link → fal.storage.upload →
-//   return { videoUrl, audioUrl?, title?, desc? }. Keep this response shape.
+// 抖音 is fully wired (pure HTML scrape — no msToken/X-Bogus signing, verified
+// live). 小红书 needs an xsec_token + cookies we don't have → 501 for now (a
+// paid 3rd-party parse API is the planned fallback). A fal CDN url passes
+// straight through (manual "upload video" path). See
+// `.team/research/wanyi-watermark-findings.md`.
+
+// Mobile UA — the guest SSR page only ships _ROUTER_DATA to a mobile client.
+const DOUYIN_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/121.0.2277.107 Version/17.0 Mobile/15E148 Safari/604.1";
 
 interface ExtractVideoBody {
   url?: string;
@@ -35,11 +33,50 @@ export interface ExtractVideoResult {
   desc?: string;
 }
 
+const isDouyin = (u: string) => /douyin\.com/i.test(u);
+const isXhs = (u: string) => /xiaohongshu\.com|xhslink\.com/i.test(u);
+
+/**
+ * 抖音 share link → no-watermark direct play URL + caption.
+ * Ported verbatim from the wanyi-watermark research (Apache-2.0) and verified
+ * on a real link: short link → canonical url (→ video id) → guest detail page
+ * `iesdouyin.com/share/video/{id}` → `window._ROUTER_DATA` JSON →
+ * `play_addr.url_list[0]` with the classic `playwm`→`play` de-watermark swap.
+ */
+async function resolveDouyin(shareUrl: string): Promise<{ playUrl: string; desc: string }> {
+  const headers = { "User-Agent": DOUYIN_UA };
+
+  // 1) follow the v.douyin.com short link to its canonical url → numeric video id
+  const r1 = await fetch(shareUrl, { headers, redirect: "follow" });
+  const videoId = r1.url.split("?")[0].replace(/\/+$/, "").split("/").pop();
+  if (!videoId || !/^\d+$/.test(videoId)) {
+    throw new Error("无法从链接解析视频 ID（请确认是有效的抖音分享链接）");
+  }
+
+  // 2) guest SSR detail page → _ROUTER_DATA
+  const r2 = await fetch(`https://www.iesdouyin.com/share/video/${videoId}`, { headers });
+  const html = await r2.text();
+  const m = html.match(/window\._ROUTER_DATA\s*=\s*([\s\S]*?)<\/script>/);
+  if (!m || !m[1]) throw new Error("解析视频页面失败（抖音页面结构可能已变化）");
+
+  const json = JSON.parse(m[1].trim());
+  const ld = json?.loaderData;
+  const page = ld?.["video_(id)/page"] ?? ld?.["note_(id)/page"];
+  const data = page?.videoInfoRes?.item_list?.[0];
+  if (!data) throw new Error("未能从页面读取视频信息");
+  if (Array.isArray(data.images) && data.images.length) {
+    throw new Error("这是图文笔记，暂不支持，请换一个视频链接");
+  }
+  const playUrl: string | undefined = data?.video?.play_addr?.url_list?.[0];
+  if (!playUrl) throw new Error("未找到视频播放地址");
+
+  return { playUrl: playUrl.replace("playwm", "play"), desc: String(data.desc ?? "").trim() };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as ExtractVideoBody;
     const url = body.url?.trim();
-
     if (!url) {
       return NextResponse.json({ error: "url is required" }, { status: 400 });
     }
@@ -50,17 +87,46 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(result);
     }
 
-    // Real 抖音/小红书 parsing not wired yet.
+    // 小红书 — not wired yet (needs xsec_token + cookies).
+    if (isXhs(url)) {
+      return NextResponse.json(
+        {
+          error: "not_implemented",
+          message: "小红书解析即将上线。请先用抖音链接，或「直接粘贴文案 / 上传视频」。",
+        },
+        { status: 501 },
+      );
+    }
+
+    // 抖音 — full path.
+    if (isDouyin(url)) {
+      // 1) resolve the no-watermark direct url (+ caption for rewrite context)
+      const { playUrl, desc } = await resolveDouyin(url);
+
+      // 2) re-host on fal.storage. The 抖音 CDN url is short-lived/signed and
+      //    geo-gated to CN — download it server-side (with the 防盗链 Referer),
+      //    then upload so fal's ASR/render can reach it and it won't expire.
+      const vr = await fetch(playUrl, {
+        headers: { "User-Agent": DOUYIN_UA, Referer: "https://www.douyin.com/" },
+      });
+      if (!vr.ok) throw new Error(`下载无水印视频失败: HTTP ${vr.status}`);
+      const blob = await vr.blob();
+      const videoUrl = await fal.storage.upload(blob);
+
+      const result: ExtractVideoResult = { videoUrl, title: desc || undefined, desc: desc || undefined };
+      return NextResponse.json(result);
+    }
+
     return NextResponse.json(
       {
         error: "not_implemented",
-        message:
-          "链接自动提取即将上线。请先「直接粘贴文案」或「上传视频/音频」，同样可以一键生成口播视频。",
+        message: "暂不支持该链接，请使用抖音分享链接，或「直接粘贴文案 / 上传视频」。",
       },
       { status: 501 },
     );
   } catch (err) {
-    console.error("[extract-video] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[extract-video] error:", message);
+    return NextResponse.json({ error: "提取失败", message }, { status: 502 });
   }
 }

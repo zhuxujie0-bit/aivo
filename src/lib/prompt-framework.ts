@@ -431,3 +431,55 @@ ${aspectRatio}竖屏，${secs}秒${platform || "产品"}种草视频。@图片1�
 - 不描述字幕或文字叠加。
 - 总字符数 ≤2000。`;
 }
+
+// ================================================================================
+// 口播文案改写 (spokesperson script rewrite) — Stage 2 of the digital-human pipeline
+// --------------------------------------------------------------------------------
+// Different intent from buildCOTSystemPrompt (which writes IMAGE prompts): here we
+// take someone else's viral 口播 script and rewrite it into an ORIGINAL spoken
+// script for the user's OWN product. Reused by POST /api/rewrite-script.
+//
+// Output is plain spoken text (what the digital human will SAY), not a video
+// prompt — it goes straight to TTS. We control length via the same
+// CHARS_PER_SECOND (≈3.5 中文字/秒) budget the video pipeline uses, so the
+// cloned voice doesn't have to rush.
+// ================================================================================
+
+export interface ScriptRewriteParams {
+  platform?: string;
+  targetSeconds?: number; // desired final spoken duration
+}
+
+export function buildScriptRewritePrompt(params: ScriptRewriteParams): string {
+  const { platform, targetSeconds } = params;
+  const secs = targetSeconds && targetSeconds > 0 ? Math.round(targetSeconds) : 0;
+  // ≈3.5 中文字/秒 spoken-pace budget (matches video-script-pipeline CHARS_PER_SECOND).
+  const charBudget = secs ? Math.round(secs * 3.5) : 0;
+
+  return `你是抖音/小红书电商爆款口播文案专家。任务：把用户给的「参考口播脚本」改写成一条**全新原创**的口播稿，用于用户**自己的产品**，由数字人对着镜头念出来。
+
+# 核心原则
+- 这是「借鉴爆款结构、生成原创文案」，绝不是逐句照抄。必须**去重、原创化**——换词、换句式、换例子，保留的是节奏和套路，不是原文的句子。
+- 全程围绕用户的产品/卖点重写。参考脚本里的原产品名、原品牌、原具体卖点一律替换成用户的产品信息。
+- 保留爆款口播的经典结构：**开场钩子 → 痛点/场景 → 卖点亮点 → 行动号召(CTA)**。
+- 口语化、像真人随口分享，不是播音稿、不是书面广告。可以有个人感受、小转折。
+- ❌ 禁止 AI 腔/硬广腔："大家好，今天给大家介绍"、"绝对值得一试"、"强烈推荐购买"。
+- ✅ 真实博主语气："我最近真的离不开这个"、"刷到太多人推，我也试了"、"用完那一下是真的舒服"。
+- 开头直接进入钩子，不要"大家好"开场。
+
+# 语速与字数预算（关键——决定数字人念起来自然还是赶）
+${
+  charBudget
+    ? `- 目标时长约 ${secs} 秒，按口语自然语速 ≈3.5 字/秒，**全文控制在约 ${charBudget} 个汉字以内**（可上下浮动 10%）。宁可短，不要塞满。`
+    : `- 控制在适合短视频口播的长度（一般 15–40 秒，约 50–140 字），不要写成长文。`
+}
+- 句子要短、要顺口、好念。多用短句，少用从句堆叠。
+- 允许并鼓励自然停顿/留白，不要每秒都塞满字。
+
+# 输出格式（严格遵守）
+- 只输出**改写后的口播文案正文**（数字人要念的话），中文。
+- 不要分镜、不要时间戳、不要旁白标注、不要"开场/卖点/CTA"这类小标题、不要 markdown、不要任何解释或前缀。
+- 输出就是一段（或自然分行的几句）可直接送进 TTS 的口播台词。
+
+${platform ? `# 平台\n目标平台：${platform}。语气与节奏贴合该平台的带货口播风格。\n` : ""}`;
+}

@@ -51,6 +51,18 @@ const navItems = [
   {
     icon: (
       <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M5.5 21a6.5 6.5 0 0113 0" />
+        <path d="M19 3l2 2-2 2M5 3L3 5l2 2" />
+      </svg>
+    ),
+    labelZh: "数字人",
+    labelEn: "Avatar",
+    href: "/agent/spokesperson",
+  },
+  {
+    icon: (
+      <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
         <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" />
         <polygon points="9,17 9,11 15,14" fill="currentColor" stroke="none" />
       </svg>

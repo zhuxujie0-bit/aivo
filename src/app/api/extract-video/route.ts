@@ -67,8 +67,32 @@ async function resolveDouyin(shareUrl: string): Promise<{ playUrl: string; desc:
   if (Array.isArray(data.images) && data.images.length) {
     throw new Error("这是图文笔记，暂不支持，请换一个视频链接");
   }
-  const playUrl: string | undefined = data?.video?.play_addr?.url_list?.[0];
+  // We re-host this only for ASR (audio→text), so prefer the SMALLEST variant.
+  // 抖音 lists multiple bitrates in `video.bit_rate`; the lowest is often 1/5–1/8
+  // the size of the default HD `play_addr`, and the audio track is identical
+  // across qualities — so transcription is unaffected. This is the real win:
+  // it slashes the download + cross-border upload-to-fal time (the bottleneck),
+  // not the link parse (already ~2s). Falls back to the HD default if absent.
+  const video = data?.video;
+  const gears: Array<{ bit_rate?: number; play_addr?: { data_size?: number; url_list?: string[] } }> =
+    Array.isArray(video?.bit_rate) ? video.bit_rate : [];
+  const smallest = gears
+    .filter((g) => g?.play_addr?.url_list?.[0])
+    .sort(
+      (a, b) =>
+        (a.play_addr?.data_size ?? a.bit_rate ?? Infinity) -
+        (b.play_addr?.data_size ?? b.bit_rate ?? Infinity),
+    )[0];
+  const playUrl: string | undefined =
+    smallest?.play_addr?.url_list?.[0] ?? video?.play_addr?.url_list?.[0];
   if (!playUrl) throw new Error("未找到视频播放地址");
+
+  const hdSize = video?.play_addr?.data_size;
+  const pickSize = smallest?.play_addr?.data_size;
+  console.log(
+    `[extract-video] re-host variant: ${pickSize ? Math.round(pickSize / 1e6) + "MB" : "default"}` +
+      (hdSize ? ` (HD default was ${Math.round(hdSize / 1e6)}MB)` : ""),
+  );
 
   return { playUrl: playUrl.replace("playwm", "play"), desc: String(data.desc ?? "").trim() };
 }

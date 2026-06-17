@@ -42,6 +42,16 @@ export function proxy(req: NextRequest) {
   const isProtected = PROTECTED_PREFIXES.some(p => pathname.startsWith(p))
   if (!isProtected) return NextResponse.next()
 
+  // The admin console (site-content) reuses the shared /api/upload endpoint to
+  // upload the official-site logo. An admin session carries engintel_admin but
+  // NOT the user szyqai_auth cookie, so honor a valid admin cookie here too —
+  // otherwise the upload is redirected to /login and fails. Scoped to /api/upload
+  // so the admin gate stays otherwise independent of the user gate.
+  if (pathname.startsWith('/api/upload')) {
+    const admin = req.cookies.get(ADMIN_COOKIE)
+    if (admin?.value === ADMIN_COOKIE_VALUE) return NextResponse.next()
+  }
+
   const auth = req.cookies.get('szyqai_auth')
   if (auth?.value === 'valid') return NextResponse.next()
 

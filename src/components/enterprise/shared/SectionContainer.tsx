@@ -58,6 +58,8 @@ export function SectionContainer({
         color: t.text,
         padding: `clamp(${sectionPaddingYMobile}px, 10vw, ${paddingY ?? sectionPaddingY}px) 24px`,
         overflow: "hidden",
+        // 锚点平滑滚动时为固定导航栏（~74px）留出空隙，避免标题被遮挡（与 /official 一致）。
+        scrollMarginTop: 88,
         ...style,
       }}
     >

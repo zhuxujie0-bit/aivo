@@ -212,8 +212,7 @@ export default function SiteContentPage() {
         </FieldGrid>
         <TextArea label="副标题" value={data.hero.sub} onChange={(v) => set("hero", { ...data.hero, sub: v })} rows={3} />
         <FieldGrid>
-          <Field label="主按钮文案" value={data.hero.ctaPrimaryLabel} onChange={(v) => set("hero", { ...data.hero, ctaPrimaryLabel: v })} hint="点击滚动到产品 / 进入首个产品" />
-          <Field label="次按钮文案" value={data.hero.ctaSecondaryLabel} onChange={(v) => set("hero", { ...data.hero, ctaSecondaryLabel: v })} />
+          <Field label="按钮文案" value={data.hero.ctaSecondaryLabel} onChange={(v) => set("hero", { ...data.hero, ctaSecondaryLabel: v })} />
         </FieldGrid>
         <div>
           <p style={{ fontSize: 12, color: MUTED, fontWeight: 600, margin: "0 0 8px" }}>数据指标</p>

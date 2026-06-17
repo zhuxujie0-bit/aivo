@@ -368,7 +368,7 @@ export type NavItem = { label: string; href: string };
 export const NAV_ITEMS: NavItem[] = [
   { label: "产品介绍", href: "#services" },
   { label: "核心能力", href: "#why" },
-  { label: "客户案例", href: "#cases" },
+  { label: "客户案例", href: "#trust" },
   { label: "服务流程", href: "#process" },
 ];
 

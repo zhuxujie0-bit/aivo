@@ -149,9 +149,11 @@ export interface SiteContent {
 
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   logo: {
-    mode: "svg",
-    imageUrl: "",
-    brandText: "引擎数智",
+    // 默认 logo：Engintel / 宁波引擎数智 横版锁版 SVG（橙色图标 + 白色字，适配深色背景；
+    // 由原始 PNG 抠白底→黑字转白→矢量化而来）。含名称，故 brandText 留空避免重复。
+    mode: "image",
+    imageUrl: "/engintel-logo-white.svg",
+    brandText: "",
   },
   nav: {
     links: [
@@ -231,7 +233,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         ],
         tags: ["豆包", "DeepSeek", "通义千问", "Kimi", "文心一言"],
         ctaLabel: "进入宸域 GEO →",
-        href: "https://www.geo.yntianyun.com/",
+        href: "/chenyu-geo.html",
       },
     ],
   },
@@ -265,7 +267,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     heading: "准备好用AI重塑企业生产力了吗？",
     sub: "选择产品，开启AI内容生产与品牌曝光之旅",
     geoLabel: "进入宸域 GEO →",
-    geoHref: "https://www.geo.yntianyun.com/",
+    geoHref: "/chenyu-geo.html",
     szyqLabel: "进入 SZYQ AI →",
     szyqHref: "https://engintel.szyqai.com",
   },
@@ -276,7 +278,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         title: "产品",
         links: [
           { label: "SZYQ AI", target: "https://engintel.szyqai.com" },
-          { label: "宸域GEO", target: "https://www.geo.yntianyun.com/" },
+          { label: "宸域GEO", target: "/chenyu-geo.html" },
           { label: "GEO 商家端", target: "https://console.geo.yntianyun.com/" },
         ],
       },

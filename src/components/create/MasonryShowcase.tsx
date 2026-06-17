@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 /* ── tokens ── */
 const FONT = "'Noto Sans SC', sans-serif";
@@ -15,26 +15,30 @@ interface ShowcaseCard {
   caption?: string;
   /** if true, shows a play badge and appears under the 视频 filter */
   video?: boolean;
+  /** optional real video that plays (muted) on hover; `src` acts as the poster */
+  videoSrc?: string;
 }
 
 /* ~15 cards with varying aspect ratios for a Pinterest waterfall.
    Mixed captions (English marketing copy) to match scroll-clean.jpeg. */
 const CARDS: ShowcaseCard[] = [
-  { src: '/enterprise/v1-showcase-studio-scene.jpg', ratio: 1.6, caption: '极简美学，沉浸生活。', video: true },
+  { src: '/videos/posters/gallery-1.jpg', ratio: 0.75, caption: '极简美学，沉浸生活。', video: true, videoSrc: '/videos/gallery-1.mp4' },
   { src: '/enterprise/v2-detail-garment.jpg', ratio: 1.0, caption: 'Perfect for pear-shaped bodies.' },
   { src: '/enterprise/v1-hero-product.jpg', ratio: 0.72, caption: 'The sound of pure joy.' },
+  { src: '/videos/posters/gallery-4.jpg', ratio: 1.0, caption: '一键成片，电影质感。', video: true, videoSrc: '/videos/gallery-4.mp4' },
   { src: '/enterprise/v3-tool-upscale.jpg', ratio: 0.62, caption: 'This is a butter primer.' },
   { src: '/enterprise/v2-solution-shelf.jpg', ratio: 1.55 },
   { src: '/enterprise/v3-tool-scene.jpg', ratio: 0.92 },
   { src: '/enterprise/v2-solution-cross-border.jpg', ratio: 0.78 },
-  { src: '/enterprise/v3-video-storyboard.jpg', ratio: 0.82, caption: 'Need a work buddy?', video: true },
+  { src: '/videos/posters/gallery-2.jpg', ratio: 0.75, caption: 'Need a work buddy?', video: true, videoSrc: '/videos/gallery-2.mp4' },
   { src: '/enterprise/v2-solution-dropship.jpg', ratio: 1.0 },
+  { src: '/videos/posters/gallery-5.jpg', ratio: 0.5625, caption: '竖屏带货，开箱即看。', video: true, videoSrc: '/videos/gallery-5.mp4' },
   { src: '/enterprise/v3-tool-outpaint.jpg', ratio: 1.35 },
   { src: '/enterprise/v2-avatar-01.jpg', ratio: 0.8 },
   { src: '/enterprise/v3-reuse-note.jpg', ratio: 1.1 },
   { src: '/enterprise/v1-showcase-studio-final.jpg', ratio: 0.95 },
   { src: '/enterprise/v2-avatar-02.jpg', ratio: 0.78 },
-  { src: '/enterprise/v2-solution-video.jpg', ratio: 1.45, caption: 'Cinematic in one click.', video: true },
+  { src: '/videos/posters/gallery-3.jpg', ratio: 0.75, caption: 'Cinematic in one click.', video: true, videoSrc: '/videos/gallery-3.mp4' },
   { src: '/create-demo/gallery/g11.png', ratio: 0.88 },
 ];
 
@@ -72,10 +76,23 @@ function PlayBadge() {
 
 function Card({ card }: { card: ShowcaseCard }) {
   const [hover, setHover] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  const onEnter = () => {
+    setHover(true);
+    const v = videoRef.current;
+    if (v) { v.play().catch(() => {}); }
+  };
+  const onLeave = () => {
+    setHover(false);
+    const v = videoRef.current;
+    if (v) { v.pause(); v.currentTime = 0; }
+  };
+
   return (
     <div
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
       style={{
         position: 'relative',
         breakInside: 'avoid',
@@ -104,7 +121,31 @@ function Card({ card }: { card: ShowcaseCard }) {
         }}
       />
 
-      {card.video && <PlayBadge />}
+      {card.videoSrc && (
+        <video
+          ref={videoRef}
+          src={card.videoSrc}
+          poster={card.src}
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          aria-hidden
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            opacity: hover ? 1 : 0,
+            transition: 'opacity .35s ease',
+            zIndex: 2,
+            pointerEvents: 'none',
+          }}
+        />
+      )}
+
+      {card.video && !hover && <PlayBadge />}
 
       {/* dark overlay on hover */}
       <div

@@ -57,9 +57,21 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // ── Require a real user (owner-key fix). Agent Mode debits 算力 and the run row
+  // is owner-scoped; without a stable userId the run can't be read back (the loop
+  // would query a different owner key than it was written with) AND an anon run
+  // would generate uncharged. So gate the whole endpoint on a resolved user.
   const userId = resolveUserId(req);
+  if (!userId) {
+    return new Response(
+      sse({ event: "error", code: "auth_required", message: "请先登录后再使用智能体模式" }),
+      { status: 401, headers: SSE_HEADERS },
+    );
+  }
+
   const { searchParams } = new URL(req.url);
   const resumeRunId = searchParams.get("runId") || (typeof body.runId === "string" ? body.runId : null);
+  const confirmed = body.confirmed === true;
 
   const toolCtx: ToolContext = {
     imageQuality:
@@ -82,14 +94,21 @@ export async function POST(req: NextRequest) {
           /* closed */
         }
       };
+      // Thread the client's AbortSignal into the loop (disconnect fix): when the
+      // client navigates away / closes the stream, req.signal aborts → the loop
+      // stops starting NEW tools (no orphaned compute, no charge-without-result).
+      const signal = req.signal;
       const pump = async (events: AsyncGenerator<StepEvent>) => {
-        for await (const ev of events) send(ev);
+        for await (const ev of events) {
+          if (signal.aborted) break; // client gone — stop emitting (loop self-halts too)
+          send(ev);
+        }
       };
 
       try {
         // ── RESUME / RUN an existing run (after confirm, or on reconnect) ──────
         if (resumeRunId) {
-          await pump(runLoop({ runId: resumeRunId, userId, toolCtx }));
+          await pump(runLoop({ runId: resumeRunId, userId, toolCtx, signal, confirmed }));
           controller.close();
           return;
         }
@@ -123,33 +142,36 @@ export async function POST(req: NextRequest) {
         }
 
         const estimate = estimatePlanCost(planResult.steps, toolCtx);
-        const balance = userId ? await getUserBalance(userId).catch(() => 0) : 0;
+        const balance = await getUserBalance(userId).catch(() => 0);
 
-        // Hard cap = min(estimate × 1.5, balance) — the loop can't spend past this
-        // (design spec §4.2). When degraded (no userId/DB), fall back to estimate×1.5.
-        const maxCredits = userId
-          ? Math.max(estimate, Math.min(Math.ceil(estimate * 1.5), balance))
-          : Math.ceil(estimate * 1.5);
+        // Hard cap = min(ceil(estimate × 1.5), balance) — the loop's pre-flight cap
+        // can't authorize spending past the real balance (maxCredits fix; §4.2).
+        // No outer Math.max(estimate, …): when balance < estimate the cap MUST stay
+        // at the balance, not be floored back up to the full estimate.
+        const maxCredits = Math.min(Math.ceil(estimate * 1.5), balance);
 
         const budget: RunBudget = {
           maxSteps: MAX_STEPS_DEFAULT,
           maxCredits,
           spentCredits: 0,
           stepCount: 0,
+          estimatedCredits: estimate, // persisted so the resume confirm-gate is accurate
         };
 
-        const run = await createRun(userId ?? "anon", goal, budget);
+        const run = await createRun(userId, goal, budget);
         if (!run) {
           send({ event: "error", message: "无法创建运行（数据库未配置）" });
           controller.close();
           return;
         }
         const steps = buildSteps(planResult.steps);
-        await setPlan(run.runId, userId ?? "anon", planResult.plan, steps);
+        // setPlan keeps status='planning'; the loop flips it to 'running' only when
+        // it actually starts dispatching (after any confirm gate clears).
+        await setPlan(run.runId, userId, planResult.plan, steps);
 
         // Estimate gate: pause for 继续/取消 when the plan would cost more than the
         // user has (and they haven't already confirmed) — §4 cost-blowup mitigation.
-        const needsConfirm = !!userId && estimate > balance && body.confirmed !== true;
+        const needsConfirm = estimate > balance && !confirmed;
 
         send({
           event: "run_started",
@@ -167,12 +189,13 @@ export async function POST(req: NextRequest) {
 
         if (needsConfirm) {
           // Client renders the gate; on 继续 it re-POSTs { runId, confirmed:true }.
+          // The run stays 'planning' until then — the loop won't dispatch it.
           controller.close();
           return;
         }
 
         // Confirmed (or affordable) → run the loop right away.
-        await pump(runLoop({ runId: run.runId, userId, toolCtx }));
+        await pump(runLoop({ runId: run.runId, userId, toolCtx, signal, confirmed }));
         controller.close();
       } catch (err) {
         send({ event: "error", message: String(err instanceof Error ? err.message : err) });
@@ -188,6 +211,12 @@ export async function POST(req: NextRequest) {
 // the client to rehydrate a run header without opening the loop stream.
 export async function GET(req: NextRequest) {
   const userId = resolveUserId(req);
+  if (!userId) {
+    return new Response(JSON.stringify({ error: "auth_required" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
   const { searchParams } = new URL(req.url);
   const runId = searchParams.get("runId");
   if (!runId) {
@@ -196,7 +225,7 @@ export async function GET(req: NextRequest) {
       headers: { "Content-Type": "application/json" },
     });
   }
-  const run = await getRun(runId, userId ?? "anon");
+  const run = await getRun(runId, userId);
   if (!run) {
     return new Response(JSON.stringify({ error: "not found" }), {
       status: 404,

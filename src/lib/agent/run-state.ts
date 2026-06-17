@@ -53,6 +53,7 @@ export interface RunBudget {
   maxCredits: number; // loop cannot spend past this (min(estimate×1.5, balance))
   spentCredits: number; // 算力 actually debited so far
   stepCount: number; // tool invocations executed so far
+  estimatedCredits?: number; // planner's up-front 算力 estimate (for the resume confirm gate)
 }
 
 export interface AgentRun {
@@ -123,6 +124,7 @@ function normalize(row: Record<string, unknown> | null | undefined): AgentRun | 
       maxCredits: Number(budget.maxCredits ?? 0),
       spentCredits: Number(budget.spentCredits ?? 0),
       stepCount: Number(budget.stepCount ?? 0),
+      estimatedCredits: Number(budget.estimatedCredits ?? 0),
     },
     stopRequested: Boolean(row.stop_requested),
     error: (row.error as string) ?? null,
@@ -173,7 +175,13 @@ export async function getRun(runId: string, userId: string): Promise<AgentRun | 
   }
 }
 
-/** Set the human-readable plan + initial planned steps, flip to 'running'. */
+/**
+ * Set the human-readable plan + initial planned steps. Status STAYS 'planning':
+ * the run is only flipped to 'running' by the loop when it actually starts
+ * dispatching (after the 估价/继续 confirm gate clears). Keeping it 'planning'
+ * until then is what makes the resume confirm-gate enforceable (a needsConfirm
+ * run can't be advanced by a bare {runId} re-POST). Owner-scoped.
+ */
 export async function setPlan(
   runId: string,
   userId: string,
@@ -185,7 +193,7 @@ export async function setPlan(
   try {
     const { rows } = await pool.query(
       `UPDATE agent_runs
-         SET plan = $1::jsonb, steps = $2::jsonb, status = 'running', updated_at = now()
+         SET plan = $1::jsonb, steps = $2::jsonb, status = 'planning', updated_at = now()
        WHERE id = $3 AND user_id = $4
        RETURNING ${COLUMNS}`,
       [JSON.stringify(plan), JSON.stringify(steps), runId, userId],

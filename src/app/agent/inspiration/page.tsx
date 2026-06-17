@@ -5,6 +5,7 @@ import { listProjects, getProject, saveProject, newProjectId, getLastProjectId, 
 import type { SaveGenerationInput } from "@/lib/generations";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
+import AgentTimeline, { type UIStep, type UIRunStatus } from "@/components/Agent/AgentTimeline";
 import VersionModal from "@/components/VersionModal";
 import CropOverlay from "@/components/canvas/CropOverlay";
 import MaskBrush from "@/components/canvas/MaskBrush";
@@ -712,6 +713,25 @@ export default function InspirationPage() {
   const [showLayerPanel, setShowLayerPanel] = useState(false);
   const [mobileModalImage, setMobileModalImage] = useState<string | null>(null);
   const [mobileModalVideo, setMobileModalVideo] = useState<string | null>(null);
+
+  // ── Agent Mode (智能体模式) — additive layer over the manual flow ─────────────
+  // A toggle in the prompt input swaps 生成 → 启动智能体; the loop runs server-side
+  // (/api/agent/run, SSE) and drops finished assets onto the EXISTING canvas via
+  // addImageToCanvas. See .team/contracts/agent-mode-build.md.
+  const [agentMode, setAgentMode] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentStatus, setAgentStatus] = useState<UIRunStatus>("idle");
+  const [agentGoal, setAgentGoal] = useState("");
+  const [agentPlan, setAgentPlan] = useState<string[]>([]);
+  const [agentSteps, setAgentSteps] = useState<UIStep[]>([]);
+  const [agentSpent, setAgentSpent] = useState(0);
+  const [agentMaxCredits, setAgentMaxCredits] = useState(0);
+  const [agentEstimate, setAgentEstimate] = useState(0);
+  const [agentBalance, setAgentBalance] = useState(0);
+  const [agentNeedsConfirm, setAgentNeedsConfirm] = useState(false);
+  const [agentError, setAgentError] = useState<string>("");
+  const agentRunIdRef = useRef<string | null>(null);
+  const agentStopRef = useRef(false); // client-side guard: halt the SSE read loop
 
   // Write a project's stored snapshot into live state + the flat working-copy keys.
   const loadProjectIntoState = useCallback((id: string) => {
@@ -2428,6 +2448,339 @@ export default function InspirationPage() {
     }
   };
 
+  // ── Agent Mode driver (智能体模式) ──────────────────────────────────────────
+  // Opens the /api/agent/run SSE stream, switches on the StepEvents (spec §3.3),
+  // routes `asset` events into the EXISTING addImageToCanvas path, and handles the
+  // video submit→poll→observe handoff. Resumable: on a `paused` (video) it polls
+  // /api/video-status, reports back via /api/agent/run/observe, then re-opens the
+  // stream with ?runId= to continue. Mirrors the manual flow's SSE reader.
+
+  // Patch a single step row by id (or append if new).
+  const upsertAgentStep = useCallback((patch: Partial<UIStep> & { id: string }) => {
+    setAgentSteps((prev) => {
+      const i = prev.findIndex((s) => s.id === patch.id);
+      if (i < 0) {
+        return [
+          ...prev,
+          {
+            index: patch.index ?? prev.length,
+            tool: patch.tool ?? "",
+            title: patch.title ?? "",
+            status: patch.status ?? "planned",
+            cost: patch.cost ?? 0,
+            ...patch,
+          } as UIStep,
+        ];
+      }
+      const next = [...prev];
+      next[i] = { ...next[i], ...patch };
+      return next;
+    });
+  }, []);
+
+  // Drop an asset event onto the canvas — reuse the manual flow's addImageToCanvas.
+  // Images: scatter (default placement). Detail sections: vertical column by index.
+  const placeAgentAsset = useCallback(
+    (kind: string, url: string | undefined, urls: string[] | undefined, meta: Record<string, unknown> | undefined) => {
+      if (kind === "detail" && url) {
+        const idx = typeof meta?.sectionIndex === "number" ? (meta.sectionIndex as number) : 0;
+        const total = typeof meta?.totalSections === "number" ? (meta.totalSections as number) : 8;
+        const el = canvasRef.current;
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          const off = canvasOffsetRef.current;
+          const zoom = canvasZoomRef.current;
+          const cx = (-off.x + rect.width / 2) / zoom;
+          const cy = (-off.y + rect.height / 2) / zoom;
+          const SLOT_W = 360, SLOT_H = 540, GAP = 20;
+          const totalH = total * (SLOT_H + GAP) - GAP;
+          const startY = cy - totalH / 2;
+          addImageToCanvas(url, (meta?.sectionTitle as string) ?? undefined, {
+            x: cx - SLOT_W / 2,
+            y: startY + idx * (SLOT_H + GAP),
+            width: SLOT_W,
+          });
+        } else {
+          addImageToCanvas(url);
+        }
+        return;
+      }
+      // image (+ any video thumbnail) → default scatter placement + select it.
+      const list = urls && urls.length ? urls : url ? [url] : [];
+      list.forEach((u) => addImageToCanvas(u, (meta?.prompt as string) ?? undefined));
+      if (list[0]) {
+        setSelectedImage(list[0]);
+        setSelectedVideo(null);
+      }
+    },
+    [addImageToCanvas],
+  );
+
+  // Poll the existing /api/video-status for a submitted video step, then report
+  // the result back to the loop via /api/agent/run/observe so it can continue.
+  const observeAgentVideo = useCallback(
+    async (runId: string, stepId: string, requestId: string, model: string) => {
+      const MAX_POLLS = 120, POLL_INTERVAL = 5000, FETCH_TIMEOUT = 15000;
+      let videoUrl: string | null = null;
+      let failed = false;
+      for (let i = 0; i < MAX_POLLS; i++) {
+        if (agentStopRef.current) break;
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+        const ac = new AbortController();
+        const to = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+        try {
+          const r = await fetch(
+            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(model)}`,
+            { signal: ac.signal },
+          );
+          clearTimeout(to);
+          if (!r.ok) continue;
+          const d = await r.json();
+          if (d.status === "COMPLETED") {
+            if (d.videoUrl) { videoUrl = d.videoUrl; break; }
+            failed = true; break;
+          }
+          if (d.status === "FAILED") { failed = true; break; }
+        } catch (e) {
+          clearTimeout(to);
+          if (e instanceof Error && e.name === "AbortError") continue;
+          failed = true; break;
+        }
+      }
+      if (!videoUrl) failed = true;
+
+      // Record the outcome into the run's steps[] (refunds 算力 on failure server-side).
+      await fetch("/api/agent/run/observe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(failed ? { runId, stepId, failed: true } : { runId, stepId, videoUrl }),
+      }).catch(() => {});
+
+      if (videoUrl) {
+        upsertAgentStep({ id: stepId, status: "done", note: undefined });
+        setSelectedVideo(videoUrl);
+        setSelectedImage(null);
+      } else {
+        upsertAgentStep({ id: stepId, status: "failed" });
+      }
+      return !failed;
+    },
+    [upsertAgentStep],
+  );
+
+  // Open (or re-open) the SSE stream and consume StepEvents until it closes.
+  // `body` is the POST payload; pass { runId } to resume, { goal,... } to start.
+  const streamAgent = useCallback(
+    async (body: Record<string, unknown>): Promise<void> => {
+      const res = await fetch(`/api/agent/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.body) throw new Error("No response body");
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+
+      while (true) {
+        if (agentStopRef.current) { try { await reader.cancel(); } catch {} break; }
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          let ev: Record<string, unknown>;
+          try { ev = JSON.parse(line.slice(6)); } catch { continue; }
+
+          switch (ev.event) {
+            case "run_started":
+              agentRunIdRef.current = ev.runId as string;
+              setAgentGoal((ev.goal as string) ?? "");
+              setAgentOpen(true);
+              break;
+            case "planning":
+              setAgentStatus("planning");
+              break;
+            case "plan":
+              setAgentPlan((ev.plan as string[]) ?? []);
+              setAgentEstimate((ev.estimatedCredits as number) ?? 0);
+              setAgentMaxCredits((ev.maxCredits as number) ?? 0);
+              setAgentBalance((ev.balance as number) ?? 0);
+              setAgentNeedsConfirm(!!ev.needsConfirm);
+              setAgentStatus(ev.needsConfirm ? "paused" : "running");
+              break;
+            case "step_started":
+              upsertAgentStep({
+                id: ev.id as string,
+                index: ev.index as number,
+                tool: ev.tool as string,
+                title: ev.title as string,
+                status: "running",
+              });
+              setAgentStatus("running");
+              break;
+            case "step_progress":
+              // Detail-page section counts are tracked off `asset` events; here we
+              // only surface the live elapsed tick / note label for the row.
+              upsertAgentStep({
+                id: ev.id as string,
+                elapsed: typeof ev.elapsed === "number" ? (ev.elapsed as number) : undefined,
+                note: (ev.note as string) ?? undefined,
+              });
+              break;
+            case "asset": {
+              const stepId = ev.stepId as string;
+              placeAgentAsset(
+                ev.kind as string,
+                ev.url as string | undefined,
+                ev.urls as string[] | undefined,
+                ev.meta as Record<string, unknown> | undefined,
+              );
+              // bump the per-step asset / section counter for the row sub-progress
+              setAgentSteps((prev) =>
+                prev.map((s) => {
+                  if (s.id !== stepId) return s;
+                  const added = (ev.urls as string[] | undefined)?.length ?? (ev.url ? 1 : 0);
+                  const meta = ev.meta as Record<string, unknown> | undefined;
+                  return {
+                    ...s,
+                    assetCount: (s.assetCount ?? 0) + added,
+                    sectionsDone: ev.kind === "detail" ? (s.sectionsDone ?? 0) + 1 : s.sectionsDone,
+                    totalSections:
+                      ev.kind === "detail" && typeof meta?.totalSections === "number"
+                        ? (meta.totalSections as number)
+                        : s.totalSections,
+                  };
+                }),
+              );
+              break;
+            }
+            case "step_done":
+              upsertAgentStep({ id: ev.id as string, status: "done", cost: (ev.cost as number) ?? 0, note: undefined });
+              break;
+            case "step_retry":
+              upsertAgentStep({ id: ev.id as string, status: "retrying" });
+              break;
+            case "budget":
+              setAgentSpent((ev.spentCredits as number) ?? 0);
+              break;
+            case "paused": {
+              setAgentStatus("paused");
+              // Video submit → poll + observe, then resume the loop.
+              if (ev.reason === "video_polling" && ev.pending && ev.stepId) {
+                const pending = ev.pending as { requestId: string; model: string };
+                const stepId = ev.stepId as string;
+                const runId = agentRunIdRef.current!;
+                upsertAgentStep({ id: stepId, note: t("视频生成中…", "Rendering video…") });
+                // Drain this stream first, then poll, then re-open to continue.
+                try { await reader.cancel(); } catch {}
+                const ok = await observeAgentVideo(runId, stepId, pending.requestId, pending.model);
+                void ok;
+                if (!agentStopRef.current) await streamAgent({ runId });
+                return;
+              }
+              if (ev.reason === "insufficient_credits") {
+                setAgentError(t("算力不足，请充值后继续", "Insufficient credits — top up to continue"));
+              }
+              break;
+            }
+            case "stopped":
+              setAgentStatus("stopped");
+              break;
+            case "done":
+              setAgentSpent((ev.totalCredits as number) ?? 0);
+              setAgentStatus("done");
+              break;
+            case "error":
+              setAgentError((ev.message as string) ?? t("发生错误", "An error occurred"));
+              if (!agentRunIdRef.current) setAgentStatus("failed");
+              break;
+          }
+        }
+      }
+    },
+    [observeAgentVideo, placeAgentAsset, t, upsertAgentStep],
+  );
+
+  // Entry point: validate goal, reset state, set the budget cap, open the stream.
+  const runAgent = useCallback(async () => {
+    const goal = (promptRef.current?.textContent ?? "").trim();
+    if (!goal) { showToast(t("请描述你想要智能体完成的目标", "Describe the goal for the agent")); return; }
+    if (agentStatus === "planning" || agentStatus === "running") return;
+
+    agentStopRef.current = false;
+    agentRunIdRef.current = null;
+    setAgentGoal(goal);
+    setAgentPlan([]);
+    setAgentSteps([]);
+    setAgentSpent(0);
+    setAgentMaxCredits(0);
+    setAgentEstimate(0);
+    setAgentNeedsConfirm(false);
+    setAgentError("");
+    setAgentStatus("planning");
+    setAgentOpen(true);
+
+    try {
+      await streamAgent({
+        goal,
+        ecomType,
+        outputLanguage: outputLang,
+        referenceImageUrl: uploadedImageUrl ?? undefined,
+        platformHint: selectedPlatform,
+        deliverableHint: wf.deliverable ?? undefined,
+        imageQuality,
+      });
+    } catch (err) {
+      setAgentError(String(err));
+      setAgentStatus("failed");
+    }
+  }, [agentStatus, ecomType, outputLang, uploadedImageUrl, selectedPlatform, wf.deliverable, imageQuality, streamAgent, t]);
+
+  // 继续 — user confirmed the estimate gate: re-open the stream with confirmed:true.
+  const confirmAgentRun = useCallback(async () => {
+    const runId = agentRunIdRef.current;
+    if (!runId) return;
+    setAgentNeedsConfirm(false);
+    setAgentStatus("running");
+    try {
+      await streamAgent({ runId, confirmed: true });
+    } catch (err) {
+      setAgentError(String(err));
+    }
+  }, [streamAgent]);
+
+  // 取消 — abandon a run awaiting confirmation (also used by the timeline gate).
+  const cancelAgentRun = useCallback(async () => {
+    const runId = agentRunIdRef.current;
+    agentStopRef.current = true;
+    if (runId) {
+      fetch("/api/agent/run/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId }),
+      }).catch(() => {});
+    }
+    setAgentStatus("stopped");
+    setAgentNeedsConfirm(false);
+  }, []);
+
+  // 停止 — interrupt a live run (spec §4.3). Flips the server flag + the client read loop.
+  const stopAgentRun = useCallback(async () => {
+    const runId = agentRunIdRef.current;
+    agentStopRef.current = true;
+    if (runId) {
+      fetch("/api/agent/run/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId }),
+      }).catch(() => {});
+    }
+    setAgentStatus("stopped");
+  }, []);
+
   const handleDownloadDetailPage = () => {
     if (!detailSections.length) return;
     setPendingDownload("detail");
@@ -4084,7 +4437,39 @@ export default function InspirationPage() {
                   }} />
                   AI 优化
                 </button>
-                {!useAIOptimization && hasInputText && (
+
+                {/* ── 智能体模式 toggle (Agent Mode) ── */}
+                <button
+                  onClick={() => { setAgentMode((v) => !v); if (!agentMode) setAgentOpen(true); }}
+                  title={t("智能体模式：描述目标，自动规划并生成整套素材", "Agent Mode: state a goal, auto-plan and generate the whole asset set")}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    background: agentMode ? "rgba(107,78,255,0.15)" : "rgba(255,255,255,0.04)",
+                    border: `1px solid ${agentMode ? "rgba(107,78,255,0.35)" : "rgba(255,255,255,0.1)"}`,
+                    borderRadius: 7,
+                    padding: "4px 9px",
+                    cursor: "pointer",
+                    fontSize: 10,
+                    fontFamily: "'Noto Sans SC', sans-serif",
+                    color: agentMode ? "#c4b5ff" : "rgba(255,255,255,0.35)",
+                    transition: "all 0.12s",
+                  }}
+                >
+                  <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  智能体模式
+                </button>
+                {agentMode && (
+                  <span style={{ fontSize: 9, color: "rgba(196,181,255,0.55)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    描述目标，智能体自动规划并生成
+                  </span>
+                )}
+
+                {!useAIOptimization && hasInputText && !agentMode && (
                   <span style={{ fontSize: 9, color: "rgba(255,255,255,0.22)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                     跳过AI优化，直接用原始提示词生成
                   </span>
@@ -4265,35 +4650,44 @@ export default function InspirationPage() {
 
                 <div style={{ flex: 1 }} />
 
-                {/* Generate button */}
+                {/* Generate button — swaps to 启动智能体 in Agent Mode (spec §3.4) */}
+                {(() => {
+                  const agentBusy = agentStatus === "planning" || agentStatus === "running";
+                  const busy = agentMode ? agentBusy : isGenerating;
+                  return (
                 <button
-                  onClick={() => handleGenerate()}
-                  disabled={isGenerating}
+                  onClick={() => (agentMode ? runAgent() : handleGenerate())}
+                  disabled={busy}
                   style={{
                     height: 34,
                     padding: "0 16px",
-                    background: isGenerating
+                    background: busy
                       ? "rgba(107,78,255,0.35)"
                       : orchestration.isVideoMode
                       ? "linear-gradient(135deg, #4B3EC8, #7B4EFF)"
                       : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
-                    border: isGenerating ? "1px solid rgba(107,78,255,0.4)" : "none",
+                    border: busy ? "1px solid rgba(107,78,255,0.4)" : "none",
                     borderRadius: 100,
                     color: "#fff",
                     fontSize: 12,
                     fontWeight: 700,
-                    cursor: isGenerating ? "not-allowed" : "pointer",
+                    cursor: busy ? "not-allowed" : "pointer",
                     display: "flex",
                     alignItems: "center",
                     gap: 5,
-                    boxShadow: isGenerating ? "0 0 12px rgba(107,78,255,0.2)" : "0 2px 16px rgba(107,78,255,0.35)",
+                    boxShadow: busy ? "0 0 12px rgba(107,78,255,0.2)" : "0 2px 16px rgba(107,78,255,0.35)",
                     fontFamily: "'Noto Sans SC', sans-serif",
                     whiteSpace: "nowrap",
                     transition: "all 0.15s ease",
                   }}
                 >
-                  <div style={{ width: 11, height: 11, border: "1.5px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite", display: isGenerating ? "block" : "none" }} />
-                  {!isGenerating && (orchestration.isVideoMode ? (
+                  <div style={{ width: 11, height: 11, border: "1.5px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite", display: busy ? "block" : "none" }} />
+                  {!busy && (agentMode ? (
+                    <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  ) : orchestration.isVideoMode ? (
                     <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                       <polygon points="23 7 16 12 23 17 23 7" />
                       <rect x="1" y="5" width="15" height="14" rx="2" />
@@ -4302,9 +4696,11 @@ export default function InspirationPage() {
                     <span style={{ fontSize: 11 }}>✦</span>
                   ))}
                   <span>
-                    {genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : orchestration.isVideoMode ? "生成视频" : "生成图片"}
+                    {agentMode
+                      ? (agentStatus === "planning" ? "规划中..." : agentStatus === "running" ? "执行中..." : "启动智能体")
+                      : genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : orchestration.isVideoMode ? "生成视频" : "生成图片"}
                   </span>
-                  {!isGenerating && (() => {
+                  {!busy && !agentMode && (() => {
                     // Cost + rough ETA. In 视频生成 the multi-modal route owns the
                     // per-path cost (lipsync 45 / 口播 55 / 首尾帧 50 / 单图·文生 40);
                     // single-image / text-only video still uses the legacy estimate.
@@ -4322,6 +4718,8 @@ export default function InspirationPage() {
                     );
                   })()}
                 </button>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -4999,6 +5397,38 @@ export default function InspirationPage() {
                 </button>
                 {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
               </div>
+
+              {/* ── 智能体步骤 panel toggle (Agent Mode) ── */}
+              {(agentMode || agentSteps.length > 0 || agentStatus !== "idle") && (
+                <div style={{ position: "relative" }}>
+                  <button onClick={() => setAgentOpen((v) => !v)} title={t("智能体步骤", "Agent steps")}
+                    style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: agentOpen ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.92)", border: agentOpen ? "1px solid rgba(107,78,255,0.4)" : "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: agentOpen ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                    <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    智能体
+                    {(agentStatus === "planning" || agentStatus === "running") && (
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#6B4EFF", boxShadow: "0 0 6px #6B4EFF" }} />
+                    )}
+                  </button>
+                  <AgentTimeline
+                    open={agentOpen}
+                    status={agentStatus}
+                    goal={agentGoal}
+                    plan={agentPlan}
+                    steps={agentSteps}
+                    spentCredits={agentSpent}
+                    maxCredits={agentMaxCredits}
+                    estimatedCredits={agentEstimate}
+                    balance={agentBalance}
+                    needsConfirm={agentNeedsConfirm}
+                    errorText={agentError}
+                    onStop={stopAgentRun}
+                    onConfirm={confirmAgentRun}
+                    onCancel={cancelAgentRun}
+                    onClose={() => setAgentOpen(false)}
+                  />
+                </div>
+              )}
+
               <Link href="/agent/invite" style={{ textDecoration: "none" }}>
                 <button title="邀请好友"
                   style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>

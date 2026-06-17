@@ -149,10 +149,10 @@ export interface SiteContent {
 
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   logo: {
-    // 默认 logo：Engintel / 宁波引擎数智 横版锁版 SVG（橙色图标 + 白色字，适配深色背景；
-    // 由原始 PNG 抠白底→黑字转白→矢量化而来）。含名称，故 brandText 留空避免重复。
+    // 默认 logo：Engintel 横版 SVG（橙色原子图标 + 白色 Engintel 字，透明背景，适配深色导航）。
+    // 含名称，故 brandText 留空避免重复。线上 logo 由数据库的 site_content 配置覆盖。
     mode: "image",
-    imageUrl: "/engintel-logo-white.svg",
+    imageUrl: "/engintel-logo.svg",
     brandText: "",
   },
   nav: {

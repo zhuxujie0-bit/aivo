@@ -19,7 +19,7 @@
 
 import { randomUUID } from "crypto";
 import { chargeForGeneration, GuardInsufficient } from "@/lib/credit-guard";
-import { getTool, type ToolContext, type ToolEvent } from "@/lib/agent/tools";
+import { getTool, type ToolContext } from "@/lib/agent/tools";
 import {
   getRun,
   saveSteps,
@@ -82,9 +82,9 @@ export function estimatePlanCost(planned: PlannedStep[], ctx: ToolContext): numb
   return total;
 }
 
-// Collect every asset url a tool emits, plus the terminal output, by draining its
-// generator. Re-yields each ToolEvent to the caller via the `onEvent` sink so the
-// loop can surface progress/asset SSE events live.
+// The success-shape of a tool invocation: every asset url it emitted plus its
+// terminal `result.output`. Built incrementally as the loop streams the tool's
+// events live (see the for-await over tool.invoke below).
 interface ToolOutcome {
   urls: string[]; // every image/detail/video url produced (heuristic eval: ≥1 = good)
   output: unknown; // the tool's terminal `result.output`
@@ -97,6 +97,14 @@ export interface LoopArgs {
   runId: string;
   userId: string | null; // null = degraded (no DB / no auth) → no real debit
   toolCtx: ToolContext;
+  /** AbortSignal from the client SSE request — when it aborts (client navigates
+   * away / closes the stream) the loop stops starting NEW tools and closes out,
+   * so no orphaned compute keeps running and no NEW charge happens (disconnect fix). */
+  signal?: AbortSignal;
+  /** True iff the caller passed confirmed:true on the resume POST. A run left in
+   * 'planning' (estimate > balance, awaiting the 继续/取消 gate) only advances when
+   * this is set — re-POSTing {runId} alone can't bypass the cost gate (confirm fix). */
+  confirmed?: boolean;
 }
 
 /**
@@ -105,14 +113,19 @@ export interface LoopArgs {
  * on every ?runId= reconnect — it picks up wherever steps[] left off.
  */
 export async function* runLoop(args: LoopArgs): AsyncGenerator<StepEvent> {
-  const { runId, userId, toolCtx } = args;
-  const startedAt = Date.now();
+  const { runId, userId, toolCtx, signal, confirmed } = args;
 
   let run = await getRun(runId, userId ?? "");
   if (!run) {
     yield { event: "error", message: "运行不存在或已过期" };
     return;
   }
+
+  // Wall-clock cap is measured from the run's ORIGINAL creation, not this entry —
+  // so the 5-min overall cap still bounds the run across reconnects/resumes
+  // (wall-clock fix). createdAt is persisted; fall back to now() only if missing.
+  const runStartMs = new Date(run.createdAt).getTime();
+  const startedAt = Number.isFinite(runStartMs) ? runStartMs : Date.now();
 
   // Replay header so a reconnecting client can rebuild the timeline.
   yield { event: "run_started", runId: run.runId, goal: run.goal };
@@ -121,6 +134,31 @@ export async function* runLoop(args: LoopArgs): AsyncGenerator<StepEvent> {
   if (run.status === "done" || run.status === "failed" || run.status === "stopped") {
     yield terminalEvent(run);
     return;
+  }
+
+  // ── Confirm gate on resume (confirm fix). A run is parked in 'planning' until
+  // it's actually dispatched (setPlan no longer auto-flips to 'running'). A run
+  // whose estimate exceeded the affordable cap NEEDS the 继续/取消 confirmation —
+  // derivable purely from the persisted budget: maxCredits = min(ceil(est×1.5),
+  // balance), so maxCredits < estimate IFF balance < estimate IFF confirm needed.
+  // Such a run only advances when this resume explicitly passed confirmed:true;
+  // re-POSTing {runId} without confirmation re-shows the gate instead of dispatching.
+  if (run.status === "planning") {
+    const estimate = run.budget.estimatedCredits ?? 0;
+    const needsConfirm = estimate > run.budget.maxCredits;
+    if (needsConfirm && !confirmed) {
+      yield {
+        event: "plan",
+        plan: run.plan,
+        estimatedCredits: estimate,
+        balance: run.budget.maxCredits, // = the affordable cap (≈ balance) when gated
+        needsConfirm: true,
+      };
+      return;
+    }
+    // Confirmed (or affordable) → this run is now live; flip planning → running.
+    const r = await setStatus(runId, userId ?? "", "running", null);
+    if (r) run = r;
   }
 
   // If a paused (awaiting-video) step is the next thing, re-announce the pause so
@@ -137,16 +175,34 @@ export async function* runLoop(args: LoopArgs): AsyncGenerator<StepEvent> {
   }
 
   let steps = run.steps.map((s) => ({ ...s }));
-  const budget: RunBudget = { ...run.budget };
+  // ── Budget recompute (budget fix). Derive spentCredits / stepCount from the
+  // persisted steps[] — the single source of truth — instead of trusting the
+  // separately-stored budget blob, which double-counts on resume and drifts vs
+  // the failed-branch / /observe. Caps (maxSteps/maxCredits) come from the blob.
+  const budget: RunBudget = {
+    maxSteps: run.budget.maxSteps,
+    maxCredits: run.budget.maxCredits,
+    spentCredits: run.steps.reduce((sum, s) => sum + (s.status === "done" || (s.status === "running" && s.pending) ? s.cost : 0), 0),
+    stepCount: run.steps.filter((s) => s.status === "done" || s.status === "failed" || (s.status === "running" && s.pending)).length,
+  };
 
   // Walk steps in order, skipping already-completed ones (resume).
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
     if (step.status === "done" || step.status === "skipped") continue;
 
+    // ── Client-disconnect guard (disconnect fix). If the SSE request aborted
+    // (client navigated away / closed the stream), halt BEFORE starting the next
+    // tool: no NEW tool dispatch and no NEW charge happen past this point, so no
+    // orphaned compute keeps debiting. We do NOT persist a terminal status here —
+    // the run stays resumable, and a later ?runId= reconnect picks up from the last
+    // incomplete step (this is the normal Vercel-60s survival path).
+    if (signal?.aborted) return;
+
     // ── Top-of-turn cap + stop checks (§4.2 / §4.3) — re-read FRESH run for stop.
     const fresh = await getRun(runId, userId ?? "");
     if (fresh) run = fresh;
+    // Explicit 停止 (stopRequested) → terminal stop: persist + surface.
     if (run.stopRequested || run.status === "stopped") {
       await setStatus(runId, userId ?? "", "stopped", null);
       yield { event: "stopped", reason: "user_stop" };
@@ -224,11 +280,13 @@ export async function* runLoop(args: LoopArgs): AsyncGenerator<StepEvent> {
       }
 
       try {
-        // Drain the tool generator into a buffered result, then re-yield its
-        // progress + asset events as the run's own SSE events.
-        const drained = await drainTool(tool.invoke(input, toolCtx));
-
-        for (const ev of drained.events) {
+        // Stream the tool generator LIVE: re-emit each ToolEvent as the run's own
+        // SSE event AS IT ARRIVES — per-second ticks and per-section detail assets
+        // surface immediately, not in one burst at the end (live-progress fix).
+        const urls: string[] = [];
+        let output: unknown = null;
+        let pending: { requestId: string; model: string; provider?: string } | undefined;
+        for await (const ev of tool.invoke(input, toolCtx)) {
           if (ev.type === "progress") {
             yield {
               event: "step_progress",
@@ -239,9 +297,16 @@ export async function* runLoop(args: LoopArgs): AsyncGenerator<StepEvent> {
               sectionTitle: ev.sectionTitle,
             };
           } else if (ev.type === "asset") {
+            if (ev.url) urls.push(ev.url);
+            if (ev.urls) urls.push(...ev.urls);
             yield { event: "asset", stepId: step.id, kind: ev.kind, url: ev.url, urls: ev.urls, meta: ev.meta };
+          } else if (ev.type === "pending") {
+            pending = { requestId: ev.requestId, model: ev.model, provider: ev.provider };
+          } else if (ev.type === "result") {
+            output = ev.output;
           }
         }
+        const drained = { urls, output, pending };
 
         // ── Async-video branch: tool submitted to the queue, no asset yet.
         if (drained.pending) {
@@ -337,38 +402,6 @@ export async function* runLoop(args: LoopArgs): AsyncGenerator<StepEvent> {
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
-
-interface DrainResult {
-  events: ToolEvent[];
-  urls: string[];
-  output: unknown;
-  pending?: { requestId: string; model: string; provider?: string };
-}
-
-/** Drain a tool's generator into a buffered result (events + urls + output + pending). */
-async function drainTool(gen: AsyncGenerator<ToolEvent>): Promise<DrainResult> {
-  const events: ToolEvent[] = [];
-  const urls: string[] = [];
-  let output: unknown = null;
-  let pending: DrainResult["pending"];
-  for await (const ev of gen) {
-    if (ev.type === "result") {
-      output = ev.output;
-      continue;
-    }
-    if (ev.type === "pending") {
-      pending = { requestId: ev.requestId, model: ev.model, provider: ev.provider };
-      events.push(ev);
-      continue;
-    }
-    events.push(ev);
-    if (ev.type === "asset") {
-      if (ev.url) urls.push(ev.url);
-      if (ev.urls) urls.push(...ev.urls);
-    }
-  }
-  return { events, urls, output, pending };
-}
 
 /** Replace a step in the array by id (immutably). */
 function persistStepLocal(steps: AgentStep[], step: AgentStep): AgentStep[] {

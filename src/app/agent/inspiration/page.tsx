@@ -37,15 +37,27 @@ import {
   type Mood,
 } from "@/lib/workflow";
 
-// 保存一条生成历史 → POST /api/generations（服务端写 PG）。
-// 旧版直接 import 服务端的 saveGeneration（anon-key Supabase，可跑在浏览器）；迁到
-// node-postgres 后数据层仅服务端可用，故客户端改走这个 fire-and-forget 的 fetch。
-// 形状与旧 saveGeneration 一致，调用点（.catch(()=>{})）无需改动。
+// 保存一条生成历史 → POST /api/generations（服务端写 PG，user 作用域）。
+// 现在「图片」与「主流程视频(veo3/seeddance→ark)」都在服务端持久化了（generate-stream
+// 同步落库；视频提交即建 pending，由 video-status / 后台 sweeper 兜底捕获），因此这些路径
+// 不再调用 saveGeneration。saveGeneration 仅保留给多模态 /api/generate-video 路径
+// （lipsync / 数字人 / 首尾帧）—— 那条路尚未服务端持久化，仍由客户端兜底保存。
 async function saveGeneration(p: SaveGenerationInput): Promise<void> {
   await fetch("/api/generations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(p),
+  });
+}
+
+// 视频生成完成后，用提交时拿到的 assetId 把服务端那条 pending 行标记为 done，并写入
+// 「最终成片 URL」（含字幕叠加后的 finalVideoUrl）。这样留在页面的用户拿到的是叠加后的成片；
+// 提前离开的用户由服务端兜底保存原始成片 —— 二者写同一行（status-guard 谁先到谁赢），不重复。
+async function markGenerationComplete(assetId: string, url: string): Promise<void> {
+  await fetch("/api/generations", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ assetId, url }),
   });
 }
 
@@ -1733,13 +1745,17 @@ export default function InspirationPage() {
           model: "auto",
           ratio: effectiveRatio,
           duration: wf.videoDuration,
+          promptPreview: (userText || route.label).slice(0, 280),
+          context,
         }),
       });
       const submitData = await submitRes.json();
       if (!submitRes.ok || !submitData.requestId) {
         throw new Error(submitData.error || "Failed to submit video job");
       }
-      const { requestId, model: falModel, cost, provider } = submitData;
+      // assetId present only on the server-persisted routes (generate-ark here);
+      // the /api/generate-video multimodal path returns none → client save fallback.
+      const { requestId, model: falModel, cost, provider, assetId } = submitData;
       // Explicit provider discriminator for the poll (Ark vs fal). Omit when
       // absent so the backend infers from the model id (fal fallback path).
       const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
@@ -1784,7 +1800,10 @@ export default function InspirationPage() {
         return [...without, { type: "video", videoUrl: videoUrl as string, context }];
       });
       setSelectedVideo(videoUrl); setSelectedImage(null);
-      saveGeneration({ thumbnailUrl: videoUrl, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl, context }).catch(() => {});
+      // Server-persisted route (ark) → markDone the existing row with the final url
+      // (no duplicate). Multimodal /api/generate-video (no assetId) → client save fallback.
+      if (assetId) markGenerationComplete(assetId, videoUrl).catch(() => {});
+      else saveGeneration({ thumbnailUrl: videoUrl, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl, context }).catch(() => {});
     } catch (err) {
       if (videoTimerRef.current) clearInterval(videoTimerRef.current);
       setMessages((prev) => {
@@ -1973,13 +1992,13 @@ export default function InspirationPage() {
         const submitRes = await fetch(backendRoute, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: finalPrompt, imageUrl: uploadedImageUrl, duration: wf.videoDuration, ratio, resolution: RESOLUTION_MAP[resolution] ?? "720p" }),
+          body: JSON.stringify({ prompt: finalPrompt, imageUrl: uploadedImageUrl, duration: wf.videoDuration, ratio, resolution: RESOLUTION_MAP[resolution] ?? "720p", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), context }),
         });
         const submitData = await submitRes.json();
         if (!submitData.requestId) {
           throw new Error(submitData.error || "Failed to submit video generation job");
         }
-        const { requestId, model: falModel, provider } = submitData;
+        const { requestId, model: falModel, provider, assetId } = submitData;
         // Explicit provider discriminator for the poll (Ark vs fal). Omit when
         // absent so the backend infers from the model id (fal fallback path).
         const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
@@ -2053,7 +2072,11 @@ export default function InspirationPage() {
           return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
         });
         setSelectedVideo(finalVideoUrl); setSelectedImage(null);
-        saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
+        // Mark the server-persisted pending row done with the FINAL (overlaid) url.
+        // status-guarded server-side, so if the sweeper already saved the raw clip
+        // this is a no-op (one row per job, never duplicated).
+        if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
+        else saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
       } catch (err) {
         if (videoTimerRef.current) clearInterval(videoTimerRef.current);
         setMessages((prev) => {
@@ -2083,6 +2106,10 @@ export default function InspirationPage() {
           ratio,
           numImages: wf.numImages,
           imageQuality,
+          // Sent so the server can persist the asset with the same display label
+          // + gallery grouping the old client-side save used to set.
+          promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280),
+          context,
         }),
       });
       if (!res.body) throw new Error("No response body");
@@ -2109,7 +2136,8 @@ export default function InspirationPage() {
               });
               if (imageUrls[0]) {
                 setSelectedImage(imageUrls[0]); setSelectedVideo(null); imageUrls.forEach((u: string) => addImageToCanvas(u, finalPrompt));
-                saveGeneration({ thumbnailUrl: imageUrls[0], mediaType: "image", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), images: imageUrls, context }).catch(() => {});
+                // 已在服务端持久化（/api/generate-stream 收到 fal 结果即落库），客户端不再保存，
+                // 避免双写；离开页面也不丢图。
               }
             } else if (data.event === "error") {
               setMessages((prev) => {
@@ -2219,13 +2247,15 @@ export default function InspirationPage() {
           duration: wf.videoDuration,
           ratio: orchestration.effectiveRatio,
           resolution: RESOLUTION_MAP[resolution] ?? "720p",
+          promptPreview: (lastUserTextRef.current || "").slice(0, 280),
+          context,
         }),
       });
       const submitData = await submitRes.json();
       if (!submitData.requestId) {
         throw new Error(submitData.error || "Failed to submit video generation job");
       }
-      const { requestId, model: falModel, provider } = submitData;
+      const { requestId, model: falModel, provider, assetId } = submitData;
       // Explicit provider discriminator for the poll (Ark vs fal). Omit when
       // absent so the backend infers from the model id (fal fallback path).
       const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
@@ -2303,7 +2333,9 @@ export default function InspirationPage() {
       });
       setSelectedVideo(finalVideoUrl);
       setSelectedImage(null);
-      saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
+      // Mark the server-persisted pending row done with the FINAL (overlaid) url.
+      if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
+      else saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
     } catch (err) {
       if (videoTimerRef.current) clearInterval(videoTimerRef.current);
       setMessages((prev) => {

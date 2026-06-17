@@ -427,12 +427,41 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
       }}
       onClick={asPage ? undefined : handleClose}
     >
-      {/* Motion background: two slow-drifting purple glows behind the card.
-          pointerEvents:none keeps overlay click-to-close working; CSS handles
-          the prefers-reduced-motion fallback (glows stay static). */}
-      <div aria-hidden style={{ position: "absolute", inset: 0, zIndex: 0, overflow: "hidden", pointerEvents: "none" }}>
+      {/* Motion background v2 — liquid glass + abstract flowing lines behind the card.
+          Back→front paint order: ambient glows → frosted glass (blurs only the
+          glows) → crisp flowing lines → specular sheen sweep. EVERY layer is
+          pointerEvents:none so the wrapper's click-outside-to-dismiss still fires.
+          data-login-bg drives the prefers-reduced-motion static fallback in globals.css. */}
+      <div
+        aria-hidden
+        data-login-bg
+        style={{ position: "absolute", inset: 0, zIndex: 0, overflow: "hidden", pointerEvents: "none" }}
+      >
+        {/* Layer 0 — ambient purple/violet glows */}
         <div className="login-glow login-glow-a" />
         <div className="login-glow login-glow-b" />
+        {/* Layer 1 — frosted glass sheet (refracts the diffuse glows beneath only) */}
+        <div className="login-glass" />
+        {/* Layer 2 — abstract flowing contour lines (crisp, above the glass) */}
+        <svg
+          width="100%"
+          height="100%"
+          viewBox="0 0 800 600"
+          preserveAspectRatio="xMidYMid slice"
+          style={{ position: "absolute", inset: 0, display: "block", pointerEvents: "none" }}
+        >
+          <g className="login-lines-a">
+            <path d="M -40 180 C 160 80, 360 280, 560 170 S 900 120, 880 200" stroke={PURPLE} strokeOpacity="0.32" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+            <path d="M -40 320 C 200 240, 380 420, 600 320 S 880 280, 880 350" stroke={PURPLE} strokeOpacity="0.32" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+            <path d="M -40 460 C 180 400, 420 540, 620 460 S 880 430, 880 500" stroke={PURPLE} strokeOpacity="0.32" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+          </g>
+          <g className="login-lines-b">
+            <path d="M -40 120 C 240 60, 520 200, 880 90" stroke={PURPLE_LITE} strokeOpacity="0.22" strokeWidth="1" fill="none" strokeLinecap="round" />
+            <path d="M -40 540 C 260 600, 560 460, 880 560" stroke={PURPLE_LITE} strokeOpacity="0.22" strokeWidth="1" fill="none" strokeLinecap="round" />
+          </g>
+        </svg>
+        {/* Layer 3 — specular sheen sweep (the liquid-glass gloss) */}
+        <div className="login-sheen" />
       </div>
 
       {/* Split card */}
@@ -445,7 +474,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
           background: CARD,
           border: "1px solid rgba(107,78,255,0.18)",
           borderRadius: showCarousel ? 30 : 24,
-          boxShadow: "0 30px 80px rgba(0,0,0,0.6)",
+          boxShadow: "0 30px 80px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.06)",
           overflow: "hidden",
           display: "flex",
         }}

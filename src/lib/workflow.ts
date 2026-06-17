@@ -249,8 +249,12 @@ export function deriveOrchestration(state: {
   return {
     hiddenPromptTemplate: parts.join('. '),
     cost: delivCfg?.cost ?? 20,
+    // SeedDance routes to /api/generate-ark, which submits to Volcengine Ark
+    // when ARK_VIDEO_ENABLED is on and falls back to fal SeedDance (today's
+    // flow) when off — a single server-side flag is the revert switch, so this
+    // client-safe routing stays the same in both states. Veo3 unchanged.
     backendRoute: isVideoMode
-      ? (videoModel === 'veo3' ? '/api/generate-veo3' : '/api/generate-seeddance')
+      ? (videoModel === 'veo3' ? '/api/generate-veo3' : '/api/generate-ark')
       : '/api/generate-stream',
     streamMode: isVideoMode ? 'direct' : 'SSE',
     effectiveRatio,

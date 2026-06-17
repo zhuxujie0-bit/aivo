@@ -1717,7 +1717,12 @@ export default function InspirationPage() {
     }, 1000);
 
     try {
-      const submitRes = await fetch("/api/generate-video", {
+      // SeedDance multimodal → Volcengine Ark (orchestration.backendRoute is
+      // /api/generate-ark here; the 1787 entry guard guarantees isVideoMode).
+      // All other multimodal routes (lipsync / 数字人 / 首尾帧) keep using the
+      // fal auto-select endpoint. The Ark route accepts this exact body.
+      const videoSubmitRoute = wf.videoModel === "seeddance" ? orchestration.backendRoute : "/api/generate-video";
+      const submitRes = await fetch(videoSubmitRoute, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1734,7 +1739,10 @@ export default function InspirationPage() {
       if (!submitRes.ok || !submitData.requestId) {
         throw new Error(submitData.error || "Failed to submit video job");
       }
-      const { requestId, model: falModel, cost } = submitData;
+      const { requestId, model: falModel, cost, provider } = submitData;
+      // Explicit provider discriminator for the poll (Ark vs fal). Omit when
+      // absent so the backend infers from the model id (fal fallback path).
+      const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
       if (typeof cost === "number") showToast(`已提交 · ${route.label} · ${cost} 算力`);
 
       const MAX_POLLS = 120;
@@ -1748,7 +1756,7 @@ export default function InspirationPage() {
         const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
         try {
           const statusRes = await fetch(
-            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}`,
+            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}${providerParam}`,
             { signal: ac.signal }
           );
           clearTimeout(timeoutId);
@@ -1971,7 +1979,10 @@ export default function InspirationPage() {
         if (!submitData.requestId) {
           throw new Error(submitData.error || "Failed to submit video generation job");
         }
-        const { requestId, model: falModel } = submitData;
+        const { requestId, model: falModel, provider } = submitData;
+        // Explicit provider discriminator for the poll (Ark vs fal). Omit when
+        // absent so the backend infers from the model id (fal fallback path).
+        const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
 
         // Step 2: poll for completion
         const MAX_POLLS = 120;
@@ -1986,7 +1997,7 @@ export default function InspirationPage() {
           const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
           try {
             const statusRes = await fetch(
-              `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}`,
+              `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}${providerParam}`,
               { signal: ac.signal }
             );
             clearTimeout(timeoutId);
@@ -2139,7 +2150,12 @@ export default function InspirationPage() {
 
     const baseText = lastUserTextRef.current || "product";
     const context = (contextTrail || "创作") + " · 视频";
-    const endpoint = wf.videoModel === "veo3" ? "/api/generate-veo3" : "/api/generate-seeddance";
+    // SeedDance → Volcengine Ark (/api/generate-ark). Literal, not
+    // orchestration.backendRoute, because this button fires from image-result
+    // galleries where isVideoMode can be false (which would resolve backendRoute
+    // to /api/generate-stream). The Ark route accepts the legacy imageUrl/imageUrls
+    // body and falls back to fal SeedDance when ARK_VIDEO_ENABLED is off.
+    const endpoint = wf.videoModel === "veo3" ? "/api/generate-veo3" : "/api/generate-ark";
 
     setMessages((prev) => [
       ...prev,
@@ -2209,7 +2225,10 @@ export default function InspirationPage() {
       if (!submitData.requestId) {
         throw new Error(submitData.error || "Failed to submit video generation job");
       }
-      const { requestId, model: falModel } = submitData;
+      const { requestId, model: falModel, provider } = submitData;
+      // Explicit provider discriminator for the poll (Ark vs fal). Omit when
+      // absent so the backend infers from the model id (fal fallback path).
+      const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
 
       // Step 2: poll for completion (with AbortController timeout and max-iteration safety net)
       const MAX_POLLS = 120;       // 10 minutes at 5s intervals
@@ -2224,7 +2243,7 @@ export default function InspirationPage() {
         const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
         try {
           const statusRes = await fetch(
-            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}`,
+            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}${providerParam}`,
             { signal: ac.signal }
           );
           clearTimeout(timeoutId);

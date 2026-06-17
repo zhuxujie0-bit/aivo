@@ -1,0 +1,1148 @@
+"use client";
+
+// 口播数字人「一键复刻」向导 — 6-step wizard.
+//
+// Flow: ① 上传/来源 → ② 改写 → ③ 配音 → ④ 选数字人 → ⑤ 生成 → ⑥ 出片
+// Brand-locked: bg #0d0d1a / panel #111118 / card #1a1a2e / primary #6B4EFF /
+// Noto Sans SC, inline styles, no component lib.
+//
+// Backbone is fully wired end-to-end TODAY via the manual path:
+//   upload a clip → (paste OR ASR a script) → AI rewrite → TTS (preset or
+//   cloned voice) → lipsync onto the clip (/api/generate-video) → poll → result.
+// The 抖音/小红书 link auto-extract (/api/extract-video) is stubbed (501) with a
+// clean fallback, so the wizard never blocks on it.
+
+import { useState, useRef, useCallback, useEffect } from "react";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import { TTS_VOICES, DEFAULT_VOICE_ID } from "@/lib/tts-voices";
+
+// ── brand tokens (locked) ────────────────────────────────────────────────────
+const C = {
+  bg: "#0d0d1a",
+  panel: "#111118",
+  card: "#1a1a2e",
+  primary: "#6B4EFF",
+  text: "#ffffff",
+  sub: "rgba(255,255,255,0.55)",
+  faint: "rgba(255,255,255,0.35)",
+  border: "rgba(255,255,255,0.1)",
+  danger: "#ff5470",
+  ok: "#3ddc97",
+};
+
+const FONT = "'Noto Sans SC', sans-serif";
+
+const STEPS = [
+  { n: 1, label: "来源" },
+  { n: 2, label: "改写" },
+  { n: 3, label: "配音" },
+  { n: 4, label: "数字人" },
+  { n: 5, label: "生成" },
+  { n: 6, label: "出片" },
+] as const;
+
+type UploadKind = "image" | "audio" | "video";
+interface Uploaded {
+  url: string;
+  kind: UploadKind;
+  name: string;
+}
+
+// upload one or more files → fal CDN urls (reuses /api/upload).
+async function uploadFiles(files: File[]): Promise<Uploaded[]> {
+  const fd = new FormData();
+  files.forEach((f) => fd.append("files", f));
+  const res = await fetch("/api/upload", { method: "POST", body: fd });
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    throw new Error(j?.error || `上传失败 (${res.status})`);
+  }
+  const j = (await res.json()) as { files?: Uploaded[] };
+  return j.files || [];
+}
+
+async function postJSON<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = (j as { message?: string; error?: string })?.message ||
+      (j as { error?: string })?.error || `请求失败 (${res.status})`;
+    throw new Error(msg);
+  }
+  return j as T;
+}
+
+export default function SpokespersonPage() {
+  const isMobile = useIsMobile();
+
+  // wizard position
+  const [step, setStep] = useState(1);
+  const [maxStepReached, setMaxStepReached] = useState(1);
+
+  // ① source
+  const [clip, setClip] = useState<Uploaded | null>(null); // user's recorded clip (video) — lipsync source
+  const [sampleAudio, setSampleAudio] = useState<Uploaded | null>(null); // optional separate audio for cloning
+  const [sourceTab, setSourceTab] = useState<"script" | "link" | "media">("script");
+  const [link, setLink] = useState("");
+  const [pastedScript, setPastedScript] = useState("");
+  const [product, setProduct] = useState("");
+  const [platform, setPlatform] = useState("抖音");
+  const [sourceScript, setSourceScript] = useState(""); // resolved original script (pasted or ASR)
+
+  // ② rewrite
+  const [rewritten, setRewritten] = useState("");
+  const [estSeconds, setEstSeconds] = useState<number | null>(null);
+
+  // ③ voice / TTS
+  const [voiceMode, setVoiceMode] = useState<"preset" | "clone">("preset");
+  const [voiceId, setVoiceId] = useState<string>(DEFAULT_VOICE_ID);
+  const [clonedVoiceId, setClonedVoiceId] = useState<string>("");
+  const [speed, setSpeed] = useState(1.0);
+  const [ttsAudioUrl, setTtsAudioUrl] = useState("");
+  const [voicePreviewUrl, setVoicePreviewUrl] = useState("");
+
+  // ④ avatar — MVP primary path uses the user's own clip (lipsync). preset grid
+  //   is empty until fal-hosted licensed portraits exist (see avatar-library.ts).
+  const [avatarMode] = useState<"clip">("clip");
+
+  // ⑤ render
+  const [renderStatus, setRenderStatus] = useState("");
+
+  // ⑥ result
+  const [resultUrl, setResultUrl] = useState("");
+
+  // shared
+  const [busy, setBusy] = useState(false);
+  const [busyMsg, setBusyMsg] = useState("");
+  const [error, setError] = useState("");
+  const jobIdRef = useRef<string>("");
+
+  // create a persisted job on mount (fail-soft — null if table/Supabase absent)
+  useEffect(() => {
+    let cancelled = false;
+    postJSON<{ job?: { id?: string } | null }>("/api/spokesperson/jobs", {})
+      .then((j) => {
+        if (!cancelled && j?.job?.id) jobIdRef.current = j.job.id;
+      })
+      .catch(() => {}); // in-memory flow if it fails
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // best-effort persist (never blocks the UI)
+  const persist = useCallback((patch: Record<string, unknown>) => {
+    const id = jobIdRef.current;
+    if (!id) return;
+    fetch(`/api/spokesperson/jobs/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ patch }),
+    }).catch(() => {});
+  }, []);
+
+  function goStep(n: number) {
+    setError("");
+    setStep(n);
+    setMaxStepReached((m) => Math.max(m, n));
+  }
+
+  function fail(e: unknown) {
+    setError(e instanceof Error ? e.message : String(e));
+  }
+
+  // ── ① extract / resolve the original script ──────────────────────────────
+  const handleUpload = useCallback(
+    async (fileList: FileList | null, as: "clip" | "sample") => {
+      if (!fileList || fileList.length === 0) return;
+      setError("");
+      setBusy(true);
+      setBusyMsg("上传中…");
+      try {
+        const [u] = await uploadFiles([fileList[0]]);
+        if (!u) throw new Error("上传失败");
+        if (as === "clip") {
+          setClip(u);
+          persist({ inputs: { clipUrl: u.url } });
+        } else {
+          setSampleAudio(u);
+          persist({ inputs: { sampleAudioUrl: u.url } });
+        }
+      } catch (e) {
+        fail(e);
+      } finally {
+        setBusy(false);
+        setBusyMsg("");
+      }
+    },
+    [persist],
+  );
+
+  async function handleExtractFromMedia() {
+    // ASR the clip (or uploaded sample audio) into the original script.
+    const media = sampleAudio || clip;
+    if (!media) {
+      setError("请先上传一段视频或音频");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    setBusyMsg("正在识别语音…");
+    try {
+      const body =
+        media.kind === "audio" ? { audioUrl: media.url } : { videoUrl: media.url };
+      const j = await postJSON<{ script: string }>("/api/extract-script", body);
+      setSourceScript(j.script);
+      persist({ inputs: { sourceScript: j.script }, stage: "extracted" });
+      goStep(2);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+      setBusyMsg("");
+    }
+  }
+
+  async function handleExtractFromLink() {
+    if (!link.trim()) {
+      setError("请粘贴链接");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    setBusyMsg("正在解析链接…");
+    try {
+      const j = await postJSON<{ videoUrl: string }>("/api/extract-video", { url: link.trim() });
+      // got media → ASR it
+      setBusyMsg("正在识别语音…");
+      const asr = await postJSON<{ script: string }>("/api/extract-script", { videoUrl: j.videoUrl });
+      setSourceScript(asr.script);
+      persist({ inputs: { sourceUrl: link.trim(), sourceScript: asr.script }, stage: "extracted" });
+      goStep(2);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+      setBusyMsg("");
+    }
+  }
+
+  function handleUsePastedScript() {
+    if (!pastedScript.trim()) {
+      setError("请粘贴文案");
+      return;
+    }
+    setSourceScript(pastedScript.trim());
+    persist({ inputs: { sourceScript: pastedScript.trim() }, stage: "extracted" });
+    goStep(2);
+  }
+
+  // ── ② rewrite ──────────────────────────────────────────────────────────────
+  async function handleRewrite(tone: "default" | "casual" | "shorter" = "default") {
+    if (!sourceScript.trim()) {
+      setError("没有可改写的原文案");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    setBusyMsg("AI 改写中…");
+    try {
+      const j = await postJSON<{ rewritten: string; estSeconds: number }>("/api/rewrite-script", {
+        sourceScript,
+        product,
+        platform,
+        tone,
+        targetSeconds: estSeconds || undefined,
+      });
+      setRewritten(j.rewritten);
+      setEstSeconds(j.estSeconds);
+      persist({ outputs: { rewritten: j.rewritten }, status: "rewriting", stage: "rewritten" });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+      setBusyMsg("");
+    }
+  }
+
+  // ── ③ voice clone + TTS ─────────────────────────────────────────────────────
+  async function handleCloneVoice() {
+    const src = sampleAudio || clip;
+    if (!src) {
+      setError("请先上传一段含清晰人声的视频或音频用于克隆");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    setBusyMsg("正在克隆音色…");
+    try {
+      const body =
+        src.kind === "audio"
+          ? { audioUrl: src.url, previewText: "这是用克隆音色生成的试听。" }
+          : { videoUrl: src.url, previewText: "这是用克隆音色生成的试听。" };
+      const j = await postJSON<{ voiceId: string; previewUrl?: string }>("/api/voice-clone", body);
+      setClonedVoiceId(j.voiceId);
+      setVoiceId(j.voiceId);
+      if (j.previewUrl) setVoicePreviewUrl(j.previewUrl);
+      persist({ outputs: { voiceId: j.voiceId, voicePreviewUrl: j.previewUrl } });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+      setBusyMsg("");
+    }
+  }
+
+  async function handleTTS() {
+    if (!rewritten.trim()) {
+      setError("请先在第②步生成口播文案");
+      return;
+    }
+    const useVoice = voiceMode === "clone" ? clonedVoiceId : voiceId;
+    if (voiceMode === "clone" && !clonedVoiceId) {
+      setError("请先克隆音色，或切换到预置音色");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    setBusyMsg("正在生成配音…");
+    try {
+      const j = await postJSON<{ audioUrl: string }>("/api/tts", {
+        text: rewritten,
+        voiceId: useVoice,
+        speed,
+      });
+      setTtsAudioUrl(j.audioUrl);
+      persist({ outputs: { audioUrl: j.audioUrl, voiceId: useVoice }, status: "tts", stage: "tts" });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+      setBusyMsg("");
+    }
+  }
+
+  // ── ⑤ render (lipsync onto the user's clip) + poll ─────────────────────────
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
+
+  async function handleRender() {
+    if (!ttsAudioUrl) {
+      setError("请先在第③步生成配音");
+      return;
+    }
+    if (!clip) {
+      setError("请先上传你的口播片段（数字人形象来源）");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    setBusyMsg("正在提交渲染…");
+    setRenderStatus("");
+    setResultUrl("");
+    try {
+      // video + audio → lipsync (selectVideoModel routes this automatically).
+      const j = await postJSON<{ requestId: string; model: string; kind: string; cost: number }>(
+        "/api/generate-video",
+        { videoUrl: clip.url, audioUrl: ttsAudioUrl, ratio: "9:16" },
+      );
+      setRenderStatus("IN_QUEUE");
+      persist({
+        outputs: { falRequestId: j.requestId, falModel: j.model },
+        status: "rendering",
+        stage: "rendering",
+        creditsDelta: j.cost,
+      });
+      goStep(5);
+      startPolling(j.requestId, j.model);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+      setBusyMsg("");
+    }
+  }
+
+  function startPolling(rid: string, model: string) {
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = setInterval(async () => {
+      try {
+        const res = await fetch(
+          `/api/video-status?requestId=${encodeURIComponent(rid)}&model=${encodeURIComponent(model)}`,
+        );
+        const j = (await res.json()) as { status?: string; videoUrl?: string; error?: string };
+        if (j.status) setRenderStatus(j.status);
+        if (j.status === "COMPLETED" && j.videoUrl) {
+          if (pollRef.current) clearInterval(pollRef.current);
+          setResultUrl(j.videoUrl);
+          persist({ outputs: { resultUrl: j.videoUrl }, status: "done", stage: "done" });
+          goStep(6);
+        } else if (j.status === "FAILED") {
+          if (pollRef.current) clearInterval(pollRef.current);
+          setError(j.error || "渲染失败，算力已自动退还");
+          persist({ status: "failed", error: j.error || "render failed" });
+        }
+      } catch {
+        // transient — keep polling
+      }
+    }, 4000);
+  }
+
+  function resetAll() {
+    if (pollRef.current) clearInterval(pollRef.current);
+    setStep(1);
+    setMaxStepReached(1);
+    setClip(null);
+    setSampleAudio(null);
+    setLink("");
+    setPastedScript("");
+    setSourceScript("");
+    setRewritten("");
+    setEstSeconds(null);
+    setTtsAudioUrl("");
+    setVoicePreviewUrl("");
+    setClonedVoiceId("");
+    setVoiceMode("preset");
+    setVoiceId(DEFAULT_VOICE_ID);
+    setRenderStatus("");
+    setResultUrl("");
+    setError("");
+  }
+
+  // ── render helpers ──────────────────────────────────────────────────────────
+  const canRewrite = !!sourceScript;
+  const canTTS = !!rewritten;
+  const canRender = !!ttsAudioUrl && !!clip;
+
+  return (
+    <div style={{ minHeight: "100dvh", background: C.bg, fontFamily: FONT, color: C.text }}>
+      <div
+        style={{
+          maxWidth: 960,
+          margin: "0 auto",
+          padding: isMobile ? "20px 16px 100px" : "32px 28px 80px",
+        }}
+      >
+        {/* header */}
+        <div style={{ marginBottom: 8 }}>
+          <h1 style={{ fontSize: isMobile ? 22 : 28, fontWeight: 800, margin: 0, letterSpacing: 0.5 }}>
+            口播数字人 · 一键复刻
+          </h1>
+          <p style={{ color: C.sub, fontSize: 13, marginTop: 6, lineHeight: 1.6 }}>
+            上传你的口播片段，借鉴爆款结构生成你自己产品的原创口播视频。约 75 算力 / 条。
+          </p>
+        </div>
+
+        {/* stepper */}
+        <Stepper step={step} maxStep={maxStepReached} onJump={goStep} isMobile={isMobile} />
+
+        {/* error banner */}
+        {error && (
+          <div
+            style={{
+              margin: "16px 0",
+              padding: "12px 14px",
+              background: "rgba(255,84,112,0.1)",
+              border: `1px solid ${C.danger}`,
+              borderRadius: 10,
+              color: "#ffb3c0",
+              fontSize: 13,
+            }}
+          >
+            {error}
+          </div>
+        )}
+
+        {/* main work area */}
+        <div
+          style={{
+            marginTop: 18,
+            background: C.panel,
+            border: `1px solid ${C.border}`,
+            borderRadius: 16,
+            padding: isMobile ? 16 : 28,
+            minHeight: 320,
+            position: "relative",
+          }}
+        >
+          {busy && <BusyOverlay msg={busyMsg} />}
+
+          {/* ─────────── STEP 1 ─────────── */}
+          {step === 1 && (
+            <div>
+              <SectionTitle n={1} title="复刻来源" />
+              <Label>① 上传你的口播片段（5–15 秒，将用于「对口型」生成数字人）</Label>
+              <UploadRow
+                accept="video/*"
+                label={clip ? `已上传：${clip.name}` : "上传视频 (mp4/mov)"}
+                done={!!clip}
+                onPick={(fl) => handleUpload(fl, "clip")}
+              />
+              <div style={{ height: 14 }} />
+              <Label>② 选择文案来源</Label>
+              <TabRow
+                tabs={[
+                  { id: "script", label: "✎ 直接粘贴文案" },
+                  { id: "media", label: "⬆ 从视频/音频识别" },
+                  { id: "link", label: "🔗 粘贴链接 (beta)" },
+                ]}
+                active={sourceTab}
+                onChange={(id) => setSourceTab(id as typeof sourceTab)}
+              />
+
+              {sourceTab === "script" && (
+                <div style={{ marginTop: 12 }}>
+                  <textarea
+                    value={pastedScript}
+                    onChange={(e) => setPastedScript(e.target.value)}
+                    placeholder="粘贴参考口播脚本，或直接写你想说的内容…"
+                    style={taStyle(120)}
+                  />
+                </div>
+              )}
+              {sourceTab === "media" && (
+                <div style={{ marginTop: 12 }}>
+                  <p style={{ color: C.sub, fontSize: 12, marginBottom: 8 }}>
+                    可直接识别上面上传的口播片段；也可单独上传一段更清晰的音频用于识别 / 克隆。
+                  </p>
+                  <UploadRow
+                    accept="audio/*"
+                    label={sampleAudio ? `已上传音频：${sampleAudio.name}` : "（可选）上传音频 (mp3/m4a)"}
+                    done={!!sampleAudio}
+                    onPick={(fl) => handleUpload(fl, "sample")}
+                  />
+                </div>
+              )}
+              {sourceTab === "link" && (
+                <div style={{ marginTop: 12 }}>
+                  <input
+                    value={link}
+                    onChange={(e) => setLink(e.target.value)}
+                    placeholder="粘贴抖音 / 小红书分享链接…"
+                    style={inputStyle}
+                  />
+                  <p style={{ color: C.faint, fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>
+                    链接自动提取即将上线；当前若无法解析，请改用「直接粘贴文案」或「从视频/音频识别」。
+                  </p>
+                </div>
+              )}
+
+              <div style={{ height: 18 }} />
+              <Label>产品信息（用于改写，建议填写）</Label>
+              <input
+                value={product}
+                onChange={(e) => setProduct(e.target.value)}
+                placeholder="例：一款清爽不油腻的男士控油洗面奶"
+                style={inputStyle}
+              />
+              <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+                <SelectPill
+                  label="平台"
+                  value={platform}
+                  options={["抖音", "小红书", "快手", "视频号"]}
+                  onChange={setPlatform}
+                />
+                <div style={{ display: "flex", alignItems: "center", gap: 6, color: C.faint, fontSize: 12 }}>
+                  比例 9:16
+                </div>
+              </div>
+
+              <NavRow
+                right={
+                  sourceTab === "script"
+                    ? { label: "下一步：改写 →", onClick: handleUsePastedScript, disabled: !pastedScript.trim() }
+                    : sourceTab === "media"
+                      ? { label: "识别并继续 →", onClick: handleExtractFromMedia, disabled: !(sampleAudio || clip) }
+                      : { label: "解析并继续 →", onClick: handleExtractFromLink, disabled: !link.trim() }
+                }
+              />
+            </div>
+          )}
+
+          {/* ─────────── STEP 2 ─────────── */}
+          {step === 2 && (
+            <div>
+              <SectionTitle n={2} title="文案改写（去重 · 原创化 · 套你的产品）" />
+              <Label>原文案（只读）</Label>
+              <div
+                style={{
+                  background: C.card,
+                  border: `1px solid ${C.border}`,
+                  borderRadius: 10,
+                  padding: 12,
+                  fontSize: 13,
+                  color: C.sub,
+                  maxHeight: 120,
+                  overflowY: "auto",
+                  whiteSpace: "pre-wrap",
+                }}
+              >
+                {sourceScript || "（无）"}
+              </div>
+
+              <div style={{ height: 16 }} />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <Label>改写结果（可编辑）</Label>
+                {estSeconds != null && (
+                  <span style={{ color: C.faint, fontSize: 12 }}>
+                    约 {rewritten.replace(/\s/g, "").length} 字 · {estSeconds}s
+                  </span>
+                )}
+              </div>
+              <textarea
+                value={rewritten}
+                onChange={(e) => setRewritten(e.target.value)}
+                placeholder="点击下方「开始改写」生成，或手动编辑…"
+                style={taStyle(160)}
+              />
+              <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                <GhostBtn onClick={() => handleRewrite("default")}>
+                  {rewritten ? "重新改写" : "开始改写"}
+                </GhostBtn>
+                <GhostBtn onClick={() => handleRewrite("casual")} disabled={!canRewrite}>
+                  更口语
+                </GhostBtn>
+                <GhostBtn onClick={() => handleRewrite("shorter")} disabled={!canRewrite}>
+                  更短
+                </GhostBtn>
+              </div>
+
+              <NavRow
+                left={{ label: "← 上一步", onClick: () => goStep(1) }}
+                right={{ label: "下一步：配音 →", onClick: () => goStep(3), disabled: !rewritten.trim() }}
+              />
+            </div>
+          )}
+
+          {/* ─────────── STEP 3 ─────────── */}
+          {step === 3 && (
+            <div>
+              <SectionTitle n={3} title="配音 (TTS)" />
+              <TabRow
+                tabs={[
+                  { id: "preset", label: "预置音色" },
+                  { id: "clone", label: "克隆我的声音 (+15)" },
+                ]}
+                active={voiceMode}
+                onChange={(id) => setVoiceMode(id as typeof voiceMode)}
+              />
+
+              {voiceMode === "preset" && (
+                <div style={{ marginTop: 12 }}>
+                  <Label>音色</Label>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {TTS_VOICES.map((v) => (
+                      <button
+                        key={v.id}
+                        onClick={() => setVoiceId(v.id)}
+                        style={{
+                          padding: "8px 14px",
+                          borderRadius: 999,
+                          border: `1px solid ${voiceId === v.id ? C.primary : C.border}`,
+                          background: voiceId === v.id ? "rgba(107,78,255,0.18)" : C.card,
+                          color: voiceId === v.id ? "#c4b5ff" : C.sub,
+                          fontSize: 13,
+                          cursor: "pointer",
+                          fontFamily: FONT,
+                        }}
+                      >
+                        {v.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {voiceMode === "clone" && (
+                <div style={{ marginTop: 12 }}>
+                  <p style={{ color: C.sub, fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
+                    用你上传的片段 / 音频克隆音色（需 ≥10 秒清晰人声）。请确保你已获授权使用该声音。
+                  </p>
+                  <GhostBtn onClick={handleCloneVoice}>
+                    {clonedVoiceId ? "重新克隆" : "克隆我的声音"}
+                  </GhostBtn>
+                  {clonedVoiceId && (
+                    <span style={{ marginLeft: 12, color: C.ok, fontSize: 12 }}>
+                      ✓ 已克隆
+                    </span>
+                  )}
+                  {voicePreviewUrl && (
+                    <div style={{ marginTop: 10 }}>
+                      <audio src={voicePreviewUrl} controls style={{ width: "100%", height: 38 }} />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div style={{ height: 18 }} />
+              <Label>语速 {speed.toFixed(1)}×</Label>
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.1}
+                value={speed}
+                onChange={(e) => setSpeed(Number(e.target.value))}
+                style={{ width: "100%", accentColor: C.primary }}
+              />
+
+              <div style={{ height: 18 }} />
+              <GhostBtn onClick={handleTTS} disabled={!canTTS}>
+                {ttsAudioUrl ? "重新生成配音" : "生成配音"}
+              </GhostBtn>
+              {ttsAudioUrl && (
+                <div style={{ marginTop: 12 }}>
+                  <audio src={ttsAudioUrl} controls style={{ width: "100%", height: 40 }} />
+                </div>
+              )}
+
+              <NavRow
+                left={{ label: "← 上一步", onClick: () => goStep(2) }}
+                right={{ label: "下一步：数字人 →", onClick: () => goStep(4), disabled: !ttsAudioUrl }}
+              />
+            </div>
+          )}
+
+          {/* ─────────── STEP 4 ─────────── */}
+          {step === 4 && (
+            <div>
+              <SectionTitle n={4} title="选择数字人" />
+              <div
+                style={{
+                  background: C.card,
+                  border: `1px solid ${C.border}`,
+                  borderRadius: 12,
+                  padding: 16,
+                  display: "flex",
+                  gap: 14,
+                  alignItems: "center",
+                }}
+              >
+                <div
+                  style={{
+                    width: 56,
+                    height: 72,
+                    borderRadius: 8,
+                    background: "rgba(107,78,255,0.15)",
+                    border: `1px solid ${C.primary}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 24,
+                  }}
+                >
+                  🎬
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>你上传的口播片段</div>
+                  <div style={{ color: C.sub, fontSize: 12, marginTop: 4 }}>
+                    {clip ? clip.name : "未上传"} · 将用第③步的配音对口型生成
+                  </div>
+                </div>
+                <div style={{ marginLeft: "auto", color: C.ok, fontSize: 12 }}>
+                  {avatarMode === "clip" && clip ? "✓ 已选" : ""}
+                </div>
+              </div>
+              <p style={{ color: C.faint, fontSize: 11, marginTop: 10, lineHeight: 1.5 }}>
+                预置数字人形象库即将上线（届时可用单张照片 + 配音生成）。当前使用你自己的片段对口型，效果最自然。
+              </p>
+
+              <NavRow
+                left={{ label: "← 上一步", onClick: () => goStep(3) }}
+                right={{ label: "生成视频 →", onClick: handleRender, disabled: !canRender }}
+              />
+            </div>
+          )}
+
+          {/* ─────────── STEP 5 ─────────── */}
+          {step === 5 && (
+            <div style={{ textAlign: "center", padding: "30px 0" }}>
+              <SectionTitle n={5} title="生成口播视频" center />
+              <div style={{ fontSize: 40, margin: "10px 0" }}>◐</div>
+              <p style={{ color: C.text, fontSize: 15, fontWeight: 600 }}>正在合成数字人口播视频…</p>
+              <p style={{ color: C.sub, fontSize: 13, marginTop: 6 }}>
+                状态：{renderStatus || "提交中"}（约 1–2 分钟）
+              </p>
+              <p style={{ color: C.faint, fontSize: 12, marginTop: 10 }}>
+                失败会自动退还算力。请勿关闭页面。
+              </p>
+              {renderStatus === "FAILED" && (
+                <div style={{ marginTop: 16 }}>
+                  <GhostBtn onClick={() => { goStep(4); }}>返回重试</GhostBtn>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ─────────── STEP 6 ─────────── */}
+          {step === 6 && (
+            <div style={{ textAlign: "center" }}>
+              <SectionTitle n={6} title="完成 🎉" center />
+              {resultUrl ? (
+                <div style={{ marginTop: 12 }}>
+                  <video
+                    src={resultUrl}
+                    controls
+                    style={{
+                      maxWidth: isMobile ? "100%" : 320,
+                      width: "100%",
+                      borderRadius: 12,
+                      border: `1px solid ${C.border}`,
+                      background: "#000",
+                    }}
+                  />
+                  <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16, flexWrap: "wrap" }}>
+                    <a href={resultUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+                      <PrimaryBtn>下载 / 打开</PrimaryBtn>
+                    </a>
+                    <GhostBtn onClick={resetAll}>再做一条</GhostBtn>
+                    <GhostBtn onClick={() => goStep(2)}>微调文案重做</GhostBtn>
+                  </div>
+                </div>
+              ) : (
+                <p style={{ color: C.sub, marginTop: 16 }}>结果生成中…</p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── small presentational components (inline, brand-locked) ───────────────────
+
+function Stepper({
+  step,
+  maxStep,
+  onJump,
+  isMobile,
+}: {
+  step: number;
+  maxStep: number;
+  onJump: (n: number) => void;
+  isMobile: boolean;
+}) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", marginTop: 18, gap: isMobile ? 2 : 6 }}>
+      {STEPS.map((s, i) => {
+        const active = s.n === step;
+        const reached = s.n <= maxStep;
+        return (
+          <div key={s.n} style={{ display: "flex", alignItems: "center", flex: i < STEPS.length - 1 ? 1 : "0 0 auto" }}>
+            <button
+              onClick={() => reached && onJump(s.n)}
+              disabled={!reached}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                background: "none",
+                border: "none",
+                cursor: reached ? "pointer" : "default",
+                padding: 0,
+                fontFamily: FONT,
+              }}
+            >
+              <span
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: "50%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  background: active ? C.primary : reached ? "rgba(107,78,255,0.2)" : C.card,
+                  color: active ? "#fff" : reached ? "#c4b5ff" : C.faint,
+                  border: `1px solid ${active || reached ? C.primary : C.border}`,
+                  flexShrink: 0,
+                }}
+              >
+                {s.n}
+              </span>
+              {!isMobile && (
+                <span style={{ fontSize: 13, color: active ? C.text : reached ? C.sub : C.faint, fontWeight: active ? 700 : 400 }}>
+                  {s.label}
+                </span>
+              )}
+            </button>
+            {i < STEPS.length - 1 && (
+              <div
+                style={{
+                  flex: 1,
+                  height: 1,
+                  margin: isMobile ? "0 3px" : "0 8px",
+                  background: s.n < maxStep ? C.primary : C.border,
+                }}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SectionTitle({ n, title, center }: { n: number; title: string; center?: boolean }) {
+  return (
+    <h2
+      style={{
+        fontSize: 18,
+        fontWeight: 700,
+        margin: "0 0 16px",
+        textAlign: center ? "center" : "left",
+      }}
+    >
+      <span style={{ color: C.primary, marginRight: 8 }}>{`0${n}`}</span>
+      {title}
+    </h2>
+  );
+}
+
+function Label({ children }: { children: React.ReactNode }) {
+  return <div style={{ fontSize: 13, color: C.sub, marginBottom: 8, fontWeight: 600 }}>{children}</div>;
+}
+
+const inputStyle: React.CSSProperties = {
+  width: "100%",
+  padding: "11px 14px",
+  background: C.card,
+  border: `1px solid ${C.border}`,
+  borderRadius: 10,
+  color: C.text,
+  fontSize: 14,
+  fontFamily: FONT,
+  outline: "none",
+  boxSizing: "border-box",
+};
+
+function taStyle(h: number): React.CSSProperties {
+  return { ...inputStyle, height: h, resize: "vertical", lineHeight: 1.6 };
+}
+
+function UploadRow({
+  accept,
+  label,
+  done,
+  onPick,
+}: {
+  accept: string;
+  label: string;
+  done: boolean;
+  onPick: (fl: FileList | null) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <div>
+      <input
+        ref={ref}
+        type="file"
+        accept={accept}
+        style={{ display: "none" }}
+        onChange={(e) => onPick(e.target.files)}
+      />
+      <button
+        onClick={() => ref.current?.click()}
+        style={{
+          width: "100%",
+          padding: "14px 16px",
+          background: done ? "rgba(61,220,151,0.08)" : C.card,
+          border: `1px dashed ${done ? C.ok : C.border}`,
+          borderRadius: 10,
+          color: done ? C.ok : C.sub,
+          fontSize: 13,
+          cursor: "pointer",
+          fontFamily: FONT,
+          textAlign: "left",
+        }}
+      >
+        {label}
+      </button>
+    </div>
+  );
+}
+
+function TabRow({
+  tabs,
+  active,
+  onChange,
+}: {
+  tabs: { id: string; label: string }[];
+  active: string;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          onClick={() => onChange(t.id)}
+          style={{
+            padding: "8px 14px",
+            borderRadius: 8,
+            border: `1px solid ${active === t.id ? C.primary : C.border}`,
+            background: active === t.id ? "rgba(107,78,255,0.18)" : "transparent",
+            color: active === t.id ? "#c4b5ff" : C.sub,
+            fontSize: 13,
+            cursor: "pointer",
+            fontFamily: FONT,
+          }}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SelectPill({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <span style={{ color: C.faint, fontSize: 12 }}>{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        style={{
+          padding: "7px 10px",
+          background: C.card,
+          border: `1px solid ${C.border}`,
+          borderRadius: 8,
+          color: C.text,
+          fontSize: 13,
+          fontFamily: FONT,
+          cursor: "pointer",
+        }}
+      >
+        {options.map((o) => (
+          <option key={o} value={o} style={{ background: C.card }}>
+            {o}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function NavRow({
+  left,
+  right,
+}: {
+  left?: { label: string; onClick: () => void };
+  right?: { label: string; onClick: () => void; disabled?: boolean };
+}) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 26, gap: 12 }}>
+      <div>{left && <GhostBtn onClick={left.onClick}>{left.label}</GhostBtn>}</div>
+      <div>{right && <PrimaryBtn onClick={right.onClick} disabled={right.disabled}>{right.label}</PrimaryBtn>}</div>
+    </div>
+  );
+}
+
+function PrimaryBtn({
+  children,
+  onClick,
+  disabled,
+}: {
+  children: React.ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      style={{
+        padding: "11px 22px",
+        background: disabled ? "rgba(107,78,255,0.3)" : C.primary,
+        border: "none",
+        borderRadius: 10,
+        color: "#fff",
+        fontSize: 14,
+        fontWeight: 700,
+        cursor: disabled ? "not-allowed" : "pointer",
+        fontFamily: FONT,
+        opacity: disabled ? 0.6 : 1,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function GhostBtn({
+  children,
+  onClick,
+  disabled,
+}: {
+  children: React.ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      style={{
+        padding: "10px 18px",
+        background: "transparent",
+        border: `1px solid ${C.border}`,
+        borderRadius: 10,
+        color: disabled ? C.faint : C.text,
+        fontSize: 13,
+        cursor: disabled ? "not-allowed" : "pointer",
+        fontFamily: FONT,
+        opacity: disabled ? 0.6 : 1,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function BusyOverlay({ msg }: { msg: string }) {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        background: "rgba(13,13,26,0.72)",
+        borderRadius: 16,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 5,
+        backdropFilter: "blur(2px)",
+      }}
+    >
+      <div
+        style={{
+          width: 34,
+          height: 34,
+          border: `3px solid ${C.border}`,
+          borderTopColor: C.primary,
+          borderRadius: "50%",
+          animation: "spk-spin 0.8s linear infinite",
+        }}
+      />
+      <p style={{ color: C.sub, fontSize: 13, marginTop: 14 }}>{msg || "处理中…"}</p>
+      <style>{`@keyframes spk-spin{to{transform:rotate(360deg)}}`}</style>
+    </div>
+  );
+}

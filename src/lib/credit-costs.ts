@@ -31,6 +31,15 @@ export const VEO3_COST = COMPUTE_COST.textToVideo; // 40
 // seeddance：参考图生视频（种草），按 50 计（与画布/UI 的视频档对齐）。
 export const SEEDANCE_COST = 50;
 
+// ── 口播数字人 (spokesperson pipeline) ───────────────────────────────────────
+// 一条数字人视频 = 文案提取(ASR) + 改写 + TTS + 出片(talkingAvatar/lipsync)。
+// 出片那一档(45/55)已经在 /api/generate-video 内扣费，这里不重复；下面只覆盖
+// 前三步的新路由。整条默认路径合计 ≈ 5 + 5 + 10 + 55 = 75 算力。
+export const EXTRACT_SCRIPT_COST = 5; // ASR 转写（wizper）
+export const REWRITE_SCRIPT_COST = 5; // 文案 AI 改写（1-2 次 LLM）
+export const TTS_COST = 10; // 一段配音（MiniMax 预置音色）
+export const VOICE_CLONE_SURCHARGE = 15; // 声音克隆附加（比预置音色更贵/更敏感）
+
 // ── AI 画布工具（/api/ai-tool/*） ────────────────────────────────────────────
 // 数字来自画布菜单的「N算力」标签（page.tsx 4671+）。
 // crop 是本地 sharp 裁剪，标 0 算力 → 不扣费。

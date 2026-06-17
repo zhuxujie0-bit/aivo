@@ -160,33 +160,93 @@ input[type='range']::-webkit-slider-thumb {
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* Login surface: two slow-drifting purple glows behind the auth card.
-   Locked palette (#6B4EFF only); offset timings so the blobs never sync. */
-@keyframes loginGlowA {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to   { transform: translate3d(6%, 8%, 0) scale(1.18); }
+/* Login surface v2 — "liquid glass" + abstract flowing lines behind the auth card.
+   Locked palette: #6B4EFF / #9B6BFF on the dark base; the frosted-glass + sheen
+   layers use white-with-opacity (<=0.08) only — a neutral specular gloss, not a
+   new hue. Layers are stacked back→front in the DOM (glows → glass → lines →
+   sheen); the glass blurs ONLY the diffuse glows beneath, the lines stay crisp
+   above it. data-login-bg drives the prefers-reduced-motion static fallback. */
+@keyframes loginGlowDriftA {
+  from { transform: translate(-3%, -2%) scale(1); }
+  to   { transform: translate(3%, 2%)  scale(1.08); }
 }
-@keyframes loginGlowB {
-  from { transform: translate3d(0, 0, 0) scale(1.12); }
-  to   { transform: translate3d(-8%, -6%, 0) scale(1); }
+@keyframes loginGlowDriftB {
+  from { transform: translate(2%, 3%)  scale(1.06); }
+  to   { transform: translate(-2%, -3%) scale(1); }
 }
+@keyframes loginLinesA {
+  from { transform: translate(-10px, -6px); }
+  to   { transform: translate(10px, 6px); }
+}
+@keyframes loginLinesB {
+  from { transform: translate(8px, 5px); }
+  to   { transform: translate(-8px, -5px); }
+}
+@keyframes loginSheen {
+  0%   { transform: translateX(-40%); }
+  50%  { transform: translateX(40%); }
+  100% { transform: translateX(-40%); }
+}
+
+/* Layer 0 — ambient glows. Negative inset so the up-scaling blob never reveals
+   a hard edge during drift. */
 .login-glow {
   position: absolute;
-  inset: -25%;
+  inset: -12%;
   pointer-events: none;
   will-change: transform;
 }
 .login-glow-a {
-  background: radial-gradient(circle at 25% 30%, rgba(107, 78, 255, 0.10), transparent 60%);
-  animation: loginGlowA 40s ease-in-out infinite alternate;
+  background:
+    radial-gradient(circle at 28% 26%, rgba(107, 78, 255, 0.22) 0%, rgba(107, 78, 255, 0.10) 30%, transparent 62%),
+    radial-gradient(circle at 60% 45%, rgba(155, 107, 255, 0.10) 0%, transparent 55%);
+  transform: translate(0, 0) scale(1.04);
+  animation: loginGlowDriftA 40s ease-in-out infinite alternate;
 }
 .login-glow-b {
-  background: radial-gradient(circle at 75% 70%, rgba(107, 78, 255, 0.08), transparent 60%);
-  animation: loginGlowB 45s ease-in-out infinite alternate;
-  animation-delay: -10s;
+  background: radial-gradient(circle at 76% 74%, rgba(107, 78, 255, 0.18) 0%, transparent 58%);
+  transform: translate(0, 0) scale(1.04);
+  animation: loginGlowDriftB 52s ease-in-out infinite alternate;
 }
+/* Layer 1 — frosted glass sheet + top specular edge */
+.login-glass {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, transparent 40%),
+    rgba(255, 255, 255, 0.02);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+}
+/* Layer 2 — abstract flowing lines (parallax groups) */
+.login-lines-a {
+  filter: drop-shadow(0 0 6px rgba(107, 78, 255, 0.5));
+  transform: translate(0, 0);
+  animation: loginLinesA 36s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.login-lines-b {
+  transform: translate(0, 0);
+  animation: loginLinesB 48s ease-in-out infinite alternate;
+  will-change: transform;
+}
+/* Layer 3 — specular sheen sweep (sized wider than container so it glides off-edge) */
+.login-sheen {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -75%;
+  width: 250%;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.07) 50%, transparent 62%);
+  transform: translateX(0);
+  animation: loginSheen 22s ease-in-out infinite;
+}
+/* Reduced-motion: park every layer at its authored static state (no movement),
+   layers stay rich — glows, glass, glowing lines and faint sheen all visible. */
 @media (prefers-reduced-motion: reduce) {
-  .login-glow-a, .login-glow-b { animation: none; }
+  [data-login-bg] * { animation: none !important; }
 }
 
 /* Engintel sidebar mark: subtle purple-only hover (locked palette) */

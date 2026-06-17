@@ -1,12 +1,13 @@
 // spokesperson_jobs data-access layer — persists one 复刻 job across the 6 steps
 // so a long-running pipeline can be resumed / polled and credits reconciled.
 //
-// Mirrors the fail-soft convention in src/lib/supabase.ts: every helper returns
-// null/[] (with a server-side log) when Supabase is unconfigured OR the table
-// hasn't been migrated yet, so the wizard degrades to an in-memory flow instead
-// of 500-ing. Migration: supabase/migrations/0009_spokesperson_jobs.sql.
+// Fail-soft: every helper returns null/[] (with a server-side log) when the pool
+// is unconfigured (DATABASE_URL unset) OR the query errors, so the wizard
+// degrades to an in-memory flow instead of 500-ing. The spokesperson_jobs table
+// lives on the self-hosted PG (converged from Supabase in the PG migration).
+// All queries parameterised; jsonb columns are written as ::jsonb-cast strings.
 
-import { getSupabase } from "@/lib/supabase";
+import { getPool } from "@/lib/pg";
 
 export type SpokespersonStatus =
   | "draft"
@@ -57,49 +58,52 @@ export interface SpokespersonJob {
 const COLUMNS =
   "id, user_id, status, stage, inputs, outputs, error, credits_spent, created_at, updated_at";
 
-function normalize(row: Record<string, unknown> | null): SpokespersonJob | null {
+function normalize(row: Record<string, unknown> | null | undefined): SpokespersonJob | null {
   if (!row) return null;
   return {
     ...(row as unknown as SpokespersonJob),
+    // pg returns BIGINT as string — coerce the numeric column.
+    credits_spent: Number(row.credits_spent ?? 0),
     inputs: (row.inputs as SpokespersonInputs) ?? {},
     outputs: (row.outputs as SpokespersonOutputs) ?? {},
   };
 }
 
-/** Create a draft job for a user. Returns null if Supabase/table unavailable. */
+/** Create a draft job for a user. Returns null if the DB is unavailable. */
 export async function createJob(
   userId: string,
   inputs: SpokespersonInputs = {},
 ): Promise<SpokespersonJob | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("spokesperson_jobs")
-    .insert({ user_id: userId, status: "draft", inputs })
-    .select(COLUMNS)
-    .single();
-  if (error) {
-    console.error("[spokesperson_jobs] createJob failed:", error.message);
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO spokesperson_jobs (user_id, status, inputs)
+         VALUES ($1, 'draft', $2::jsonb)
+       RETURNING ${COLUMNS}`,
+      [userId, JSON.stringify(inputs)],
+    );
+    return normalize(rows[0] as Record<string, unknown>);
+  } catch (err) {
+    console.error("[spokesperson_jobs] createJob failed:", String(err));
     return null;
   }
-  return normalize(data as Record<string, unknown>);
 }
 
 /** Read a job (scoped to its owner). */
 export async function getJob(id: string, userId: string): Promise<SpokespersonJob | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("spokesperson_jobs")
-    .select(COLUMNS)
-    .eq("id", id)
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (error) {
-    console.error("[spokesperson_jobs] getJob failed:", error.message);
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${COLUMNS} FROM spokesperson_jobs WHERE id = $1 AND user_id = $2`,
+      [id, userId],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (err) {
+    console.error("[spokesperson_jobs] getJob failed:", String(err));
     return null;
   }
-  return normalize(data as Record<string, unknown> | null);
 }
 
 export interface JobPatch {
@@ -121,49 +125,57 @@ export async function patchJob(
   userId: string,
   patch: JobPatch,
 ): Promise<SpokespersonJob | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const current = await getJob(id, userId);
+    if (!current) return null;
 
-  const current = await getJob(id, userId);
-  if (!current) return null;
+    const sets: string[] = ["updated_at = now()"];
+    const params: unknown[] = [];
+    const push = (col: string, val: unknown, cast = "") => {
+      params.push(val);
+      sets.push(`${col} = $${params.length}${cast}`);
+    };
 
-  const next: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (patch.status !== undefined) next.status = patch.status;
-  if (patch.stage !== undefined) next.stage = patch.stage;
-  if (patch.error !== undefined) next.error = patch.error;
-  if (patch.inputs) next.inputs = { ...current.inputs, ...patch.inputs };
-  if (patch.outputs) next.outputs = { ...current.outputs, ...patch.outputs };
-  if (patch.creditsDelta) {
-    next.credits_spent = (current.credits_spent || 0) + patch.creditsDelta;
-  }
+    if (patch.status !== undefined) push("status", patch.status);
+    if (patch.stage !== undefined) push("stage", patch.stage);
+    if (patch.error !== undefined) push("error", patch.error);
+    if (patch.inputs) push("inputs", JSON.stringify({ ...current.inputs, ...patch.inputs }), "::jsonb");
+    if (patch.outputs) push("outputs", JSON.stringify({ ...current.outputs, ...patch.outputs }), "::jsonb");
+    if (patch.creditsDelta) push("credits_spent", (current.credits_spent || 0) + patch.creditsDelta);
 
-  const { data, error } = await supabase
-    .from("spokesperson_jobs")
-    .update(next)
-    .eq("id", id)
-    .eq("user_id", userId)
-    .select(COLUMNS)
-    .single();
-  if (error) {
-    console.error("[spokesperson_jobs] patchJob failed:", error.message);
+    params.push(id);
+    const idIdx = params.length;
+    params.push(userId);
+    const userIdx = params.length;
+
+    const { rows } = await pool.query(
+      `UPDATE spokesperson_jobs SET ${sets.join(", ")}
+         WHERE id = $${idIdx} AND user_id = $${userIdx}
+       RETURNING ${COLUMNS}`,
+      params,
+    );
+    return normalize(rows[0] as Record<string, unknown>);
+  } catch (err) {
+    console.error("[spokesperson_jobs] patchJob failed:", String(err));
     return null;
   }
-  return normalize(data as Record<string, unknown>);
 }
 
 /** Recent jobs for a user (history list). */
 export async function listJobs(userId: string, limit = 20): Promise<SpokespersonJob[]> {
-  const supabase = getSupabase();
-  if (!supabase) return [];
-  const { data, error } = await supabase
-    .from("spokesperson_jobs")
-    .select(COLUMNS)
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) {
-    console.error("[spokesperson_jobs] listJobs failed:", error.message);
+  const pool = getPool();
+  if (!pool) return [];
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${COLUMNS} FROM spokesperson_jobs
+         WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2`,
+      [userId, limit],
+    );
+    return rows.map((r) => normalize(r as Record<string, unknown>)!).filter(Boolean);
+  } catch (err) {
+    console.error("[spokesperson_jobs] listJobs failed:", String(err));
     return [];
   }
-  return (data as Record<string, unknown>[]).map((r) => normalize(r)!).filter(Boolean);
 }

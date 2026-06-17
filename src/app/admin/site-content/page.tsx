@@ -179,6 +179,14 @@ export default function SiteContentPage() {
               placeholder="引擎数智"
             />
 
+            <Field
+              label="图片地址 (URL / 站内路径)"
+              value={data.logo.imageUrl}
+              onChange={(v) => set("logo", { ...data.logo, imageUrl: v, mode: v ? "image" : data.logo.mode })}
+              placeholder="/engintel-logo.svg 或 https://…"
+              hint="可直接填站内静态资源（如 /engintel-logo.svg，保留 SVG 透明）或外链；填了即切到图片模式。注意：下方「上传」按钮会把图片转成 JPEG，SVG/PNG 的透明背景会丢失。"
+            />
+
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <input
                 ref={fileRef}

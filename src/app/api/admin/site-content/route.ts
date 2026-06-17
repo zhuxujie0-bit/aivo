@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { writeAudit } from "@/lib/admin-audit";
-import {
-  getSiteContent,
-  saveSiteContent,
-  DEFAULT_SITE_CONTENT,
-  type SiteContent,
-} from "@/lib/site-content";
+import { getSiteContent, saveSiteContent } from "@/lib/site-content-store";
+import { DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
 
 // 后台「官网内容」编辑器读写端点。/api/admin/* 已由 proxy.ts 在边缘拦截，
 // 每个 handler 仍调 requireAdmin() 服务端复核（防御纵深）。

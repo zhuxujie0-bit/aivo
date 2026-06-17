@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getSiteContent } from "@/lib/site-content";
+import { getSiteContent } from "@/lib/site-content-store";
 import { OfficialBackdrop, OfficialNav, AnchorLink } from "./OfficialClient";
 import { LogoMark } from "./LogoMark";
 import "./site.css";

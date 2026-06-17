@@ -1,5 +1,3 @@
-import { getPool } from "@/lib/pg";
-
 // ── 官网内容数据层 (site_content) ────────────────────────────────────────────
 //
 // CMS 驱动的「引擎数智」官网 (/official)。整站内容是一份 JSON 配置，存于
@@ -305,71 +303,6 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   },
 };
 
-// ── 数据访问 ──────────────────────────────────────────────────────────────────
-
-const ROW_ID = "official";
-const SELECT = "id, content, updated_at";
-
-/**
- * 读取官网配置。表/行缺失或任何错误 → 返回种子默认（never throws）。
- * 公开站点 (/official) 与公开 GET /api/site-content 都走这里。
- */
-export async function getSiteContent(): Promise<SiteContent> {
-  const pool = getPool();
-  if (!pool) return DEFAULT_SITE_CONTENT;
-  try {
-    const { rows } = await pool.query(
-      `SELECT ${SELECT} FROM site_content WHERE id = $1`,
-      [ROW_ID],
-    );
-    // node-postgres parses jsonb → already a JS object (no JSON.parse needed).
-    const raw = (rows[0] as { content?: unknown } | undefined)?.content;
-    if (!raw || typeof raw !== "object") return DEFAULT_SITE_CONTENT;
-    // 与默认浅合并，保证后台旧配置缺新字段时不报错（新增 section 自动用默认）。
-    return mergeWithDefaults(raw as Partial<SiteContent>);
-  } catch (err) {
-    console.error("[site-content] read threw, using defaults:", String(err));
-    return DEFAULT_SITE_CONTENT;
-  }
-}
-
-/**
- * 覆盖式保存整份配置（后台 PUT 用）。upsert 单行。返回是否成功。
- * 不做深度校验（编辑器只发结构化对象），但保证 content 是普通对象。
- */
-export async function saveSiteContent(content: SiteContent): Promise<boolean> {
-  const pool = getPool();
-  if (!pool) return false;
-  try {
-    // jsonb param: stringify so PG casts text → jsonb (node-postgres would
-    // otherwise mis-serialize a top-level object). updated_at = now() server-side.
-    await pool.query(
-      `INSERT INTO site_content (id, content, updated_at)
-         VALUES ($1, $2::jsonb, now())
-       ON CONFLICT (id) DO UPDATE
-         SET content = EXCLUDED.content, updated_at = now()`,
-      [ROW_ID, JSON.stringify(content)],
-    );
-    return true;
-  } catch (err) {
-    console.error("[site-content] save failed:", String(err));
-    return false;
-  }
-}
-
-/**
- * 顶层逐 section 合并默认值：保存的配置缺哪个 section / 顶层 key，就用默认补上。
- * 仅做一层（section 级）合并 —— 足够覆盖「代码新增了 section、DB 里还是旧配置」。
- */
-function mergeWithDefaults(saved: Partial<SiteContent>): SiteContent {
-  const out = { ...DEFAULT_SITE_CONTENT } as SiteContent;
-  const sink = out as unknown as Record<string, unknown>;
-  (Object.keys(DEFAULT_SITE_CONTENT) as (keyof SiteContent)[]).forEach((k) => {
-    const v = saved[k];
-    if (v !== undefined && v !== null) {
-      // 直接采用保存值（已是完整 section 对象 / 数组）。
-      sink[k as string] = v;
-    }
-  });
-  return out;
-}
+// 数据访问（getSiteContent / saveSiteContent）在 server-only 的
+// `@/lib/site-content-store`（导入 pg）。本文件只保留类型 + 默认内容，保持
+// 客户端安全 —— 后台编辑器（"use client"）从这里取类型/默认，绝不打进 pg。

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSiteContent } from "@/lib/site-content";
+import { getSiteContent } from "@/lib/site-content-store";
 
 // GET /api/site-content — 公开读取官网内容配置（无需鉴权）。
 //

@@ -76,10 +76,13 @@ async function resolveDouyin(shareUrl: string): Promise<{ playUrl: string; desc:
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as ExtractVideoBody;
-    const url = body.url?.trim();
-    if (!url) {
+    const raw = body.url?.trim();
+    if (!raw) {
       return NextResponse.json({ error: "url is required" }, { status: 400 });
     }
+    // Users paste the whole 抖音 share blob ("7.48 复制打开抖音…【…】… https://v.douyin.com/xxx/ aAG:/ …").
+    // Pull the first http(s) URL out of it; fall back to the raw input if none.
+    const url = raw.match(/https?:\/\/[^\s]+/)?.[0] ?? raw;
 
     // Manual fallback: a fal CDN video url passes straight through.
     if (isAllowedImageHost(url)) {

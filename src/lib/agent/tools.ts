@@ -205,7 +205,12 @@ async function* generateImage(
   try {
     let imageUrls: string[];
     if (imageUrl) {
-      const results = await Promise.all(
+      // Each edit variant settles INDEPENDENTLY (allSettled, not all): one failed
+      // variant must not reject the whole step — which would refund + re-charge all
+      // `count` variants and discard the ones that succeeded. Matches the detail-
+      // page route's partial-failure tolerance (§7). If EVERY variant fails,
+      // imageUrls is empty → the loop's heuristic refunds + retries once (correct).
+      const settled = await Promise.allSettled(
         Array.from({ length: count }, () =>
           fal.subscribe("openai/gpt-image-2/edit", {
             input: {
@@ -219,8 +224,12 @@ async function* generateImage(
           }),
         ),
       );
-      imageUrls = results
-        .flatMap((r) => ((r.data as { images?: Array<{ url: string }> })?.images ?? []).map((img) => img.url))
+      imageUrls = settled
+        .flatMap((r) =>
+          r.status === "fulfilled"
+            ? ((r.value.data as { images?: Array<{ url: string }> })?.images ?? []).map((img) => img.url)
+            : [],
+        )
         .filter(Boolean);
     } else {
       const result = await fal.subscribe("openai/gpt-image-2", {

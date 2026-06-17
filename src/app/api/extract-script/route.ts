@@ -51,7 +51,10 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      const { text, language, durationSecs } = await transcribe(mediaUrl, body.language);
+      // Default to Chinese: this is a 中文 e-commerce product, and Whisper's
+      // auto-detect occasionally mis-reads Mandarin audio and "translates" it to
+      // English. Force zh unless the caller explicitly overrides.
+      const { text, language, durationSecs } = await transcribe(mediaUrl, body.language || "zh");
       return NextResponse.json({ script: text, language, durationSecs, cost: EXTRACT_SCRIPT_COST });
     } catch (err) {
       await charge.refund();

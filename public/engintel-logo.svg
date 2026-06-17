@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 380" fill="none">
+  <title>Engintel</title>
+  <!-- Atom / interlocking-rosette icon (original orange) -->
+  <g transform="translate(190,190)" fill="none" stroke="#F5841E" stroke-width="30">
+    <ellipse rx="150" ry="62"/>
+    <ellipse rx="150" ry="62" transform="rotate(60)"/>
+    <ellipse rx="150" ry="62" transform="rotate(120)"/>
+  </g>
+  <!-- Wordmark (white) -->
+  <text x="410" y="250" fill="#ffffff" font-size="220" font-weight="700"
+        textLength="850" lengthAdjust="spacingAndGlyphs"
+        font-family="'Poppins','Montserrat','Causten','Helvetica Neue',Arial,sans-serif">Engintel</text>
+</svg>

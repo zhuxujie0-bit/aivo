@@ -384,51 +384,61 @@ async function* generateDetailPage(
 
   const completed: Array<{ index: number; title: string; url: string }> = [];
   // Generate sections in parallel (like the route) but surface each as it lands.
-  // We collect promises, then race them to completion, yielding asset events in
-  // arrival order — keeping the "populate out-of-order" behavior the UI expects.
-  const pending = sections.map(async (section, idx) => {
-    let url: string | undefined;
-    if (hasReferenceImage && imageUrl) {
-      const sectionPrompt = productDescription
-        ? `Keep the product (${productDescription}) exactly as-is. ${section.prompt}`
-        : section.prompt;
-      const result = await fal.subscribe("openai/gpt-image-2/edit", {
-        input: {
-          prompt: sectionPrompt,
-          image_urls: [imageUrl],
-          image_size: { width: 1024, height: 1536 },
-          quality,
-          num_images: 1,
-          output_format: "jpeg",
-        },
-      });
-      url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
-    } else {
-      const sectionPrompt = `${section.prompt} Portrait orientation. Premium Chinese e-commerce detail page section.`;
-      const result = await fal.subscribe("openai/gpt-image-2", {
-        input: {
-          prompt: sectionPrompt,
-          image_size: { width: 1024, height: 1536 },
-          quality,
-          num_images: 1,
-          output_format: "jpeg",
-        },
-      });
-      url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
+  // Each section settles INDEPENDENTLY — it resolves to {ok} or {err}, NEVER
+  // rejects — so one flaky section can't (a) reject the race and throw away the
+  // sibling images, (b) trigger a full-step refund + re-charge of all 8 sections,
+  // or (c) leave the other promises as unhandled rejections. This matches the
+  // shipped /api/generate-detail-page route's partial-failure tolerance (§7).
+  type SectionResult =
+    | { ok: true; index: number; title: string; url: string }
+    | { ok: false; index: number };
+  const pending: Array<Promise<SectionResult>> = sections.map(async (section, idx): Promise<SectionResult> => {
+    try {
+      let url: string | undefined;
+      if (hasReferenceImage && imageUrl) {
+        const sectionPrompt = productDescription
+          ? `Keep the product (${productDescription}) exactly as-is. ${section.prompt}`
+          : section.prompt;
+        const result = await fal.subscribe("openai/gpt-image-2/edit", {
+          input: {
+            prompt: sectionPrompt,
+            image_urls: [imageUrl],
+            image_size: { width: 1024, height: 1536 },
+            quality,
+            num_images: 1,
+            output_format: "jpeg",
+          },
+        });
+        url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
+      } else {
+        const sectionPrompt = `${section.prompt} Portrait orientation. Premium Chinese e-commerce detail page section.`;
+        const result = await fal.subscribe("openai/gpt-image-2", {
+          input: {
+            prompt: sectionPrompt,
+            image_size: { width: 1024, height: 1536 },
+            quality,
+            num_images: 1,
+            output_format: "jpeg",
+          },
+        });
+        url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
+      }
+      if (!url) return { ok: false, index: idx };
+      return { ok: true, index: idx, title: section.title, url };
+    } catch (err) {
+      console.error("[agent] detail section %d failed:", idx, String(err));
+      return { ok: false, index: idx };
     }
-    if (!url) throw new Error(`No image for section ${idx + 1}`);
-    return { index: idx, title: section.title, url };
   });
 
-  // Race-and-yield: resolve sections as they finish, emit each as an asset.
+  // Race-and-yield: settle sections as they finish, emit each success as an asset.
   const remaining = new Map(pending.map((p, i) => [i, p] as const));
   while (remaining.size) {
     const entries = [...remaining.entries()];
-    const winner = await Promise.race(
-      entries.map(([key, p]) => p.then((res) => ({ key, res }))),
-    );
+    const winner = await Promise.race(entries.map(([key, p]) => p.then((res) => ({ key, res }))));
     remaining.delete(winner.key);
-    completed.push(winner.res);
+    if (!winner.res.ok) continue; // skip a failed section; keep the rest (partial-OK)
+    completed.push({ index: winner.res.index, title: winner.res.title, url: winner.res.url });
     yield {
       type: "asset",
       kind: "detail",
@@ -441,6 +451,11 @@ async function* generateDetailPage(
       },
     };
   }
+
+  // Only fail the whole step if EVERY section failed — then the loop's heuristic
+  // eval (0 urls) refunds + retries once, which is appropriate. If ≥1 landed, the
+  // step succeeds (urls.length > 0) and is charged for the detail-page bundle.
+  if (!completed.length) throw new Error("详情图全部 section 生成失败");
 
   completed.sort((a, b) => a.index - b.index);
   yield {

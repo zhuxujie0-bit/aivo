@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { tokens } from "./shared/tokens";
 import { COPY, HERO_TABS } from "./shared/data";
 import { PrimaryCTA } from "./shared/CTAButton";
+import { useI18n } from "@/components/uiPrefs";
 import {
   CameraIcon,
   SparkleIcon,
@@ -467,6 +468,7 @@ function MockupFrame({
   onCTA: () => void;
   children: React.ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <div
       style={{
@@ -576,7 +578,7 @@ function MockupFrame({
           transform: "translateX(-50%)",
         }}
       >
-        <PrimaryCTA onClick={onCTA}>{COPY.hero.primaryCTA}</PrimaryCTA>
+        <PrimaryCTA onClick={onCTA}>{t("登录", "Login")}</PrimaryCTA>
       </div>
     </div>
   );
@@ -1290,6 +1292,17 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
 function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
   const folders = ["全部资产", "AI 主图", "短视频", "种草卡片"];
   const tags = ["#夏季新品", "#高转化", "#小红书", "#TikTok"];
+  // Real marketing assets filling the library grid (8 tiles).
+  const assetImages = [
+    "/gallery/serum-1.jpg",
+    "/enterprise/v1-hero-product.jpg",
+    "/enterprise/v1-showcase-studio-final.jpg",
+    "/enterprise/v2-detail-garment.jpg",
+    "/gallery/serum-2.jpg",
+    "/enterprise/v1-showcase-studio-scene.jpg",
+    "/enterprise/v2-solution-shelf.jpg",
+    "/gallery/ginseng.jpg",
+  ];
   return (
     <MockupFrame
       onCTA={onCTA}
@@ -1387,17 +1400,16 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
 
         {/* Asset grid */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
-          {[...Array(8)].map((_, i) => (
+          {assetImages.map((src, i) => (
             <div
               key={i}
               style={{
                 aspectRatio: "1 / 1",
                 borderRadius: 6,
-                background:
-                  i % 3 === 0
-                    ? "linear-gradient(135deg, rgba(155,107,255,0.32), rgba(107,78,255,0.12))"
-                    : "rgba(255,255,255,0.04)",
-                border: "1px solid rgba(255,255,255,0.06)",
+                backgroundImage: `linear-gradient(180deg, rgba(13,13,26,0) 55%, rgba(13,13,26,0.45) 100%), url(${src})`,
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+                border: "1px solid rgba(255,255,255,0.08)",
                 position: "relative",
               }}
             >

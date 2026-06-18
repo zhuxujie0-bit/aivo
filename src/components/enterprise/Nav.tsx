@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { NAV_ITEMS, COPY } from "./shared/data";
+import { NAV_ITEMS } from "./shared/data";
 import { tokens, containerMax } from "./shared/tokens";
+import { useI18n } from "@/components/uiPrefs";
 
 // 真正的滚动容器：globals.css 的 `html,body{height:100%}` 让 <body> 成为滚动容器，
 // window.scrollTo / window.scrollY 在此布局下无效（与 /official 同源问题）。优先取真正
@@ -27,6 +28,7 @@ function scrollToHash(e: React.MouseEvent, href: string | undefined) {
 }
 
 export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
+  const { t } = useI18n();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -157,7 +159,7 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
             boxShadow: "0 6px 18px rgba(107,78,255,0.36)",
           }}
         >
-          {COPY.nav.cta}
+          {t("登录", "Login")}
         </motion.button>
       </div>
 

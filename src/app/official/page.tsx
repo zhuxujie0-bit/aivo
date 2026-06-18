@@ -201,7 +201,9 @@ export default async function OfficialPage() {
                   <p className="stars">{stars(t.stars)}</p>
                   <p className="quote">&ldquo;{t.quote}&rdquo;</p>
                   <div className="author">
-                    <div className="avatar">{t.avatar}</div>
+                    <div className="avatar">
+                      <img src={`/avatars/avatar-${(i % 6) + 1}.jpg`} alt={t.name} loading="lazy" />
+                    </div>
                     <div>
                       <p className="name">{t.name}</p>
                       <p className="role">{t.role}</p>

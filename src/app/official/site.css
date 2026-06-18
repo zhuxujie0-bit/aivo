@@ -509,6 +509,14 @@
   color: #fff;
   font-size: 13px;
   font-weight: 700;
+  overflow: hidden;
+}
+.official-root .testi-card .avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
 }
 .official-root .testi-card .name { font-size: 13px; font-weight: 600; }
 .official-root .testi-card .role { font-size: 11px; color: var(--text-dim); }

@@ -5,6 +5,7 @@ import {
   findUserById,
   findUserByOpenid,
 } from "@/lib/supabase";
+import { signUid, SESSION_COOKIE_OPTS } from "@/lib/session-cookie";
 
 export const runtime = "nodejs";
 
@@ -68,12 +69,8 @@ export async function GET(req: NextRequest) {
     path: "/",
     maxAge: SESSION_MAX_AGE,
   });
-  res.cookies.set("engintel_uid", user.id, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_MAX_AGE,
-  });
+  // HMAC-SIGNED identity cookie — cannot be forged; server-read only.
+  res.cookies.set("engintel_uid", signUid(user.id), SESSION_COOKIE_OPTS);
 
   return res;
 }

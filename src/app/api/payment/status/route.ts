@@ -8,15 +8,17 @@ import {
 } from "@/lib/credits";
 import { aliQuery, isPayMock } from "@/lib/pay-alipay";
 import { wxQuery } from "@/lib/pay-wechat";
+import { verifyUid } from "@/lib/session-cookie";
 
 export const runtime = "nodejs";
 
-// 买家身份：优先 engintel_uid（main 短信登录设的 user id cookie），
-// 兼容旧的 szyqai_user_id；登录前可用 DEV_USER_ID 兜底测试。
+// 买家身份：engintel_uid（兼容旧的 szyqai_user_id），均经 HMAC 签名，必须验签通过才认
+// （否则可伪造他人身份查单/到账）；登录前可用 DEV_USER_ID 兜底测试。
 function getUserId(req: NextRequest): string | null {
   return (
-    req.cookies.get("engintel_uid")?.value ||
-    req.cookies.get("szyqai_user_id")?.value ||
+    verifyUid(
+      req.cookies.get("engintel_uid")?.value || req.cookies.get("szyqai_user_id")?.value,
+    ) ||
     process.env.DEV_USER_ID ||
     null
   );

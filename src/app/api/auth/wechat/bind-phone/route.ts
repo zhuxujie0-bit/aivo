@@ -11,12 +11,14 @@ import {
   deleteSmsCode,
   type UserRecord,
 } from "@/lib/supabase";
+import { signUid, verifyUid, SESSION_COOKIE_OPTS } from "@/lib/session-cookie";
 
 export const runtime = "nodejs";
 
 // POST /api/auth/wechat/bind-phone — first-login phone binding for a WeChat user.
-// Auth: the engintel_uid cookie (this path is PUBLIC at the proxy, so it
-// self-validates the session). Contract: .team/contracts/wechat-oa-login.md
+// Auth: the HMAC-SIGNED engintel_uid cookie (this path is PUBLIC at the proxy, so
+// it self-validates the session via verifyUid).
+// Contract: .team/contracts/wechat-oa-login.md · .team/contracts/signed-session.md
 
 const PHONE_RE = /^1[3-9]\d{9}$/;
 const CODE_RE = /^\d{6}$/;
@@ -30,12 +32,8 @@ function setSession(res: NextResponse, userId: string) {
     path: "/",
     maxAge: SESSION_MAX_AGE,
   });
-  res.cookies.set("engintel_uid", userId, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_MAX_AGE,
-  });
+  // HMAC-SIGNED identity cookie — cannot be forged; server-read only.
+  res.cookies.set("engintel_uid", signUid(userId), SESSION_COOKIE_OPTS);
 }
 
 function userPayload(u: UserRecord) {
@@ -49,8 +47,9 @@ function userPayload(u: UserRecord) {
 }
 
 export async function POST(req: NextRequest) {
-  // ── Auth: the in-progress WeChat user via engintel_uid cookie ──
-  const uid = req.cookies.get("engintel_uid")?.value;
+  // ── Auth: the in-progress WeChat user via the SIGNED engintel_uid cookie ──
+  // A forged/unsigned id here would let an attacker bind a phone to a victim → verify.
+  const uid = verifyUid(req.cookies.get("engintel_uid")?.value);
   if (!uid) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
   }

@@ -11,13 +11,16 @@ import { randomUUID } from "crypto";
 import { getPool } from "@/lib/pg";
 import { chargeCredits, refundCredits, InsufficientCreditsError } from "@/lib/credits";
 import { aiToolCost } from "@/lib/credit-costs";
+import { verifyUid } from "@/lib/session-cookie";
 
-// 买家身份：优先 engintel_uid（main 短信登录设的 user id cookie），
-// 兼容旧的 szyqai_user_id；登录前可用 DEV_USER_ID 兜底测试。
+// 买家身份：engintel_uid（兼容旧的 szyqai_user_id）。这两个 cookie 都经过 HMAC 签名，
+// 必须 verifyUid 验签通过才认（否则可被伪造冒用、扣他人算力）；验签失败一律当未登录。
+// 登录前可用 DEV_USER_ID 兜底测试。
 export function resolveUserId(req: NextRequest): string | null {
-  const cookieUser =
+  const signed =
     req.cookies.get("engintel_uid")?.value || req.cookies.get("szyqai_user_id")?.value;
-  if (cookieUser) return cookieUser;
+  const verified = verifyUid(signed);
+  if (verified) return verified;
   return process.env.DEV_USER_ID || null;
 }
 

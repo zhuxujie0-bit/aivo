@@ -189,6 +189,10 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
   }, [asPage, redirectAfterLogin, onLogin, handleClose]);
 
   const handleSendCode = async () => {
+    // Guard: never fire while a request is in flight or the cooldown is active.
+    // (The button is also disabled via `canSend`, but this blocks Enter-key /
+    // double-fire races that the disabled attribute alone can miss.)
+    if (loading || countdown > 0) return;
     setError("");
     setSuccessMsg("");
     if (!/^1[3-9]\d{9}$/.test(phone.trim())) {
@@ -202,12 +206,25 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phone: phone.trim() }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setCountdown(60);
+        // Start the countdown from the server's authoritative window so the
+        // user can't spam-click back into the rate limit. Fallback 60s.
+        const cooldown = Number(data.cooldown);
+        setCountdown(Number.isFinite(cooldown) && cooldown > 0 ? Math.ceil(cooldown) : 60);
         setSuccessMsg(data.message || "验证码已发送");
+      } else if (res.status === 429) {
+        // Rate-limited — NOT a real failure. Honor `retryAfter` so the button
+        // locks for exactly the remaining window and the user stops clicking.
+        const retryAfter = Number(data.retryAfter);
+        const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.ceil(retryAfter) : 60;
+        // Long hourly-cap waits aren't useful as a live countdown — show the
+        // message but don't lock the button for an hour.
+        if (wait <= 120) setCountdown(wait);
+        setError(data.error || `请 ${wait} 秒后再试`);
       } else {
-        setError(data.error || "发送失败");
+        // Genuine 5xx / unexpected — surface a retryable failure.
+        setError(data.error || "发送失败，请重试");
       }
     } catch {
       setError("网络异常，请稍后重试");
@@ -659,7 +676,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                       color: canSend ? PURPLE_LITE : "rgba(255,255,255,0.3)",
                     }}
                   >
-                    {countdown > 0 ? `${countdown}s后重试` : "获取验证码"}
+                    {loading && countdown === 0 ? "发送中…" : countdown > 0 ? `重新获取(${countdown}s)` : "获取验证码"}
                   </button>
                 </div>
                 <div style={{ minHeight: 18, marginTop: 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -835,7 +852,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                     color: canSend ? PURPLE_LITE : "rgba(255,255,255,0.3)",
                   }}
                 >
-                  {countdown > 0 ? `${countdown}s后重试` : "获取验证码"}
+                  {loading && countdown === 0 ? "发送中…" : countdown > 0 ? `重新获取(${countdown}s)` : "获取验证码"}
                 </button>
               </div>
 

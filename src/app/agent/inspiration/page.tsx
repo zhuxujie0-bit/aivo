@@ -5,6 +5,7 @@ import { listProjects, getProject, saveProject, newProjectId, getLastProjectId, 
 import type { SaveGenerationInput } from "@/lib/generations";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
+import AgentTimeline, { type UIStep, type UIRunStatus } from "@/components/Agent/AgentTimeline";
 import VersionModal from "@/components/VersionModal";
 import CropOverlay from "@/components/canvas/CropOverlay";
 import MaskBrush from "@/components/canvas/MaskBrush";
@@ -36,16 +37,29 @@ import {
   type Audience,
   type Mood,
 } from "@/lib/workflow";
+import { type HistoryTurn, type HistoryImageRef, type AssetEntry, buildAssetManifest, flattenAssets, snippet } from "@/lib/chat-history";
 
-// 保存一条生成历史 → POST /api/generations（服务端写 PG）。
-// 旧版直接 import 服务端的 saveGeneration（anon-key Supabase，可跑在浏览器）；迁到
-// node-postgres 后数据层仅服务端可用，故客户端改走这个 fire-and-forget 的 fetch。
-// 形状与旧 saveGeneration 一致，调用点（.catch(()=>{})）无需改动。
+// 保存一条生成历史 → POST /api/generations（服务端写 PG，user 作用域）。
+// 现在「图片」与「主流程视频(veo3/seeddance→ark)」都在服务端持久化了（generate-stream
+// 同步落库；视频提交即建 pending，由 video-status / 后台 sweeper 兜底捕获），因此这些路径
+// 不再调用 saveGeneration。saveGeneration 仅保留给多模态 /api/generate-video 路径
+// （lipsync / 数字人 / 首尾帧）—— 那条路尚未服务端持久化，仍由客户端兜底保存。
 async function saveGeneration(p: SaveGenerationInput): Promise<void> {
   await fetch("/api/generations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(p),
+  });
+}
+
+// 视频生成完成后，用提交时拿到的 assetId 把服务端那条 pending 行标记为 done，并写入
+// 「最终成片 URL」（含字幕叠加后的 finalVideoUrl）。这样留在页面的用户拿到的是叠加后的成片；
+// 提前离开的用户由服务端兜底保存原始成片 —— 二者写同一行（status-guard 谁先到谁赢），不重复。
+async function markGenerationComplete(assetId: string, url: string): Promise<void> {
+  await fetch("/api/generations", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ assetId, url }),
   });
 }
 
@@ -58,7 +72,74 @@ type Message =
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
+  | { type: "assistant"; text: string }
   | { type: "error"; text: string };
+
+// ── Conversational memory: messages[] → compact history payload (Phase 2/3) ────
+// Walks the chat transcript in order and produces (a) the `history` turns sent to
+// /api/expand-prompt and (b) the asset manifest ("图1 — <prompt>") that lets the
+// model + page agree on which prior image a back-reference points to. Every
+// GENERATED image (result batch + each 详情图 section) gets a stable global label
+// 图1, 图2 … in chronological order — that label is what flows through EDIT_TARGET
+// back to a concrete URL. Videos contribute a text-only assistant turn (nothing to
+// image-edit). User turns contribute their text. URLs are short CDN links — never
+// base64. We cap how many prior turns we ship from the page (server then summarizes
+// the overflow), so even a very long session stays bounded on the wire.
+const MAX_HISTORY_TURNS_SENT = 24; // page-side cap; server summarizes older still
+function buildChatHistory(messages: Message[]): { history: HistoryTurn[]; assetManifest: string; assetList: AssetEntry[] } {
+  const turns: HistoryTurn[] = [];
+  let imgCounter = 0;
+  const nextLabel = () => `图${++imgCounter}`;
+
+  for (const m of messages) {
+    switch (m.type) {
+      case "user":
+        if (m.text?.trim()) turns.push({ role: "user", text: m.text.trim() });
+        break;
+      case "result": {
+        const imageRefs: HistoryImageRef[] = (m.images ?? []).map((url) => ({
+          url,
+          prompt: m.prompt,
+          label: nextLabel(),
+        }));
+        turns.push({
+          role: "assistant",
+          text: `生成了${imageRefs.length}张图片${m.prompt ? `（${snippet(m.prompt, 60)}）` : ""}`,
+          imageRefs,
+        });
+        break;
+      }
+      case "detail-sections": {
+        const imageRefs: HistoryImageRef[] = (m.sections ?? []).map((s) => ({
+          url: s.url,
+          prompt: `${m.productName} · ${s.title}`,
+          label: nextLabel(),
+        }));
+        turns.push({
+          role: "assistant",
+          text: `生成了详情图共${imageRefs.length}张（${snippet(m.productName, 40)}）`,
+          imageRefs,
+        });
+        break;
+      }
+      case "video":
+        turns.push({ role: "assistant", text: "生成了一段视频" });
+        break;
+      // loading / prompt-select / error carry no durable context → skip.
+      default:
+        break;
+    }
+  }
+
+  // Keep the labels stable across the trim: the manifest + assetList cover ALL
+  // turns (so 图N numbering — and EDIT_TARGET resolution on the server — matches
+  // the whole session), but only ship the most-recent MAX_HISTORY_TURNS_SENT
+  // turns of conversational replay on the wire.
+  const assetList = flattenAssets(turns);
+  const assetManifest = buildAssetManifest(assetList);
+  const trimmed = turns.length > MAX_HISTORY_TURNS_SENT ? turns.slice(-MAX_HISTORY_TURNS_SENT) : turns;
+  return { history: trimmed, assetManifest, assetList };
+}
 
 // Canvas elements are a discriminated union (image | text). `width` is the box
 // width in canvas-space; image height is derived from `aspect` (captured at add
@@ -640,6 +721,16 @@ export default function InspirationPage() {
   const [showVersionModal, setShowVersionModal] = useState(true);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  // ── "继续编辑" edit source (Phase 0 chat-iterate) ──────────────────────────
+  // When the user taps 继续编辑 on a generated result image, that image's URL is
+  // parked here. The next 生成图片 routes it through the existing image-to-image
+  // edit path (gpt-image-2/edit) — same plumbing `uploadedImageUrl` already uses,
+  // so no backend change. Cleared after submit / on the ✕ chip. Works without the
+  // canvas, so it's the only edit affordance available on mobile.
+  const [editSourceUrl, setEditSourceUrl] = useState<string | null>(null);
+  // Effective image-to-image source: an explicit upload wins, else the parked
+  // generated image. Read everywhere the old code read `uploadedImageUrl`.
+  const editImageUrl = uploadedImageUrl ?? editSourceUrl;
   // ── Multi-modal upload tray (images ≤7 / video ≤3 / audio ≤1). This is the
   // source of truth for the new chat-box. `uploadedImageUrl` above is kept
   // anchored to the FIRST image via an effect so every existing flow
@@ -713,6 +804,25 @@ export default function InspirationPage() {
   const [mobileModalImage, setMobileModalImage] = useState<string | null>(null);
   const [mobileModalVideo, setMobileModalVideo] = useState<string | null>(null);
 
+  // ── Agent Mode (智能体模式) — additive layer over the manual flow ─────────────
+  // A toggle in the prompt input swaps 生成 → 启动智能体; the loop runs server-side
+  // (/api/agent/run, SSE) and drops finished assets onto the EXISTING canvas via
+  // addImageToCanvas. See .team/contracts/agent-mode-build.md.
+  const [agentMode, setAgentMode] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentStatus, setAgentStatus] = useState<UIRunStatus>("idle");
+  const [agentGoal, setAgentGoal] = useState("");
+  const [agentPlan, setAgentPlan] = useState<string[]>([]);
+  const [agentSteps, setAgentSteps] = useState<UIStep[]>([]);
+  const [agentSpent, setAgentSpent] = useState(0);
+  const [agentMaxCredits, setAgentMaxCredits] = useState(0);
+  const [agentEstimate, setAgentEstimate] = useState(0);
+  const [agentBalance, setAgentBalance] = useState(0);
+  const [agentNeedsConfirm, setAgentNeedsConfirm] = useState(false);
+  const [agentError, setAgentError] = useState<string>("");
+  const agentRunIdRef = useRef<string | null>(null);
+  const agentStopRef = useRef(false); // client-side guard: halt the SSE read loop
+
   // Write a project's stored snapshot into live state + the flat working-copy keys.
   const loadProjectIntoState = useCallback((id: string) => {
     const data = getProject(id);
@@ -762,7 +872,7 @@ export default function InspirationPage() {
       const id = newProjectId();
       setCurrentProjectId(id);
       setLastProjectId(id);
-      setMessages([]); setSelectedImage(null); setSelectedVideo(null);
+      setMessages([]); setSelectedImage(null); setSelectedVideo(null); setEditSourceUrl(null);
       setCanvasItems([]); setCanvasSelectedIds(new Set()); setDetailSections([]);
       try {
         localStorage.removeItem("szyqai_messages");
@@ -800,7 +910,15 @@ export default function InspirationPage() {
     if (typeof payload.mode === "string") m = payload.mode;
 
     // ── apply the carried 创意 parameters into the workspace ──────────────────
-    wf.setEngine(m === "video" ? "视频生成" : "图片生成");
+    // 智能体模式 handoff (?mode=agent, no prompt): open the agent layer instead of
+    // selecting an image/video engine. No prompt → the auto-generate setTimeout
+    // below is guarded off, so nothing fires automatically.
+    if (m === "agent") {
+      setAgentMode(true);
+      setAgentOpen(true);
+    } else {
+      wf.setEngine(m === "video" ? "视频生成" : "图片生成");
+    }
     if (typeof payload.deliverable === "string") wf.setDeliverable(payload.deliverable as Deliverable);
     if (typeof payload.platform === "string" && ALL_PLATFORMS.includes(payload.platform as Platform)) {
       wf.setPlatform(payload.platform as Platform);
@@ -935,7 +1053,7 @@ export default function InspirationPage() {
     const nid = newProjectId();
     setCurrentProjectId(nid);
     setLastProjectId(nid);
-    setMessages([]); setSelectedImage(null); setSelectedVideo(null);
+    setMessages([]); setSelectedImage(null); setSelectedVideo(null); setEditSourceUrl(null);
     setCanvasItems([]); setCanvasSelectedIds(new Set()); setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55);
     setDetailSections([]); setExpandedPromptCards(new Set());
     setEditedStyle0(""); setEditedStyle1(""); setPromptDraft("");
@@ -1528,9 +1646,13 @@ export default function InspirationPage() {
   const MARKUP = 1.4;
   const QUALITY_MULT = { low: 0.7, medium: 1.0, high: 1.5 };
   const baseCost = orchestration.cost;
+  // 单图（单品场景展示）始终只产出 1 张——"单"即单张。其它图片交付物（主图/白底）
+  // 才支持多变体。这里强制夹到 1，保证请求张数、算力、ETA 三处一致，避免历史残留的
+  // 生成张数（如上一次选了 2）被带到单图，导致返回两张近乎相同的图。
+  const effectiveNumImages = wf.deliverable === "产品单图" ? 1 : wf.numImages;
   const displayCost = orchestration.isVideoMode
     ? Math.ceil(baseCost * (1 + (wf.videoDuration - 5) * 0.08) * MARKUP / 5) * 5
-    : Math.ceil(baseCost * wf.numImages * QUALITY_MULT[imageQuality] * MARKUP / 5) * 5;
+    : Math.ceil(baseCost * effectiveNumImages * QUALITY_MULT[imageQuality] * MARKUP / 5) * 5;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -1733,13 +1855,17 @@ export default function InspirationPage() {
           model: "auto",
           ratio: effectiveRatio,
           duration: wf.videoDuration,
+          promptPreview: (userText || route.label).slice(0, 280),
+          context,
         }),
       });
       const submitData = await submitRes.json();
       if (!submitRes.ok || !submitData.requestId) {
         throw new Error(submitData.error || "Failed to submit video job");
       }
-      const { requestId, model: falModel, cost, provider } = submitData;
+      // assetId present only on the server-persisted routes (generate-ark here);
+      // the /api/generate-video multimodal path returns none → client save fallback.
+      const { requestId, model: falModel, cost, provider, assetId } = submitData;
       // Explicit provider discriminator for the poll (Ark vs fal). Omit when
       // absent so the backend infers from the model id (fal fallback path).
       const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
@@ -1784,7 +1910,10 @@ export default function InspirationPage() {
         return [...without, { type: "video", videoUrl: videoUrl as string, context }];
       });
       setSelectedVideo(videoUrl); setSelectedImage(null);
-      saveGeneration({ thumbnailUrl: videoUrl, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl, context }).catch(() => {});
+      // Server-persisted route (ark) → markDone the existing row with the final url
+      // (no duplicate). Multimodal /api/generate-video (no assetId) → client save fallback.
+      if (assetId) markGenerationComplete(assetId, videoUrl).catch(() => {});
+      else saveGeneration({ thumbnailUrl: videoUrl, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl, context }).catch(() => {});
     } catch (err) {
       if (videoTimerRef.current) clearInterval(videoTimerRef.current);
       setMessages((prev) => {
@@ -1794,6 +1923,27 @@ export default function InspirationPage() {
     } finally {
       setIsGenerating(false); setGenPhase("idle");
     }
+  };
+
+  // ── "继续编辑" — park a generated image as the next edit source (Phase 0) ────
+  // Selects the clicked result image's URL as the image-to-image source, forces
+  // 图片生成 mode (edit is image-only), and focuses the composer with a hint so
+  // the next prompt edits THIS image. Used by the result-card button and the
+  // mobile fullscreen viewer (the only edit path on mobile — no canvas there).
+  const startEditFromResult = (url: string) => {
+    setEditSourceUrl(url);
+    setSelectedImage(url);
+    if (orchestration.isVideoMode) wf.setEngine("图片生成");
+    setMobileModalImage(null);
+    showToast(t("已选择这张图，下一句描述将基于它修改", "Editing this image — your next prompt will modify it"));
+    // Focus + place caret at end so the user can type the edit immediately.
+    requestAnimationFrame(() => {
+      const el = promptRef.current;
+      if (!el) return;
+      el.focus();
+      const sel = window.getSelection();
+      if (sel) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); }
+    });
   };
 
   // ── Phase 1: expand prompt → show 3-option selection card ──────────────────
@@ -1827,7 +1977,9 @@ export default function InspirationPage() {
 
     const { effectiveRatio, isVideoMode } = orchestration;
     const context = contextTrail || (isVideoMode ? "视频生成" : "图片生成");
-    const hasImage = !!uploadedImageUrl;
+    // editImageUrl = uploaded image ?? parked "继续编辑" generated image. In video
+    // mode editSourceUrl is always null, so this collapses to the upload as before.
+    const hasImage = !!editImageUrl;
     const modelKey = isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2";
 
     // If AI optimization is off (or the 创意 handoff requested direct mode),
@@ -1842,6 +1994,43 @@ export default function InspirationPage() {
       return;
     }
 
+    // ── Conversational memory: compact prior turns + full asset map (Phase 2/3).
+    // Built from the CURRENT messages (the just-pushed user turn isn't in here yet,
+    // which is correct — userInput already carries it). Empty on a fresh 新对话 →
+    // baseBody.history === [] → expand-prompt behaves exactly as the old one-shot.
+    // Computed ONCE here; reused by both the intent gate below and baseBody.
+    const { history, assetManifest, assetList } = buildChatHistory(messages);
+
+    // ── Intent gate (Claude-Code 式 意图识别) ──────────────────────────────────
+    // Before spending any compute, ask /api/chat whether this turn is small-talk /
+    // a question (→ answer in text, 0 算力) vs a real generation request. Asymmetric
+    // by design: any non-"chat" verdict, non-ok response, network/parse failure →
+    // fall through to the existing expand+generate flow unchanged (never silently
+    // skip generation). Only on the AI-optimization path — the direct path above
+    // never reaches here.
+    try {
+      const chatRes = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userInput: userText, history, assetList, outputLanguage: outputLang }),
+      });
+      if (chatRes.ok) {
+        const chatData = await chatRes.json();
+        if (chatData.intent === "chat" && chatData.reply) {
+          // Pure conversation: push the user bubble + an assistant text bubble, then
+          // return. No setIsGenerating, no loading row, no generation, no 扣费.
+          setMessages((prev) => [
+            ...prev,
+            { type: "user", text: userText, context, ratio: effectiveRatio },
+            { type: "assistant", text: chatData.reply },
+          ]);
+          return;
+        }
+      }
+    } catch {
+      // swallow → fall through to generation (asymmetric fallback)
+    }
+
     const baseBody = {
       userInput: userText,
       deliverable: wf.deliverable ?? "",
@@ -1852,11 +2041,15 @@ export default function InspirationPage() {
       outputLanguage: outputLang,
       imageModel: modelKey,
       hasReferenceImage: hasImage,
-      imageUrl: uploadedImageUrl ?? undefined,
+      imageUrl: editImageUrl ?? undefined,
       platformContext: orchestration.hiddenPromptTemplate,
       ratio: orchestration.effectiveRatio,
       ecomType,
       videoDuration: isVideoMode ? wf.videoDuration : undefined,
+      // Memory payload (image mode resolves references; video ignores it server-side)
+      history,
+      assetManifest,
+      assetList,
     };
 
     setIsGenerating(true);
@@ -1885,7 +2078,21 @@ export default function InspirationPage() {
 
       let p1 = fallback;
       let p2 = fallback;
-      if (res1.ok) { const d = await res1.json(); if (d.expandedPrompt) p1 = d.expandedPrompt; if (d.suggestedCta && isVideoMode) setCtaText((prev) => prev || d.suggestedCta); }
+      // Reference resolution (Phase 3): if the model decided this turn edits a
+      // SPECIFIC prior image, expand-prompt returns its resolved URL. Park it as
+      // the image-to-image source so the chosen-variant generation runs
+      // gpt-image-2/edit on exactly that asset (reuses the Phase-0 editSourceUrl
+      // path). Only in image mode, and only when no explicit upload overrides it.
+      if (res1.ok) {
+        const d = await res1.json();
+        if (d.expandedPrompt) p1 = d.expandedPrompt;
+        if (d.suggestedCta && isVideoMode) setCtaText((prev) => prev || d.suggestedCta);
+        if (!isVideoMode && !uploadedImageUrl && d.editTargetUrl) {
+          setEditSourceUrl(d.editTargetUrl);
+          setSelectedImage(d.editTargetUrl);
+          showToast(t(`将基于${d.editTargetLabel || "所选图片"}进行修改`, "Editing the referenced image"));
+        }
+      }
       if (res2.ok) { const d = await res2.json(); if (d.expandedPrompt) p2 = d.expandedPrompt; }
 
       setPromptDraft(p1);
@@ -1948,6 +2155,8 @@ export default function InspirationPage() {
             outputLanguage: outputLang,
             imageModel: isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2",
             ...(isVideo && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
+            // Memory in the custom (自定义) expand too, so it stays context-aware.
+            ...((() => { const h = buildChatHistory(messages); return { history: h.history, assetManifest: h.assetManifest, assetList: h.assetList }; })()),
           }),
         });
         if (res.ok) {
@@ -1973,13 +2182,13 @@ export default function InspirationPage() {
         const submitRes = await fetch(backendRoute, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: finalPrompt, imageUrl: uploadedImageUrl, duration: wf.videoDuration, ratio, resolution: RESOLUTION_MAP[resolution] ?? "720p" }),
+          body: JSON.stringify({ prompt: finalPrompt, imageUrl: uploadedImageUrl, duration: wf.videoDuration, ratio, resolution: RESOLUTION_MAP[resolution] ?? "720p", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), context }),
         });
         const submitData = await submitRes.json();
         if (!submitData.requestId) {
           throw new Error(submitData.error || "Failed to submit video generation job");
         }
-        const { requestId, model: falModel, provider } = submitData;
+        const { requestId, model: falModel, provider, assetId } = submitData;
         // Explicit provider discriminator for the poll (Ark vs fal). Omit when
         // absent so the backend infers from the model id (fal fallback path).
         const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
@@ -2053,7 +2262,11 @@ export default function InspirationPage() {
           return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
         });
         setSelectedVideo(finalVideoUrl); setSelectedImage(null);
-        saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
+        // Mark the server-persisted pending row done with the FINAL (overlaid) url.
+        // status-guarded server-side, so if the sweeper already saved the raw clip
+        // this is a no-op (one row per job, never duplicated).
+        if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
+        else saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
       } catch (err) {
         if (videoTimerRef.current) clearInterval(videoTimerRef.current);
         setMessages((prev) => {
@@ -2073,16 +2286,26 @@ export default function InspirationPage() {
       setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed: imgElapsed } : m)));
     }, 1000);
 
+    // Resolve the image-to-image source once: explicit upload wins, else the
+    // parked "继续编辑" generated image. Clear the parked source now so the chip
+    // disappears the moment this edit submits (a fresh upload is unaffected).
+    const sourceImageUrl = uploadedImageUrl ?? editSourceUrl;
+    if (editSourceUrl) setEditSourceUrl(null);
+
     try {
       const res = await fetch("/api/generate-stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: finalPrompt,
-          imageUrl: uploadedImageUrl,
+          imageUrl: sourceImageUrl,
           ratio,
-          numImages: wf.numImages,
+          numImages: effectiveNumImages,
           imageQuality,
+          // Sent so the server can persist the asset with the same display label
+          // + gallery grouping the old client-side save used to set.
+          promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280),
+          context,
         }),
       });
       if (!res.body) throw new Error("No response body");
@@ -2100,7 +2323,13 @@ export default function InspirationPage() {
           try {
             const data = JSON.parse(line.slice(6));
             if (data.event === "generating") {
-              setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed: data.elapsed } : m)));
+              // 不直接用服务端的 data.elapsed 覆盖——它与客户端 1s 计时器(imgElapsed)互相竞争，
+              // 服务端 tick 偶尔落后会把已走过的秒数往回拉，导致"已用 Ns"倒退、"预计还需"先减后增。
+              // 只在服务端值确实领先时单调推进，永不回退；其余时间由 imgElapsed 平滑驱动。
+              if (typeof data.elapsed === "number" && data.elapsed > imgElapsed) {
+                imgElapsed = data.elapsed;
+                setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed: imgElapsed } : m)));
+              }
             } else if (data.event === "result") {
               const imageUrls: string[] = data.imageUrls;
               setMessages((prev) => {
@@ -2109,7 +2338,8 @@ export default function InspirationPage() {
               });
               if (imageUrls[0]) {
                 setSelectedImage(imageUrls[0]); setSelectedVideo(null); imageUrls.forEach((u: string) => addImageToCanvas(u, finalPrompt));
-                saveGeneration({ thumbnailUrl: imageUrls[0], mediaType: "image", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), images: imageUrls, context }).catch(() => {});
+                // 已在服务端持久化（/api/generate-stream 收到 fal 结果即落库），客户端不再保存，
+                // 避免双写；离开页面也不丢图。
               }
             } else if (data.event === "error") {
               setMessages((prev) => {
@@ -2219,13 +2449,15 @@ export default function InspirationPage() {
           duration: wf.videoDuration,
           ratio: orchestration.effectiveRatio,
           resolution: RESOLUTION_MAP[resolution] ?? "720p",
+          promptPreview: (lastUserTextRef.current || "").slice(0, 280),
+          context,
         }),
       });
       const submitData = await submitRes.json();
       if (!submitData.requestId) {
         throw new Error(submitData.error || "Failed to submit video generation job");
       }
-      const { requestId, model: falModel, provider } = submitData;
+      const { requestId, model: falModel, provider, assetId } = submitData;
       // Explicit provider discriminator for the poll (Ark vs fal). Omit when
       // absent so the backend infers from the model id (fal fallback path).
       const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
@@ -2303,7 +2535,9 @@ export default function InspirationPage() {
       });
       setSelectedVideo(finalVideoUrl);
       setSelectedImage(null);
-      saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
+      // Mark the server-persisted pending row done with the FINAL (overlaid) url.
+      if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
+      else saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
     } catch (err) {
       if (videoTimerRef.current) clearInterval(videoTimerRef.current);
       setMessages((prev) => {
@@ -2427,6 +2661,339 @@ export default function InspirationPage() {
       setGenPhase("idle");
     }
   };
+
+  // ── Agent Mode driver (智能体模式) ──────────────────────────────────────────
+  // Opens the /api/agent/run SSE stream, switches on the StepEvents (spec §3.3),
+  // routes `asset` events into the EXISTING addImageToCanvas path, and handles the
+  // video submit→poll→observe handoff. Resumable: on a `paused` (video) it polls
+  // /api/video-status, reports back via /api/agent/run/observe, then re-opens the
+  // stream with ?runId= to continue. Mirrors the manual flow's SSE reader.
+
+  // Patch a single step row by id (or append if new).
+  const upsertAgentStep = useCallback((patch: Partial<UIStep> & { id: string }) => {
+    setAgentSteps((prev) => {
+      const i = prev.findIndex((s) => s.id === patch.id);
+      if (i < 0) {
+        return [
+          ...prev,
+          {
+            index: patch.index ?? prev.length,
+            tool: patch.tool ?? "",
+            title: patch.title ?? "",
+            status: patch.status ?? "planned",
+            cost: patch.cost ?? 0,
+            ...patch,
+          } as UIStep,
+        ];
+      }
+      const next = [...prev];
+      next[i] = { ...next[i], ...patch };
+      return next;
+    });
+  }, []);
+
+  // Drop an asset event onto the canvas — reuse the manual flow's addImageToCanvas.
+  // Images: scatter (default placement). Detail sections: vertical column by index.
+  const placeAgentAsset = useCallback(
+    (kind: string, url: string | undefined, urls: string[] | undefined, meta: Record<string, unknown> | undefined) => {
+      if (kind === "detail" && url) {
+        const idx = typeof meta?.sectionIndex === "number" ? (meta.sectionIndex as number) : 0;
+        const total = typeof meta?.totalSections === "number" ? (meta.totalSections as number) : 8;
+        const el = canvasRef.current;
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          const off = canvasOffsetRef.current;
+          const zoom = canvasZoomRef.current;
+          const cx = (-off.x + rect.width / 2) / zoom;
+          const cy = (-off.y + rect.height / 2) / zoom;
+          const SLOT_W = 360, SLOT_H = 540, GAP = 20;
+          const totalH = total * (SLOT_H + GAP) - GAP;
+          const startY = cy - totalH / 2;
+          addImageToCanvas(url, (meta?.sectionTitle as string) ?? undefined, {
+            x: cx - SLOT_W / 2,
+            y: startY + idx * (SLOT_H + GAP),
+            width: SLOT_W,
+          });
+        } else {
+          addImageToCanvas(url);
+        }
+        return;
+      }
+      // image (+ any video thumbnail) → default scatter placement + select it.
+      const list = urls && urls.length ? urls : url ? [url] : [];
+      list.forEach((u) => addImageToCanvas(u, (meta?.prompt as string) ?? undefined));
+      if (list[0]) {
+        setSelectedImage(list[0]);
+        setSelectedVideo(null);
+      }
+    },
+    [addImageToCanvas],
+  );
+
+  // Poll the existing /api/video-status for a submitted video step, then report
+  // the result back to the loop via /api/agent/run/observe so it can continue.
+  const observeAgentVideo = useCallback(
+    async (runId: string, stepId: string, requestId: string, model: string) => {
+      const MAX_POLLS = 120, POLL_INTERVAL = 5000, FETCH_TIMEOUT = 15000;
+      let videoUrl: string | null = null;
+      let failed = false;
+      for (let i = 0; i < MAX_POLLS; i++) {
+        if (agentStopRef.current) break;
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+        const ac = new AbortController();
+        const to = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+        try {
+          const r = await fetch(
+            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(model)}`,
+            { signal: ac.signal },
+          );
+          clearTimeout(to);
+          if (!r.ok) continue;
+          const d = await r.json();
+          if (d.status === "COMPLETED") {
+            if (d.videoUrl) { videoUrl = d.videoUrl; break; }
+            failed = true; break;
+          }
+          if (d.status === "FAILED") { failed = true; break; }
+        } catch (e) {
+          clearTimeout(to);
+          if (e instanceof Error && e.name === "AbortError") continue;
+          failed = true; break;
+        }
+      }
+      if (!videoUrl) failed = true;
+
+      // Record the outcome into the run's steps[] (refunds 算力 on failure server-side).
+      await fetch("/api/agent/run/observe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(failed ? { runId, stepId, failed: true } : { runId, stepId, videoUrl }),
+      }).catch(() => {});
+
+      if (videoUrl) {
+        upsertAgentStep({ id: stepId, status: "done", note: undefined });
+        setSelectedVideo(videoUrl);
+        setSelectedImage(null);
+      } else {
+        upsertAgentStep({ id: stepId, status: "failed" });
+      }
+      return !failed;
+    },
+    [upsertAgentStep],
+  );
+
+  // Open (or re-open) the SSE stream and consume StepEvents until it closes.
+  // `body` is the POST payload; pass { runId } to resume, { goal,... } to start.
+  const streamAgent = useCallback(
+    async (body: Record<string, unknown>): Promise<void> => {
+      const res = await fetch(`/api/agent/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.body) throw new Error("No response body");
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+
+      while (true) {
+        if (agentStopRef.current) { try { await reader.cancel(); } catch {} break; }
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          let ev: Record<string, unknown>;
+          try { ev = JSON.parse(line.slice(6)); } catch { continue; }
+
+          switch (ev.event) {
+            case "run_started":
+              agentRunIdRef.current = ev.runId as string;
+              setAgentGoal((ev.goal as string) ?? "");
+              setAgentOpen(true);
+              break;
+            case "planning":
+              setAgentStatus("planning");
+              break;
+            case "plan":
+              setAgentPlan((ev.plan as string[]) ?? []);
+              setAgentEstimate((ev.estimatedCredits as number) ?? 0);
+              setAgentMaxCredits((ev.maxCredits as number) ?? 0);
+              setAgentBalance((ev.balance as number) ?? 0);
+              setAgentNeedsConfirm(!!ev.needsConfirm);
+              setAgentStatus(ev.needsConfirm ? "paused" : "running");
+              break;
+            case "step_started":
+              upsertAgentStep({
+                id: ev.id as string,
+                index: ev.index as number,
+                tool: ev.tool as string,
+                title: ev.title as string,
+                status: "running",
+              });
+              setAgentStatus("running");
+              break;
+            case "step_progress":
+              // Detail-page section counts are tracked off `asset` events; here we
+              // only surface the live elapsed tick / note label for the row.
+              upsertAgentStep({
+                id: ev.id as string,
+                elapsed: typeof ev.elapsed === "number" ? (ev.elapsed as number) : undefined,
+                note: (ev.note as string) ?? undefined,
+              });
+              break;
+            case "asset": {
+              const stepId = ev.stepId as string;
+              placeAgentAsset(
+                ev.kind as string,
+                ev.url as string | undefined,
+                ev.urls as string[] | undefined,
+                ev.meta as Record<string, unknown> | undefined,
+              );
+              // bump the per-step asset / section counter for the row sub-progress
+              setAgentSteps((prev) =>
+                prev.map((s) => {
+                  if (s.id !== stepId) return s;
+                  const added = (ev.urls as string[] | undefined)?.length ?? (ev.url ? 1 : 0);
+                  const meta = ev.meta as Record<string, unknown> | undefined;
+                  return {
+                    ...s,
+                    assetCount: (s.assetCount ?? 0) + added,
+                    sectionsDone: ev.kind === "detail" ? (s.sectionsDone ?? 0) + 1 : s.sectionsDone,
+                    totalSections:
+                      ev.kind === "detail" && typeof meta?.totalSections === "number"
+                        ? (meta.totalSections as number)
+                        : s.totalSections,
+                  };
+                }),
+              );
+              break;
+            }
+            case "step_done":
+              upsertAgentStep({ id: ev.id as string, status: "done", cost: (ev.cost as number) ?? 0, note: undefined });
+              break;
+            case "step_retry":
+              upsertAgentStep({ id: ev.id as string, status: "retrying" });
+              break;
+            case "budget":
+              setAgentSpent((ev.spentCredits as number) ?? 0);
+              break;
+            case "paused": {
+              setAgentStatus("paused");
+              // Video submit → poll + observe, then resume the loop.
+              if (ev.reason === "video_polling" && ev.pending && ev.stepId) {
+                const pending = ev.pending as { requestId: string; model: string };
+                const stepId = ev.stepId as string;
+                const runId = agentRunIdRef.current!;
+                upsertAgentStep({ id: stepId, note: t("视频生成中…", "Rendering video…") });
+                // Drain this stream first, then poll, then re-open to continue.
+                try { await reader.cancel(); } catch {}
+                const ok = await observeAgentVideo(runId, stepId, pending.requestId, pending.model);
+                void ok;
+                if (!agentStopRef.current) await streamAgent({ runId });
+                return;
+              }
+              if (ev.reason === "insufficient_credits") {
+                setAgentError(t("算力不足，请充值后继续", "Insufficient credits — top up to continue"));
+              }
+              break;
+            }
+            case "stopped":
+              setAgentStatus("stopped");
+              break;
+            case "done":
+              setAgentSpent((ev.totalCredits as number) ?? 0);
+              setAgentStatus("done");
+              break;
+            case "error":
+              setAgentError((ev.message as string) ?? t("发生错误", "An error occurred"));
+              if (!agentRunIdRef.current) setAgentStatus("failed");
+              break;
+          }
+        }
+      }
+    },
+    [observeAgentVideo, placeAgentAsset, t, upsertAgentStep],
+  );
+
+  // Entry point: validate goal, reset state, set the budget cap, open the stream.
+  const runAgent = useCallback(async () => {
+    const goal = (promptRef.current?.textContent ?? "").trim();
+    if (!goal) { showToast(t("请描述你想要智能体完成的目标", "Describe the goal for the agent")); return; }
+    if (agentStatus === "planning" || agentStatus === "running") return;
+
+    agentStopRef.current = false;
+    agentRunIdRef.current = null;
+    setAgentGoal(goal);
+    setAgentPlan([]);
+    setAgentSteps([]);
+    setAgentSpent(0);
+    setAgentMaxCredits(0);
+    setAgentEstimate(0);
+    setAgentNeedsConfirm(false);
+    setAgentError("");
+    setAgentStatus("planning");
+    setAgentOpen(true);
+
+    try {
+      await streamAgent({
+        goal,
+        ecomType,
+        outputLanguage: outputLang,
+        referenceImageUrl: uploadedImageUrl ?? undefined,
+        platformHint: selectedPlatform,
+        deliverableHint: wf.deliverable ?? undefined,
+        imageQuality,
+      });
+    } catch (err) {
+      setAgentError(String(err));
+      setAgentStatus("failed");
+    }
+  }, [agentStatus, ecomType, outputLang, uploadedImageUrl, selectedPlatform, wf.deliverable, imageQuality, streamAgent, t]);
+
+  // 继续 — user confirmed the estimate gate: re-open the stream with confirmed:true.
+  const confirmAgentRun = useCallback(async () => {
+    const runId = agentRunIdRef.current;
+    if (!runId) return;
+    setAgentNeedsConfirm(false);
+    setAgentStatus("running");
+    try {
+      await streamAgent({ runId, confirmed: true });
+    } catch (err) {
+      setAgentError(String(err));
+    }
+  }, [streamAgent]);
+
+  // 取消 — abandon a run awaiting confirmation (also used by the timeline gate).
+  const cancelAgentRun = useCallback(async () => {
+    const runId = agentRunIdRef.current;
+    agentStopRef.current = true;
+    if (runId) {
+      fetch("/api/agent/run/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId }),
+      }).catch(() => {});
+    }
+    setAgentStatus("stopped");
+    setAgentNeedsConfirm(false);
+  }, []);
+
+  // 停止 — interrupt a live run (spec §4.3). Flips the server flag + the client read loop.
+  const stopAgentRun = useCallback(async () => {
+    const runId = agentRunIdRef.current;
+    agentStopRef.current = true;
+    if (runId) {
+      fetch("/api/agent/run/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId }),
+      }).catch(() => {});
+    }
+    setAgentStatus("stopped");
+  }, []);
 
   const handleDownloadDetailPage = () => {
     if (!detailSections.length) return;
@@ -2918,9 +3485,17 @@ export default function InspirationPage() {
             if (msg.type === "loading") {
               const isOverlay = msg.phase === "overlay";
               const isThinking = genPhase === "thinking";
+              // 固定的"期望时长"基线（按交付物/画质），仅决定快慢曲线，不再让进度随它跳变。
               const estTotal = msg.isVideo ? Math.max(120, (wf.videoDuration || 5) * 15) : imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
-              const pct = Math.min(98, Math.round((msg.elapsed / estTotal) * 100));
-              const remaining = Math.max(0, estTotal - msg.elapsed);
+              // 平滑、单调的进度：progress = 1 - e^(-t/τ)，对 elapsed 严格递增、渐近逼近但
+              // 永不到 100%（真正出图前封顶 95%）。因 msg.elapsed 已单调（见上方 SSE clamp），
+              // 百分比只增不减，"预计还需"也只减不增 —— 杜绝 96s→47s→96s 的来回跳动。
+              const tau = estTotal / 2.5; // 时间常数：约 estTotal 时到 ~92%，平滑收敛
+              const progress = 1 - Math.exp(-msg.elapsed / tau);
+              const pct = Math.min(95, Math.round(progress * 100));
+              // 由同一条曲线反推剩余秒数，保证与进度条同向：剩余 = τ·ln(1/(1-目标进度))−已用，
+              // 夹到 ≥0 且按整秒取整。两者同源 → 不会出现"百分比涨、剩余也涨"的矛盾。
+              const remaining = Math.max(0, Math.round(tau * Math.log(1 / (1 - 0.95)) - msg.elapsed));
               const phaseLabel = isOverlay
                 ? t("添加字幕中...", "Adding captions...")
                 : isThinking
@@ -3284,31 +3859,60 @@ export default function InspirationPage() {
                         ))}
                       </div>
                     )}
-                    <button
-                      onClick={() => handleMakeVideo(batchSelectedUrl)}
-                      disabled={isGenerating}
-                      style={{
-                        width: "100%",
-                        padding: "7px 0",
-                        background: isGenerating ? "rgba(107,78,255,0.1)" : "rgba(107,78,255,0.15)",
-                        border: "none",
-                        borderTop: "1px solid rgba(107,78,255,0.2)",
-                        color: isGenerating ? "rgba(196,181,255,0.4)" : "#c4b5ff",
-                        fontSize: 11,
-                        fontWeight: 600,
-                        cursor: isGenerating ? "not-allowed" : "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 5,
-                        fontFamily: "'Noto Sans SC', sans-serif",
-                      }}
-                    >
-                      <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                        <polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" />
-                      </svg>
-                      {isGenerating ? "生成中..." : "直接生成视频"}
-                    </button>
+                    {/* Result actions: 继续编辑 (Phase 0 image-to-image iterate) + 直接生成视频.
+                        继续编辑 parks batchSelectedUrl as the edit source for the next
+                        prompt — works on desktop AND mobile (no canvas needed). */}
+                    <div style={{ display: "flex", borderTop: "1px solid rgba(107,78,255,0.2)" }}>
+                      <button
+                        onClick={() => startEditFromResult(batchSelectedUrl)}
+                        disabled={isGenerating}
+                        style={{
+                          flex: 1,
+                          padding: "7px 0",
+                          background: editSourceUrl === batchSelectedUrl ? "rgba(107,78,255,0.28)" : "rgba(107,78,255,0.08)",
+                          border: "none",
+                          borderRight: "1px solid rgba(107,78,255,0.18)",
+                          color: isGenerating ? "rgba(196,181,255,0.4)" : "#c4b5ff",
+                          fontSize: 11,
+                          fontWeight: 600,
+                          cursor: isGenerating ? "not-allowed" : "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 5,
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                        }}
+                      >
+                        <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                          <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                        </svg>
+                        {editSourceUrl === batchSelectedUrl ? "正在编辑这张" : "继续编辑"}
+                      </button>
+                      <button
+                        onClick={() => handleMakeVideo(batchSelectedUrl)}
+                        disabled={isGenerating}
+                        style={{
+                          flex: 1,
+                          padding: "7px 0",
+                          background: isGenerating ? "rgba(107,78,255,0.1)" : "rgba(107,78,255,0.15)",
+                          border: "none",
+                          color: isGenerating ? "rgba(196,181,255,0.4)" : "#c4b5ff",
+                          fontSize: 11,
+                          fontWeight: 600,
+                          cursor: isGenerating ? "not-allowed" : "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 5,
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                        }}
+                      >
+                        <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                          <polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" />
+                        </svg>
+                        {isGenerating ? "生成中..." : "直接生成视频"}
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -3441,6 +4045,31 @@ export default function InspirationPage() {
                 </div>
               );
             }
+
+            if (msg.type === "assistant") {
+              // 意图闸命中"闲聊/提问" → 助手以左对齐文字气泡作答（无图、不扣算力）。
+              return (
+                <div key={i} style={{ display: "flex", justifyContent: "flex-start", marginBottom: 12 }}>
+                  <div
+                    style={{
+                      background: "#1a1a2e",
+                      border: "1px solid rgba(255,255,255,0.06)",
+                      color: "rgba(255,255,255,0.92)",
+                      padding: "10px 13px",
+                      borderRadius: "2px 16px 16px 16px",
+                      fontSize: 13,
+                      fontWeight: 300,
+                      maxWidth: 290,
+                      lineHeight: 1.6,
+                      whiteSpace: "pre-wrap",
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                    }}
+                  >
+                    {msg.text}
+                  </div>
+                </div>
+              );
+            }
             return null;
           })}
 
@@ -3502,7 +4131,7 @@ export default function InspirationPage() {
               )}
 
 
-              {!orchestration.isVideoMode && (
+              {!orchestration.isVideoMode && wf.deliverable !== "产品单图" && (
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                     生成张数
@@ -3875,12 +4504,17 @@ export default function InspirationPage() {
                     gap: 2,
                   }}
                 >
-                  {(["图片生成", "视频生成"] as Engine[]).map((e) => {
-                    const active = wf.engine === e;
+                  {(["图片生成", "视频生成", "智能体模式"] as const).map((e) => {
+                    const isAgentTab = e === "智能体模式";
+                    const active = isAgentTab ? agentMode : (!agentMode && wf.engine === e);
+                    const onTab = () => {
+                      if (isAgentTab) { setAgentMode(true); setAgentOpen(true); }
+                      else { setAgentMode(false); wf.setEngine(e as Engine); }
+                    };
                     return (
                       <button
                         key={e}
-                        onClick={() => wf.setEngine(e)}
+                        onClick={onTab}
                         style={{
                           flex: 1,
                           display: "flex",
@@ -3907,10 +4541,15 @@ export default function InspirationPage() {
                             <circle cx="8.5" cy="8.5" r="1.5" />
                             <path d="M21 15l-5-5L5 21" />
                           </svg>
-                        ) : (
+                        ) : e === "视频生成" ? (
                           <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
                             <polygon points="23 7 16 12 23 17 23 7" />
                             <rect x="1" y="5" width="15" height="14" rx="2" />
+                          </svg>
+                        ) : (
+                          <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
                           </svg>
                         )}
                         {e}
@@ -3919,11 +4558,39 @@ export default function InspirationPage() {
                             New
                           </span>
                         )}
+                        {isAgentTab && (
+                          <span style={{ fontSize: 9, background: "#6B4EFF", color: "#fff", padding: "1px 5px", borderRadius: 4, fontWeight: 700, marginLeft: 2 }}>
+                            beta
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
               </div>
+
+              {/* ── "正在编辑这张图" chip (Phase 0) — shows the parked generated image the
+                  next prompt will edit. Hidden when an explicit upload overrides it
+                  (the upload wins as the edit source). ✕ clears the parked source. */}
+              {editSourceUrl && !uploadedImageUrl && (
+                <div style={{ padding: "6px 12px 0", display: "flex", alignItems: "center" }}>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "4px 6px 4px 4px", background: "rgba(107,78,255,0.12)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, maxWidth: "100%" }}>
+                    <img src={editSourceUrl} alt="编辑源" style={{ width: 24, height: 24, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "1px solid rgba(255,255,255,0.15)" }} />
+                    <span style={{ fontSize: 11, color: "#c4b5ff", fontWeight: 600, fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap" }}>
+                      正在编辑这张图
+                    </span>
+                    <button
+                      onClick={() => setEditSourceUrl(null)}
+                      title="取消编辑这张图"
+                      style={{ width: 18, height: 18, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,0.08)", border: "none", borderRadius: "50%", color: "rgba(255,255,255,0.6)", cursor: "pointer", padding: 0 }}
+                    >
+                      <svg width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                        <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* ── Multi-modal mode badge ── */}
               {uploadedFiles.length > 0 && (
@@ -4000,7 +4667,9 @@ export default function InspirationPage() {
                   contentEditable
                   suppressContentEditableWarning
                   data-placeholder={
-                    uploadedImageUrl
+                    editSourceUrl && !uploadedImageUrl
+                      ? "描述想怎么改，例如：换个角度 / 背景换成原木桌面"
+                      : uploadedImageUrl
                       ? "描述你想要的风格、背景或效果"
                       : orchestration.isVideoMode
                       ? "描述视频场景，或将图片拖放到此处"
@@ -4084,7 +4753,8 @@ export default function InspirationPage() {
                   }} />
                   AI 优化
                 </button>
-                {!useAIOptimization && hasInputText && (
+
+                {!useAIOptimization && hasInputText && !agentMode && (
                   <span style={{ fontSize: 9, color: "rgba(255,255,255,0.22)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                     跳过AI优化，直接用原始提示词生成
                   </span>
@@ -4265,35 +4935,44 @@ export default function InspirationPage() {
 
                 <div style={{ flex: 1 }} />
 
-                {/* Generate button */}
+                {/* Generate button — swaps to 启动智能体 in Agent Mode (spec §3.4) */}
+                {(() => {
+                  const agentBusy = agentStatus === "planning" || agentStatus === "running";
+                  const busy = agentMode ? agentBusy : isGenerating;
+                  return (
                 <button
-                  onClick={() => handleGenerate()}
-                  disabled={isGenerating}
+                  onClick={() => (agentMode ? runAgent() : handleGenerate())}
+                  disabled={busy}
                   style={{
                     height: 34,
                     padding: "0 16px",
-                    background: isGenerating
+                    background: busy
                       ? "rgba(107,78,255,0.35)"
                       : orchestration.isVideoMode
                       ? "linear-gradient(135deg, #4B3EC8, #7B4EFF)"
                       : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
-                    border: isGenerating ? "1px solid rgba(107,78,255,0.4)" : "none",
+                    border: busy ? "1px solid rgba(107,78,255,0.4)" : "none",
                     borderRadius: 100,
                     color: "#fff",
                     fontSize: 12,
                     fontWeight: 700,
-                    cursor: isGenerating ? "not-allowed" : "pointer",
+                    cursor: busy ? "not-allowed" : "pointer",
                     display: "flex",
                     alignItems: "center",
                     gap: 5,
-                    boxShadow: isGenerating ? "0 0 12px rgba(107,78,255,0.2)" : "0 2px 16px rgba(107,78,255,0.35)",
+                    boxShadow: busy ? "0 0 12px rgba(107,78,255,0.2)" : "0 2px 16px rgba(107,78,255,0.35)",
                     fontFamily: "'Noto Sans SC', sans-serif",
                     whiteSpace: "nowrap",
                     transition: "all 0.15s ease",
                   }}
                 >
-                  <div style={{ width: 11, height: 11, border: "1.5px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite", display: isGenerating ? "block" : "none" }} />
-                  {!isGenerating && (orchestration.isVideoMode ? (
+                  <div style={{ width: 11, height: 11, border: "1.5px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite", display: busy ? "block" : "none" }} />
+                  {!busy && (agentMode ? (
+                    <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  ) : orchestration.isVideoMode ? (
                     <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                       <polygon points="23 7 16 12 23 17 23 7" />
                       <rect x="1" y="5" width="15" height="14" rx="2" />
@@ -4302,16 +4981,18 @@ export default function InspirationPage() {
                     <span style={{ fontSize: 11 }}>✦</span>
                   ))}
                   <span>
-                    {genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : orchestration.isVideoMode ? "生成视频" : "生成图片"}
+                    {agentMode
+                      ? (agentStatus === "planning" ? "规划中..." : agentStatus === "running" ? "执行中..." : "启动智能体")
+                      : genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : orchestration.isVideoMode ? "生成视频" : "生成图片"}
                   </span>
-                  {!isGenerating && (() => {
+                  {!busy && !agentMode && (() => {
                     // Cost + rough ETA. In 视频生成 the multi-modal route owns the
                     // per-path cost (lipsync 45 / 口播 55 / 首尾帧 50 / 单图·文生 40);
                     // single-image / text-only video still uses the legacy estimate.
                     const cost = orchestration.isVideoMode && videoRoute.useGenerateVideo ? videoRoute.cost : displayCost;
                     const eta = orchestration.isVideoMode
                       ? videoRoute.etaLabel
-                      : `约 ${15 + (wf.numImages - 1) * 8}s`;
+                      : `约 ${15 + (effectiveNumImages - 1) * 8}s`;
                     return (
                       <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
                         <span style={{ fontSize: 10, opacity: 0.85, background: "rgba(255,255,255,0.12)", padding: "1px 5px", borderRadius: 999 }}>
@@ -4322,6 +5003,8 @@ export default function InspirationPage() {
                     );
                   })()}
                 </button>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -4999,6 +5682,38 @@ export default function InspirationPage() {
                 </button>
                 {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
               </div>
+
+              {/* ── 智能体步骤 panel toggle (Agent Mode) ── */}
+              {(agentMode || agentSteps.length > 0 || agentStatus !== "idle") && (
+                <div style={{ position: "relative" }}>
+                  <button onClick={() => setAgentOpen((v) => !v)} title={t("智能体步骤", "Agent steps")}
+                    style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: agentOpen ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.92)", border: agentOpen ? "1px solid rgba(107,78,255,0.4)" : "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: agentOpen ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                    <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    智能体
+                    {(agentStatus === "planning" || agentStatus === "running") && (
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#6B4EFF", boxShadow: "0 0 6px #6B4EFF" }} />
+                    )}
+                  </button>
+                  <AgentTimeline
+                    open={agentOpen}
+                    status={agentStatus}
+                    goal={agentGoal}
+                    plan={agentPlan}
+                    steps={agentSteps}
+                    spentCredits={agentSpent}
+                    maxCredits={agentMaxCredits}
+                    estimatedCredits={agentEstimate}
+                    balance={agentBalance}
+                    needsConfirm={agentNeedsConfirm}
+                    errorText={agentError}
+                    onStop={stopAgentRun}
+                    onConfirm={confirmAgentRun}
+                    onCancel={cancelAgentRun}
+                    onClose={() => setAgentOpen(false)}
+                  />
+                </div>
+              )}
+
               <Link href="/agent/invite" style={{ textDecoration: "none" }}>
                 <button title="邀请好友"
                   style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
@@ -5177,10 +5892,37 @@ export default function InspirationPage() {
               onClick={(e) => e.stopPropagation()}
             />
           ) : null}
+          {/* 继续编辑 from the mobile viewer — the ONLY edit path on mobile (no canvas).
+              Parks this image + closes the modal + focuses the composer. */}
+          {mobileModalImage && (
+            <button
+              onClick={(e) => { e.stopPropagation(); startEditFromResult(mobileModalImage); }}
+              style={{
+                marginTop: 22,
+                padding: "10px 28px",
+                background: "#6B4EFF",
+                border: "none",
+                borderRadius: 999,
+                color: "#fff",
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                fontFamily: "'Noto Sans SC', sans-serif",
+              }}
+            >
+              <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+              继续编辑这张图
+            </button>
+          )}
           <button
             onClick={() => { setMobileModalImage(null); setMobileModalVideo(null); }}
             style={{
-              marginTop: 20,
+              marginTop: 12,
               padding: "8px 24px",
               background: "rgba(255,255,255,0.1)",
               border: "1px solid rgba(255,255,255,0.15)",

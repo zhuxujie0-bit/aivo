@@ -9,7 +9,8 @@ import { insertSmsCode, getRecentSmsActivity } from "@/lib/supabase";
 // PROTECTED_PREFIXES. Abuse is bounded by the rate-limit below.
 
 const PHONE_RE = /^1[3-9]\d{9}$/;
-const COOLDOWN_MS = 60 * 1000; // ≤ 1 per 60s
+const COOLDOWN_MS = 60 * 1000; // ≤ 1 per 60s per phone (drives the client countdown)
+const COOLDOWN_SEC = COOLDOWN_MS / 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_PER_HOUR = 5;
 
@@ -27,22 +28,25 @@ export async function POST(req: NextRequest) {
   }
 
   // Rate-limit using the sms_codes rows as the ledger.
+  // On 429 we always return a `retryAfter` (whole seconds, ≥ 1) so the client
+  // can show an accurate "请 N 秒后再试" countdown instead of a generic failure.
   const { count, lastSentAt } = await getRecentSmsActivity(phone, HOUR_MS);
 
   if (lastSentAt) {
     const elapsed = Date.now() - new Date(lastSentAt).getTime();
     if (elapsed < COOLDOWN_MS) {
-      const retryAfter = Math.ceil((COOLDOWN_MS - elapsed) / 1000);
+      const retryAfter = Math.max(1, Math.ceil((COOLDOWN_MS - elapsed) / 1000));
       return NextResponse.json(
-        { error: "请求过于频繁，请稍后再试", retryAfter },
-        { status: 429 },
+        { error: `验证码已发送，请 ${retryAfter} 秒后再试`, retryAfter },
+        { status: 429, headers: { "Retry-After": String(retryAfter) } },
       );
     }
   }
   if (count >= MAX_PER_HOUR) {
+    const retryAfter = 3600;
     return NextResponse.json(
-      { error: "请求过于频繁，请稍后再试", retryAfter: 3600 },
-      { status: 429 },
+      { error: "操作过于频繁，请 1 小时后再试", retryAfter },
+      { status: 429, headers: { "Retry-After": String(retryAfter) } },
     );
   }
 
@@ -62,7 +66,7 @@ export async function POST(req: NextRequest) {
   // Remove the env to switch back to real SMS once the signature is filed.
   if (process.env.SMS_DEV_LOG === "true") {
     console.log(`[sms][DEV] 验证码 for ${phone}: ${code}`);
-    return NextResponse.json({ ok: true, dev: true });
+    return NextResponse.json({ ok: true, dev: true, message: "验证码已发送", cooldown: COOLDOWN_SEC });
   }
 
   const sent = await sendSmsCode(phone, code);
@@ -72,7 +76,7 @@ export async function POST(req: NextRequest) {
     // flow. Production (creds present + send genuinely failed) still errors.
     if (!process.env.ALIYUN_SMS_ACCESS_KEY_ID) {
       console.log(`[sms][DEV] 验证码 for ${phone}: ${code}`);
-      return NextResponse.json({ ok: true, dev: true });
+      return NextResponse.json({ ok: true, dev: true, message: "验证码已发送", cooldown: COOLDOWN_SEC });
     }
     return NextResponse.json(
       { error: "验证码发送失败，请稍后再试" },
@@ -80,5 +84,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({ ok: true });
+  // `cooldown` is the server's authoritative per-phone window — the client
+  // starts its "重新获取(Ns)" countdown from this so a second click lands after
+  // the rate-limit window, not before it (which is what produced the rapid
+  // 429 → 429 → 200 spam the user perceived as random failure).
+  return NextResponse.json({ ok: true, message: "验证码已发送", cooldown: COOLDOWN_SEC });
 }

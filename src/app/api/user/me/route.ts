@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { findUserById, updateUserNickname, updateUserAvatar, type UserRecord } from "@/lib/supabase";
 import { isValidAvatarUrl } from "@/lib/avatars";
+import { verifyUid } from "@/lib/session-cookie";
 
 function maskPhone(phone: string | null): string {
   // WeChat users may not have bound a phone yet → return "" (not "***").
@@ -8,8 +9,11 @@ function maskPhone(phone: string | null): string {
   return phone.slice(0, 3) + "****" + phone.slice(7);
 }
 
+// 身份取自 HMAC 签名的 engintel_uid（兼容旧 szyqai_user_id），验签失败 → null（未登录）。
 function getUserId(req: NextRequest): string | null {
-  return req.cookies.get("engintel_uid")?.value || req.cookies.get("szyqai_user_id")?.value || null;
+  return verifyUid(
+    req.cookies.get("engintel_uid")?.value || req.cookies.get("szyqai_user_id")?.value,
+  );
 }
 
 // Single source of truth for the public profile shape returned by GET and PUT.

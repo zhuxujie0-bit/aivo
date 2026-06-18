@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { findUserById } from "@/lib/supabase";
+import { verifyUid } from "@/lib/session-cookie";
 
 // GET /api/account — current logged-in user for the account modal.
-// Contract: .team/contracts/sms-accounts.md
+// Contract: .team/contracts/sms-accounts.md · .team/contracts/signed-session.md
 // Auth: PROTECTED (registered in proxy.ts PROTECTED_PREFIXES — requires
-// szyqai_auth). Identifies the user via the httpOnly engintel_uid cookie.
+// szyqai_auth). Identifies the user via the httpOnly, HMAC-SIGNED engintel_uid cookie.
 //
-// An access-code session passes the proxy gate but has no engintel_uid → 401
-// (clean, not a crash). The AccountModal treats 401 as "no real account".
+// An access-code session (or a forged/stale unsigned cookie) passes the proxy gate
+// but fails verifyUid → 401 (clean, not a crash). AccountModal treats 401 as "no
+// real account".
 export async function GET(req: NextRequest) {
-  const uid = req.cookies.get("engintel_uid")?.value;
+  const uid = verifyUid(req.cookies.get("engintel_uid")?.value);
   if (!uid) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
   }

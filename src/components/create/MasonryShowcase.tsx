@@ -1,46 +1,13 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { DEFAULT_SHOWCASE, type ShowcaseCard } from '@/lib/showcase-content';
 
 /* ── tokens ── */
 const FONT = "'Noto Sans SC', sans-serif";
 const PURPLE = '#6B4EFF';
 
 type FilterKind = 'image' | 'video';
-
-interface ShowcaseCard {
-  src: string;
-  /** natural aspect ratio (w/h) — drives the staggered column heights */
-  ratio: number;
-  caption?: string;
-  /** if true, shows a play badge and appears under the 视频 filter */
-  video?: boolean;
-  /** optional real video that plays (muted) on hover; `src` acts as the poster */
-  videoSrc?: string;
-}
-
-/* ~15 cards with varying aspect ratios for a Pinterest waterfall.
-   Mixed captions (English marketing copy) to match scroll-clean.jpeg. */
-const CARDS: ShowcaseCard[] = [
-  { src: '/videos/posters/gallery-1.jpg', ratio: 0.75, caption: '极简美学，沉浸生活。', video: true, videoSrc: '/videos/gallery-1.mp4' },
-  { src: '/enterprise/v2-detail-garment.jpg', ratio: 1.0, caption: 'Perfect for pear-shaped bodies.' },
-  { src: '/enterprise/v1-hero-product.jpg', ratio: 0.72, caption: 'The sound of pure joy.' },
-  { src: '/videos/posters/gallery-4.jpg', ratio: 1.0, caption: '一键成片，电影质感。', video: true, videoSrc: '/videos/gallery-4.mp4' },
-  { src: '/enterprise/v3-tool-upscale.jpg', ratio: 0.62, caption: 'This is a butter primer.' },
-  { src: '/enterprise/v2-solution-shelf.jpg', ratio: 1.55 },
-  { src: '/enterprise/v3-tool-scene.jpg', ratio: 0.92 },
-  { src: '/enterprise/v2-solution-cross-border.jpg', ratio: 0.78 },
-  { src: '/videos/posters/gallery-2.jpg', ratio: 0.75, caption: 'Need a work buddy?', video: true, videoSrc: '/videos/gallery-2.mp4' },
-  { src: '/enterprise/v2-solution-dropship.jpg', ratio: 1.0 },
-  { src: '/videos/posters/gallery-5.jpg', ratio: 0.5625, caption: '竖屏带货，开箱即看。', video: true, videoSrc: '/videos/gallery-5.mp4' },
-  { src: '/enterprise/v3-tool-outpaint.jpg', ratio: 1.35 },
-  { src: '/enterprise/v2-avatar-01.jpg', ratio: 0.8 },
-  { src: '/enterprise/v3-reuse-note.jpg', ratio: 1.1 },
-  { src: '/enterprise/v1-showcase-studio-final.jpg', ratio: 0.95 },
-  { src: '/enterprise/v2-avatar-02.jpg', ratio: 0.78 },
-  { src: '/videos/posters/gallery-3.jpg', ratio: 0.75, caption: 'Cinematic in one click.', video: true, videoSrc: '/videos/gallery-3.mp4' },
-  { src: '/create-demo/gallery/g11.png', ratio: 0.88 },
-];
 
 const TABS: { key: FilterKind; label: string }[] = [
   { key: 'image', label: '图片' },
@@ -188,11 +155,29 @@ function Card({ card }: { card: ShowcaseCard }) {
 
 export default function MasonryShowcase() {
   const [filter, setFilter] = useState<FilterKind>('image');
+  // Admin-configurable cards (showcase_content CMS). Start with the seed defaults
+  // so SSR/first paint shows the gallery immediately; swap in the live config when
+  // /api/showcase responds. On any error we simply keep the defaults.
+  const [cards, setCards] = useState<ShowcaseCard[]>(DEFAULT_SHOWCASE);
+
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/showcase')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d) => {
+        const next = d?.cards;
+        if (alive && Array.isArray(next) && next.length > 0) setCards(next);
+      })
+      .catch(() => {/* keep DEFAULT_SHOWCASE */});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const visible =
     filter === 'video'
-      ? CARDS.filter((c) => c.video)
-      : CARDS.filter((c) => !c.video);
+      ? cards.filter((c) => c.video)
+      : cards.filter((c) => !c.video);
 
   return (
     <section style={{ width: '100%', fontFamily: FONT }}>
@@ -253,8 +238,8 @@ export default function MasonryShowcase() {
 
       {/* waterfall */}
       <div className="ms-masonry">
-        {visible.map((card) => (
-          <Card key={card.src} card={card} />
+        {visible.map((card, i) => (
+          <Card key={`${card.src}-${i}`} card={card} />
         ))}
       </div>
     </section>

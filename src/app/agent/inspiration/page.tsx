@@ -1528,9 +1528,13 @@ export default function InspirationPage() {
   const MARKUP = 1.4;
   const QUALITY_MULT = { low: 0.7, medium: 1.0, high: 1.5 };
   const baseCost = orchestration.cost;
+  // 单图（单品场景展示）始终只产出 1 张——"单"即单张。其它图片交付物（主图/白底）
+  // 才支持多变体。这里强制夹到 1，保证请求张数、算力、ETA 三处一致，避免历史残留的
+  // 生成张数（如上一次选了 2）被带到单图，导致返回两张近乎相同的图。
+  const effectiveNumImages = wf.deliverable === "产品单图" ? 1 : wf.numImages;
   const displayCost = orchestration.isVideoMode
     ? Math.ceil(baseCost * (1 + (wf.videoDuration - 5) * 0.08) * MARKUP / 5) * 5
-    : Math.ceil(baseCost * wf.numImages * QUALITY_MULT[imageQuality] * MARKUP / 5) * 5;
+    : Math.ceil(baseCost * effectiveNumImages * QUALITY_MULT[imageQuality] * MARKUP / 5) * 5;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -2081,7 +2085,7 @@ export default function InspirationPage() {
           prompt: finalPrompt,
           imageUrl: uploadedImageUrl,
           ratio,
-          numImages: wf.numImages,
+          numImages: effectiveNumImages,
           imageQuality,
         }),
       });
@@ -3502,7 +3506,7 @@ export default function InspirationPage() {
               )}
 
 
-              {!orchestration.isVideoMode && (
+              {!orchestration.isVideoMode && wf.deliverable !== "产品单图" && (
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                     生成张数
@@ -4311,7 +4315,7 @@ export default function InspirationPage() {
                     const cost = orchestration.isVideoMode && videoRoute.useGenerateVideo ? videoRoute.cost : displayCost;
                     const eta = orchestration.isVideoMode
                       ? videoRoute.etaLabel
-                      : `约 ${15 + (wf.numImages - 1) * 8}s`;
+                      : `约 ${15 + (effectiveNumImages - 1) * 8}s`;
                     return (
                       <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
                         <span style={{ fontSize: 10, opacity: 0.85, background: "rgba(255,255,255,0.12)", padding: "1px 5px", borderRadius: 999 }}>

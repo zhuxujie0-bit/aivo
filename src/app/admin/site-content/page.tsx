@@ -6,6 +6,7 @@ import {
   MUTED, PURPLE_LITE, BORDER, BG, FONT,
 } from "@/components/Admin/ui";
 import { Field, TextArea, FieldGrid, Section, ArrayEditor } from "@/components/Admin/SiteEditorFields";
+import { RichTextEditor } from "@/components/Admin/RichTextEditor";
 import {
   DEFAULT_SITE_CONTENT,
   type SiteContent,
@@ -16,6 +17,7 @@ import {
   type HeroStat,
   type AboutFeature,
   type FooterColumn,
+  type FooterTemplateItem,
 } from "@/lib/site-content";
 import { LogoMark } from "@/app/official/LogoMark";
 
@@ -463,6 +465,65 @@ export default function SiteContentPage() {
         </FieldGrid>
       </Section>
 
+      {/* ── Footer Templates ───────────────────────────────────────────────── */}
+      <Section
+        title="页脚模板 Footer Templates"
+        desc="可配置的页脚文本/链接条目。每条选「跳转方式」与「内容来源」：链接填地址，富文本则用下方编辑器撰写。page/新窗口的富文本会生成路由 /official/page/<slug>。"
+      >
+        <Field
+          label="栏目标题"
+          value={data.footerTemplates.title}
+          onChange={(v) => set("footerTemplates", { ...data.footerTemplates, title: v })}
+          placeholder="更多信息"
+        />
+        <ArrayEditor<FooterTemplateItem>
+          items={data.footerTemplates.items}
+          onChange={(next) => set("footerTemplates", { ...data.footerTemplates, items: next })}
+          makeNew={() => ({ label: "", openMode: "newtab", source: "link", url: "", html: "", slug: "" })}
+          addLabel="新增页脚项"
+          itemLabel={(i) => `页脚项 ${i + 1}`}
+          renderItem={(it, _i, patch) => (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <FieldGrid cols={3}>
+                <Field
+                  label="显示文字"
+                  value={it.label}
+                  onChange={(v) => {
+                    // 文字变化时，若 slug 为空则自动从 label 派生（用户仍可覆盖）。
+                    const p: Partial<FooterTemplateItem> = { label: v };
+                    if (!it.slug) p.slug = slugify(v);
+                    patch(p);
+                  }}
+                  placeholder="关于公司"
+                />
+                <OpenModeSelect value={it.openMode} onChange={(v) => patch({ openMode: v })} />
+                <SourceSelect value={it.source} onChange={(v) => patch({ source: v })} />
+              </FieldGrid>
+
+              {it.source === "link" ? (
+                <Field
+                  label="链接地址 (URL / 站内路径)"
+                  value={it.url}
+                  onChange={(v) => patch({ url: v })}
+                  placeholder="https://… 或 /chenyu-geo.html"
+                />
+              ) : (
+                <>
+                  <RichTextEditor value={it.html} onChange={(html) => patch({ html })} />
+                  <Field
+                    label="路由 slug (小写字母/数字/连字符)"
+                    value={it.slug}
+                    onChange={(v) => patch({ slug: slugify(v) })}
+                    placeholder="about-company"
+                    hint="用于 page/新窗口富文本的路由 /official/page/<slug>，可由文字自动生成，也可手动覆盖。"
+                  />
+                </>
+              )}
+            </div>
+          )}
+        />
+      </Section>
+
       {/* 底部保存栏（长表单 sticky） */}
       <div
         style={{
@@ -512,6 +573,40 @@ function ThemeSelect({ value, onChange }: { value: Product["theme"]; onChange: (
       <select value={value} onChange={(e) => onChange(e.target.value as Product["theme"])} style={selectStyle()}>
         <option value="szyq">SZYQ 紫</option>
         <option value="geo">GEO 蓝</option>
+      </select>
+    </label>
+  );
+}
+
+// slug 规整：小写、非 [a-z0-9] 转连字符、合并/去掉首尾连字符。
+function slugify(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function OpenModeSelect({ value, onChange }: { value: FooterTemplateItem["openMode"]; onChange: (v: FooterTemplateItem["openMode"]) => void }) {
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>跳转方式</span>
+      <select value={value} onChange={(e) => onChange(e.target.value as FooterTemplateItem["openMode"])} style={selectStyle()}>
+        <option value="newtab">新窗口</option>
+        <option value="modal">弹窗</option>
+        <option value="page">当前页面（带返回）</option>
+      </select>
+    </label>
+  );
+}
+
+function SourceSelect({ value, onChange }: { value: FooterTemplateItem["source"]; onChange: (v: FooterTemplateItem["source"]) => void }) {
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>内容来源</span>
+      <select value={value} onChange={(e) => onChange(e.target.value as FooterTemplateItem["source"])} style={selectStyle()}>
+        <option value="link">填写链接地址</option>
+        <option value="richtext">富文本编辑</option>
       </select>
     </label>
   );

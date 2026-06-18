@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { writeAudit } from "@/lib/admin-audit";
 import { getSiteContent, saveSiteContent } from "@/lib/site-content-store";
-import { DEFAULT_SITE_CONTENT, type SiteContent, type FooterTemplateItem } from "@/lib/site-content";
+import { DEFAULT_SITE_CONTENT, type SiteContent } from "@/lib/site-content";
 
 // 后台「官网内容」编辑器读写端点。/api/admin/* 已由 proxy.ts 在边缘拦截，
 // 每个 handler 仍调 requireAdmin() 服务端复核（防御纵深）。
@@ -37,27 +37,6 @@ function sanitize(input: unknown): SiteContent {
 
   const str = (v: unknown, fb: string): string => (typeof v === "string" ? v : fb);
   const arr = <T,>(v: unknown, fb: T[]): T[] => (Array.isArray(v) ? (v as T[]) : fb);
-
-  // 规整单个页脚模板项：openMode / source 钳到允许的联合，slug 清成 [a-z0-9-]。
-  const ftItem = (raw: unknown): FooterTemplateItem => {
-    const p = (raw ?? {}) as Partial<FooterTemplateItem>;
-    const openMode =
-      p.openMode === "modal" || p.openMode === "page" ? p.openMode : "newtab";
-    const source = p.source === "richtext" ? "richtext" : "link";
-    const slug = str(p.slug, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "");
-    return {
-      label: str(p.label, ""),
-      openMode,
-      source,
-      url: str(p.url, ""),
-      html: str(p.html, ""),
-      slug,
-    };
-  };
 
   const logoIn = (b.logo ?? {}) as Partial<SiteContent["logo"]>;
   return {
@@ -124,13 +103,6 @@ function sanitize(input: unknown): SiteContent {
       copyright: str(b.footer?.copyright, d.footer.copyright),
       icp: str(b.footer?.icp, d.footer.icp),
     },
-    footerTemplates: {
-      title: str(b.footerTemplates?.title, d.footerTemplates.title),
-      // 缺字段则用默认整组；提供时逐项校验/裁剪。
-      items: (b.footerTemplates?.items === undefined
-        ? d.footerTemplates.items
-        : arr<unknown>(b.footerTemplates.items, []).map(ftItem)),
-    },
   };
 }
 
@@ -166,7 +138,6 @@ export async function PUT(req: NextRequest) {
     products: clean.products.items.length,
     solutions: clean.solutions.items.length,
     testimonials: clean.testimonials.items.length,
-    footerTemplates: clean.footerTemplates.items.length,
   });
   return NextResponse.json({ ok: true, content: clean });
 }

@@ -2283,7 +2283,13 @@ export default function InspirationPage() {
           try {
             const data = JSON.parse(line.slice(6));
             if (data.event === "generating") {
-              setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed: data.elapsed } : m)));
+              // 不直接用服务端的 data.elapsed 覆盖——它与客户端 1s 计时器(imgElapsed)互相竞争，
+              // 服务端 tick 偶尔落后会把已走过的秒数往回拉，导致"已用 Ns"倒退、"预计还需"先减后增。
+              // 只在服务端值确实领先时单调推进，永不回退；其余时间由 imgElapsed 平滑驱动。
+              if (typeof data.elapsed === "number" && data.elapsed > imgElapsed) {
+                imgElapsed = data.elapsed;
+                setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed: imgElapsed } : m)));
+              }
             } else if (data.event === "result") {
               const imageUrls: string[] = data.imageUrls;
               setMessages((prev) => {
@@ -3439,9 +3445,17 @@ export default function InspirationPage() {
             if (msg.type === "loading") {
               const isOverlay = msg.phase === "overlay";
               const isThinking = genPhase === "thinking";
+              // 固定的"期望时长"基线（按交付物/画质），仅决定快慢曲线，不再让进度随它跳变。
               const estTotal = msg.isVideo ? Math.max(120, (wf.videoDuration || 5) * 15) : imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
-              const pct = Math.min(98, Math.round((msg.elapsed / estTotal) * 100));
-              const remaining = Math.max(0, estTotal - msg.elapsed);
+              // 平滑、单调的进度：progress = 1 - e^(-t/τ)，对 elapsed 严格递增、渐近逼近但
+              // 永不到 100%（真正出图前封顶 95%）。因 msg.elapsed 已单调（见上方 SSE clamp），
+              // 百分比只增不减，"预计还需"也只减不增 —— 杜绝 96s→47s→96s 的来回跳动。
+              const tau = estTotal / 2.5; // 时间常数：约 estTotal 时到 ~92%，平滑收敛
+              const progress = 1 - Math.exp(-msg.elapsed / tau);
+              const pct = Math.min(95, Math.round(progress * 100));
+              // 由同一条曲线反推剩余秒数，保证与进度条同向：剩余 = τ·ln(1/(1-目标进度))−已用，
+              // 夹到 ≥0 且按整秒取整。两者同源 → 不会出现"百分比涨、剩余也涨"的矛盾。
+              const remaining = Math.max(0, Math.round(tau * Math.log(1 / (1 - 0.95)) - msg.elapsed));
               const phaseLabel = isOverlay
                 ? t("添加字幕中...", "Adding captions...")
                 : isThinking

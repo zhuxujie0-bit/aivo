@@ -53,6 +53,9 @@ function sanitize(input: unknown): ShowcaseCard[] {
     const card: ShowcaseCard = { src, ratio: safeRatio(c.ratio) };
     if (typeof c.caption === "string" && c.caption.trim()) card.caption = c.caption;
     if (c.video === true) card.video = true;
+    // videoSrc 与 src 同规则：仅放行 http(s) / 根相对资源，剔除 javascript:/data: 等。
+    const videoSrc = safeSrc(c.videoSrc);
+    if (videoSrc) card.videoSrc = videoSrc;
     out.push(card);
   }
   return out;

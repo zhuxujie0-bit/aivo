@@ -139,6 +139,12 @@ export default function ShowcasePage() {
                 <RatioField value={it.ratio} onChange={(v) => patch({ ratio: v })} />
                 <VideoToggle value={!!it.video} onChange={(v) => patch({ video: v })} />
               </FieldGrid>
+              <Field
+                label="视频地址 videoSrc（可留空；http/https 或 /public 本地资源）"
+                value={it.videoSrc ?? ""}
+                onChange={(v) => patch({ videoSrc: v })}
+                placeholder="如：/videos/gallery-1.mp4 —— 鼠标悬停时静音播放，上方图片作为封面"
+              />
             </div>
           )}
         />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SHOWCASE, type ShowcaseCard } from '@/lib/showcase-content';
 
 /* ── tokens ── */
@@ -43,10 +43,23 @@ function PlayBadge() {
 
 function Card({ card }: { card: ShowcaseCard }) {
   const [hover, setHover] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  const onEnter = () => {
+    setHover(true);
+    const v = videoRef.current;
+    if (v) { v.play().catch(() => {}); }
+  };
+  const onLeave = () => {
+    setHover(false);
+    const v = videoRef.current;
+    if (v) { v.pause(); v.currentTime = 0; }
+  };
+
   return (
     <div
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
       style={{
         position: 'relative',
         breakInside: 'avoid',
@@ -75,7 +88,31 @@ function Card({ card }: { card: ShowcaseCard }) {
         }}
       />
 
-      {card.video && <PlayBadge />}
+      {card.videoSrc && (
+        <video
+          ref={videoRef}
+          src={card.videoSrc}
+          poster={card.src}
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          aria-hidden
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            opacity: hover ? 1 : 0,
+            transition: 'opacity .35s ease',
+            zIndex: 2,
+            pointerEvents: 'none',
+          }}
+        />
+      )}
+
+      {card.video && !hover && <PlayBadge />}
 
       {/* dark overlay on hover */}
       <div

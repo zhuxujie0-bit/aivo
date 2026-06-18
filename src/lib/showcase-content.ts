@@ -20,6 +20,8 @@ export interface ShowcaseCard {
   caption?: string;
   /** if true, shows a play badge and appears under the 视频 filter */
   video?: boolean;
+  /** optional real video that plays (muted) on hover; `src` acts as the poster */
+  videoSrc?: string;
 }
 
 // ── 种子默认（直接来自 MasonryShowcase.tsx 原硬编码的 CARDS 数组）──────────────
@@ -27,21 +29,23 @@ export interface ShowcaseCard {
 // 后台未保存任何内容时即用这份；画廊与改造前像素级一致。
 
 export const DEFAULT_SHOWCASE: ShowcaseCard[] = [
-  { src: '/enterprise/v1-showcase-studio-scene.jpg', ratio: 1.6, caption: '极简美学，沉浸生活。', video: true },
+  { src: '/videos/posters/gallery-1.jpg', ratio: 0.75, caption: '极简美学，沉浸生活。', video: true, videoSrc: '/videos/gallery-1.mp4' },
   { src: '/enterprise/v2-detail-garment.jpg', ratio: 1.0, caption: 'Perfect for pear-shaped bodies.' },
   { src: '/enterprise/v1-hero-product.jpg', ratio: 0.72, caption: 'The sound of pure joy.' },
+  { src: '/videos/posters/gallery-4.jpg', ratio: 1.0, caption: '一键成片，电影质感。', video: true, videoSrc: '/videos/gallery-4.mp4' },
   { src: '/enterprise/v3-tool-upscale.jpg', ratio: 0.62, caption: 'This is a butter primer.' },
   { src: '/enterprise/v2-solution-shelf.jpg', ratio: 1.55 },
   { src: '/enterprise/v3-tool-scene.jpg', ratio: 0.92 },
   { src: '/enterprise/v2-solution-cross-border.jpg', ratio: 0.78 },
-  { src: '/enterprise/v3-video-storyboard.jpg', ratio: 0.82, caption: 'Need a work buddy?', video: true },
+  { src: '/videos/posters/gallery-2.jpg', ratio: 0.75, caption: 'Need a work buddy?', video: true, videoSrc: '/videos/gallery-2.mp4' },
   { src: '/enterprise/v2-solution-dropship.jpg', ratio: 1.0 },
+  { src: '/videos/posters/gallery-5.jpg', ratio: 0.5625, caption: '竖屏带货，开箱即看。', video: true, videoSrc: '/videos/gallery-5.mp4' },
   { src: '/enterprise/v3-tool-outpaint.jpg', ratio: 1.35 },
   { src: '/enterprise/v2-avatar-01.jpg', ratio: 0.8 },
   { src: '/enterprise/v3-reuse-note.jpg', ratio: 1.1 },
   { src: '/enterprise/v1-showcase-studio-final.jpg', ratio: 0.95 },
   { src: '/enterprise/v2-avatar-02.jpg', ratio: 0.78 },
-  { src: '/enterprise/v2-solution-video.jpg', ratio: 1.45, caption: 'Cinematic in one click.', video: true },
+  { src: '/videos/posters/gallery-3.jpg', ratio: 0.75, caption: 'Cinematic in one click.', video: true, videoSrc: '/videos/gallery-3.mp4' },
   { src: '/create-demo/gallery/g11.png', ratio: 0.88 },
 ];
 

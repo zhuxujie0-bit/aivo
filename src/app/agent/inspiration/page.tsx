@@ -3001,6 +3001,29 @@ export default function InspirationPage() {
     setShowDownloadModal(true);
   };
 
+  // 视频导出：客户端 blob 下载（同源 blob URL 可强制 download，绕开跨域 a[download] 失效）。
+  // 跨域 fetch 失败（视频 CDN 未开 CORS）→ 退而在新标签打开，用户右键另存。
+  const downloadVideo = async (url: string | null) => {
+    if (!url) return;
+    showToast(t("正在下载视频...", "Downloading video..."));
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = `szyqai-${Date.now()}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+    } catch {
+      window.open(url, "_blank");
+      showToast(t("已在新标签打开，可右键保存", "Opened in a new tab — right-click to save"));
+    }
+  };
+
   const executeDownload = async () => {
     setShowDownloadModal(false);
     if (pendingDownload === "single" && selectedImage) {
@@ -5209,8 +5232,15 @@ export default function InspirationPage() {
                 <video src={selectedVideo} style={{ maxWidth: "100%", maxHeight: "72vh", display: "block", borderRadius: 10, boxShadow: "0 8px 56px rgba(0,0,0,0.7)", border: "1.5px solid rgba(107,78,255,0.4)" }} controls autoPlay playsInline />
               </div>
             </div>
-            <button onClick={(e) => { e.stopPropagation(); setSelectedVideo(null); }}
-              style={{ position: "absolute", top: 16, right: 16, zIndex: 210, background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 11, padding: "4px 10px", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>关闭</button>
+            <div style={{ position: "absolute", top: 16, right: 16, zIndex: 210, display: "flex", gap: 8 }}>
+              <button onClick={(e) => { e.stopPropagation(); downloadVideo(selectedVideo); }}
+                style={{ background: "rgba(107,78,255,0.9)", border: "1px solid rgba(107,78,255,0.6)", borderRadius: 8, color: "#fff", fontSize: 11, padding: "4px 12px", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", display: "flex", alignItems: "center", gap: 5 }}>
+                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden><path d="M8 2v8m0 0L5 7m3 3l3-3M3 13h10" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                导出
+              </button>
+              <button onClick={(e) => { e.stopPropagation(); setSelectedVideo(null); }}
+                style={{ background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 11, padding: "4px 10px", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>关闭</button>
+            </div>
           </>
         )}
 

@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { tokens, containerMax } from "./shared/tokens";
 import { COPY } from "./shared/data";
+
+type FooterLink = { label: string; href: string };
 
 export function Footer() {
   const cols = COPY.footer.cols;
@@ -89,7 +92,7 @@ export function Footer() {
   );
 }
 
-function FooterCol({ title, links }: { title: string; links: readonly string[] }) {
+function FooterCol({ title, links }: { title: string; links: readonly FooterLink[] }) {
   return (
     <div>
       <div
@@ -105,16 +108,16 @@ function FooterCol({ title, links }: { title: string; links: readonly string[] }
       </div>
       <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 10 }}>
         {links.map((l) => (
-          <li key={l}>
-            <a
-              href="#"
+          <li key={l.href + l.label}>
+            <Link
+              href={l.href}
               className="enterprise-footer-link"
               style={{ fontSize: 13.5, color: tokens.textMuted, textDecoration: "none", transition: "color 0.2s", display: "inline-block" }}
               onMouseEnter={(e) => (e.currentTarget.style.color = tokens.text)}
               onMouseLeave={(e) => (e.currentTarget.style.color = tokens.textMuted)}
             >
-              {l}
-            </a>
+              {l.label}
+            </Link>
           </li>
         ))}
       </ul>

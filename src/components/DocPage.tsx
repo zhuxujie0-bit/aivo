@@ -12,12 +12,17 @@ export function DocPage({
   title,
   subtitle,
   draftNote,
+  backHref = "/agent/asset",
   children,
 }: {
   title: string;
   subtitle?: string;
   /** When set, renders the purple "pending legal review" draft banner. */
   draftNote?: string;
+  /** Where the back button lands on a direct load with no history.
+   *  Defaults to the in-app 我的资产; public pages pass "/" so a logged-out
+   *  visitor returns to the homepage instead of the login wall. */
+  backHref?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   const router = useRouter();
@@ -28,7 +33,7 @@ export function DocPage({
     if (typeof window !== "undefined" && window.history.length > 1) {
       router.back();
     } else {
-      router.push("/agent/asset");
+      router.push(backHref);
     }
   };
 

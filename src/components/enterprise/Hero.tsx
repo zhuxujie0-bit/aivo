@@ -151,6 +151,7 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
 
         {/* Centered swapping mockup */}
         <motion.div
+          className="hero-mockup-stage"
           initial={{ opacity: 0, y: 40 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 1.0, delay: 0.4, ease: tokens.easeOut }}
@@ -274,9 +275,14 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
           .hero-tab-strip button { padding: 9px 14px !important; font-size: 12px !important; }
           .hero-tab-strip-fade { display: block; }
         }
+        @media (max-width: 640px) {
+          /* Mobile: stage no longer clamps to a fixed letterbox height; mockups grow with content */
+          .hero-mockup-stage { min-height: 0 !important; margin-top: 32px !important; }
+        }
         @media (max-width: 480px) {
           /* Tighter on small phones — give 2.5 tabs visible so the cut-off pill teases scroll */
           .hero-tab-strip button { padding: 8px 12px !important; font-size: 11.5px !important; gap: 5px !important; }
+          .hero-mockup-stage { margin-top: 24px !important; }
         }
       `}</style>
     </section>
@@ -471,6 +477,7 @@ function MockupFrame({
   const { t } = useI18n();
   return (
     <div
+      className="mockup-frame"
       style={{
         position: "relative",
         width: "min(720px, 100%)",
@@ -483,7 +490,9 @@ function MockupFrame({
         overflow: "hidden",
       }}
     >
+      <div className="mockup-header">
       <div
+        className="mockup-topleft"
         style={{
           position: "absolute",
           top: 22,
@@ -500,6 +509,7 @@ function MockupFrame({
         {topLeft}
       </div>
       <div
+        className="mockup-topright"
         style={{
           position: "absolute",
           top: 22,
@@ -513,11 +523,13 @@ function MockupFrame({
       >
         {topRight}
       </div>
+      </div>
 
       {children}
 
       {comingSoon && (
         <div
+          className="mockup-coming-soon"
           style={{
             position: "absolute",
             top: 22,
@@ -540,6 +552,7 @@ function MockupFrame({
 
       {/* Right badge */}
       <div
+        className="mockup-rightbadge"
         style={{
           position: "absolute",
           top: "44%",
@@ -571,6 +584,7 @@ function MockupFrame({
       </div>
 
       <div
+        className="mockup-cta"
         style={{
           position: "absolute",
           bottom: 28,
@@ -580,6 +594,71 @@ function MockupFrame({
       >
         <PrimaryCTA onClick={onCTA}>{t("登录", "Login")}</PrimaryCTA>
       </div>
+
+      <style>{`
+        @media (max-width: 640px) {
+          .mockup-frame {
+            aspect-ratio: auto !important;
+            padding: 14px !important;
+            border-radius: 18px !important;
+            display: flex !important;
+            flex-direction: column !important;
+          }
+          .mockup-header {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: wrap !important;
+            gap: 8px !important;
+            justify-content: space-between !important;
+            align-items: flex-start !important;
+            margin-bottom: 12px !important;
+            order: 0 !important;
+          }
+          .mockup-topleft, .mockup-topright {
+            position: relative !important;
+            top: auto !important;
+            left: auto !important;
+            right: auto !important;
+            text-align: left !important;
+          }
+          .mockup-topright { font-size: 9.5px !important; letter-spacing: 0.8px !important; }
+          .mockup-rightbadge { display: none !important; }
+          .mockup-coming-soon {
+            position: relative !important;
+            top: auto !important;
+            left: auto !important;
+            transform: none !important;
+            order: -1 !important;
+            margin: 0 auto 10px !important;
+          }
+          .mockup-cta {
+            position: relative !important;
+            bottom: auto !important;
+            left: auto !important;
+            transform: none !important;
+            order: 2 !important;
+            margin: 18px auto 0 !important;
+            text-align: center !important;
+          }
+          /* Shared flow reset — relative (not static) so nested absolute children stay
+             contained within their card; all offsets auto = same normal-flow position. */
+          .mockup-flow-block {
+            position: relative !important;
+            top: auto !important;
+            left: auto !important;
+            right: auto !important;
+            bottom: auto !important;
+            max-height: none !important;
+            transform: none !important;
+          }
+        }
+        @media (max-width: 480px) {
+          .mockup-frame { padding: 12px !important; border-radius: 16px !important; }
+          .mockup-header { flex-direction: column !important; gap: 4px !important; }
+          .mockup-topright { font-size: 9px !important; }
+          .mockup-cta { margin-top: 14px !important; }
+        }
+      `}</style>
     </div>
   );
 }
@@ -604,6 +683,7 @@ function StudioMockup({ onCTA }: { onCTA: () => void }) {
       rightBadge="电商可用"
     >
       <div
+        className="mockup-flow-block studio-card"
         style={{
           position: "absolute",
           top: "50%",
@@ -642,6 +722,14 @@ function StudioMockup({ onCTA }: { onCTA: () => void }) {
           }}
         />
       </div>
+      <style>{`
+        @media (max-width: 640px) {
+          .studio-card { width: 60% !important; max-width: 220px !important; margin: 0 auto !important; }
+        }
+        @media (max-width: 480px) {
+          .studio-card { width: 72% !important; max-width: 200px !important; }
+        }
+      `}</style>
     </MockupFrame>
   );
 }
@@ -678,6 +766,7 @@ function DetailPageMockup({ onCTA }: { onCTA: () => void }) {
       rightBadgeColor={tokens.purpleSoft}
     >
       <div
+        className="mockup-flow-block detail-panel"
         style={{
           position: "absolute",
           top: "18%",
@@ -696,6 +785,7 @@ function DetailPageMockup({ onCTA }: { onCTA: () => void }) {
         {sections.map((s) => (
           <div
             key={s.label}
+            className="detail-row"
             style={{
               display: "flex",
               alignItems: "center",
@@ -722,6 +812,17 @@ function DetailPageMockup({ onCTA }: { onCTA: () => void }) {
           </div>
         ))}
       </div>
+      <style>{`
+        @media (max-width: 640px) {
+          .detail-panel { width: auto !important; padding: 12px !important; gap: 8px !important; }
+          .detail-row { padding: 7px 10px !important; }
+          .detail-row > span:nth-child(2) { font-size: 11px !important; }
+        }
+        @media (max-width: 480px) {
+          .detail-panel { gap: 6px !important; }
+          .detail-row > span:nth-child(2) { font-size: 10.5px !important; }
+        }
+      `}</style>
     </MockupFrame>
   );
 }
@@ -747,6 +848,7 @@ function VideoEditorMockup({ onCTA }: { onCTA: () => void }) {
     >
       {/* Preview area */}
       <div
+        className="mockup-flow-block video-preview"
         style={{
           position: "absolute",
           top: "20%",
@@ -822,6 +924,7 @@ function VideoEditorMockup({ onCTA }: { onCTA: () => void }) {
 
       {/* Clip column */}
       <div
+        className="mockup-flow-block video-clips"
         style={{
           position: "absolute",
           top: "20%",
@@ -848,7 +951,7 @@ function VideoEditorMockup({ onCTA }: { onCTA: () => void }) {
               border: "1px solid rgba(255,255,255,0.05)",
             }}
           >
-            <div style={{ fontSize: 11, fontWeight: 600, color: tokens.text, marginBottom: 6 }}>{row.label}</div>
+            <div className="clip-label" style={{ fontSize: 11, fontWeight: 600, color: tokens.text, marginBottom: 6 }}>{row.label}</div>
             <div style={{ height: 3, borderRadius: 1.5, background: "rgba(255,255,255,0.08)" }}>
               <div style={{ width: row.w, height: "100%", background: row.c, borderRadius: 1.5 }} />
             </div>
@@ -858,6 +961,7 @@ function VideoEditorMockup({ onCTA }: { onCTA: () => void }) {
 
       {/* Timeline strip */}
       <div
+        className="mockup-flow-block video-timeline"
         style={{
           position: "absolute",
           bottom: "22%",
@@ -881,6 +985,17 @@ function VideoEditorMockup({ onCTA }: { onCTA: () => void }) {
           />
         ))}
       </div>
+      <style>{`
+        @media (max-width: 640px) {
+          .video-preview { width: 100% !important; max-width: 360px !important; margin: 0 auto !important; }
+          .video-clips { width: 100% !important; margin-top: 10px !important; }
+          .video-timeline { width: 100% !important; margin-top: 10px !important; height: 14px !important; }
+        }
+        @media (max-width: 480px) {
+          .video-preview { max-width: 300px !important; }
+          .video-clips .clip-label { font-size: 10.5px !important; }
+        }
+      `}</style>
     </MockupFrame>
   );
 }
@@ -912,6 +1027,7 @@ function TranslateMockup({ onCTA }: { onCTA: () => void }) {
       rightBadgeColor={tokens.purpleSoft}
     >
       <div
+        className="mockup-flow-block translate-grid"
         style={{
           position: "absolute",
           top: "20%",
@@ -954,7 +1070,7 @@ function TranslateMockup({ onCTA }: { onCTA: () => void }) {
               </span>
               <span style={{ marginLeft: "auto", fontSize: 9.5, color: tokens.textFaint }}>{l.platform}</span>
             </div>
-            <div style={{ fontSize: 11.5, fontWeight: 600, color: tokens.text, lineHeight: 1.4 }}>{l.label}</div>
+            <div className="translate-card-label" style={{ fontSize: 11.5, fontWeight: 600, color: tokens.text, lineHeight: 1.4 }}>{l.label}</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }}>
               <div style={{ height: 3, borderRadius: 1.5, background: "rgba(155,107,255,0.36)", width: "92%" }} />
               <div style={{ height: 3, borderRadius: 1.5, background: "rgba(155,107,255,0.24)", width: "76%" }} />
@@ -963,6 +1079,16 @@ function TranslateMockup({ onCTA }: { onCTA: () => void }) {
           </div>
         ))}
       </div>
+      <style>{`
+        @media (max-width: 640px) {
+          .translate-grid { width: auto !important; gap: 8px !important; }
+          .translate-grid > div { padding: 10px !important; }
+          .translate-card-label { font-size: 11px !important; }
+        }
+        @media (max-width: 480px) {
+          .translate-grid { grid-template-columns: 1fr !important; }
+        }
+      `}</style>
     </MockupFrame>
   );
 }
@@ -1002,6 +1128,7 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
     >
       {/* Center source */}
       <div
+        className="mockup-flow-block repurpose-center"
         style={{
           position: "absolute",
           top: "50%",
@@ -1041,6 +1168,7 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
 
       {/* Animated connection lines */}
       <svg
+        className="repurpose-lines"
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.32 }}
@@ -1056,6 +1184,7 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
       {outputs.map((out) => (
         <div
           key={out.label}
+          className="mockup-flow-block repurpose-card"
           style={{
             position: "absolute",
             ...out.style,
@@ -1094,6 +1223,16 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
           <div style={{ fontSize: 9, color: tokens.textFaint }}>排队生成</div>
         </div>
       ))}
+      <style>{`
+        @media (max-width: 640px) {
+          .repurpose-lines { display: none !important; }
+          .repurpose-center { margin: 0 auto !important; }
+          .repurpose-card { width: 100% !important; height: auto !important; min-height: 64px !important; margin-top: 8px !important; }
+        }
+        @media (max-width: 480px) {
+          .repurpose-center { width: 72px !important; height: 72px !important; }
+        }
+      `}</style>
     </MockupFrame>
   );
 }
@@ -1126,6 +1265,7 @@ function ContentAnalysisMockup({ onCTA }: { onCTA: () => void }) {
     >
       {/* Left: product card */}
       <div
+        className="mockup-flow-block content-product"
         style={{
           position: "absolute",
           top: "20%",
@@ -1155,6 +1295,7 @@ function ContentAnalysisMockup({ onCTA }: { onCTA: () => void }) {
 
       {/* Right: scores */}
       <div
+        className="mockup-flow-block content-scores"
         style={{
           position: "absolute",
           top: "20%",
@@ -1176,7 +1317,7 @@ function ContentAnalysisMockup({ onCTA }: { onCTA: () => void }) {
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-              <span style={{ fontSize: 11, color: tokens.textMuted, fontWeight: 500 }}>{s.label}</span>
+              <span className="content-score-label" style={{ fontSize: 11, color: tokens.textMuted, fontWeight: 500 }}>{s.label}</span>
               <span style={{ fontSize: 12, fontWeight: 700, color: s.color }}>{s.value}</span>
             </div>
             <div style={{ height: 3, borderRadius: 1.5, background: "rgba(255,255,255,0.08)" }}>
@@ -1185,6 +1326,17 @@ function ContentAnalysisMockup({ onCTA }: { onCTA: () => void }) {
           </div>
         ))}
       </div>
+      <style>{`
+        @media (max-width: 640px) {
+          .content-product { width: 50% !important; max-width: 180px !important; margin: 0 auto !important; }
+          .content-scores { width: 100% !important; margin-top: 10px !important; gap: 8px !important; }
+          .content-scores > div { padding: 9px 10px !important; }
+        }
+        @media (max-width: 480px) {
+          .content-product { width: 60% !important; max-width: 160px !important; }
+          .content-score-label { font-size: 10.5px !important; }
+        }
+      `}</style>
     </MockupFrame>
   );
 }
@@ -1217,7 +1369,7 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
     >
       {/* Header strip */}
       <div
-        className="social-header-strip"
+        className="mockup-flow-block social-header-strip"
         style={{
           position: "absolute",
           top: "20%",
@@ -1246,6 +1398,7 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
 
       {/* Trend cards */}
       <div
+        className="mockup-flow-block social-trends"
         style={{
           position: "absolute",
           top: "36%",
@@ -1279,9 +1432,10 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
       </div>
       <style>{`
         @media (max-width: 640px) {
-          .social-header-strip { gap: 8px !important; padding: 8px 10px !important; flex-wrap: nowrap !important; overflow: hidden !important; }
+          .social-header-strip { width: auto !important; gap: 8px !important; padding: 8px 10px !important; flex-wrap: nowrap !important; overflow: hidden !important; }
           .social-header-pill:nth-of-type(n+3) { display: none !important; }
           .social-header-time { font-size: 9.5px !important; }
+          .social-trends { width: auto !important; grid-template-columns: 1fr 1fr !important; gap: 8px !important; margin-top: 10px !important; }
         }
       `}</style>
     </MockupFrame>
@@ -1323,6 +1477,7 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
     >
       {/* Search bar */}
       <div
+        className="mockup-flow-block data-search"
         style={{
           position: "absolute",
           top: "20%",
@@ -1342,11 +1497,12 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
           <path d="m20 20-3.5-3.5" />
         </svg>
         <span style={{ fontSize: 11, color: tokens.textMuted }}>正在检索：夏季高转化主图…</span>
-        <span style={{ marginLeft: "auto", fontSize: 9.5, color: tokens.textFaint }}>命中 1,284 张</span>
+        <span className="data-search-count" style={{ marginLeft: "auto", fontSize: 9.5, color: tokens.textFaint }}>命中 1,284 张</span>
       </div>
 
       {/* Two-column layout */}
       <div
+        className="mockup-flow-block data-cols"
         style={{
           position: "absolute",
           top: "34%",
@@ -1399,7 +1555,7 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
         </div>
 
         {/* Asset grid */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+        <div className="data-asset-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
           {assetImages.map((src, i) => (
             <div
               key={i}
@@ -1431,6 +1587,17 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
           ))}
         </div>
       </div>
+      <style>{`
+        @media (max-width: 640px) {
+          .data-search { width: auto !important; }
+          .data-cols { width: auto !important; grid-template-columns: 1fr !important; gap: 10px !important; }
+          .data-asset-grid { gap: 6px !important; }
+        }
+        @media (max-width: 480px) {
+          .data-asset-grid { grid-template-columns: repeat(3, 1fr) !important; }
+          .data-search-count { display: none !important; }
+        }
+      `}</style>
     </MockupFrame>
   );
 }
@@ -1540,12 +1707,14 @@ function ToolkitMockup({ onCTA }: { onCTA: () => void }) {
       <style>{`
         @media (max-width: 640px) {
           .toolkit-grid {
+            position: relative !important;
+            top: auto !important;
+            left: auto !important;
+            right: auto !important;
+            max-height: none !important;
+            width: auto !important;
             grid-template-columns: repeat(2, 1fr) !important;
             gap: 8px !important;
-            top: 22% !important;
-            left: 6% !important;
-            right: 6% !important;
-            max-height: 70% !important;
           }
           .toolkit-grid > div { aspect-ratio: 1.4 / 1 !important; padding: 8px !important; }
           .toolkit-grid > div > div:last-child { font-size: 11px !important; white-space: nowrap !important; }

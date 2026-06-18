@@ -428,10 +428,39 @@ export const COPY = {
   footer: {
     tagline: "为电商而生的 AI 内容生产引擎。",
     cols: {
-      products: { title: "产品", links: ["SZYQ Studio", "SZYQ Page", "SZYQ Cut", "SZYQ Lingo", "SZYQ Vault"] },
-      company: { title: "公司", links: ["关于我们", "招贤纳士", "媒体报道", "联系我们"] },
-      resources: { title: "资源", links: ["客户案例", "行业洞察", "帮助中心", "服务状态"] },
-      legal: { title: "法务", links: ["服务条款", "隐私政策", "合规说明"] },
+      products: {
+        title: "产品",
+        links: [
+          { label: "Geoveris", href: "/#services" },
+          { label: "Synapi", href: "/#services" },
+        ],
+      },
+      company: {
+        title: "公司",
+        links: [
+          { label: "关于我们", href: "/p/about" },
+          { label: "招贤纳士", href: "/p/careers" },
+          { label: "媒体报道", href: "/p/press" },
+          { label: "联系我们", href: "/p/contact" },
+        ],
+      },
+      resources: {
+        title: "资源",
+        links: [
+          { label: "客户案例", href: "/#trust" },
+          { label: "行业洞察", href: "/p/insights" },
+          { label: "帮助中心", href: "/p/support" },
+          { label: "服务状态", href: "/p/status" },
+        ],
+      },
+      legal: {
+        title: "法务",
+        links: [
+          { label: "服务条款", href: "/p/terms" },
+          { label: "隐私政策", href: "/p/privacy" },
+          { label: "合规说明", href: "/p/compliance" },
+        ],
+      },
     },
     locale: "中文 / EN",
     offices: "Singapore · 杭州",

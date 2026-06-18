@@ -640,6 +640,16 @@ export default function InspirationPage() {
   const [showVersionModal, setShowVersionModal] = useState(true);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  // ── "继续编辑" edit source (Phase 0 chat-iterate) ──────────────────────────
+  // When the user taps 继续编辑 on a generated result image, that image's URL is
+  // parked here. The next 生成图片 routes it through the existing image-to-image
+  // edit path (gpt-image-2/edit) — same plumbing `uploadedImageUrl` already uses,
+  // so no backend change. Cleared after submit / on the ✕ chip. Works without the
+  // canvas, so it's the only edit affordance available on mobile.
+  const [editSourceUrl, setEditSourceUrl] = useState<string | null>(null);
+  // Effective image-to-image source: an explicit upload wins, else the parked
+  // generated image. Read everywhere the old code read `uploadedImageUrl`.
+  const editImageUrl = uploadedImageUrl ?? editSourceUrl;
   // ── Multi-modal upload tray (images ≤7 / video ≤3 / audio ≤1). This is the
   // source of truth for the new chat-box. `uploadedImageUrl` above is kept
   // anchored to the FIRST image via an effect so every existing flow
@@ -762,7 +772,7 @@ export default function InspirationPage() {
       const id = newProjectId();
       setCurrentProjectId(id);
       setLastProjectId(id);
-      setMessages([]); setSelectedImage(null); setSelectedVideo(null);
+      setMessages([]); setSelectedImage(null); setSelectedVideo(null); setEditSourceUrl(null);
       setCanvasItems([]); setCanvasSelectedIds(new Set()); setDetailSections([]);
       try {
         localStorage.removeItem("szyqai_messages");
@@ -935,7 +945,7 @@ export default function InspirationPage() {
     const nid = newProjectId();
     setCurrentProjectId(nid);
     setLastProjectId(nid);
-    setMessages([]); setSelectedImage(null); setSelectedVideo(null);
+    setMessages([]); setSelectedImage(null); setSelectedVideo(null); setEditSourceUrl(null);
     setCanvasItems([]); setCanvasSelectedIds(new Set()); setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55);
     setDetailSections([]); setExpandedPromptCards(new Set());
     setEditedStyle0(""); setEditedStyle1(""); setPromptDraft("");
@@ -1796,6 +1806,27 @@ export default function InspirationPage() {
     }
   };
 
+  // ── "继续编辑" — park a generated image as the next edit source (Phase 0) ────
+  // Selects the clicked result image's URL as the image-to-image source, forces
+  // 图片生成 mode (edit is image-only), and focuses the composer with a hint so
+  // the next prompt edits THIS image. Used by the result-card button and the
+  // mobile fullscreen viewer (the only edit path on mobile — no canvas there).
+  const startEditFromResult = (url: string) => {
+    setEditSourceUrl(url);
+    setSelectedImage(url);
+    if (orchestration.isVideoMode) wf.setEngine("图片生成");
+    setMobileModalImage(null);
+    showToast(t("已选择这张图，下一句描述将基于它修改", "Editing this image — your next prompt will modify it"));
+    // Focus + place caret at end so the user can type the edit immediately.
+    requestAnimationFrame(() => {
+      const el = promptRef.current;
+      if (!el) return;
+      el.focus();
+      const sel = window.getSelection();
+      if (sel) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); }
+    });
+  };
+
   // ── Phase 1: expand prompt → show 3-option selection card ──────────────────
   // directOverride=true (used by the 创意 handoff) skips the variant picker and
   // generates the image directly — 1:1 with Flyelep's submit→photo flow.
@@ -1827,7 +1858,9 @@ export default function InspirationPage() {
 
     const { effectiveRatio, isVideoMode } = orchestration;
     const context = contextTrail || (isVideoMode ? "视频生成" : "图片生成");
-    const hasImage = !!uploadedImageUrl;
+    // editImageUrl = uploaded image ?? parked "继续编辑" generated image. In video
+    // mode editSourceUrl is always null, so this collapses to the upload as before.
+    const hasImage = !!editImageUrl;
     const modelKey = isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2";
 
     // If AI optimization is off (or the 创意 handoff requested direct mode),
@@ -1852,7 +1885,7 @@ export default function InspirationPage() {
       outputLanguage: outputLang,
       imageModel: modelKey,
       hasReferenceImage: hasImage,
-      imageUrl: uploadedImageUrl ?? undefined,
+      imageUrl: editImageUrl ?? undefined,
       platformContext: orchestration.hiddenPromptTemplate,
       ratio: orchestration.effectiveRatio,
       ecomType,
@@ -2073,13 +2106,19 @@ export default function InspirationPage() {
       setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed: imgElapsed } : m)));
     }, 1000);
 
+    // Resolve the image-to-image source once: explicit upload wins, else the
+    // parked "继续编辑" generated image. Clear the parked source now so the chip
+    // disappears the moment this edit submits (a fresh upload is unaffected).
+    const sourceImageUrl = uploadedImageUrl ?? editSourceUrl;
+    if (editSourceUrl) setEditSourceUrl(null);
+
     try {
       const res = await fetch("/api/generate-stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: finalPrompt,
-          imageUrl: uploadedImageUrl,
+          imageUrl: sourceImageUrl,
           ratio,
           numImages: wf.numImages,
           imageQuality,
@@ -3284,31 +3323,60 @@ export default function InspirationPage() {
                         ))}
                       </div>
                     )}
-                    <button
-                      onClick={() => handleMakeVideo(batchSelectedUrl)}
-                      disabled={isGenerating}
-                      style={{
-                        width: "100%",
-                        padding: "7px 0",
-                        background: isGenerating ? "rgba(107,78,255,0.1)" : "rgba(107,78,255,0.15)",
-                        border: "none",
-                        borderTop: "1px solid rgba(107,78,255,0.2)",
-                        color: isGenerating ? "rgba(196,181,255,0.4)" : "#c4b5ff",
-                        fontSize: 11,
-                        fontWeight: 600,
-                        cursor: isGenerating ? "not-allowed" : "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 5,
-                        fontFamily: "'Noto Sans SC', sans-serif",
-                      }}
-                    >
-                      <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                        <polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" />
-                      </svg>
-                      {isGenerating ? "生成中..." : "直接生成视频"}
-                    </button>
+                    {/* Result actions: 继续编辑 (Phase 0 image-to-image iterate) + 直接生成视频.
+                        继续编辑 parks batchSelectedUrl as the edit source for the next
+                        prompt — works on desktop AND mobile (no canvas needed). */}
+                    <div style={{ display: "flex", borderTop: "1px solid rgba(107,78,255,0.2)" }}>
+                      <button
+                        onClick={() => startEditFromResult(batchSelectedUrl)}
+                        disabled={isGenerating}
+                        style={{
+                          flex: 1,
+                          padding: "7px 0",
+                          background: editSourceUrl === batchSelectedUrl ? "rgba(107,78,255,0.28)" : "rgba(107,78,255,0.08)",
+                          border: "none",
+                          borderRight: "1px solid rgba(107,78,255,0.18)",
+                          color: isGenerating ? "rgba(196,181,255,0.4)" : "#c4b5ff",
+                          fontSize: 11,
+                          fontWeight: 600,
+                          cursor: isGenerating ? "not-allowed" : "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 5,
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                        }}
+                      >
+                        <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                          <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                        </svg>
+                        {editSourceUrl === batchSelectedUrl ? "正在编辑这张" : "继续编辑"}
+                      </button>
+                      <button
+                        onClick={() => handleMakeVideo(batchSelectedUrl)}
+                        disabled={isGenerating}
+                        style={{
+                          flex: 1,
+                          padding: "7px 0",
+                          background: isGenerating ? "rgba(107,78,255,0.1)" : "rgba(107,78,255,0.15)",
+                          border: "none",
+                          color: isGenerating ? "rgba(196,181,255,0.4)" : "#c4b5ff",
+                          fontSize: 11,
+                          fontWeight: 600,
+                          cursor: isGenerating ? "not-allowed" : "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 5,
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                        }}
+                      >
+                        <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                          <polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" />
+                        </svg>
+                        {isGenerating ? "生成中..." : "直接生成视频"}
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -3925,6 +3993,29 @@ export default function InspirationPage() {
                 </div>
               </div>
 
+              {/* ── "正在编辑这张图" chip (Phase 0) — shows the parked generated image the
+                  next prompt will edit. Hidden when an explicit upload overrides it
+                  (the upload wins as the edit source). ✕ clears the parked source. */}
+              {editSourceUrl && !uploadedImageUrl && (
+                <div style={{ padding: "6px 12px 0", display: "flex", alignItems: "center" }}>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "4px 6px 4px 4px", background: "rgba(107,78,255,0.12)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, maxWidth: "100%" }}>
+                    <img src={editSourceUrl} alt="编辑源" style={{ width: 24, height: 24, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "1px solid rgba(255,255,255,0.15)" }} />
+                    <span style={{ fontSize: 11, color: "#c4b5ff", fontWeight: 600, fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap" }}>
+                      正在编辑这张图
+                    </span>
+                    <button
+                      onClick={() => setEditSourceUrl(null)}
+                      title="取消编辑这张图"
+                      style={{ width: 18, height: 18, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,0.08)", border: "none", borderRadius: "50%", color: "rgba(255,255,255,0.6)", cursor: "pointer", padding: 0 }}
+                    >
+                      <svg width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                        <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* ── Multi-modal mode badge ── */}
               {uploadedFiles.length > 0 && (
                 <div style={{ padding: "4px 12px 0", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -4000,7 +4091,9 @@ export default function InspirationPage() {
                   contentEditable
                   suppressContentEditableWarning
                   data-placeholder={
-                    uploadedImageUrl
+                    editSourceUrl && !uploadedImageUrl
+                      ? "描述想怎么改，例如：换个角度 / 背景换成原木桌面"
+                      : uploadedImageUrl
                       ? "描述你想要的风格、背景或效果"
                       : orchestration.isVideoMode
                       ? "描述视频场景，或将图片拖放到此处"
@@ -5177,10 +5270,37 @@ export default function InspirationPage() {
               onClick={(e) => e.stopPropagation()}
             />
           ) : null}
+          {/* 继续编辑 from the mobile viewer — the ONLY edit path on mobile (no canvas).
+              Parks this image + closes the modal + focuses the composer. */}
+          {mobileModalImage && (
+            <button
+              onClick={(e) => { e.stopPropagation(); startEditFromResult(mobileModalImage); }}
+              style={{
+                marginTop: 22,
+                padding: "10px 28px",
+                background: "#6B4EFF",
+                border: "none",
+                borderRadius: 999,
+                color: "#fff",
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                fontFamily: "'Noto Sans SC', sans-serif",
+              }}
+            >
+              <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+              继续编辑这张图
+            </button>
+          )}
           <button
             onClick={() => { setMobileModalImage(null); setMobileModalVideo(null); }}
             style={{
-              marginTop: 20,
+              marginTop: 12,
               padding: "8px 24px",
               background: "rgba(255,255,255,0.1)",
               border: "1px solid rgba(255,255,255,0.15)",

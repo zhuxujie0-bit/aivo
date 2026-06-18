@@ -148,6 +148,9 @@
 .official-root .nav-logo img {
   height: 32px;
   width: auto;
+  /* 覆盖全局 reset `img,video{max-width:100%}`——logo 是宽幅、无固有宽度的
+     SVG/PNG，放在 flex 容器里时 max-width:100% 会把它钳成 0 宽导致裁切。 */
+  max-width: none;
   display: block;
   border-radius: 7px;
 }

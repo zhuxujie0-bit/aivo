@@ -76,6 +76,24 @@ export interface FooterColumn {
   links: FooterLink[];
 }
 
+// 页脚模板项：后台可配置的页脚条目。每条选「跳转方式」「内容来源」，
+// 来源为 link 时填 url；来源为 richtext 时填 html（富文本，渲染前会被服务端清洗）。
+// slug 仅用于 richtext 的 page / newtab 路由：/official/page/<slug>。
+export interface FooterTemplateItem {
+  /** 页脚显示文字 */
+  label: string;
+  /** 跳转方式：newtab 新窗口 / modal 弹窗 / page 当前页面（带返回按钮） */
+  openMode: "newtab" | "modal" | "page";
+  /** 内容来源：link 填写链接地址 / richtext 使用富文本编辑后显示 */
+  source: "link" | "richtext";
+  /** source==='link' 时的链接地址 */
+  url: string;
+  /** source==='richtext' 时的富文本 HTML */
+  html: string;
+  /** 用于 page/newtab 富文本的路由 /official/page/<slug> */
+  slug: string;
+}
+
 export interface SiteLogo {
   /** "svg" = 用内置 SVG 标志；"image" = 用 imageUrl 上传的图片。 */
   mode: "svg" | "image";
@@ -140,6 +158,11 @@ export interface SiteContent {
     columns: FooterColumn[];
     copyright: string;
     icp: string;
+  };
+  /** 可配置的页脚文本/链接模板（独立于 footer.columns 的链接分栏）。 */
+  footerTemplates: {
+    title: string;
+    items: FooterTemplateItem[];
   };
 }
 
@@ -302,6 +325,43 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     ],
     copyright: "© 2026 宁波引擎数智人工智能有限公司. All rights reserved.",
     icp: "浙ICP备XXXXXXXX号",
+  },
+  footerTemplates: {
+    title: "更多信息",
+    items: [
+      {
+        label: "关于公司",
+        openMode: "page",
+        source: "richtext",
+        url: "",
+        html:
+          "<h2>关于宁波引擎数智</h2>" +
+          "<p>宁波引擎数智人工智能有限公司深耕 <strong>AI 实体场景落地</strong>，为政府、园区、行业龙头与中小企业提供从战略咨询、技术选型到落地实施的端到端 AI 服务。</p>" +
+          "<p>我们摒弃纯概念营销，主打<strong>实战赋能、产业赋能、商业闭环落地</strong>，依托海外公司布局与本地产业纵深，致力于成为宁波本土标杆型 AI 产业服务平台。</p>" +
+          "<ul><li>两大核心产品：SZYQ AI（电商内容生成）与宸域 AI-GEO（生成式引擎优化）</li><li>覆盖内容生产与品牌曝光全链路</li></ul>",
+        slug: "about-company",
+      },
+      {
+        label: "联系我们",
+        openMode: "modal",
+        source: "richtext",
+        url: "",
+        html:
+          "<h2>联系我们</h2>" +
+          "<p>欢迎与宁波引擎数智团队取得联系，我们将尽快回复您的咨询。</p>" +
+          "<ul><li>邮箱：<a href=\"mailto:contact@yqsz.ai\">contact@yqsz.ai</a></li><li>地址：浙江省宁波市</li></ul>" +
+          "<p>无论是产品试用、方案咨询还是商务合作，期待与您共创 AI 时代的产业价值。</p>",
+        slug: "contact-us",
+      },
+      {
+        label: "友情链接",
+        openMode: "newtab",
+        source: "link",
+        url: "https://engintel.szyqai.com",
+        html: "",
+        slug: "friend-links",
+      },
+    ],
   },
 };
 

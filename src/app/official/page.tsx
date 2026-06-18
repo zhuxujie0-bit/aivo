@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
 import { OfficialBackdrop, OfficialNav, AnchorLink } from "./OfficialClient";
-import { LogoMark } from "./LogoMark";
+import { EngintelLogo } from "./LogoMark";
 import { OfficialIcon } from "./Icon";
 import "./site.css";
 
@@ -27,7 +27,7 @@ export default async function OfficialPage() {
       {/* 字体 Rajdhani 由 site.css 的 @import 加载（仅 /official）；Noto Sans SC 由全局 layout 提供。 */}
       <OfficialBackdrop />
 
-      <OfficialNav brand={<LogoMark logo={c.logo} size={40} />} links={c.nav.links} />
+      <OfficialNav brand={<EngintelLogo height={40} />} links={c.nav.links} />
 
       <main>
         {/* Hero */}
@@ -236,7 +236,7 @@ export default async function OfficialPage() {
           <div className="footer-grid">
             <div className="footer-brand">
               <a className="nav-logo" style={{ fontSize: 17 }}>
-                <LogoMark logo={c.logo} size={34} />
+                <EngintelLogo height={34} />
               </a>
               <p>{c.footer.brandTagline}</p>
             </div>

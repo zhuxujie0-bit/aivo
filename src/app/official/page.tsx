@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
 import { OfficialBackdrop, OfficialNav, AnchorLink } from "./OfficialClient";
 import { LogoMark } from "./LogoMark";
+import { OfficialIcon } from "./Icon";
 import "./site.css";
 
 // CMS 驱动的「引擎数智」母公司官网。服务端读 site_content 配置（fail-soft 到种子默认）
@@ -79,7 +80,9 @@ export default async function OfficialPage() {
                 <div className="about-features">
                   {c.about.features.map((f, i) => (
                     <div className="about-feature" key={i}>
-                      <div className={`icon ${f.tone}`}>{f.icon}</div>
+                      <div className={`icon ${f.tone}`}>
+                        <OfficialIcon glyph={f.icon} size={20} />
+                      </div>
                       <div>
                         <h4>{f.title}</h4>
                         <p>{f.desc}</p>
@@ -92,7 +95,9 @@ export default async function OfficialPage() {
                 <div className="about-orb about-orb-1" />
                 <div className="about-orb about-orb-2" />
                 <div className="about-center">
-                  <div className="big-icon">{c.about.visualIcon}</div>
+                  <div className="big-icon" style={{ display: "flex", justifyContent: "center" }}>
+                    <OfficialIcon glyph={c.about.visualIcon} size={52} />
+                  </div>
                   <h3>{c.about.visualTitle}</h3>
                   <p className="about-center-desc">{c.about.visualDesc}</p>
                   <div className="tags" style={{ justifyContent: "center", marginTop: 16 }}>
@@ -127,7 +132,9 @@ export default async function OfficialPage() {
                   style={{ textDecoration: "none", color: "inherit", display: "block" }}
                 >
                   <div className="card-logo">
-                    <div className="card-logo-icon">{p.icon}</div>
+                    <div className="card-logo-icon">
+                      <OfficialIcon glyph={p.icon} size={24} />
+                    </div>
                     <div>
                       <h3>{p.name}</h3>
                       <div className="card-subtitle">{p.subtitle}</div>
@@ -167,7 +174,9 @@ export default async function OfficialPage() {
             <div className="solutions-grid reveal">
               {c.solutions.items.map((s, i) => (
                 <div className="solution-card" key={i}>
-                  <div className="s-icon">{s.icon}</div>
+                  <div className="s-icon">
+                    <OfficialIcon glyph={s.icon} size={32} />
+                  </div>
                   <h4>{s.title}</h4>
                   <p className="target">{s.target}</p>
                   <p>{s.desc}</p>

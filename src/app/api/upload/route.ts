@@ -15,7 +15,12 @@ interface UploadedFile {
 }
 
 // Process one file:
-//   - image → re-encode to JPEG via sharp (today's behavior), upload to fal.storage
+//   - image → PRESERVE original format wherever possible (transparency-safe):
+//       · SVG / WebP / GIF → pass through untouched (vector / alpha / animation)
+//       · PNG → sharp.rotate().png() (normalizes EXIF orientation, keeps alpha)
+//       · JPEG → sharp.rotate().jpeg() (opaque photos, fixes orientation)
+//       · HEIC / TIFF / BMP / anything else → sharp.rotate().png() (alpha-safe,
+//         since browsers can't display those directly)
 //   - audio/video → validate type + size, pass through to fal.storage untouched
 async function processFile(file: File): Promise<UploadedFile> {
   const validation = validateMedia(file.type, file.size);
@@ -23,23 +28,43 @@ async function processFile(file: File): Promise<UploadedFile> {
     throw new Error(validation.error || "Invalid media");
   }
   const kind = validation.kind;
+  const type = file.type.toLowerCase();
 
   console.log("[upload] file:", file.name, file.type, file.size, "→", kind);
 
   if (kind === "image") {
+    // 1. Formats we pass through untouched — re-encoding would lose something:
+    //    SVG (vector), WebP & GIF (transparency / animation). Upload the
+    //    original File so the bytes + mime are preserved exactly.
+    if (type === "image/svg+xml" || type === "image/webp" || type === "image/gif") {
+      const url = await fal.storage.upload(file);
+      return { url, kind, mime: file.type, name: file.name };
+    }
+
     const arrayBuffer = await file.arrayBuffer();
     const inputBuffer = Buffer.from(arrayBuffer);
 
-    // Convert to JPEG — handles HEIC, WebP, PNG, BMP, TIFF, and any other format.
-    // HEIC (iPhone photos on macOS) is the most common unsupported format.
-    const jpegBuffer = await sharp(inputBuffer)
-      .rotate() // auto-rotate based on EXIF orientation
-      .jpeg({ quality: 90 })
-      .toBuffer();
+    // 2. JPEG → keep JPEG (already opaque photos; rotate fixes EXIF orientation).
+    if (type === "image/jpeg") {
+      const jpegBuffer = await sharp(inputBuffer)
+        .rotate()
+        .jpeg({ quality: 90 })
+        .toBuffer();
+      const blob = new Blob([new Uint8Array(jpegBuffer)], { type: "image/jpeg" });
+      const url = await fal.storage.upload(blob);
+      return { url, kind, mime: "image/jpeg", name: file.name };
+    }
 
-    const blob = new Blob([new Uint8Array(jpegBuffer)], { type: "image/jpeg" });
+    // 3. PNG (keep PNG to preserve alpha) and everything else sharp can decode
+    //    but browsers can't show (HEIC, TIFF, BMP, …) → PNG, which preserves
+    //    any transparency. rotate() still normalizes EXIF orientation.
+    const pngBuffer = await sharp(inputBuffer)
+      .rotate()
+      .png()
+      .toBuffer();
+    const blob = new Blob([new Uint8Array(pngBuffer)], { type: "image/png" });
     const url = await fal.storage.upload(blob);
-    return { url, kind, mime: "image/jpeg", name: file.name };
+    return { url, kind, mime: "image/png", name: file.name };
   }
 
   // audio / video — pass through untouched

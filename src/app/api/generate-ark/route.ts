@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { fal } from "@fal-ai/client";
 import {
   resolveUserId,
@@ -7,7 +8,9 @@ import {
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
 import { SEEDANCE_COST } from "@/lib/credit-costs";
+import { getModelCost } from "@/lib/model-configs";
 import { isAllowedImageHost } from "@/lib/fal-media";
+import { createPending } from "@/lib/generated-assets";
 import {
   submitArkTask,
   isArkEnabled,
@@ -39,7 +42,7 @@ function toSeedDuration(seconds: number): string {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { prompt, audioUrl, videoUrl, duration = 5, resolution = "720p", ratio = "9:16" } = body;
+    const { prompt, audioUrl, videoUrl, duration = 5, resolution = "720p", ratio = "9:16", promptPreview, context } = body;
     if (!prompt?.trim()) {
       return NextResponse.json({ error: "Prompt is required" }, { status: 400 });
     }
@@ -72,14 +75,21 @@ export async function POST(req: NextRequest) {
     }
 
     // Charge once, before branching ark/fal. Insufficient → 402; submit fail → refund.
+    // Explicit ref + admin-configurable cost so the persisted asset row can later
+    // reconstruct/refund the exact charge from request_id alone (capture path).
     const userId = resolveUserId(req);
+    const REASON = "seeddance-video";
+    const chargeRef = randomUUID();
+    const cost = await getModelCost("seeddance-video", SEEDANCE_COST);
     let charge;
     try {
-      charge = await chargeForGeneration(userId, SEEDANCE_COST, "seeddance-video");
+      charge = await chargeForGeneration(userId, cost, REASON, chargeRef);
     } catch (e) {
       if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
       throw e;
     }
+    const preview = (typeof promptPreview === "string" ? promptPreview : prompt).slice(0, 280);
+    const ctx = typeof context === "string" ? context : "";
 
     // ── Ark enabled → submit to Volcengine Ark directly ──
     if (isArkEnabled()) {
@@ -99,7 +109,15 @@ export async function POST(req: NextRequest) {
         throw e;
       }
       console.log("[generate-ark] ark task submitted:", taskId);
-      return NextResponse.json({ requestId: taskId, model: arkModelId(), provider: "ark" });
+      // Persist a pending row so the result is captured server-side even if the
+      // client never returns to poll (video-status / the boot sweeper finishes it).
+      // Return its id so the client can markDone it with the final (overlaid) url.
+      const asset = await createPending({
+        userId, kind: "video", provider: "ark", requestId: taskId, model: arkModelId(),
+        cost: charge.charged ? cost : 0, chargeRef: charge.charged ? chargeRef : null,
+        chargeReason: REASON, promptPreview: preview, context: ctx,
+      });
+      return NextResponse.json({ requestId: taskId, model: arkModelId(), provider: "ark", assetId: asset?.id });
     }
 
     // ── Ark disabled → fall back to fal SeedDance (today's flow, unchanged) ──
@@ -121,7 +139,12 @@ export async function POST(req: NextRequest) {
       throw e;
     }
     console.log("[generate-ark] fal fallback submitted:", request_id);
-    return NextResponse.json({ requestId: request_id, model: FAL_SEEDANCE_MODEL, provider: "fal" });
+    const asset = await createPending({
+      userId, kind: "video", provider: "fal", requestId: request_id, model: FAL_SEEDANCE_MODEL,
+      cost: charge.charged ? cost : 0, chargeRef: charge.charged ? chargeRef : null,
+      chargeReason: REASON, promptPreview: preview, context: ctx,
+    });
+    return NextResponse.json({ requestId: request_id, model: FAL_SEEDANCE_MODEL, provider: "fal", assetId: asset?.id });
   } catch (err) {
     console.error("[generate-ark] error:", err);
     return NextResponse.json({ error: String(err) }, { status: 500 });

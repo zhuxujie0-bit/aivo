@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { fal } from "@fal-ai/client";
 import {
   resolveUserId,
@@ -8,6 +9,7 @@ import {
 } from "@/lib/credit-guard";
 import { SEEDANCE_COST } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
+import { createPending } from "@/lib/generated-assets";
 
 export const maxDuration = 300;
 
@@ -28,7 +30,7 @@ function toSeedDuration(seconds: number): string {
 
 export async function POST(req: NextRequest) {
   try {
-    const { prompt, imageUrl, imageUrls, duration = 5, resolution = "720p", ratio = "9:16" } = await req.json();
+    const { prompt, imageUrl, imageUrls, duration = 5, resolution = "720p", ratio = "9:16", promptPreview, context } = await req.json();
     if (!prompt?.trim()) {
       return NextResponse.json({ error: "Prompt is required" }, { status: 400 });
     }
@@ -45,10 +47,14 @@ export async function POST(req: NextRequest) {
     else if (imageUrl) input.image_urls = [imageUrl];
 
     // 扣费（提交前）。余额不足 → 402；提交失败 → 退款。
+    // 显式 ref + 记录 cost，使异步结果可由 video-status / sweeper 凭 request_id 捕获并对账。
     const userId = resolveUserId(req);
+    const REASON = "seeddance-video";
+    const chargeRef = randomUUID();
+    const cost = await getModelCost("seeddance-video", SEEDANCE_COST);
     let charge;
     try {
-      charge = await chargeForGeneration(userId, await getModelCost("seeddance-video", SEEDANCE_COST), "seeddance-video");
+      charge = await chargeForGeneration(userId, cost, REASON, chargeRef);
     } catch (e) {
       if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
       throw e;
@@ -64,7 +70,14 @@ export async function POST(req: NextRequest) {
     }
     console.log("[seeddance] submitted, request_id:", request_id);
 
-    return NextResponse.json({ requestId: request_id, model: MODEL });
+    const asset = await createPending({
+      userId, kind: "video", provider: "fal", requestId: request_id, model: MODEL,
+      cost: charge.charged ? cost : 0, chargeRef: charge.charged ? chargeRef : null,
+      chargeReason: REASON,
+      promptPreview: (typeof promptPreview === "string" ? promptPreview : String(prompt)).slice(0, 280),
+      context: typeof context === "string" ? context : "",
+    });
+    return NextResponse.json({ requestId: request_id, model: MODEL, assetId: asset?.id });
   } catch (err) {
     console.error("[seeddance] error:", err);
     return NextResponse.json({ error: String(err) }, { status: 500 });

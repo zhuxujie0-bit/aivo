@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { randomUUID } from "crypto";
 import { fal } from "@fal-ai/client";
 import {
   resolveUserId,
@@ -9,6 +10,7 @@ import {
 } from "@/lib/credit-guard";
 import { IMAGE_COST } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
+import { createPending, markDone, markFailed } from "@/lib/generated-assets";
 
 export const maxDuration = 300;
 
@@ -46,28 +48,53 @@ export async function POST(req: NextRequest) {
     ratio,
     numImages = 1,
     imageQuality = "medium",
+    // promptPreview / context: client-supplied so the persisted asset keeps the
+    // same display label + gallery grouping the old client-side save used to set.
+    promptPreview,
+    context,
   } = body as {
     prompt?: string;
     imageUrl?: string;
     ratio?: string;
     numImages?: number;
     imageQuality?: string;
+    promptPreview?: string;
+    context?: string;
   };
 
   const encoder = new TextEncoder();
 
   // 扣费（开流前）。每张图按 IMAGE_COST 计；余额不足直接返回 402 SSE 帧。
-  // 生成失败（开流后抛错）→ 在 stream 的 catch 里退款。
+  // 生成失败（fal 没返回图）→ 退款；成功 → 服务端落库，离开页面也不丢。
   const count = Math.min(Math.max(1, Number(numImages) || 1), 4);
   const userId = resolveUserId(req);
+  const REASON = "image-generate";
+  const chargeRef = randomUUID(); // explicit ref so the persisted row can reconstruct the charge
+  let totalCost = 0;
   let charge: ChargeHandle;
   try {
     const unitCost = await getModelCost("image-generate", IMAGE_COST);
-    charge = await chargeForGeneration(userId, unitCost * count, "image-generate");
+    totalCost = unitCost * count;
+    charge = await chargeForGeneration(userId, totalCost, REASON, chargeRef);
   } catch (e) {
     if (e instanceof GuardInsufficient) return insufficientCreditsSSE(e.balance, e.needed, SSE_HEADERS);
     throw e;
   }
+
+  // 提交前先落一条 pending 行：即使生成中进程崩溃 / 流被中断，也留有可追溯记录。
+  // 图片是同步生成，成功即 markDone（服务端持久化，先于发往客户端 SSE），所以
+  // 用户提前离开也能在「我的资产」看到图。失败（无图）→ markFailed + 退款。
+  const pending = await createPending({
+    userId,
+    kind: "image",
+    provider: "fal",
+    model: imageUrl ? "openai/gpt-image-2/edit" : "openai/gpt-image-2",
+    cost: charge.charged ? totalCost : 0,
+    chargeRef: charge.charged ? chargeRef : null,
+    chargeReason: REASON,
+    promptPreview: (typeof promptPreview === "string" ? promptPreview : prompt ?? "").slice(0, 280),
+    context: typeof context === "string" ? context : "",
+  });
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -135,11 +162,16 @@ export async function POST(req: NextRequest) {
 
         if (!imageUrls.length) throw new Error("No images returned");
 
+        // 关键：先服务端落库，再发往客户端。这样即便客户端已离开（send 进了
+        // 一条已关闭的流被 catch 吞掉），图片也已持久化到该用户资产 —— 扣费即公平。
+        if (pending) await markDone(pending.id, imageUrls);
+
         send({ event: "result", imageUrls, elapsed });
         send({ event: "queue_status", data: { status: "finished" } });
       } catch (err) {
         if (timerId) clearInterval(timerId);
-        // 生成失败 → 退回已扣算力（幂等，安全）。
+        // 真失败（fal 没出图 / 抛错）→ 标记失败并退回已扣算力（幂等，安全）。
+        if (pending) await markFailed(pending.id, String(err));
         await charge.refund();
         send({ event: "error", message: String(err) });
       } finally {

@@ -14,9 +14,10 @@ interface UploadedFile {
   name: string;
 }
 
-// Process one file:
-//   - image → PRESERVE original format wherever possible (transparency-safe):
-//       · SVG / WebP / GIF → pass through untouched (vector / alpha / animation)
+// Process one file (transparency-safe; never flattens alpha onto a black matte):
+//   - image:
+//       · SVG → rasterize to transparent PNG (fal won't serve SVG inline)
+//       · WebP / GIF → pass through untouched (alpha / animation)
 //       · PNG → sharp.rotate().png() (normalizes EXIF orientation, keeps alpha)
 //       · JPEG → sharp.rotate().jpeg() (opaque photos, fixes orientation)
 //       · HEIC / TIFF / BMP / anything else → sharp.rotate().png() (alpha-safe,
@@ -33,10 +34,27 @@ async function processFile(file: File): Promise<UploadedFile> {
   console.log("[upload] file:", file.name, file.type, file.size, "→", kind);
 
   if (kind === "image") {
-    // 1. Formats we pass through untouched — re-encoding would lose something:
-    //    SVG (vector), WebP & GIF (transparency / animation). Upload the
-    //    original File so the bytes + mime are preserved exactly.
-    if (type === "image/svg+xml" || type === "image/webp" || type === "image/gif") {
+    // 1a. SVG → rasterize to a high-res TRANSPARENT PNG. We cannot pass SVG
+    //     through: fal.media serves uploaded SVG as `application/octet-stream`
+    //     with `content-disposition: attachment` + `nosniff`, so an <img src>
+    //     won't render it. PNG keeps transparency AND displays. (For a true
+    //     vector logo, reference a static asset via the URL field, e.g.
+    //     /engintel-logo.svg — Next serves that as image/svg+xml inline.)
+    if (type === "image/svg+xml") {
+      const svgBuffer = Buffer.from(await file.arrayBuffer());
+      const pngBuffer = await sharp(svgBuffer, { density: 200 })
+        .resize({ width: 1200, fit: "inside", withoutEnlargement: true })
+        .png()
+        .toBuffer();
+      const blob = new Blob([new Uint8Array(pngBuffer)], { type: "image/png" });
+      const url = await fal.storage.upload(blob);
+      return { url, kind, mime: "image/png", name: file.name.replace(/\.svg$/i, ".png") };
+    }
+
+    // 1b. WebP & GIF → pass through untouched (raster with alpha/animation,
+    //     served correctly by fal). Upload the original File so bytes + mime
+    //     are preserved exactly.
+    if (type === "image/webp" || type === "image/gif") {
       const url = await fal.storage.upload(file);
       return { url, kind, mime: file.type, name: file.name };
     }

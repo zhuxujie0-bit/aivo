@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
 import { OfficialBackdrop, OfficialNav, AnchorLink } from "./OfficialClient";
-import { LogoMark } from "./LogoMark";
+import { EngintelLogo } from "./LogoMark";
 import { OfficialIcon } from "./Icon";
-import { FooterTemplates } from "./FooterTemplates";
-import { sanitizeHtml } from "@/lib/sanitize-html";
 import "./site.css";
 
 // CMS 驱动的「引擎数智」母公司官网。服务端读 site_content 配置（fail-soft 到种子默认）
@@ -29,7 +27,7 @@ export default async function OfficialPage() {
       {/* 字体 Rajdhani 由 site.css 的 @import 加载（仅 /official）；Noto Sans SC 由全局 layout 提供。 */}
       <OfficialBackdrop />
 
-      <OfficialNav brand={<LogoMark logo={c.logo} size={40} />} links={c.nav.links} />
+      <OfficialNav brand={<EngintelLogo height={40} />} links={c.nav.links} />
 
       <main>
         {/* Hero */}
@@ -238,7 +236,7 @@ export default async function OfficialPage() {
           <div className="footer-grid">
             <div className="footer-brand">
               <a className="nav-logo" style={{ fontSize: 17 }}>
-                <LogoMark logo={c.logo} size={34} />
+                <EngintelLogo height={34} />
               </a>
               <p>{c.footer.brandTagline}</p>
             </div>
@@ -254,14 +252,6 @@ export default async function OfficialPage() {
                 </ul>
               </div>
             ))}
-            {/* 可配置页脚模板列：服务端预先清洗 richtext 的 HTML，客户端组件处理点击行为。 */}
-            <FooterTemplates
-              title={c.footerTemplates.title}
-              items={c.footerTemplates.items.map((it) => ({
-                ...it,
-                sanitizedHtml: it.source === "richtext" ? sanitizeHtml(it.html) : "",
-              }))}
-            />
           </div>
           <div className="footer-bottom">
             <span>{c.footer.copyright}</span>

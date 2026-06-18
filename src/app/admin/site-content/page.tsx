@@ -1,12 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Card, PageTitle, Button, Toast, TableSkeleton, ErrorState,
   MUTED, PURPLE_LITE, BORDER, BG, FONT,
 } from "@/components/Admin/ui";
 import { Field, TextArea, FieldGrid, Section, ArrayEditor } from "@/components/Admin/SiteEditorFields";
-import { RichTextEditor } from "@/components/Admin/RichTextEditor";
 import {
   DEFAULT_SITE_CONTENT,
   type SiteContent,
@@ -17,9 +16,7 @@ import {
   type HeroStat,
   type AboutFeature,
   type FooterColumn,
-  type FooterTemplateItem,
 } from "@/lib/site-content";
-import { LogoMark } from "@/app/official/LogoMark";
 
 // 后台「官网内容」编辑器。读 /api/admin/site-content → 编辑整份配置 → PUT 保存。
 // 外观沿用 App 后台品牌锁；编辑对象是独立官网 (/official) 的内容。
@@ -31,8 +28,6 @@ export default function SiteContentPage() {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [toast, setToast] = useState<{ msg: string; kind: "ok" | "bad" }>({ msg: "", kind: "ok" });
-  const fileRef = useRef<HTMLInputElement | null>(null);
-  const [uploading, setUploading] = useState(false);
 
   const showToast = (msg: string, kind: "ok" | "bad" = "ok") => {
     setToast({ msg, kind });
@@ -78,25 +73,6 @@ export default function SiteContentPage() {
     }
   };
 
-  // 上传 logo 图片 → /api/upload → 取 fal CDN url，切到 image 模式。
-  const onUploadLogo = async (file: File) => {
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok || !d.url) { showToast(d.error || "上传失败", "bad"); return; }
-      if (data) set("logo", { ...data.logo, mode: "image", imageUrl: d.url });
-      showToast("Logo 已上传");
-    } catch {
-      showToast("上传失败", "bad");
-    } finally {
-      setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  };
-
   if (loading) {
     return (
       <>
@@ -138,80 +114,6 @@ export default function SiteContentPage() {
           </div>
         }
       />
-
-      {/* ── Logo ───────────────────────────────────────────────────────────── */}
-      <Section title="Logo 与品牌" desc="可上传图片 logo 或使用内置 SVG；编辑品牌文字。">
-        <div style={{ display: "flex", gap: 24, flexWrap: "wrap", alignItems: "flex-start" }}>
-          {/* 实时预览 */}
-          <div
-            style={{
-              minWidth: 220, padding: "18px 22px", borderRadius: 12,
-              background: "#0a0e27", border: BORDER,
-              display: "flex", alignItems: "center", gap: 10,
-              fontFamily: "'Rajdhani', 'Noto Sans SC', sans-serif",
-              fontWeight: 700, fontSize: 22, color: "#fff", letterSpacing: "-0.5px",
-            }}
-          >
-            <LogoMark logo={data.logo} size={28} />
-          </div>
-
-          <div style={{ flex: 1, minWidth: 260, display: "flex", flexDirection: "column", gap: 14 }}>
-            <div style={{ display: "flex", gap: 8 }}>
-              <Button
-                small
-                variant={data.logo.mode === "svg" ? "primary" : "ghost"}
-                onClick={() => set("logo", { ...data.logo, mode: "svg" })}
-              >
-                内置 SVG 标志
-              </Button>
-              <Button
-                small
-                variant={data.logo.mode === "image" ? "primary" : "ghost"}
-                onClick={() => set("logo", { ...data.logo, mode: "image" })}
-                disabled={!data.logo.imageUrl}
-              >
-                上传图片
-              </Button>
-            </div>
-
-            <Field
-              label="品牌文字"
-              value={data.logo.brandText}
-              onChange={(v) => set("logo", { ...data.logo, brandText: v })}
-              placeholder="引擎数智"
-            />
-
-            <Field
-              label="图片地址 (URL / 站内路径)"
-              value={data.logo.imageUrl}
-              onChange={(v) => set("logo", { ...data.logo, imageUrl: v, mode: v ? "image" : data.logo.mode })}
-              placeholder="/engintel-logo.svg 或 https://…"
-              hint="想要矢量 SVG 请用此框填站内静态资源（如 /engintel-logo.svg，CDN 不内联 SVG，故 SVG 必须走静态路径）。下方「上传」按钮：PNG 透明保留；上传 SVG 会自动转成透明 PNG 以便显示。"
-            />
-
-            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                style={{ display: "none" }}
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadLogo(f); }}
-              />
-              <Button small variant="ghost" onClick={() => fileRef.current?.click()} disabled={uploading}>
-                {uploading ? "上传中…" : "⬆ 上传 Logo 图片"}
-              </Button>
-              {data.logo.imageUrl && (
-                <span style={{ fontSize: 11, color: MUTED, wordBreak: "break-all", maxWidth: 360 }}>
-                  {data.logo.imageUrl}
-                </span>
-              )}
-            </div>
-            <p style={{ fontSize: 11, color: MUTED, margin: 0, opacity: 0.7 }}>
-              上传后自动切换到「上传图片」模式；随时可切回内置 SVG。图片经 /api/upload 处理并存于 CDN。
-            </p>
-          </div>
-        </div>
-      </Section>
 
       {/* ── Hero ───────────────────────────────────────────────────────────── */}
       <Section title="首屏 Hero" desc="顶部主视觉：徽标文案、标题两行、副标题、按钮、数据。">
@@ -465,65 +367,6 @@ export default function SiteContentPage() {
         </FieldGrid>
       </Section>
 
-      {/* ── Footer Templates ───────────────────────────────────────────────── */}
-      <Section
-        title="页脚模板 Footer Templates"
-        desc="可配置的页脚文本/链接条目。每条选「跳转方式」与「内容来源」：链接填地址，富文本则用下方编辑器撰写。page/新窗口的富文本会生成路由 /official/page/<slug>。"
-      >
-        <Field
-          label="栏目标题"
-          value={data.footerTemplates.title}
-          onChange={(v) => set("footerTemplates", { ...data.footerTemplates, title: v })}
-          placeholder="更多信息"
-        />
-        <ArrayEditor<FooterTemplateItem>
-          items={data.footerTemplates.items}
-          onChange={(next) => set("footerTemplates", { ...data.footerTemplates, items: next })}
-          makeNew={() => ({ label: "", openMode: "newtab", source: "link", url: "", html: "", slug: "" })}
-          addLabel="新增页脚项"
-          itemLabel={(i) => `页脚项 ${i + 1}`}
-          renderItem={(it, _i, patch) => (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <FieldGrid cols={3}>
-                <Field
-                  label="显示文字"
-                  value={it.label}
-                  onChange={(v) => {
-                    // 文字变化时，若 slug 为空则自动从 label 派生（用户仍可覆盖）。
-                    const p: Partial<FooterTemplateItem> = { label: v };
-                    if (!it.slug) p.slug = slugify(v);
-                    patch(p);
-                  }}
-                  placeholder="关于公司"
-                />
-                <OpenModeSelect value={it.openMode} onChange={(v) => patch({ openMode: v })} />
-                <SourceSelect value={it.source} onChange={(v) => patch({ source: v })} />
-              </FieldGrid>
-
-              {it.source === "link" ? (
-                <Field
-                  label="链接地址 (URL / 站内路径)"
-                  value={it.url}
-                  onChange={(v) => patch({ url: v })}
-                  placeholder="https://… 或 /chenyu-geo.html"
-                />
-              ) : (
-                <>
-                  <RichTextEditor value={it.html} onChange={(html) => patch({ html })} />
-                  <Field
-                    label="路由 slug (小写字母/数字/连字符)"
-                    value={it.slug}
-                    onChange={(v) => patch({ slug: slugify(v) })}
-                    placeholder="about-company"
-                    hint="用于 page/新窗口富文本的路由 /official/page/<slug>，可由文字自动生成，也可手动覆盖。"
-                  />
-                </>
-              )}
-            </div>
-          )}
-        />
-      </Section>
-
       {/* 底部保存栏（长表单 sticky） */}
       <div
         style={{
@@ -573,40 +416,6 @@ function ThemeSelect({ value, onChange }: { value: Product["theme"]; onChange: (
       <select value={value} onChange={(e) => onChange(e.target.value as Product["theme"])} style={selectStyle()}>
         <option value="szyq">SZYQ 紫</option>
         <option value="geo">GEO 蓝</option>
-      </select>
-    </label>
-  );
-}
-
-// slug 规整：小写、非 [a-z0-9] 转连字符、合并/去掉首尾连字符。
-function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
-function OpenModeSelect({ value, onChange }: { value: FooterTemplateItem["openMode"]; onChange: (v: FooterTemplateItem["openMode"]) => void }) {
-  return (
-    <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>跳转方式</span>
-      <select value={value} onChange={(e) => onChange(e.target.value as FooterTemplateItem["openMode"])} style={selectStyle()}>
-        <option value="newtab">新窗口</option>
-        <option value="modal">弹窗</option>
-        <option value="page">当前页面（带返回）</option>
-      </select>
-    </label>
-  );
-}
-
-function SourceSelect({ value, onChange }: { value: FooterTemplateItem["source"]; onChange: (v: FooterTemplateItem["source"]) => void }) {
-  return (
-    <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>内容来源</span>
-      <select value={value} onChange={(e) => onChange(e.target.value as FooterTemplateItem["source"])} style={selectStyle()}>
-        <option value="link">填写链接地址</option>
-        <option value="richtext">富文本编辑</option>
       </select>
     </label>
   );

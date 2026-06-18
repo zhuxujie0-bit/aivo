@@ -75,17 +75,31 @@ export async function sendSmsCode(phone: string, code: string): Promise<boolean>
     templateParam: JSON.stringify({ code }),
   });
 
-  try {
-    const res = await client.sendSms(request);
-    const resultCode = res?.body?.code;
-    if (resultCode === "OK") return true;
-    // e.g. isv.BUSINESS_LIMIT_CONTROL, isv.MOBILE_NUMBER_ILLEGAL, etc.
-    console.error(
-      `[sms] Aliyun SendSms returned non-OK: code=${resultCode} message=${res?.body?.message}`,
-    );
-    return false;
-  } catch (err) {
-    console.error("[sms] Aliyun SendSms threw:", String(err));
-    return false;
+  // A *thrown* error means a transient/network failure (timeout, DNS, socket
+  // reset) — the request never reached Aliyun's business logic, so a single
+  // immediate retry is safe (no duplicate SMS). A returned non-OK body.code
+  // (isv.BUSINESS_LIMIT_CONTROL, isv.MOBILE_NUMBER_ILLEGAL, quota, …) is a
+  // definitive business answer and is NOT retried — retrying would just burn
+  // quota and possibly double-bill.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await client.sendSms(request);
+      const resultCode = res?.body?.code;
+      if (resultCode === "OK") return true;
+      console.error(
+        `[sms] Aliyun SendSms returned non-OK: code=${resultCode} message=${res?.body?.message}`,
+      );
+      return false; // business-level rejection — do not retry
+    } catch (err) {
+      const isLast = attempt === 1;
+      console.error(
+        `[sms] Aliyun SendSms threw (attempt ${attempt + 1}/2)${isLast ? ", giving up" : ", retrying once"}:`,
+        String(err),
+      );
+      if (isLast) return false;
+      // brief backoff before the single retry
+      await new Promise((r) => setTimeout(r, 400));
+    }
   }
+  return false;
 }

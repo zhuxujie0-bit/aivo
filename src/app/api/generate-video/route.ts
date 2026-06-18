@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import { isAllowedImageHost, selectVideoModel } from "@/lib/fal-media";
 import {
+  submitImageToVideo,
+  submitLipsync,
+  HEYGEN_MODEL,
+  HEYGEN_TALKING_AVATAR_COST,
+  HEYGEN_LIPSYNC_COST,
+  type HeyGenKind,
+} from "@/lib/heygen";
+import {
   resolveUserId,
   chargeForGeneration,
   GuardInsufficient,
@@ -62,6 +70,52 @@ export async function POST(req: NextRequest) {
       ratio,
       duration,
     });
+
+    // ── HeyGen provider ──────────────────────────────────────────────────────
+    // The two 口播数字人 (avatar) paths route to HeyGen instead of fal:
+    //   talkingAvatar (1 image + audio) → HeyGen Image-to-Video
+    //   lipsync       (video   + audio) → HeyGen Lipsync
+    // The urls were already SSRF-checked above and are public fal-CDN https, so
+    // HeyGen fetches them directly. Async like fal — returns an id polled by
+    // /api/video-status (model "heygen-*" selects the HeyGen branch there).
+    const heygenKind: HeyGenKind | null =
+      selected.kind === "talkingAvatar" ? "image" : selected.kind === "lipsync" ? "lipsync" : null;
+
+    if (heygenKind) {
+      const userId = resolveUserId(req);
+      const cost = heygenKind === "lipsync" ? HEYGEN_LIPSYNC_COST : HEYGEN_TALKING_AVATAR_COST;
+      let charge;
+      try {
+        charge = await chargeForGeneration(userId, cost, `video-heygen-${heygenKind}`);
+      } catch (e) {
+        if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
+        throw e;
+      }
+
+      let heygenId: string;
+      try {
+        heygenId =
+          heygenKind === "lipsync"
+            ? await submitLipsync({ videoUrl: videoUrl as string, audioUrl: audioUrl as string })
+            : await submitImageToVideo({
+                imageUrl: cleanImages[0],
+                audioUrl: audioUrl as string,
+                ratio,
+              });
+      } catch (err) {
+        await charge.refund();
+        throw err;
+      }
+
+      const heygenModel = HEYGEN_MODEL[heygenKind];
+      console.log("[generate-video] heygen submitted:", heygenModel, "id:", heygenId);
+      return NextResponse.json({
+        requestId: heygenId,
+        model: heygenModel,
+        kind: selected.kind,
+        cost,
+      });
+    }
 
     const input = selected.buildInput();
 

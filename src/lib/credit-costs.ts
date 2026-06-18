@@ -8,6 +8,7 @@
 // 路由侧只 import 这里的值来扣费；前端展示标签也应逐步统一引用此表（后续 FE 跟进）。
 
 import { COMPUTE_COST } from "@/lib/fal-media";
+import { HEYGEN_TALKING_AVATAR_COST, HEYGEN_LIPSYNC_COST } from "@/lib/heygen";
 
 // ── 图片生成（/api/generate-stream） ─────────────────────────────────────────
 // workflow.ts 里主图/场景图 = 20，白底图 = 15。生成多张时按张数计费，避免少扣。
@@ -25,6 +26,14 @@ export function detailPageCost(sections: number): number {
 // ── 视频（/api/generate-veo3 · /api/generate-seeddance · /api/generate-video） ─
 // 直接复用 fal-media 的 COMPUTE_COST，保证与路由选择逻辑一致。
 export const VIDEO_COST = COMPUTE_COST; // { lipsync, talkingAvatar, firstLastFrame, imageToVideo, textToVideo }
+
+// 口播数字人 (avatar) 的 talkingAvatar / lipsync 两档已切到 HeyGen（质量更高、
+// 单独 USD 预付钱包，约 fal 的 2-3x），统一按 120 算力计。定义在 src/lib/heygen.ts，
+// 这里再导出一次，保持「数字收敛于此表」的约定。/api/generate-video 直接 import heygen.ts。
+export const HEYGEN_VIDEO_COST = {
+  talkingAvatar: HEYGEN_TALKING_AVATAR_COST,
+  lipsync: HEYGEN_LIPSYNC_COST,
+} as const;
 
 // veo3：文生视频 / 图生视频走 textToVideo / imageToVideo 档（40）。
 export const VEO3_COST = COMPUTE_COST.textToVideo; // 40

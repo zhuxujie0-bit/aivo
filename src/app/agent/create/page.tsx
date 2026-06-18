@@ -58,7 +58,14 @@ export default function CreatePage() {
       {/* scroll container (mimics el-scrollbar, infinite-feel) */}
       <div style={{ height: "100%", overflowY: "auto", overflowX: "hidden" }}>
         <div style={{ maxWidth: 1280, margin: "0 auto", padding: "0 24px 80px" }}>
-          <CreateHero mode={mode} onModeChange={setMode} />
+          <CreateHero
+            mode={mode}
+            onModeChange={(m) =>
+              m === "agent"
+                ? router.push("/agent/inspiration?from=create&mode=agent")
+                : setMode(m)
+            }
+          />
           {/* composer sits in a higher stacking context so its dropdown panels
               overlay the AI工具 gallery / masonry below (not get covered) */}
           <div style={{ marginTop: 28, position: "relative", zIndex: 30 }}>

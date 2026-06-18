@@ -3,8 +3,8 @@
 import { useState } from 'react';
 
 interface CreateHeroProps {
-  mode: 'image' | 'video';
-  onModeChange: (m: 'image' | 'video') => void;
+  mode: 'image' | 'video' | 'agent';
+  onModeChange: (m: 'image' | 'video' | 'agent') => void;
 }
 
 const FONT = "'Noto Sans SC', sans-serif";
@@ -180,12 +180,13 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
+            flexWrap: 'wrap',
             gap: 8,
           }}
         >
-          {(['image', 'video'] as const).map((m) => {
+          {(['image', 'video', 'agent'] as const).map((m) => {
             const active = mode === m;
-            const label = m === 'image' ? '图片创作' : '视频创作';
+            const label = m === 'image' ? '图片创作' : m === 'video' ? '视频创作' : '智能体模式';
             return (
               <button
                 key={m}
@@ -211,7 +212,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
                   transition: 'color .2s ease',
                 }}
               >
-                {active && (
+                {active && m !== 'agent' && (
                   <span
                     aria-hidden
                     style={{
@@ -223,7 +224,34 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
                     {m === 'image' ? '🦄' : '🎬'}
                   </span>
                 )}
+                {m === 'agent' && (
+                  <span
+                    aria-hidden
+                    style={{ display: 'inline-flex', lineHeight: 1, filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.35))' }}
+                  >
+                    <svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </span>
+                )}
                 <span>{label}</span>
+                {m === 'agent' && (
+                  <span
+                    style={{
+                      fontSize: 9,
+                      fontWeight: 700,
+                      lineHeight: 1,
+                      padding: '2px 5px',
+                      borderRadius: 4,
+                      marginLeft: 1,
+                      color: '#fff',
+                      background: active ? 'rgba(255,255,255,.22)' : PURPLE,
+                    }}
+                  >
+                    beta
+                  </span>
+                )}
               </button>
             );
           })}

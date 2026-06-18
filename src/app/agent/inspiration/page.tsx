@@ -72,6 +72,7 @@ type Message =
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
+  | { type: "assistant"; text: string }
   | { type: "error"; text: string };
 
 // ── Conversational memory: messages[] → compact history payload (Phase 2/3) ────
@@ -909,7 +910,15 @@ export default function InspirationPage() {
     if (typeof payload.mode === "string") m = payload.mode;
 
     // ── apply the carried 创意 parameters into the workspace ──────────────────
-    wf.setEngine(m === "video" ? "视频生成" : "图片生成");
+    // 智能体模式 handoff (?mode=agent, no prompt): open the agent layer instead of
+    // selecting an image/video engine. No prompt → the auto-generate setTimeout
+    // below is guarded off, so nothing fires automatically.
+    if (m === "agent") {
+      setAgentMode(true);
+      setAgentOpen(true);
+    } else {
+      wf.setEngine(m === "video" ? "视频生成" : "图片生成");
+    }
     if (typeof payload.deliverable === "string") wf.setDeliverable(payload.deliverable as Deliverable);
     if (typeof payload.platform === "string" && ALL_PLATFORMS.includes(payload.platform as Platform)) {
       wf.setPlatform(payload.platform as Platform);
@@ -1989,7 +1998,38 @@ export default function InspirationPage() {
     // Built from the CURRENT messages (the just-pushed user turn isn't in here yet,
     // which is correct — userInput already carries it). Empty on a fresh 新对话 →
     // baseBody.history === [] → expand-prompt behaves exactly as the old one-shot.
+    // Computed ONCE here; reused by both the intent gate below and baseBody.
     const { history, assetManifest, assetList } = buildChatHistory(messages);
+
+    // ── Intent gate (Claude-Code 式 意图识别) ──────────────────────────────────
+    // Before spending any compute, ask /api/chat whether this turn is small-talk /
+    // a question (→ answer in text, 0 算力) vs a real generation request. Asymmetric
+    // by design: any non-"chat" verdict, non-ok response, network/parse failure →
+    // fall through to the existing expand+generate flow unchanged (never silently
+    // skip generation). Only on the AI-optimization path — the direct path above
+    // never reaches here.
+    try {
+      const chatRes = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userInput: userText, history, assetList, outputLanguage: outputLang }),
+      });
+      if (chatRes.ok) {
+        const chatData = await chatRes.json();
+        if (chatData.intent === "chat" && chatData.reply) {
+          // Pure conversation: push the user bubble + an assistant text bubble, then
+          // return. No setIsGenerating, no loading row, no generation, no 扣费.
+          setMessages((prev) => [
+            ...prev,
+            { type: "user", text: userText, context, ratio: effectiveRatio },
+            { type: "assistant", text: chatData.reply },
+          ]);
+          return;
+        }
+      }
+    } catch {
+      // swallow → fall through to generation (asymmetric fallback)
+    }
 
     const baseBody = {
       userInput: userText,
@@ -4005,6 +4045,31 @@ export default function InspirationPage() {
                 </div>
               );
             }
+
+            if (msg.type === "assistant") {
+              // 意图闸命中"闲聊/提问" → 助手以左对齐文字气泡作答（无图、不扣算力）。
+              return (
+                <div key={i} style={{ display: "flex", justifyContent: "flex-start", marginBottom: 12 }}>
+                  <div
+                    style={{
+                      background: "#1a1a2e",
+                      border: "1px solid rgba(255,255,255,0.06)",
+                      color: "rgba(255,255,255,0.92)",
+                      padding: "10px 13px",
+                      borderRadius: "2px 16px 16px 16px",
+                      fontSize: 13,
+                      fontWeight: 300,
+                      maxWidth: 290,
+                      lineHeight: 1.6,
+                      whiteSpace: "pre-wrap",
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                    }}
+                  >
+                    {msg.text}
+                  </div>
+                </div>
+              );
+            }
             return null;
           })}
 
@@ -4439,12 +4504,17 @@ export default function InspirationPage() {
                     gap: 2,
                   }}
                 >
-                  {(["图片生成", "视频生成"] as Engine[]).map((e) => {
-                    const active = wf.engine === e;
+                  {(["图片生成", "视频生成", "智能体模式"] as const).map((e) => {
+                    const isAgentTab = e === "智能体模式";
+                    const active = isAgentTab ? agentMode : (!agentMode && wf.engine === e);
+                    const onTab = () => {
+                      if (isAgentTab) { setAgentMode(true); setAgentOpen(true); }
+                      else { setAgentMode(false); wf.setEngine(e as Engine); }
+                    };
                     return (
                       <button
                         key={e}
-                        onClick={() => wf.setEngine(e)}
+                        onClick={onTab}
                         style={{
                           flex: 1,
                           display: "flex",
@@ -4471,16 +4541,26 @@ export default function InspirationPage() {
                             <circle cx="8.5" cy="8.5" r="1.5" />
                             <path d="M21 15l-5-5L5 21" />
                           </svg>
-                        ) : (
+                        ) : e === "视频生成" ? (
                           <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
                             <polygon points="23 7 16 12 23 17 23 7" />
                             <rect x="1" y="5" width="15" height="14" rx="2" />
+                          </svg>
+                        ) : (
+                          <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
                           </svg>
                         )}
                         {e}
                         {e === "视频生成" && (
                           <span style={{ fontSize: 9, background: "#E8132C", color: "#fff", padding: "1px 5px", borderRadius: 4, fontWeight: 700, marginLeft: 2 }}>
                             New
+                          </span>
+                        )}
+                        {isAgentTab && (
+                          <span style={{ fontSize: 9, background: "#6B4EFF", color: "#fff", padding: "1px 5px", borderRadius: 4, fontWeight: 700, marginLeft: 2 }}>
+                            beta
                           </span>
                         )}
                       </button>
@@ -4673,37 +4753,6 @@ export default function InspirationPage() {
                   }} />
                   AI 优化
                 </button>
-
-                {/* ── 智能体模式 toggle (Agent Mode) ── */}
-                <button
-                  onClick={() => { setAgentMode((v) => !v); if (!agentMode) setAgentOpen(true); }}
-                  title={t("智能体模式：描述目标，自动规划并生成整套素材", "Agent Mode: state a goal, auto-plan and generate the whole asset set")}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 5,
-                    background: agentMode ? "rgba(107,78,255,0.15)" : "rgba(255,255,255,0.04)",
-                    border: `1px solid ${agentMode ? "rgba(107,78,255,0.35)" : "rgba(255,255,255,0.1)"}`,
-                    borderRadius: 7,
-                    padding: "4px 9px",
-                    cursor: "pointer",
-                    fontSize: 10,
-                    fontFamily: "'Noto Sans SC', sans-serif",
-                    color: agentMode ? "#c4b5ff" : "rgba(255,255,255,0.35)",
-                    transition: "all 0.12s",
-                  }}
-                >
-                  <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  智能体模式
-                </button>
-                {agentMode && (
-                  <span style={{ fontSize: 9, color: "rgba(196,181,255,0.55)", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    描述目标，智能体自动规划并生成
-                  </span>
-                )}
 
                 {!useAIOptimization && hasInputText && !agentMode && (
                   <span style={{ fontSize: 9, color: "rgba(255,255,255,0.22)", fontFamily: "'Noto Sans SC', sans-serif" }}>

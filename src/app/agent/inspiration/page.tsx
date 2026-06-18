@@ -36,6 +36,7 @@ import {
   type Audience,
   type Mood,
 } from "@/lib/workflow";
+import { type HistoryTurn, type HistoryImageRef, type AssetEntry, buildAssetManifest, flattenAssets, snippet } from "@/lib/chat-history";
 
 // 保存一条生成历史 → POST /api/generations（服务端写 PG）。
 // 旧版直接 import 服务端的 saveGeneration（anon-key Supabase，可跑在浏览器）；迁到
@@ -59,6 +60,72 @@ type Message =
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
   | { type: "error"; text: string };
+
+// ── Conversational memory: messages[] → compact history payload (Phase 2/3) ────
+// Walks the chat transcript in order and produces (a) the `history` turns sent to
+// /api/expand-prompt and (b) the asset manifest ("图1 — <prompt>") that lets the
+// model + page agree on which prior image a back-reference points to. Every
+// GENERATED image (result batch + each 详情图 section) gets a stable global label
+// 图1, 图2 … in chronological order — that label is what flows through EDIT_TARGET
+// back to a concrete URL. Videos contribute a text-only assistant turn (nothing to
+// image-edit). User turns contribute their text. URLs are short CDN links — never
+// base64. We cap how many prior turns we ship from the page (server then summarizes
+// the overflow), so even a very long session stays bounded on the wire.
+const MAX_HISTORY_TURNS_SENT = 24; // page-side cap; server summarizes older still
+function buildChatHistory(messages: Message[]): { history: HistoryTurn[]; assetManifest: string; assetList: AssetEntry[] } {
+  const turns: HistoryTurn[] = [];
+  let imgCounter = 0;
+  const nextLabel = () => `图${++imgCounter}`;
+
+  for (const m of messages) {
+    switch (m.type) {
+      case "user":
+        if (m.text?.trim()) turns.push({ role: "user", text: m.text.trim() });
+        break;
+      case "result": {
+        const imageRefs: HistoryImageRef[] = (m.images ?? []).map((url) => ({
+          url,
+          prompt: m.prompt,
+          label: nextLabel(),
+        }));
+        turns.push({
+          role: "assistant",
+          text: `生成了${imageRefs.length}张图片${m.prompt ? `（${snippet(m.prompt, 60)}）` : ""}`,
+          imageRefs,
+        });
+        break;
+      }
+      case "detail-sections": {
+        const imageRefs: HistoryImageRef[] = (m.sections ?? []).map((s) => ({
+          url: s.url,
+          prompt: `${m.productName} · ${s.title}`,
+          label: nextLabel(),
+        }));
+        turns.push({
+          role: "assistant",
+          text: `生成了详情图共${imageRefs.length}张（${snippet(m.productName, 40)}）`,
+          imageRefs,
+        });
+        break;
+      }
+      case "video":
+        turns.push({ role: "assistant", text: "生成了一段视频" });
+        break;
+      // loading / prompt-select / error carry no durable context → skip.
+      default:
+        break;
+    }
+  }
+
+  // Keep the labels stable across the trim: the manifest + assetList cover ALL
+  // turns (so 图N numbering — and EDIT_TARGET resolution on the server — matches
+  // the whole session), but only ship the most-recent MAX_HISTORY_TURNS_SENT
+  // turns of conversational replay on the wire.
+  const assetList = flattenAssets(turns);
+  const assetManifest = buildAssetManifest(assetList);
+  const trimmed = turns.length > MAX_HISTORY_TURNS_SENT ? turns.slice(-MAX_HISTORY_TURNS_SENT) : turns;
+  return { history: trimmed, assetManifest, assetList };
+}
 
 // Canvas elements are a discriminated union (image | text). `width` is the box
 // width in canvas-space; image height is derived from `aspect` (captured at add
@@ -1875,6 +1942,12 @@ export default function InspirationPage() {
       return;
     }
 
+    // ── Conversational memory: compact prior turns + full asset map (Phase 2/3).
+    // Built from the CURRENT messages (the just-pushed user turn isn't in here yet,
+    // which is correct — userInput already carries it). Empty on a fresh 新对话 →
+    // baseBody.history === [] → expand-prompt behaves exactly as the old one-shot.
+    const { history, assetManifest, assetList } = buildChatHistory(messages);
+
     const baseBody = {
       userInput: userText,
       deliverable: wf.deliverable ?? "",
@@ -1890,6 +1963,10 @@ export default function InspirationPage() {
       ratio: orchestration.effectiveRatio,
       ecomType,
       videoDuration: isVideoMode ? wf.videoDuration : undefined,
+      // Memory payload (image mode resolves references; video ignores it server-side)
+      history,
+      assetManifest,
+      assetList,
     };
 
     setIsGenerating(true);
@@ -1918,7 +1995,21 @@ export default function InspirationPage() {
 
       let p1 = fallback;
       let p2 = fallback;
-      if (res1.ok) { const d = await res1.json(); if (d.expandedPrompt) p1 = d.expandedPrompt; if (d.suggestedCta && isVideoMode) setCtaText((prev) => prev || d.suggestedCta); }
+      // Reference resolution (Phase 3): if the model decided this turn edits a
+      // SPECIFIC prior image, expand-prompt returns its resolved URL. Park it as
+      // the image-to-image source so the chosen-variant generation runs
+      // gpt-image-2/edit on exactly that asset (reuses the Phase-0 editSourceUrl
+      // path). Only in image mode, and only when no explicit upload overrides it.
+      if (res1.ok) {
+        const d = await res1.json();
+        if (d.expandedPrompt) p1 = d.expandedPrompt;
+        if (d.suggestedCta && isVideoMode) setCtaText((prev) => prev || d.suggestedCta);
+        if (!isVideoMode && !uploadedImageUrl && d.editTargetUrl) {
+          setEditSourceUrl(d.editTargetUrl);
+          setSelectedImage(d.editTargetUrl);
+          showToast(t(`将基于${d.editTargetLabel || "所选图片"}进行修改`, "Editing the referenced image"));
+        }
+      }
       if (res2.ok) { const d = await res2.json(); if (d.expandedPrompt) p2 = d.expandedPrompt; }
 
       setPromptDraft(p1);
@@ -1981,6 +2072,8 @@ export default function InspirationPage() {
             outputLanguage: outputLang,
             imageModel: isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2",
             ...(isVideo && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
+            // Memory in the custom (自定义) expand too, so it stays context-aware.
+            ...((() => { const h = buildChatHistory(messages); return { history: h.history, assetManifest: h.assetManifest, assetList: h.assetList }; })()),
           }),
         });
         if (res.ok) {

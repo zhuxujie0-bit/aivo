@@ -52,10 +52,48 @@ export interface COTParams {
   hasReferenceImage?: boolean;
   ratio?: string;
   ecomType?: string;
+  // ── Conversational memory (chat-edit-iterate, Phase 2/3) ──────────────────
+  // When true, prior conversation turns + generated assets are supplied to the
+  // model as additional `messages` (see /api/expand-prompt). The system prompt
+  // then teaches the model that this is a CONTINUING chat and how to resolve
+  // back-references ("这张/那张/刚才/第二张/同样风格/再来一张") against the asset
+  // manifest, and — when the user wants to edit a SPECIFIC prior image — how to
+  // signal which one via the EDIT_TARGET tag.
+  isContinuation?: boolean;
+  // Human-readable manifest of prior generated images the user can refer to,
+  // numbered 图1, 图2 … in chronological order. One short line each.
+  assetManifest?: string;
+}
+
+// ── Continuation / reference-resolution preamble ──────────────────────────────
+// Prepended to the system prompt only in an ongoing chat. Keeps the existing CoT
+// rules intact; adds (a) the framing that earlier turns/assets are real context,
+// (b) the asset manifest, (c) the EDIT_TARGET protocol so the page can route an
+// image-to-image edit to the exact prior asset the user meant.
+function buildContinuationPreamble(assetManifest?: string): string {
+  return `━━ 对话上下文 / CONTINUING CONVERSATION (重要) ━━
+这是一段持续进行的创作对话，不是全新的第一条消息。前面的用户消息和你之前已经生成的图片/视频都作为真实上下文提供给你（在本条之前的 messages 中，包括之前生成图片的缩略图和生成它们的提示词）。
+
+用户经常会引用前面的内容，你必须据此理解，不要当成全新需求：
+- "这张 / 那张 / 刚才那张 / 上一张" → 指最近一次生成的图片。
+- "第N张 / 第二张 / 左边那张" → 指对应那次结果里的第 N 张图（按从左到右、从上到下顺序）。
+- "刚才那个手机支架 / 那个产品" → 指前面对应描述的那个产品/那次生成。
+- "同样风格 / 一样的风格 / 再来一张 / 再做一个" → 沿用前面那次的视觉风格、构图、产品，再产出一张（这是“新生成”，不是编辑某一张具体图片）。
+- "把背景换成… / 换个角度 / 改成蓝色 / 局部调整 …" 且明确针对某一张已生成的图 → 这是对那张具体图片的“图生图编辑”。
+
+${assetManifest ? `已生成、可被引用的图片清单（按时间顺序编号）：\n${assetManifest}\n` : ""}
+━━ 输出协议 / OUTPUT PROTOCOL ━━
+如果（且仅如果）用户这次明确想要修改某一张【已经生成】的具体图片（如“把刚才那张换个背景 / 改第二张的颜色 / 那个手机支架换个角度”），请在最终提示词的【最前面单独一行】输出一行标记：
+EDIT_TARGET: <图号>
+例如要编辑清单里的“图2”，就输出 \`EDIT_TARGET: 2\`。这一行之后再正常输出针对那张图的编辑提示词（描述要保留产品、要改什么）。
+如果这次只是“新生成一张”（包括“同样风格再来一张”“再做一个类似的”——它们沿用风格但不修改某张具体图），则【不要】输出 EDIT_TARGET 行，直接输出新图的提示词即可。
+EDIT_TARGET 行只允许在确实要编辑某张已生成图片时出现，绝不要凭空捏造图号。
+
+`;
 }
 
 export function buildCOTSystemPrompt(params: COTParams): string {
-  const { platform, deliverable, style, mood, audience, hasReferenceImage, ratio, ecomType } = params;
+  const { platform, deliverable, style, mood, audience, hasReferenceImage, ratio, ecomType, isContinuation, assetManifest } = params;
   // ecomType "domestic" forces China market rules; otherwise fall back to platform detection
   const market = ecomType === "domestic" ? "China" : ecomType === "international" ? "Western" : getMarket(platform);
   const marketRule = MARKET_RULES[market];
@@ -63,10 +101,13 @@ export function buildCOTSystemPrompt(params: COTParams): string {
   const conversionGoal = deliverable ? (CONVERSION_GOALS[deliverable] ?? "") : "";
 
   const ratioComposition = ratio ? getRatioComposition(ratio) : "";
+  // Prepended only in an ongoing chat — teaches back-reference resolution + the
+  // EDIT_TARGET protocol without disturbing the CoT rules below.
+  const memoryPreamble = isContinuation ? buildContinuationPreamble(assetManifest) : "";
 
   if (hasReferenceImage) {
     // Reference image path → Nano Banana 2 Edit
-    return `You are an expert e-commerce creative director writing prompts for Nano Banana 2, an AI image editor that accepts a reference product photo.
+    return `${memoryPreamble}You are an expert e-commerce creative director writing prompts for Nano Banana 2, an AI image editor that accepts a reference product photo.
 
 The model will receive the user's uploaded product photo. Your prompt must preserve the product while changing the scene around it.
 
@@ -94,7 +135,7 @@ Structure: "Keep the [precise product description] exactly as-is. [Describe the 
 - Output ONLY the final prompt — no explanation, no labels`;
   }
 
-  return `You are an expert e-commerce creative director and AI image prompt engineer generating conversion-optimized prompts for Nano Banana 2.
+  return `${memoryPreamble}You are an expert e-commerce creative director and AI image prompt engineer generating conversion-optimized prompts for Nano Banana 2.
 
 Use this structured Chain of Thought process:
 

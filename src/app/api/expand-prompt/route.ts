@@ -6,9 +6,137 @@ import { PLATFORM_EXAMPLES, PLATFORM_RULES } from "@/lib/knowledge-base";
 import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 import { buildCOTSystemPrompt, buildVideoCOTSystemPrompt } from "@/lib/prompt-framework";
 import { runVideoScriptPipeline } from "@/lib/video-script-pipeline";
+import {
+  type HistoryTurn,
+  type AssetEntry,
+  buildAssetManifest,
+  flattenAssets,
+  snippet,
+  RECENT_TURNS_VERBATIM,
+  MAX_VISION_IMAGES,
+  SUMMARIZE_OVER_TURNS,
+} from "@/lib/chat-history";
 
 let _openai: OpenAI | null = null;
 const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+
+// OpenAI chat content-part shapes (text + vision).
+type ContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+type ChatMessage =
+  | { role: "system"; content: string }
+  | { role: "user"; content: string | ContentPart[] }
+  | { role: "assistant"; content: string };
+
+// ── Conversational memory: turn the page's compact `history` into OpenAI
+// `messages`, with token-budget management for long sessions. Strategy:
+//   • Keep the most-recent RECENT_TURNS_VERBATIM turns verbatim.
+//   • Collapse everything older into ONE short Chinese summary (a system note),
+//     so a 30-turn session still fits — the model keeps the gist of the start.
+//   • Attach at most MAX_VISION_IMAGES of the most-recent generated images as
+//     real image_url parts (vision is the costly bit); every other image is
+//     still referenceable via the text manifest (label + generating prompt).
+// Generated image URLs are short fal.ai CDN links — never base64 — so the text
+// of even a long history stays small.
+async function buildHistoryMessages(
+  history: HistoryTurn[],
+  openai: OpenAI,
+): Promise<ChatMessage[]> {
+  if (!history.length) return [];
+
+  const out: ChatMessage[] = [];
+
+  // Split into "older" (to summarize) and "recent" (verbatim).
+  const needsSummary = history.length > SUMMARIZE_OVER_TURNS;
+  const recent = needsSummary ? history.slice(-RECENT_TURNS_VERBATIM) : history;
+  const older = needsSummary ? history.slice(0, history.length - RECENT_TURNS_VERBATIM) : [];
+
+  // 1) Summarize the overflow into a single running recap.
+  if (older.length) {
+    const summary = await summarizeOlderTurns(older, openai);
+    if (summary) {
+      out.push({
+        role: "system",
+        content: `之前对话的摘要（较早的轮次，已压缩；图片清单见下方系统说明）：\n${summary}`,
+      });
+    }
+  }
+
+  // 2) Decide which images become real vision parts: the last MAX_VISION_IMAGES
+  //    generated images across the RECENT window (most useful for "这张/那张").
+  const recentImageUrls: string[] = [];
+  for (const t of recent) {
+    if (t.role === "assistant" && t.imageRefs) {
+      for (const r of t.imageRefs) recentImageUrls.push(r.url);
+    }
+  }
+  const visionUrls = new Set(recentImageUrls.slice(-MAX_VISION_IMAGES));
+
+  // 3) Replay recent turns verbatim. User turns → user text. Assistant turns →
+  //    a short text recap ("已生成 图3、图4：<prompt>"); the actual pixels for the
+  //    most-recent few are added as a trailing user image_url message so the
+  //    model can SEE what "那张" looks like (helps angle/color edits land).
+  for (const t of recent) {
+    if (t.role === "user") {
+      if (t.text?.trim()) out.push({ role: "user", content: t.text.trim() });
+      continue;
+    }
+    // assistant
+    const refs = t.imageRefs ?? [];
+    const labelList = refs.map((r) => r.label).join("、");
+    const recap =
+      (t.text?.trim() ? t.text.trim() : "（已生成内容）") +
+      (refs.length
+        ? `\n[已生成图片 ${labelList}：${snippet(refs[0]?.prompt) || "见参考图"}]`
+        : "");
+    out.push({ role: "assistant", content: recap });
+
+    // Attach the actual image(s) for the recent ones as a user vision message,
+    // labeled so the model maps pixels ↔ 图号.
+    const visible = refs.filter((r) => visionUrls.has(r.url));
+    if (visible.length) {
+      const parts: ContentPart[] = [
+        { type: "text", text: `（以下是上面 ${visible.map((r) => r.label).join("、")} 的实际图片，供你识别"这张/那张/第N张"的具体内容）` },
+      ];
+      for (const r of visible) parts.push({ type: "image_url", image_url: { url: r.url } });
+      out.push({ role: "user", content: parts });
+    }
+  }
+
+  return out;
+}
+
+// Cheap, bounded summarization of older turns into a few Chinese bullet lines.
+// Best-effort: on any failure we fall back to a deterministic text join so the
+// model still gets *something* rather than losing the early context entirely.
+async function summarizeOlderTurns(older: HistoryTurn[], openai: OpenAI): Promise<string> {
+  const transcript = older
+    .map((t) => {
+      if (t.role === "user") return `用户：${snippet(t.text, 160)}`;
+      const refs = t.imageRefs ?? [];
+      const labels = refs.map((r) => r.label).join("、");
+      return `助手：生成了${refs.length ? `图片(${labels})` : "内容"} — ${snippet(t.text || refs[0]?.prompt, 160)}`;
+    })
+    .join("\n");
+  try {
+    const resp = await openai.chat.completions.create({
+      model: OPENAI_TEXT_MODEL,
+      messages: [
+        {
+          role: "system",
+          content:
+            "把下面这段电商创意对话压缩成不超过 6 行的中文要点，保留：用户做的产品/主题、已生成图片的编号与各自风格、用户表达过的偏好与否定（不要什么）。只输出要点，不要解释。",
+        },
+        { role: "user", content: transcript },
+      ],
+      max_completion_tokens: 320,
+    });
+    return resp.choices[0]?.message?.content?.trim() || transcript;
+  } catch {
+    return transcript;
+  }
+}
 
 const KB_PATH = path.join(process.cwd(), "src/lib/knowledge-base-user.json");
 
@@ -45,11 +173,36 @@ export async function POST(req: NextRequest) {
       ecomType,
       videoDuration,
       seedanceSkillContext,
+      // ── Conversational memory (chat-edit-iterate Phase 2/3) ──────────────────
+      // `history`: compact prior turns (user texts + generated image refs), may be
+      // trimmed by the page. `assetList`: the FULL 图N→url map of the session, used
+      // to resolve EDIT_TARGET even for images outside the trimmed replay window.
+      // `assetManifest` (optional): page-computed "图1 — …" text; else derived.
+      history,
+      assetList: assetListIn,
+      assetManifest: assetManifestIn,
     } = await req.json();
 
     if (!userInput?.trim() && !imageUrl) {
       return NextResponse.json({ error: "userInput is required" }, { status: 400 });
     }
+
+    // Normalize + bound the history (defensive — never trust client size).
+    const historyTurns: HistoryTurn[] = Array.isArray(history)
+      ? (history as HistoryTurn[]).filter(
+          (t) => t && (t.role === "user" || t.role === "assistant"),
+        )
+      : [];
+    const isContinuation = historyTurns.length > 0;
+    // Full session asset list (preferred). Falls back to whatever the trimmed
+    // history carries, so resolution still works for older clients.
+    const assetList: AssetEntry[] = Array.isArray(assetListIn)
+      ? (assetListIn as AssetEntry[]).filter((a) => a && a.label && a.url)
+      : flattenAssets(historyTurns);
+    const assetManifest =
+      (typeof assetManifestIn === "string" && assetManifestIn.trim())
+        ? assetManifestIn
+        : buildAssetManifest(assetList);
 
     const effectiveInput = userInput?.trim() || "（请根据图片识别商品并生成内容）";
     const isVideo = imageModel === "video" || imageModel === "veo3";
@@ -117,6 +270,9 @@ export async function POST(req: NextRequest) {
         hasReferenceImage,
         ratio,
         ecomType,
+        // Memory: only for the image path (video uses a separate pipeline).
+        isContinuation,
+        assetManifest,
       });
     }
 
@@ -126,10 +282,8 @@ export async function POST(req: NextRequest) {
       userText += "\n\n---\nAfter your video prompt, add a new line with exactly: CTA: <one short marketing call-to-action in the output language, max 6 words>. Output the CTA line after the video prompt, no other text.";
     }
 
-    type ContentPart =
-      | { type: "text"; text: string }
-      | { type: "image_url"; image_url: { url: string } };
-
+    // ContentPart / ChatMessage are declared at module scope (shared with the
+    // history builder).
     const userContent: string | ContentPart[] =
       hasReferenceImage && imageUrl
         ? [
@@ -154,10 +308,16 @@ export async function POST(req: NextRequest) {
         })
       ).trim();
     } else {
+      // Memory: [system, <older-summary?>, ...recent turns (multimodal), current user].
+      // Empty history → historyMessages is [] → identical to the old one-shot call.
+      const historyMessages = isContinuation
+        ? await buildHistoryMessages(historyTurns, getOpenAI())
+        : [];
       const response = await getOpenAI().chat.completions.create({
         model: OPENAI_TEXT_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
+          ...historyMessages,
           { role: "user", content: userContent },
         ],
         max_completion_tokens: 1200,
@@ -176,11 +336,33 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // ── Reference resolution (Phase 3): EDIT_TARGET line ──────────────────────
+    // When the model decided the user wants to edit a SPECIFIC prior image it
+    // prefixes `EDIT_TARGET: <图号>`. Strip that line from the prompt and resolve
+    // the 图号 back to the concrete asset URL via the same manifest order the
+    // model saw, so the page can route image-to-image onto exactly that asset.
+    let editTargetUrl: string | undefined;
+    let editTargetLabel: string | undefined;
+    if (!isVideo && isContinuation) {
+      const m = expandedPrompt.match(/EDIT_TARGET:\s*图?\s*(\d+)/i);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        // 图N is the Nth generated image (1-based) over the WHOLE session.
+        const hit = assetList.find((a) => a.label === `图${n}`) ?? assetList[n - 1];
+        if (hit) {
+          editTargetUrl = hit.url;
+          editTargetLabel = hit.label;
+        }
+        // Remove the whole EDIT_TARGET line from the prompt regardless.
+        expandedPrompt = expandedPrompt.replace(/^.*EDIT_TARGET:.*$/im, "").trim();
+      }
+    }
+
     if (isVideo && expandedPrompt.length > 2000) {
       expandedPrompt = expandedPrompt.slice(0, 2000).replace(/\s+\S*$/, "");
     }
 
-    return NextResponse.json({ expandedPrompt, suggestedCta });
+    return NextResponse.json({ expandedPrompt, suggestedCta, editTargetUrl, editTargetLabel });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }

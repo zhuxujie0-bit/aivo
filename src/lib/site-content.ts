@@ -149,10 +149,12 @@ export interface SiteContent {
 
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   logo: {
-    // 默认 logo：Engintel 横版 SVG（橙色原子图标 + 白色 Engintel 字，透明背景，适配深色导航）。
-    // 含名称，故 brandText 留空避免重复。线上 logo 由数据库的 site_content 配置覆盖。
+    // 默认 logo：Engintel 横版 PNG（橙色原子图标 + 白色 Engintel 字，透明背景）。
+    // 由浏览器把 /engintel-logo.svg 渲染成烤死位图——服务端 librsvg 栅格化会忽略 SVG
+    // 文字的 textLength 而裁字（旧 .svg 浏览器内没问题，但上传走 fal 栅格化会裁切）；
+    // PNG 到处都完整。brandText 留空。线上 logo 由数据库的 site_content 覆盖。
     mode: "image",
-    imageUrl: "/engintel-logo.svg",
+    imageUrl: "/engintel-logo.png",
     brandText: "",
   },
   nav: {

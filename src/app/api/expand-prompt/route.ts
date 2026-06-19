@@ -6,6 +6,7 @@ import { PLATFORM_EXAMPLES, PLATFORM_RULES } from "@/lib/knowledge-base";
 import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 import { buildCOTSystemPrompt, buildVideoCOTSystemPrompt } from "@/lib/prompt-framework";
 import { runVideoScriptPipeline } from "@/lib/video-script-pipeline";
+import { runImageDeepThinkPipeline } from "@/lib/image-deepthink-pipeline";
 import {
   type HistoryTurn,
   type AssetEntry,
@@ -173,6 +174,12 @@ export async function POST(req: NextRequest) {
       ecomType,
       videoDuration,
       seedanceSkillContext,
+      // 「深入思考」/ Deep Think: when true, the IMAGE path runs a multi-step
+      // reasoning chain (ANALYZE → STRATEGY → WRITE → CRITIQUE) instead of one
+      // GPT call, producing a stronger prompt at the cost of a few extra seconds
+      // and several LLM calls. Absent/false → unchanged single-call behavior.
+      // Video already has its own multi-step pipeline, so deepThink is ignored there.
+      deepThink = false,
       // ── Conversational memory (chat-edit-iterate Phase 2/3) ──────────────────
       // `history`: compact prior turns (user texts + generated image refs), may be
       // trimmed by the page. `assetList`: the FULL 图N→url map of the session, used
@@ -305,6 +312,20 @@ export async function POST(req: NextRequest) {
           isVeo3: imageModel === "veo3",
           durationSecs: videoDuration ?? 8,
           outputLanguage,
+        })
+      ).trim();
+    } else if (deepThink) {
+      // 深入思考 (Deep Think): multi-step reasoning chain for images
+      // (ANALYZE → STRATEGY → WRITE → SELF-CRITIQUE) instead of a single shot.
+      // Reuses the same COT systemPrompt (which already carries the continuation
+      // preamble + asset manifest, so EDIT_TARGET back-references still resolve).
+      raw = (
+        await runImageDeepThinkPipeline({
+          openai: getOpenAI(),
+          systemPrompt,
+          userText,
+          userContent,
+          hasReferenceImage,
         })
       ).trim();
     } else {

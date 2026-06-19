@@ -827,6 +827,10 @@ export default function InspirationPage() {
   const [promptTab, setPromptTab] = useState<0 | 1 | 2>(0);
   const [expandedPromptCards, setExpandedPromptCards] = useState<Set<number>>(new Set());
   const [useAIOptimization, setUseAIOptimization] = useState(true);
+  // 深入思考 / Deep Think: when ON (only meaningful while AI优化 is ON), expand-prompt
+  // runs a multi-step reasoning chain instead of a single call → stronger prompt,
+  // a few extra seconds. Sent as `deepThink:true` in baseBody.
+  const [deepThink, setDeepThink] = useState(false);
   const [aiRewriteLoading, setAiRewriteLoading] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
   const [hasInputText, setHasInputText] = useState(false);
@@ -2457,6 +2461,9 @@ export default function InspirationPage() {
       platformContext: orchestration.hiddenPromptTemplate,
       ratio: orchestration.effectiveRatio,
       ecomType,
+      // 深入思考: image path runs a multi-step reasoning chain in expand-prompt.
+      // Image-only by design (video already has its own pipeline server-side).
+      deepThink: !isVideoMode && deepThink,
       videoDuration: isVideoMode ? wf.videoDuration : undefined,
       // Memory payload (image mode resolves references; video ignores it server-side)
       history,
@@ -3834,7 +3841,9 @@ export default function InspirationPage() {
               const phaseLabel = isOverlay
                 ? t("添加字幕中...", "Adding captions...")
                 : isThinking
-                  ? t("分析优化提示词...", "Analyzing & optimizing prompt...")
+                  ? (deepThink && !msg.isVideo
+                      ? t("深入思考中...", "Thinking deeply...")
+                      : t("分析优化提示词...", "Analyzing & optimizing prompt..."))
                   : isVideoRender
                     ? videoPhaseLabel
                     : t("AI图片生成中...", "AI generating image...");
@@ -4491,7 +4500,10 @@ export default function InspirationPage() {
               {!orchestration.isVideoMode && renderEcomTypeAndPlatform()}
 
 
-              {!orchestration.isVideoMode && wf.deliverable !== "产品单图" && (
+              {/* 生成张数 — hidden for 详情图: its section count is fixed server-side by
+                  ecomType (8 国内 / 6 国际) and never reads numImages, so the knob is a
+                  no-op there. Also hidden for 产品单图 (always 1). */}
+              {!orchestration.isVideoMode && wf.deliverable !== "产品单图" && wf.deliverable !== "详情图" && (
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                     生成张数
@@ -5067,6 +5079,36 @@ export default function InspirationPage() {
                   }} />
                   AI 优化
                 </button>
+
+                {/* 深入思考 — multi-step reasoning in expand-prompt. Only meaningful
+                    on the AI-优化 path, and image-only (video has its own pipeline). */}
+                {useAIOptimization && !orchestration.isVideoMode && !agentMode && (
+                  <button
+                    onClick={() => setDeepThink((v) => !v)}
+                    title="深入思考：多步推理打磨提示词，更强但多花几秒"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 5,
+                      background: deepThink ? "rgba(107,78,255,0.15)" : "rgba(255,255,255,0.04)",
+                      border: `1px solid ${deepThink ? "rgba(107,78,255,0.35)" : "rgba(255,255,255,0.1)"}`,
+                      borderRadius: 7,
+                      padding: "4px 9px",
+                      cursor: "pointer",
+                      fontSize: 10,
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                      color: deepThink ? "#c4b5ff" : "rgba(255,255,255,0.35)",
+                      transition: "all 0.12s",
+                    }}
+                  >
+                    <span style={{
+                      width: 7, height: 7, borderRadius: "50%",
+                      background: deepThink ? "#6B4EFF" : "rgba(255,255,255,0.2)",
+                      transition: "all 0.12s",
+                    }} />
+                    深入思考
+                  </button>
+                )}
 
                 {!useAIOptimization && hasInputText && !agentMode && (
                   <span style={{ fontSize: 9, color: "rgba(255,255,255,0.22)", fontFamily: "'Noto Sans SC', sans-serif" }}>

@@ -41,16 +41,6 @@ const navItems = [
   {
     icon: (
       <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
-        <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" />
-      </svg>
-    ),
-    labelZh: "品牌",
-    labelEn: "Brand",
-    href: "/agent/brand",
-  },
-  {
-    icon: (
-      <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
         <circle cx="12" cy="8" r="4" />
         <path d="M5.5 21a6.5 6.5 0 0113 0" />
         <path d="M19 3l2 2-2 2M5 3L3 5l2 2" />
@@ -178,7 +168,7 @@ export default function Sidebar() {
           }}
         >
           {/* Mobile bottom nav is intentionally lean — only 创意 + 我的资产
-              (plus VIP + 我的 below). AI工具 and 品牌 are desktop-only. */}
+              (plus VIP + 我的 below). AI工具 is desktop-only. */}
           {navItems
             .filter((item) => item.href === "/agent/create" || item.href === "/agent/asset")
             .map((item) => {

@@ -1610,28 +1610,43 @@ export default function InspirationPage() {
   // navigated away) and reconnects each one. Idempotent — pollVideoJob dedups by
   // loadingId, so calling this twice (mount + explicit open) is safe.
   const resumeVideoJobs = useCallback((msgs: Message[]) => {
+    // 1) Re-poll video jobs that carry a handle (Bug D resume). Iterate the passed
+    //    msgs (reliable) — never read a value assigned inside a setState updater.
+    const resumableIds = new Set<string>();
     for (const m of msgs) {
       if (m.type !== "loading" || !m.isVideo || !m.requestId || !m.id) continue;
       // Already being polled (e.g. the live submit is still running) → skip.
       if (activeVideoJobsRef.current.has(m.id)) continue;
-      const fn = pollVideoJobRef.current;
-      if (!fn) continue;
-      // A resumed bubble may not have a recorded elapsed beyond what was persisted;
-      // continue counting from there so 已用时 doesn't reset to 0.
-      void fn({
+      resumableIds.add(m.id);
+      // Continue counting elapsed from the persisted value so 已用时 doesn't reset.
+      pollVideoJobRef.current?.({
         loadingId: m.id,
         requestId: m.requestId,
         model: m.videoModel ?? "",
         provider: m.videoProvider,
         assetId: m.assetId,
         context: m.videoContext ?? "视频",
-        // On resume we don't re-bake the overlay (the live owner already applied it
-        // if it got that far; otherwise the raw clip is surfaced and the user can
-        // re-add captions) — surfacing the clip beats freezing forever.
-        applyOverlay: false,
+        applyOverlay: false, // resume surfaces the raw clip rather than re-baking captions
         startElapsed: typeof m.elapsed === "number" ? m.elapsed : 0,
       });
     }
+    // 2) Any OTHER stale loading bubble can't be resumed (#3): a live image SSE was
+    //    aborted + refunded when the page was left; or a video was left during 「提交中」
+    //    before its requestId returned. Replace it with an informative note instead of
+    //    freezing forever — video results are still captured server-side to 我的资产;
+    //    images were refunded and need a retry. Runs only on project load.
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.type !== "loading") return m;
+        if (m.id && (resumableIds.has(m.id) || activeVideoJobsRef.current.has(m.id))) return m;
+        return {
+          type: "assistant" as const,
+          text: m.isVideo
+            ? "上次的视频仍在后台生成，完成后可在「我的资产」查看。"
+            : "上次的生成已中断（离开页面时已取消、算力已退回），请重新生成。",
+        };
+      }),
+    );
   }, []);
   resumeVideoJobsRef.current = resumeVideoJobs;
 

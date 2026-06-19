@@ -97,14 +97,13 @@ export default function AssetPage() {
   // 收藏 — 现在以项目的 `favorite` 字段为准（来自 API，跨设备同步）。乐观本地翻转
   // 后 pushFavorite 同步到服务端;失败 best-effort 回退本地标记。
   const toggleFav = useCallback((id: string) => {
-    let next = false;
-    setProjects((prev) => prev.map((p) => {
-      if (p.id !== id) return p;
-      next = !p.favorite;
-      return { ...p, favorite: next };
-    }));
+    // 必须在 setProjects 之外算出 next：React 不保证同步执行 updater，
+    // 若在 updater 里赋值再于下一行读取，next 仍是旧值 → pushFavorite 写错（之前 bug：
+    // 永远以 false 持久化，刷新后收藏全没）。
+    const next = !projects.find((p) => p.id === id)?.favorite;
+    setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, favorite: next } : p)));
     pushFavorite(id, next).catch(() => {});
-  }, []);
+  }, [projects]);
 
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [filterOpen, setFilterOpen] = useState(false);

@@ -6,6 +6,10 @@ interface VersionModalProps {
   onClose: () => void;
 }
 
+// 当前版本号 —— localStorage 用它做「已看过的版本」key。改版本号(连同下面的更新内容)
+// 即可让弹窗对所有用户重新弹一次;同一版本内只弹一次。
+export const VERSION = "2.2.4";
+
 const updates: Array<[string, string]> = [
   ["字幕擦除：画布工具新增字幕擦除", "Subtitle removal: new subtitle eraser in the canvas tool"],
   ["算力优化：视频生成算力消耗下调", "Compute savings: lower compute cost for video generation"],

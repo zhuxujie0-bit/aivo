@@ -792,7 +792,9 @@ export default function InspirationPage() {
   const [kbImageUrl, setKbImageUrl] = useState<string | null>(null);
   const [kbAnalysis, setKbAnalysis] = useState<string | null>(null);
   const [kbEntries, setKbEntries] = useState<Record<string, string[]>>({});
-  const [outputLang, setOutputLang] = useState("中文");
+  // 图内文字语言默认跟随默认电商类型(ecomType 初始为 international)→ 默认英文,
+  // 否则选了 Amazon 却出一堆中文字的产品图。切换电商类型时联动(见「电商类型」按钮)。
+  const [outputLang, setOutputLang] = useState("English");
   const [openDropdown, setOpenDropdown] = useState<DropdownId | null>(null);
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [showVersionModal, setShowVersionModal] = useState(true);
@@ -4521,6 +4523,8 @@ export default function InspirationPage() {
                             setEcomType(opt.value);
                             setSelectedPlatform(opt.value === "international" ? "Amazon" : "淘宝");
                             wf.setPlatform(opt.value === "international" ? "Amazon" : null);
+                            // 图内文字语言跟随电商类型:国际→英文、国内→中文(仍可在「输出语言」手动覆盖)。
+                            setOutputLang(opt.value === "international" ? "English" : "中文");
                           }}
                           style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "6px 0", border: ecomType === opt.value ? "1px solid rgba(107,78,255,0.35)" : "1px solid transparent", borderRadius: 7, background: ecomType === opt.value ? "#1c1830" : "transparent", color: ecomType === opt.value ? "#c4b5ff" : "rgba(255,255,255,0.32)", fontSize: 12, fontWeight: ecomType === opt.value ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
                         >

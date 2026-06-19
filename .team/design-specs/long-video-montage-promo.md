@@ -91,7 +91,10 @@ brief
 ### 落地复用 + 缺口（代码库核对）
 - ✅ **旁白 TTS**：`/api/voice-clone` + spokesperson 管线（火山）现成可复用。
 - ✅ **字幕 + CTA overlay**：`/api/add-overlay` 现成 —— 但**只处理单视频**，长视频的 **concat / 混音 / 转场** 要扩它。
-- ⚠️ **视频超分是缺口**：代码库只有**图片**超分（`/api/ai-tool/upscale`=aura-sr、`/api/ai-tool/enhance`=clarity-upscaler），**没有视频超分路由**。→ 视频 1080p 看 SeedDance Ark `resolution` 参数能否直出（你们刚接了 480/720/1080）；**2K/4K 视频 SeedDance 原生达不到（最多 1080p）→ 必须加一个视频超分模型（fal SeedVR2 / Topaz 类）**。⚠️ V2.2.4 公告的「视频 2K/4K」目前可能名不副实，要补这块。
+- ⚠️→✅ **视频超分缺口 + 解法**：代码库只有**图片**超分（`aura-sr` / `clarity-upscaler`），**没有视频超分**。解法现成且贴合你们的 fal 基建：
+  - **`fal-ai/seedvr/upscale/video`（SeedVR2）** —— 视频超分到 **4K**、**时序一致**（跨帧不闪/不鬼影），按 2x/4x 或目标分辨率，**~$0.001/百万像素（很便宜）**。同一个 `FAL_KEY` + 同 `fal.subscribe` 模式，接入成本极低。（备选 `fal-ai/bytedance-upscaler/upscale/video`。）
+  - **SeedDance 原生分辨率厘清**：fal 官方 SeedDance 2.0 API = **480/720p**；字节原生最高 **2K**（高配档）；Ark 上你们接的 `resolution` 实测能到几要确认。**结论：SeedDance 出 720p（必要时 1080p）→ SeedVR2 超分到 2K/4K。**
+  - → 加一条 `/api/ai-tool/video-upscale`（SeedVR2）即可，**V2.2.4 公告的「视频 2K/4K」就名副其实**了（图片端的 upscale/enhance 可类比迁移）。
 
 > 调研来源：glbgpt（时长/Extend）、segmind（时长/成本/分辨率）、yiboot（多镜头/智能多帧/工作流）、seedance2-api GitHub & apidog（Ark API/模型 ID/FLF）、magichour/vmake/stensyl（一致性/@语法/多角度参考）、luma/higgsfield（多镜头 prompt 格式）、seedance-2ai（首尾帧指南）。
 

@@ -863,13 +863,17 @@ export default function InspirationPage() {
     const requested = params.get("project");
     const fromCreate = params.get("from") === "create";
     if (requested && getProject(requested)) {
+      // Existing project → resume it.
       loadProjectIntoState(requested);
       setCurrentProjectId(requested);
       setLastProjectId(requested);
-    } else if (fromCreate) {
-      // Arriving from the 创意 landing with a fresh brief → start a blank project
-      // so the new generation never mixes into the previously-resumed conversation.
-      const id = newProjectId();
+    } else if (requested || fromCreate) {
+      // Bugfix: 「新建项目」navigates here with a FRESH ?project=<newId> that isn't
+      // saved yet → getProject() returns null, so this used to fall through to the
+      // "load last project" branch and reopened the PREVIOUS project. Treat a
+      // requested-but-unsaved id (or a fresh 创意 brief) as a BLANK project, honoring
+      // the requested id so URL ↔ project stays consistent.
+      const id = requested || newProjectId();
       setCurrentProjectId(id);
       setLastProjectId(id);
       setMessages([]); setSelectedImage(null); setSelectedVideo(null); setEditSourceUrl(null);

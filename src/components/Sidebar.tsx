@@ -116,6 +116,33 @@ export default function Sidebar() {
     setTimeout(() => setToast(null), 2500);
   }
 
+  // 领100算力：调 /api/credits/claim 一次性发放,更新余额;已领过则置「已领取」。
+  const [claimingWelcome, setClaimingWelcome] = useState(false);
+  const [welcomeClaimed, setWelcomeClaimed] = useState(false);
+  async function claimWelcomeCredit() {
+    if (claimingWelcome || welcomeClaimed) return;
+    setClaimingWelcome(true);
+    try {
+      const res = await fetch("/api/credits/claim", { method: "POST" });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.ok) {
+        if (typeof d.balance === "number") setBalance(d.balance);
+        setWelcomeClaimed(true);
+        showToast(d.credited === false
+          ? t("你已经领取过了", "Already claimed")
+          : t(`已领取 ${d.amount ?? 100} 算力`, `Claimed ${d.amount ?? 100} credits`));
+      } else if (res.status === 401) {
+        showToast(t("请先登录再领取", "Log in to claim"));
+      } else {
+        showToast(t("领取失败，请稍后再试", "Claim failed — try again"));
+      }
+    } catch {
+      showToast(t("领取失败，请稍后再试", "Claim failed — try again"));
+    } finally {
+      setClaimingWelcome(false);
+    }
+  }
+
   async function handleLogout() {
     await logout(router);
   }
@@ -513,21 +540,22 @@ export default function Sidebar() {
           {/* 用户菜单渲染在根层（见 return 顶部），避免被 aside 的 z-index 堆叠上下文困住 */}
         </div>
 
-        {/* Compute Claim Badge */}
+        {/* Compute Claim Badge — 一次性领取 100 算力 */}
         <div
-          onClick={() => showToast(t("活动即将上线，敬请期待", "Event coming soon — stay tuned"))}
+          onClick={claimWelcomeCredit}
           style={{
             padding: "4px 8px",
             borderRadius: 999,
-            background: "linear-gradient(135deg, #FF6EC7, #9B6BFF)",
+            background: welcomeClaimed ? "rgba(255,255,255,0.08)" : "linear-gradient(135deg, #FF6EC7, #9B6BFF)",
             fontSize: 10,
             fontWeight: "700",
-            color: "#fff",
-            cursor: "pointer",
+            color: welcomeClaimed ? "rgba(255,255,255,0.5)" : "#fff",
+            cursor: welcomeClaimed ? "default" : "pointer",
             whiteSpace: "nowrap",
+            opacity: claimingWelcome ? 0.6 : 1,
           }}
         >
-          {t("领100算力", "Claim 100 Credits")}
+          {welcomeClaimed ? t("已领取", "Claimed") : claimingWelcome ? t("领取中…", "Claiming…") : t("领100算力", "Claim 100 Credits")}
         </div>
 
         {/* 新手教程 — 重开引导式聚光灯教程。不在生成页时先跳转,再 dispatch 事件

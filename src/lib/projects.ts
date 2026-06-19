@@ -125,6 +125,36 @@ function clearLastProjectId() {
   } catch {}
 }
 
+// ── Favorites (我的收藏) — a localStorage set of favorited project ids ──────────
+const FAV_KEY = "szyqai_fav_projects";
+
+export function listFavoriteIds(): string[] {
+  if (!hasLS()) return [];
+  try {
+    const arr = JSON.parse(localStorage.getItem(FAV_KEY) ?? "[]") as string[];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isFavorite(id: string): boolean {
+  return listFavoriteIds().includes(id);
+}
+
+/** Toggle a project's favorite state; returns the new state (true = now favorited). */
+export function toggleFavorite(id: string): boolean {
+  if (!hasLS() || !id) return false;
+  const set = new Set(listFavoriteIds());
+  const now = !set.has(id);
+  if (now) set.add(id);
+  else set.delete(id);
+  try {
+    localStorage.setItem(FAV_KEY, JSON.stringify([...set]));
+  } catch {}
+  return now;
+}
+
 // First user message becomes the title; fall back to the previous title or a
 // placeholder so an in-progress project still reads sensibly.
 function deriveTitle(data: ProjectData, prev?: string): string {

@@ -99,7 +99,7 @@ export function TrustSection() {
       >
         {TESTIMONIALS.map((tm, i) => (
           <FadeUp key={tm.attribution} delay={i * 0.08}>
-            <TestimonialCard testimonial={tm} />
+            <TestimonialCard testimonial={tm} gradient={TESTIMONIAL_GRADIENTS[i % TESTIMONIAL_GRADIENTS.length]} />
           </FadeUp>
         ))}
       </div>
@@ -152,78 +152,141 @@ function PlatformTile({ platform }: { platform: PlatformLogo }) {
   );
 }
 
-function TestimonialCard({ testimonial }: { testimonial: Testimonial }) {
+// On-brand glowing gradients for the testimonial cards (purple / blue / cyan family).
+const TESTIMONIAL_GRADIENTS = [
+  "linear-gradient(137deg, #6B4EFF 0%, #9B6BFF 45%, #5FDFDF 100%)",
+  "linear-gradient(137deg, #3B82F6 0%, #9B6BFF 45%, #E0AEFF 100%)",
+  "linear-gradient(137deg, #5FDFDF 0%, #3B82F6 45%, #6B4EFF 100%)",
+] as const;
+
+function TestimonialCard({ testimonial, gradient }: { testimonial: Testimonial; gradient: string }) {
   return (
-    <motion.div
-      whileHover={{ y: -3, borderColor: "rgba(107,78,255,0.4)" }}
-      transition={{ duration: 0.25, ease: tokens.easeOut }}
-      style={{
-        padding: 28,
-        borderRadius: 18,
-        background: "linear-gradient(180deg, rgba(26,26,46,0.85), rgba(16,16,30,0.85))",
-        border: "1px solid rgba(255,255,255,0.07)",
-        position: "relative",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
-      }}
-    >
-      <svg
-        width="32"
-        height="32"
-        viewBox="0 0 24 24"
-        fill={tokens.purpleSoft}
-        opacity={0.42}
-        style={{ marginBottom: 16 }}
-        aria-hidden
-      >
-        <path d="M6 7h4v4H8c0 2 1 3 3 3v3c-3 0-5-2-5-5V7zm10 0h4v4h-2c0 2 1 3 3 3v3c-3 0-5-2-5-5V7z" />
-      </svg>
-
-      <p
-        style={{
-          fontSize: 15,
-          lineHeight: 1.75,
-          color: tokens.text,
-          fontWeight: 400,
-          margin: 0,
-          marginBottom: 20,
-          flex: 1,
-        }}
-      >
-        {testimonial.quote}
-      </p>
-
+    <div className="group" style={{ position: "relative", height: "100%" }}>
+      {/* Soft glow behind the card */}
       <div
+        aria-hidden
         style={{
-          borderTop: "1px solid rgba(255,255,255,0.06)",
-          paddingTop: 16,
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
+          position: "absolute",
+          inset: 0,
+          borderRadius: 28,
+          background: gradient,
+          filter: "blur(45px)",
+          opacity: 0.45,
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Foreground card with gradient border via background-clip */}
+      <motion.div
+        initial="rest"
+        animate="rest"
+        whileHover="hover"
+        variants={{ rest: { y: 0 }, hover: { y: -3 } }}
+        transition={{ duration: 0.25, ease: tokens.easeOut }}
+        style={{
+          position: "relative",
+          zIndex: 1,
+          height: "100%",
+          borderRadius: 28,
+          border: "1.5px solid transparent",
+          background: `linear-gradient(#12121e, #0d0d18) padding-box, ${gradient} border-box`,
+          boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
+          overflow: "hidden",
         }}
       >
-        {testimonial.avatar && (
-          <img
-            src={testimonial.avatar}
-            alt={testimonial.attribution}
+        <div
+          style={{
+            padding: 28,
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          <svg
+            width="32"
+            height="32"
+            viewBox="0 0 24 24"
+            fill={tokens.purpleSoft}
+            opacity={0.42}
+            style={{ marginBottom: 16 }}
+            aria-hidden
+          >
+            <path d="M6 7h4v4H8c0 2 1 3 3 3v3c-3 0-5-2-5-5V7zm10 0h4v4h-2c0 2 1 3 3 3v3c-3 0-5-2-5-5V7z" />
+          </svg>
+
+          <p
             style={{
-              width: 44,
-              height: 44,
-              borderRadius: "50%",
-              objectFit: "cover",
-              border: "1px solid rgba(107,78,255,0.32)",
-              boxShadow: "0 4px 12px rgba(107,78,255,0.22)",
-              flexShrink: 0,
+              fontSize: 15,
+              lineHeight: 1.75,
+              color: tokens.text,
+              fontWeight: 400,
+              margin: 0,
+              marginBottom: 20,
+              flex: 1,
             }}
-          />
-        )}
-        <div>
-          <div style={{ fontSize: 13, fontWeight: 700, color: tokens.text }}>{testimonial.attribution}</div>
-          <div style={{ fontSize: 12, color: tokens.textFaint, marginTop: 2 }}>来自真实卖家反馈</div>
+          >
+            {testimonial.quote}
+          </p>
+
+          <div
+            style={{
+              borderTop: "1px solid rgba(255,255,255,0.06)",
+              paddingTop: 16,
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+            }}
+          >
+            {testimonial.avatar && (
+              <motion.div
+                variants={{
+                  rest: { scale: 1, rotate: 0, boxShadow: "0 4px 12px rgba(107,78,255,0.22)" },
+                  hover: { scale: 1.12, rotate: -4, boxShadow: "0 8px 22px rgba(107,78,255,0.45)" },
+                }}
+                transition={{ type: "spring", stiffness: 300, damping: 16 }}
+                style={{
+                  position: "relative",
+                  width: 44,
+                  height: 44,
+                  borderRadius: "50%",
+                  overflow: "hidden",
+                  border: "1px solid rgba(107,78,255,0.32)",
+                  flexShrink: 0,
+                }}
+              >
+                <img
+                  src={testimonial.avatar}
+                  alt={testimonial.attribution}
+                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                />
+                {/* Shimmer sweep on hover */}
+                <motion.div
+                  aria-hidden
+                  variants={{
+                    rest: { x: "-160%", skewX: -18, opacity: 0 },
+                    hover: { x: "200%", skewX: -18, opacity: 1 },
+                  }}
+                  transition={{ duration: 0.8, ease: "easeInOut" }}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    bottom: 0,
+                    left: 0,
+                    width: "70%",
+                    background:
+                      "linear-gradient(105deg, transparent 0%, rgba(255,255,255,0.6) 50%, transparent 100%)",
+                    pointerEvents: "none",
+                  }}
+                />
+              </motion.div>
+            )}
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: tokens.text }}>{testimonial.attribution}</div>
+              <div style={{ fontSize: 12, color: tokens.textFaint, marginTop: 2 }}>来自真实卖家反馈</div>
+            </div>
+          </div>
         </div>
-      </div>
-    </motion.div>
+      </motion.div>
+    </div>
   );
 }

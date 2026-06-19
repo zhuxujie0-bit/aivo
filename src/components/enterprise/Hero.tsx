@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { tokens } from "./shared/tokens";
 import { COPY, HERO_TABS } from "./shared/data";
 import { PrimaryCTA } from "./shared/CTAButton";
+import { HeroVideoBackground } from "./HeroVideoBackground";
 import { useI18n } from "@/components/uiPrefs";
 import {
   CameraIcon,
@@ -45,12 +46,16 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
         minHeight: "100vh",
       }}
     >
+      {/* Ambient cinematic video backdrop */}
+      <HeroVideoBackground />
+
       {/* Background dot grid */}
       <div
         aria-hidden
         style={{
           position: "absolute",
           inset: 0,
+          zIndex: 1,
           backgroundImage: "radial-gradient(rgba(255,255,255,0.05) 1px, transparent 1px)",
           backgroundSize: "32px 32px",
           maskImage: "radial-gradient(ellipse 90% 70% at 50% 40%, #000 30%, transparent 80%)",
@@ -68,13 +73,14 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
           width: 900,
           height: 900,
           maxWidth: "120vw",
+          zIndex: 1,
           background: "radial-gradient(circle, rgba(107,78,255,0.28) 0%, transparent 60%)",
           filter: "blur(20px)",
           pointerEvents: "none",
         }}
       />
 
-      <div style={{ position: "relative", maxWidth: 1180, margin: "0 auto", textAlign: "center" }}>
+      <div style={{ position: "relative", zIndex: 2, maxWidth: 1180, margin: "0 auto", textAlign: "center" }}>
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}

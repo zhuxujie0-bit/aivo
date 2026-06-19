@@ -88,6 +88,11 @@ brief
 
 **成本优化**：先用 `-fast` + 480p 出草样定分镜 → 标准模型 720p 出成片 → 超分到 1080P+。
 
+### 落地复用 + 缺口（代码库核对）
+- ✅ **旁白 TTS**：`/api/voice-clone` + spokesperson 管线（火山）现成可复用。
+- ✅ **字幕 + CTA overlay**：`/api/add-overlay` 现成 —— 但**只处理单视频**，长视频的 **concat / 混音 / 转场** 要扩它。
+- ⚠️ **视频超分是缺口**：代码库只有**图片**超分（`/api/ai-tool/upscale`=aura-sr、`/api/ai-tool/enhance`=clarity-upscaler），**没有视频超分路由**。→ 视频 1080p 看 SeedDance Ark `resolution` 参数能否直出（你们刚接了 480/720/1080）；**2K/4K 视频 SeedDance 原生达不到（最多 1080p）→ 必须加一个视频超分模型（fal SeedVR2 / Topaz 类）**。⚠️ V2.2.4 公告的「视频 2K/4K」目前可能名不副实，要补这块。
+
 > 调研来源：glbgpt（时长/Extend）、segmind（时长/成本/分辨率）、yiboot（多镜头/智能多帧/工作流）、seedance2-api GitHub & apidog（Ark API/模型 ID/FLF）、magichour/vmake/stensyl（一致性/@语法/多角度参考）、luma/higgsfield（多镜头 prompt 格式）、seedance-2ai（首尾帧指南）。
 
 ---

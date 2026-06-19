@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch, type SetStateAction } from "react";
-import { listProjects, getProject, saveProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectMeta } from "@/lib/projects";
+import { listProjectsLocal, getProjectLocal, fetchProjects, fetchProject, pushProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectData, type ProjectMeta } from "@/lib/projects";
 import type { SaveGenerationInput } from "@/lib/generations";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
@@ -63,11 +63,40 @@ async function markGenerationComplete(assetId: string, url: string): Promise<voi
   });
 }
 
+// Stable id for a "loading" message so an (possibly resumed) video poll can
+// target exactly its own bubble even when several jobs coexist.
+function newLoadingId(): string {
+  return `vload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type Message =
   | { type: "user"; text: string; context: string; ratio: string }
-  | { type: "loading"; elapsed: number; isVideo: boolean; phase?: "generating" | "overlay" }
+  | {
+      type: "loading";
+      elapsed: number;
+      isVideo: boolean;
+      phase?: "generating" | "overlay";
+      // ── Video job resume fields (Bug D) ──────────────────────────────────
+      // Stable id so an in-flight video poll can target THIS loading message by
+      // id (multiple jobs can co-exist). Persisted with the project so a
+      // re-entered project can reconnect the poll.
+      id?: string;
+      requestId?: string;
+      videoModel?: string;      // fal model id used by /api/video-status
+      videoProvider?: string;   // "ark" | undefined (fal) discriminator
+      assetId?: string;         // server pending-row id for markGenerationComplete
+      videoContext?: string;    // context label to attach to the resulting video
+      overlayCtaText?: string;  // CTA text to bake into the overlay on resume
+      overlayModel?: string;    // wf.videoModel at submit time (veo3/seeddance) for overlay
+      overlayDuration?: number; // wf.videoDuration at submit time for overlay
+      overlayLang?: string;     // outputLang at submit time for overlay
+      // ── Honest video progress (Bug C) ───────────────────────────────────
+      // Real poll status from /api/video-status (IN_QUEUE/IN_PROGRESS/…) drives
+      // the phase label; no fake percentage for video.
+      videoStatus?: string;
+    }
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
@@ -166,7 +195,16 @@ type TextItem = BaseCanvasItem & {
   fontSize: number;
   color: string;
 };
-type CanvasItem = ImageItem | TextItem;
+// Video lives on the canvas with the same geometry model as an image. `ratio` is
+// width/height (≈1.78 for 16:9, the default) — height derives as width / ratio.
+// `poster` is an optional first-frame thumbnail; while paused the <video> shows it.
+type VideoItem = BaseCanvasItem & {
+  kind: "video";
+  url: string;
+  poster?: string;
+  ratio?: number; // width / height, captured at add time (default 16/9)
+};
+type CanvasItem = ImageItem | TextItem | VideoItem;
 
 // ── Canvas geometry (C3) ─────────────────────────────────────────────────────
 // Image height derives from the display aspect. Text height is an estimate:
@@ -174,6 +212,7 @@ type CanvasItem = ImageItem | TextItem;
 // marquee / group boxes — actual rendering flows in the DOM).
 function itemHeight(it: CanvasItem): number {
   if (it.kind === "image") return it.width * (it.aspect || 0.75);
+  if (it.kind === "video") return it.width / (it.ratio || 16 / 9);
   const cpl = Math.max(1, Math.floor(it.width / (it.fontSize * 0.95)));
   let lines = 0;
   for (const seg of it.text.split("\n")) lines += Math.max(1, Math.ceil([...seg].length / cpl));
@@ -227,7 +266,7 @@ const TRANSFORM_HANDLES: { key: string; lx: number; ly: number; cursor: string }
 // delegated to the canvas container via [data-canvas-item], so this node is
 // presentational + its own delete/resize handles.
 const CanvasItemNode = memo(function CanvasItemNode({
-  item, isSelected, loadingLabel, invZoom, isEditing, onHandleDown, onStartEdit, onEndEdit, commitHistory, setCanvasItems, setCanvasSelectedIds,
+  item, isSelected, loadingLabel, invZoom, isEditing, onHandleDown, onStartEdit, onEndEdit, onMagnifyVideo, commitHistory, setCanvasItems, setCanvasSelectedIds,
 }: {
   item: CanvasItem;
   isSelected: boolean;
@@ -237,6 +276,7 @@ const CanvasItemNode = memo(function CanvasItemNode({
   onHandleDown: (e: React.MouseEvent, id: string, handle: string) => void;
   onStartEdit: (id: string) => void;
   onEndEdit: () => void;
+  onMagnifyVideo: (url: string) => void;
   commitHistory: () => void;
   setCanvasItems: Dispatch<SetStateAction<CanvasItem[]>>;
   setCanvasSelectedIds: Dispatch<SetStateAction<Set<string>>>;
@@ -263,6 +303,43 @@ const CanvasItemNode = memo(function CanvasItemNode({
       {item.kind === "image" ? (
         <img src={item.url} alt="" draggable={false}
           style={{ width: "100%", height: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
+      ) : item.kind === "video" ? (
+        <>
+          {/* Paused poster frame — preload="metadata" shows the first frame; no autoplay */}
+          <video
+            src={item.url}
+            poster={item.poster}
+            muted
+            playsInline
+            preload="metadata"
+            draggable={false}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth && v.videoHeight) {
+                const r = v.videoWidth / v.videoHeight;
+                setCanvasItems((prev) => prev.map((ci) =>
+                  ci.id === item.id && ci.kind === "video" && (ci.ratio === undefined || Math.abs((ci.ratio || 0) - r) > 0.001)
+                    ? { ...ci, ratio: r } : ci));
+              }
+            }}
+            style={{ width: "100%", height: "100%", display: "block", objectFit: "cover", borderRadius: "inherit", pointerEvents: "none", background: "#000" }}
+          />
+          {/* Play badge — click to open the full-screen player overlay */}
+          <button
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); onMagnifyVideo(item.url); }}
+            title={t("放大播放", "Play")}
+            style={{
+              position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)",
+              width: 52, height: 52, borderRadius: "50%",
+              background: "rgba(13,13,26,0.62)", border: "1.5px solid rgba(255,255,255,0.85)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "pointer", zIndex: 5, backdropFilter: "blur(2px)",
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="#fff" aria-hidden><path d="M8 5v14l11-7z" /></svg>
+          </button>
+        </>
       ) : isEditing ? (
         <textarea
           autoFocus
@@ -823,12 +900,17 @@ export default function InspirationPage() {
   const agentRunIdRef = useRef<string | null>(null);
   const agentStopRef = useRef(false); // client-side guard: halt the SSE read loop
 
-  // Write a project's stored snapshot into live state + the flat working-copy keys.
-  const loadProjectIntoState = useCallback((id: string) => {
-    const data = getProject(id);
-    if (!data) return;
+  // Set when entering a project so any in-flight video poll reconnects to THIS
+  // project; if the user navigates away again, the ref no longer matches and the
+  // resumed poll stops touching the (now hidden) conversation.
+  const resumeVideoJobsRef = useRef<((msgs: Message[]) => void) | null>(null);
+
+  // Apply a project's stored snapshot into live state + the flat working-copy keys.
+  const applyProjectData = useCallback((data: ProjectData) => {
     const msgs = (data.messages as Message[]) ?? [];
     setMessages(msgs);
+    // Bug D: re-attach polls for any video still "loading" in this project.
+    resumeVideoJobsRef.current?.(msgs);
     setSelectedImage(data.selectedImage ?? null);
     setSelectedVideo(data.selectedVideo ?? null);
     if (data.canvas) {
@@ -853,6 +935,26 @@ export default function InspirationPage() {
     } catch {}
   }, []);
 
+  // Load a project into live state. Layered: apply the local cache instantly (if
+  // present), then sync the authoritative server copy down and re-apply. The
+  // re-apply is guarded to the still-active project so it can't clobber state if
+  // the user navigated to another project while the fetch was in flight.
+  // Cross-browser key case: when there's no local copy but the server has it
+  // (a fresh browser/device/incognito), fetchProject pulls it down and applies it.
+  const loadProjectIntoState = useCallback((id: string) => {
+    // Set the ref synchronously so the async server re-apply below can reliably
+    // tell whether THIS project is still the active one (setCurrentProjectId only
+    // updates the ref on the next render, which may be after the fetch resolves).
+    currentProjectIdRef.current = id;
+    const local = getProjectLocal(id);
+    if (local) applyProjectData(local); // instant paint from cache
+    fetchProject(id).then((data) => {
+      if (!data) return;
+      if (currentProjectIdRef.current !== id) return; // user moved on — don't clobber
+      applyProjectData(data); // server is source of truth → overwrite with synced copy
+    }).catch(() => {});
+  }, [applyProjectData]);
+
   // Resolve the active project on mount: ?project=<id> opens that conversation,
   // otherwise resume the last project (whose working copy is already loaded from
   // the flat keys by the useState initializers above).
@@ -862,18 +964,34 @@ export default function InspirationPage() {
     const params = new URLSearchParams(window.location.search);
     const requested = params.get("project");
     const fromCreate = params.get("from") === "create";
-    if (requested && getProject(requested)) {
-      // Existing project → resume it.
-      loadProjectIntoState(requested);
+    if (requested && getProjectLocal(requested)) {
+      // Existing project (local cache present) → resume it: paint cache instantly,
+      // then sync the authoritative server copy down (loadProjectIntoState).
       setCurrentProjectId(requested);
       setLastProjectId(requested);
-    } else if (requested || fromCreate) {
-      // Bugfix: 「新建项目」navigates here with a FRESH ?project=<newId> that isn't
-      // saved yet → getProject() returns null, so this used to fall through to the
-      // "load last project" branch and reopened the PREVIOUS project. Treat a
-      // requested-but-unsaved id (or a fresh 创意 brief) as a BLANK project, honoring
-      // the requested id so URL ↔ project stays consistent.
-      const id = requested || newProjectId();
+      loadProjectIntoState(requested);
+    } else if (requested) {
+      // A requested id with NO local copy is ambiguous: it's either a brand-new
+      // project (新建项目 navigates here with a FRESH ?project=<newId>) OR an existing
+      // project living on the server only — a fresh browser/device/incognito
+      // (cross-browser sync). Resolve by clearing to BLANK first (preserves the
+      // 新建项目 fix — never flash the previous project), honoring the requested id,
+      // then fetch: if the server has it, loadProjectIntoState pulls it down and
+      // applies it; if not, it stays a blank new project.
+      setCurrentProjectId(requested);
+      setLastProjectId(requested);
+      setMessages([]); setSelectedImage(null); setSelectedVideo(null); setEditSourceUrl(null);
+      setCanvasItems([]); setCanvasSelectedIds(new Set()); setDetailSections([]);
+      try {
+        localStorage.removeItem("szyqai_messages");
+        localStorage.removeItem("szyqai_selectedImage");
+        localStorage.removeItem("szyqai_selectedVideo");
+        localStorage.removeItem("szyqai_canvas");
+      } catch {}
+      loadProjectIntoState(requested); // cross-browser: hydrate from server if it exists
+    } else if (fromCreate) {
+      // Fresh 创意 brief with no id → a BLANK new project (same 新建项目 fix).
+      const id = newProjectId();
       setCurrentProjectId(id);
       setLastProjectId(id);
       setMessages([]); setSelectedImage(null); setSelectedVideo(null); setEditSourceUrl(null);
@@ -888,6 +1006,15 @@ export default function InspirationPage() {
       const id = getLastProjectId() || newProjectId();
       setCurrentProjectId(id);
       setLastProjectId(id);
+      // Working copy is already restored from the flat keys by the useState
+      // initializers → reconnect any in-flight video poll in it (Bug D).
+      resumeVideoJobsRef.current?.(messagesRef.current);
+      // Cross-browser sync of the *last* project is intentionally NOT clobbered
+      // here: the flat-key working copy is the live truth on this path and the
+      // user may already be typing, so a server re-apply could drop in-flight
+      // edits. Cross-browser hydration happens on the explicit open paths
+      // (?project=, 历史 click, 我的资产) which flush-then-load. The save effect
+      // still pushes this project up to the server.
     }
     projectResolved.current = true;
   }, [loadProjectIntoState]);
@@ -1022,11 +1149,13 @@ export default function InspirationPage() {
     if (messages.length === 0 && canvasItems.length === 0) return;
     if (projectSaveTimer.current) clearTimeout(projectSaveTimer.current);
     projectSaveTimer.current = setTimeout(() => {
-      saveProject(currentProjectId, {
+      // pushProject = instant localStorage write + debounced best-effort server PUT
+      // (the whole data blob is replaced each PUT, so debounce — don't PUT per keystroke).
+      pushProject(currentProjectId, {
         messages, selectedImage, selectedVideo,
         canvas: { items: canvasItems, offset: canvasOffset, zoom: canvasZoom },
       });
-    }, 800);
+    }, 2000);
   }, [messages, selectedImage, selectedVideo, canvasItems, canvasOffset, canvasZoom, currentProjectId]);
 
   // Flush the active project a final time before unload / tab close.
@@ -1034,7 +1163,10 @@ export default function InspirationPage() {
     const flush = () => {
       const id = currentProjectIdRef.current;
       if (!id || (messagesRef.current.length === 0 && canvasItemsRef.current.length === 0)) return;
-      saveProject(id, {
+      // pushProject writes localStorage synchronously (guaranteed before unload),
+      // then fires a best-effort server PUT (may not land on a hard close — re-pushes
+      // next session). Never lose the local copy.
+      pushProject(id, {
         messages: messagesRef.current,
         selectedImage: selectedImageRef.current,
         selectedVideo: selectedVideoRef.current,
@@ -1049,7 +1181,7 @@ export default function InspirationPage() {
   const handleNewProject = useCallback(() => {
     const id = currentProjectIdRef.current;
     if (id && (messagesRef.current.length || canvasItemsRef.current.length)) {
-      saveProject(id, {
+      pushProject(id, { // flush previous project: instant local + best-effort server sync
         messages: messagesRef.current, selectedImage: selectedImageRef.current, selectedVideo: selectedVideoRef.current,
         canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
       });
@@ -1077,31 +1209,41 @@ export default function InspirationPage() {
     if (id === currentProjectIdRef.current) { setShowHistory(false); return; }
     const cur = currentProjectIdRef.current;
     if (cur && (messagesRef.current.length || canvasItemsRef.current.length)) {
-      saveProject(cur, {
+      pushProject(cur, { // flush previous project: instant local + best-effort server sync
         messages: messagesRef.current, selectedImage: selectedImageRef.current, selectedVideo: selectedVideoRef.current,
         canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
       });
     }
-    loadProjectIntoState(id);
+    // Set current BEFORE loading so loadProjectIntoState's guarded server re-apply
+    // matches this id (and cross-browser hydration lands in the right project).
     setCurrentProjectId(id);
     setLastProjectId(id);
+    loadProjectIntoState(id);
     setShowHistory(false);
   }, [loadProjectIntoState]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLDivElement>(null);
-  const videoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Per-job elapsed timers, keyed by the loading message id. Lets multiple video
+  // jobs (incl. resumed ones) each tick their own honest "已用时" independently.
+  // Cleared on completion/failure and on unmount.
+  const videoJobTimersRef = useRef<Map<string, ReturnType<typeof setInterval>>>(new Map());
+  // Guard so we never start two polls for the same job (e.g. project re-loaded
+  // twice, or a resume racing a live poll).
+  const activeVideoJobsRef = useRef<Set<string>>(new Set());
   const lastUserTextRef = useRef("");
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // Cleanup video timer on unmount — prevents orphaned intervals
+  // Cleanup per-job video timers on unmount — prevents orphaned intervals
   useEffect(() => {
+    const jobTimers = videoJobTimersRef.current;
     return () => {
-      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+      jobTimers.forEach((tmr) => clearInterval(tmr));
+      jobTimers.clear();
     };
   }, []);
 
@@ -1273,6 +1415,226 @@ export default function InspirationPage() {
     probe.src = url;
   }, []);
 
+  // Drop a generated video onto the canvas. Same placement maths as
+  // addImageToCanvas; ratio defaults to 16/9 and is back-filled from the
+  // <video> onLoadedMetadata once it knows its real videoWidth/videoHeight.
+  // De-dupes on url so re-renders / re-saves don't stack the same clip.
+  const addVideoToCanvas = useCallback((url: string, ratio?: number, poster?: string, placement?: { x: number; y: number; width: number }) => {
+    if (!url) return;
+    if (canvasItemsRef.current.some((it) => it.kind === "video" && it.url === url)) return;
+    let x: number, y: number, width: number;
+    if (placement) {
+      ({ x, y, width } = placement);
+    } else {
+      const el = canvasRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const off = canvasOffsetRef.current;
+      const zoom = canvasZoomRef.current;
+      const items = canvasItemsRef.current;
+      const cx = (-off.x + rect.width / 2) / zoom;
+      const cy = (-off.y + rect.height / 2) / zoom;
+      const jitter = (items.length % 5) * 40 + 20;
+      x = cx - 150 + jitter;
+      y = cy - 150 + jitter;
+      width = 300;
+    }
+    commitHistory();
+    setCanvasItems((prev) => [...prev, {
+      kind: "video",
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      url, x, y, width, rotation: 0, ratio: ratio || 16 / 9, poster,
+    }]);
+  }, []);
+
+  // ── Reusable video poll (Bug C + Bug D) ──────────────────────────────────
+  // Drives a SINGLE already-submitted video job to completion, targeting its
+  // loading message by id. Used by every live generation path AND by project
+  // re-load resume — so an in-flight render survives navigating away and back.
+  //
+  //  - Honest progress (Bug C): no fake %. We stamp the real poll status onto the
+  //    loading message (videoStatus) and run a per-job 已用时 timer; the renderer
+  //    turns that into 提交中 → 渲染中 → 即将完成 + an indeterminate bar.
+  //  - Resume (Bug D): the loading message persists requestId/model/provider/
+  //    assetId, so on COMPLETED we markGenerationComplete + drop the clip even if
+  //    the original promise is long gone. On FAILED / repeated 404 we replace the
+  //    loading message with a "couldn't recover, please retry" notice instead of
+  //    freezing forever.
+  //
+  // `applyOverlay` is true for the live path (it owns the CTA + subtitle bake);
+  // on resume we skip the overlay step (server sweeper persists the raw clip; the
+  // user can re-add captions) and just surface whatever the job produced.
+  type PollVideoJobOpts = {
+    loadingId: string;
+    requestId: string;
+    model: string;
+    provider?: string;
+    assetId?: string;
+    context: string;
+    applyOverlay: boolean;
+    overlay?: { ctaText: string; model: string; duration: number; outputLang: string };
+    startElapsed?: number;
+    // For routes with no server-persisted pending row (multimodal /api/generate-video):
+    // a client-side save fallback invoked with the final url on COMPLETED.
+    saveFallback?: (url: string) => void;
+  };
+  const pollVideoJobRef = useRef<((opts: PollVideoJobOpts) => Promise<void>) | null>(null);
+
+  const pollVideoJob = useCallback(async (opts: PollVideoJobOpts): Promise<void> => {
+    const { loadingId, requestId, model, provider, assetId, context, applyOverlay, overlay } = opts;
+    // Dedup: never run two polls for the same loading message at once.
+    if (activeVideoJobsRef.current.has(loadingId)) return;
+    activeVideoJobsRef.current.add(loadingId);
+
+    // Patch helper — only ever touches THE loading message with this id.
+    const patchLoading = (patch: Partial<Extract<Message, { type: "loading" }>>) =>
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? { ...m, ...patch } : m)));
+    const replaceLoading = (replacement: Message) =>
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? replacement : m)));
+
+    // Per-job honest 已用时 timer (Bug C). Starts from startElapsed so a resumed
+    // job keeps counting from where it left off rather than resetting to 0.
+    let elapsed = opts.startElapsed ?? 0;
+    const existing = videoJobTimersRef.current.get(loadingId);
+    if (existing) clearInterval(existing);
+    const timer = setInterval(() => {
+      elapsed++;
+      if (elapsed > 1200) return; // hard safety cap (video can legitimately take minutes)
+      patchLoading({ elapsed });
+    }, 1000);
+    videoJobTimersRef.current.set(loadingId, timer);
+
+    const stopTimer = () => {
+      const tmr = videoJobTimersRef.current.get(loadingId);
+      if (tmr) clearInterval(tmr);
+      videoJobTimersRef.current.delete(loadingId);
+    };
+
+    const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
+    const MAX_POLLS = 240;          // ~20 min at 5s — video renders can be slow
+    const POLL_INTERVAL = 5000;
+    const FETCH_TIMEOUT = 15000;
+    const MAX_CONSECUTIVE_FAILS = 6; // ~30s of solid 404/network before giving up to resume
+
+    try {
+      let videoUrl: string | null = null;
+      let consecutiveFails = 0;
+      for (let i = 0; i < MAX_POLLS; i++) {
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+        const ac = new AbortController();
+        const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+        try {
+          const statusRes = await fetch(
+            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(model)}${providerParam}`,
+            { signal: ac.signal }
+          );
+          clearTimeout(timeoutId);
+
+          if (!statusRes.ok) {
+            // Non-OK (404 job-unknown, or 5xx). A few in a row are transient; a
+            // solid run of them means the job is gone (resume case where the
+            // backend can no longer resolve this requestId) → give up honestly
+            // rather than spin for the full timeout or freeze forever.
+            consecutiveFails++;
+            patchLoading({ videoStatus: "IN_PROGRESS" });
+            if (consecutiveFails >= MAX_CONSECUTIVE_FAILS) {
+              throw new Error("__UNRECOVERABLE__");
+            }
+            continue;
+          }
+          consecutiveFails = 0;
+
+          const statusData = await statusRes.json();
+          // Bug C: stamp the real status so the UI shows an honest phase.
+          if (typeof statusData.status === "string") patchLoading({ videoStatus: statusData.status });
+
+          if (statusData.status === "COMPLETED") {
+            if (statusData.videoUrl) { videoUrl = statusData.videoUrl; break; }
+            throw new Error(statusData.error || "Video completed but no URL returned");
+          }
+          if (statusData.status === "FAILED") {
+            throw new Error(statusData.error || "Video generation failed");
+          }
+          // IN_QUEUE / IN_PROGRESS / etc. → keep polling.
+        } catch (pollErr) {
+          clearTimeout(timeoutId);
+          if (pollErr instanceof Error && pollErr.name === "AbortError") { consecutiveFails++; continue; }
+          throw pollErr;
+        }
+      }
+
+      if (!videoUrl) throw new Error("Video generation timed out");
+
+      stopTimer();
+
+      // Overlay (live path only). Indeterminate "overlay" phase during the bake.
+      let finalVideoUrl = videoUrl;
+      if (applyOverlay && overlay && (overlay.model === "veo3" || overlay.model === "seeddance")) {
+        patchLoading({ phase: "overlay" });
+        try {
+          const overlayRes = await fetch("/api/add-overlay", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ videoUrl, ctaText: overlay.ctaText.trim(), model: overlay.model, duration: overlay.duration, outputLang: overlay.outputLang, skipSubtitles: false }),
+          });
+          const overlayData = await overlayRes.json();
+          if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
+        } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
+      }
+
+      replaceLoading({ type: "video", videoUrl: finalVideoUrl, context });
+      setSelectedVideo(finalVideoUrl); setSelectedImage(null);
+      addVideoToCanvas(finalVideoUrl);
+      // Server-persisted route (assetId present) → markDone the existing row.
+      // Multimodal /api/generate-video (no assetId) → client save fallback.
+      if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
+      else if (opts.saveFallback) opts.saveFallback(finalVideoUrl);
+    } catch (err) {
+      stopTimer();
+      const unrecoverable = err instanceof Error && err.message === "__UNRECOVERABLE__";
+      replaceLoading({
+        type: "error",
+        text: unrecoverable
+          ? t("该视频未能恢复,请重试", "This video couldn't be recovered — please try again")
+          : String(err),
+      });
+    } finally {
+      activeVideoJobsRef.current.delete(loadingId);
+    }
+  }, [t, addVideoToCanvas]);
+  pollVideoJobRef.current = pollVideoJob;
+
+  // ── Resume in-flight video jobs on project (re)load (Bug D) ──────────────
+  // Scans the freshly-loaded messages for video "loading" bubbles that carry a
+  // requestId (i.e. a job was submitted but the original poll died when the user
+  // navigated away) and reconnects each one. Idempotent — pollVideoJob dedups by
+  // loadingId, so calling this twice (mount + explicit open) is safe.
+  const resumeVideoJobs = useCallback((msgs: Message[]) => {
+    for (const m of msgs) {
+      if (m.type !== "loading" || !m.isVideo || !m.requestId || !m.id) continue;
+      // Already being polled (e.g. the live submit is still running) → skip.
+      if (activeVideoJobsRef.current.has(m.id)) continue;
+      const fn = pollVideoJobRef.current;
+      if (!fn) continue;
+      // A resumed bubble may not have a recorded elapsed beyond what was persisted;
+      // continue counting from there so 已用时 doesn't reset to 0.
+      void fn({
+        loadingId: m.id,
+        requestId: m.requestId,
+        model: m.videoModel ?? "",
+        provider: m.videoProvider,
+        assetId: m.assetId,
+        context: m.videoContext ?? "视频",
+        // On resume we don't re-bake the overlay (the live owner already applied it
+        // if it got that far; otherwise the raw clip is surfaced and the user can
+        // re-add captions) — surfacing the clip beats freezing forever.
+        applyOverlay: false,
+        startElapsed: typeof m.elapsed === "number" ? m.elapsed : 0,
+      });
+    }
+  }, []);
+  resumeVideoJobsRef.current = resumeVideoJobs;
+
   // AI tool: call endpoint, add result to canvas next to the original
   // Add-image (bottom toolbar): upload to fal, then drop on the canvas.
   // Separate from uploadFile (which sets the composer reference image).
@@ -1408,6 +1770,9 @@ export default function InspirationPage() {
         if (ci.id !== id) return ci;
         const base = { ...ci, x: ncx - newW / 2, y: ncy - newH / 2, width: newW };
         if (ci.kind === "image") return { ...base, aspect: newAspect };
+        // video: keep ratio (=width/height) in sync so itemHeight matches the
+        // dragged box after release — same role aspect plays for an image.
+        if (ci.kind === "video") return { ...base, ratio: newH > 0 ? newW / newH : ci.ratio };
         // text: corners scale the font with the box; e/w just re-wraps at the new width
         return isCorner ? { ...base, fontSize: Math.max(6, startFontSize * (newW / startW)) } : base;
       }));
@@ -1829,18 +2194,12 @@ export default function InspirationPage() {
     setIsGenerating(true);
     setGenPhase("generating");
     setDetailSections([]);
+    const loadingId = newLoadingId();
     setMessages((prev) => [
       ...prev,
       ...(userText ? [{ type: "user" as const, text: userText, context, ratio: effectiveRatio }] : []),
-      { type: "loading" as const, elapsed: 0, isVideo: true },
+      { type: "loading" as const, id: loadingId, elapsed: 0, isVideo: true, videoStatus: "IN_QUEUE" },
     ]);
-
-    let elapsed = 0;
-    videoTimerRef.current = setInterval(() => {
-      elapsed++;
-      if (elapsed > 600) return;
-      setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m)));
-    }, 1000);
 
     try {
       // SeedDance multimodal → Volcengine Ark (orchestration.backendRoute is
@@ -1870,60 +2229,22 @@ export default function InspirationPage() {
       // assetId present only on the server-persisted routes (generate-ark here);
       // the /api/generate-video multimodal path returns none → client save fallback.
       const { requestId, model: falModel, cost, provider, assetId } = submitData;
-      // Explicit provider discriminator for the poll (Ark vs fal). Omit when
-      // absent so the backend infers from the model id (fal fallback path).
-      const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
       if (typeof cost === "number") showToast(`已提交 · ${route.label} · ${cost} 算力`);
 
-      const MAX_POLLS = 120;
-      const POLL_INTERVAL = 5000;
-      const FETCH_TIMEOUT = 15000;
-      let videoUrl: string | null = null;
+      // Persist resume fields onto the loading bubble (Bug D) so re-entering the
+      // project reconnects this poll. No overlay on the multimodal path.
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { ...m, requestId, videoModel: falModel, videoProvider: provider, assetId, videoContext: context }
+          : m));
 
-      for (let i = 0; i < MAX_POLLS; i++) {
-        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
-        const ac = new AbortController();
-        const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
-        try {
-          const statusRes = await fetch(
-            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}${providerParam}`,
-            { signal: ac.signal }
-          );
-          clearTimeout(timeoutId);
-          if (!statusRes.ok) continue;
-          const statusData = await statusRes.json();
-          if (statusData.status === "COMPLETED") {
-            if (statusData.videoUrl) { videoUrl = statusData.videoUrl; break; }
-            throw new Error(statusData.error || "Video completed but no URL returned");
-          }
-          if (statusData.status === "FAILED") {
-            throw new Error(statusData.error || "Video generation failed");
-          }
-        } catch (pollErr) {
-          clearTimeout(timeoutId);
-          if (pollErr instanceof Error && pollErr.name === "AbortError") continue;
-          throw pollErr;
-        }
-      }
-
-      if (!videoUrl) throw new Error("Video generation timed out after 10 minutes");
-      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "video", videoUrl: videoUrl as string, context }];
+      await pollVideoJob({
+        loadingId, requestId, model: falModel, provider, assetId, context, applyOverlay: false,
+        saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl: url, context }).catch(() => {}),
       });
-      setSelectedVideo(videoUrl); setSelectedImage(null);
-      // Server-persisted route (ark) → markDone the existing row with the final url
-      // (no duplicate). Multimodal /api/generate-video (no assetId) → client save fallback.
-      if (assetId) markGenerationComplete(assetId, videoUrl).catch(() => {});
-      else saveGeneration({ thumbnailUrl: videoUrl, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl, context }).catch(() => {});
     } catch (err) {
-      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "error", text: String(err) }];
-      });
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: String(err) } : m));
     } finally {
       setIsGenerating(false); setGenPhase("idle");
     }
@@ -2135,7 +2456,8 @@ export default function InspirationPage() {
     setIsGenerating(true);
     setGenPhase("thinking");
     setDetailSections([]);       // dismiss any detail overlay so canvas is visible
-    setMessages((prev) => [...prev, { type: "loading", elapsed: 0, isVideo }]);
+    const loadingId = newLoadingId();
+    setMessages((prev) => [...prev, { type: "loading", id: loadingId, elapsed: 0, isVideo, ...(isVideo ? { videoStatus: "IN_QUEUE" } : {}) }]);
 
     // Custom tab: run user's short description through LLM expansion first
     // so it gets full e-commerce + product context before hitting the image model
@@ -2175,12 +2497,6 @@ export default function InspirationPage() {
     const { backendRoute } = orchestration;
 
     if (isVideo) {
-      let elapsed = 0;
-      videoTimerRef.current = setInterval(() => {
-        elapsed++;
-        if (elapsed > 600) return; // safety cap — stop incrementing after 10 min
-        setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m)));
-      }, 1000);
       try {
         // Step 1: submit the video generation job (returns immediately with requestId)
         const submitRes = await fetch(backendRoute, {
@@ -2193,90 +2509,25 @@ export default function InspirationPage() {
           throw new Error(submitData.error || "Failed to submit video generation job");
         }
         const { requestId, model: falModel, provider, assetId } = submitData;
-        // Explicit provider discriminator for the poll (Ark vs fal). Omit when
-        // absent so the backend infers from the model id (fal fallback path).
-        const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
+        const overlayModel = wf.videoModel;
 
-        // Step 2: poll for completion
-        const MAX_POLLS = 120;
-        const POLL_INTERVAL = 5000;
-        const FETCH_TIMEOUT = 15000;
+        // Persist resume fields onto the loading bubble (Bug D) so re-entering the
+        // project reconnects this exact poll (incl. the overlay it would apply).
+        setMessages((prev) => prev.map((m) =>
+          m.type === "loading" && m.id === loadingId
+            ? { ...m, requestId, videoModel: falModel, videoProvider: provider, assetId, videoContext: context,
+                overlayCtaText: ctaText.trim(), overlayModel, overlayDuration: wf.videoDuration, overlayLang: outputLang }
+            : m));
 
-        let videoUrl: string | null = null;
-        for (let i = 0; i < MAX_POLLS; i++) {
-          await new Promise((r) => setTimeout(r, POLL_INTERVAL));
-
-          const ac = new AbortController();
-          const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
-          try {
-            const statusRes = await fetch(
-              `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}${providerParam}`,
-              { signal: ac.signal }
-            );
-            clearTimeout(timeoutId);
-
-            if (!statusRes.ok) continue;
-
-            const statusData = await statusRes.json();
-
-            if (statusData.status === "COMPLETED") {
-              if (statusData.videoUrl) {
-                videoUrl = statusData.videoUrl;
-                break;
-              }
-              throw new Error(statusData.error || "Video completed but no URL returned");
-            }
-
-            if (statusData.status === "FAILED") {
-              throw new Error(statusData.error || "Video generation failed");
-            }
-          } catch (pollErr) {
-            clearTimeout(timeoutId);
-            if (pollErr instanceof Error && pollErr.name === "AbortError") continue;
-            throw pollErr;
-          }
-        }
-
-        if (!videoUrl) {
-          throw new Error("Video generation timed out after 10 minutes");
-        }
-
-        if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-
-        // Transition to overlay phase — shows indeterminate progress during subtitle generation
-        setMessages((prev) => prev.map((m) => m.type === "loading" ? { ...m, phase: "overlay" as const } : m));
-
-        // Step 3: apply text overlay if applicable
-        let finalVideoUrl = videoUrl;
-        if (wf.videoModel === "veo3" || wf.videoModel === "seeddance") {
-          try {
-            const overlayRes = await fetch("/api/add-overlay", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ videoUrl, ctaText: ctaText.trim(), model: wf.videoModel, duration: wf.videoDuration, outputLang, skipSubtitles: false }),
-            });
-            const overlayData = await overlayRes.json();
-            console.log("[overlay]", overlayData);
-            if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
-          } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
-        }
-
-        setMessages((prev) => {
-          const without = prev.filter((m) => m.type !== "loading");
-          return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
+        // Step 2/3: poll → overlay → drop clip (Bug C: honest progress, no fake %).
+        await pollVideoJob({
+          loadingId, requestId, model: falModel, provider, assetId, context, applyOverlay: true,
+          overlay: { ctaText: ctaText.trim(), model: overlayModel, duration: wf.videoDuration, outputLang },
+          saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: url, context }).catch(() => {}),
         });
-        setSelectedVideo(finalVideoUrl); setSelectedImage(null);
-        // Mark the server-persisted pending row done with the FINAL (overlaid) url.
-        // status-guarded server-side, so if the sweeper already saved the raw clip
-        // this is a no-op (one row per job, never duplicated).
-        if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
-        else saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
       } catch (err) {
-        if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-        setMessages((prev) => {
-          const without = prev.filter((m) => m.type !== "loading");
-          return [...without, { type: "error", text: String(err) }];
-        });
+        setMessages((prev) => prev.map((m) =>
+          m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: String(err) } : m));
       } finally {
         setIsGenerating(false); setGenPhase("idle");
       }
@@ -2391,9 +2642,10 @@ export default function InspirationPage() {
     // body and falls back to fal SeedDance when ARK_VIDEO_ENABLED is off.
     const endpoint = wf.videoModel === "veo3" ? "/api/generate-veo3" : "/api/generate-ark";
 
+    const loadingId = newLoadingId();
     setMessages((prev) => [
       ...prev,
-      { type: "loading", elapsed: 0, isVideo: true },
+      { type: "loading", id: loadingId, elapsed: 0, isVideo: true, videoStatus: "IN_QUEUE" },
     ]);
     setIsGenerating(true);
 
@@ -2425,15 +2677,6 @@ export default function InspirationPage() {
       }
     } catch { /* fall back to commercial prompt */ }
 
-    let elapsed = 0;
-    videoTimerRef.current = setInterval(() => {
-      elapsed++;
-      if (elapsed > 600) return; // safety cap — stop incrementing after 10 min
-      setMessages((prev) =>
-        prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m))
-      );
-    }, 1000);
-
     try {
       // Step 1: submit the video generation job (returns immediately with requestId)
       const submitRes = await fetch(endpoint, {
@@ -2462,92 +2705,24 @@ export default function InspirationPage() {
         throw new Error(submitData.error || "Failed to submit video generation job");
       }
       const { requestId, model: falModel, provider, assetId } = submitData;
-      // Explicit provider discriminator for the poll (Ark vs fal). Omit when
-      // absent so the backend infers from the model id (fal fallback path).
-      const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
+      const overlayModel = wf.videoModel;
 
-      // Step 2: poll for completion (with AbortController timeout and max-iteration safety net)
-      const MAX_POLLS = 120;       // 10 minutes at 5s intervals
-      const POLL_INTERVAL = 5000;
-      const FETCH_TIMEOUT = 15000; // per-request timeout
+      // Persist resume fields onto the loading bubble (Bug D).
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { ...m, requestId, videoModel: falModel, videoProvider: provider, assetId, videoContext: context,
+              overlayCtaText: ctaText.trim(), overlayModel, overlayDuration: wf.videoDuration, overlayLang: outputLang }
+          : m));
 
-      let videoUrl: string | null = null;
-      for (let i = 0; i < MAX_POLLS; i++) {
-        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
-
-        const ac = new AbortController();
-        const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
-        try {
-          const statusRes = await fetch(
-            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}${providerParam}`,
-            { signal: ac.signal }
-          );
-          clearTimeout(timeoutId);
-
-          if (!statusRes.ok) continue; // transient server error, retry
-
-          const statusData = await statusRes.json();
-
-          if (statusData.status === "COMPLETED") {
-            if (statusData.videoUrl) {
-              videoUrl = statusData.videoUrl;
-              break;
-            }
-            // COMPLETED but no URL — treat as error
-            throw new Error(statusData.error || "Video completed but no URL returned");
-          }
-
-          if (statusData.status === "FAILED") {
-            throw new Error(statusData.error || "Video generation failed");
-          }
-
-          // IN_PROGRESS, IN_QUEUE, etc. → continue polling
-        } catch (pollErr) {
-          clearTimeout(timeoutId);
-          if (pollErr instanceof Error && pollErr.name === "AbortError") continue; // fetch timeout, retry
-          throw pollErr; // re-throw real errors (FAILED, network error from submit, etc.)
-        }
-      }
-
-      if (!videoUrl) {
-        throw new Error("Video generation timed out after 10 minutes");
-      }
-
-      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-
-      // Transition to overlay phase — shows indeterminate progress during subtitle generation
-      setMessages((prev) => prev.map((m) => m.type === "loading" ? { ...m, phase: "overlay" as const } : m));
-
-      // Step 3: apply text overlay if applicable
-      let finalVideoUrl = videoUrl;
-      if (wf.videoModel === "veo3" || wf.videoModel === "seeddance") {
-        try {
-          const overlayRes = await fetch("/api/add-overlay", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ videoUrl, ctaText: ctaText.trim(), model: wf.videoModel, duration: wf.videoDuration, outputLang, skipSubtitles: false }),
-          });
-          const overlayData = await overlayRes.json();
-          console.log("[overlay]", overlayData);
-          if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
-        } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
-      }
-
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
+      // Step 2/3: poll → overlay → drop clip (Bug C: honest progress, no fake %).
+      await pollVideoJob({
+        loadingId, requestId, model: falModel, provider, assetId, context, applyOverlay: true,
+        overlay: { ctaText: ctaText.trim(), model: overlayModel, duration: wf.videoDuration, outputLang },
+        saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: url, context }).catch(() => {}),
       });
-      setSelectedVideo(finalVideoUrl);
-      setSelectedImage(null);
-      // Mark the server-persisted pending row done with the FINAL (overlaid) url.
-      if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
-      else saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
     } catch (err) {
-      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "error", text: String(err) }];
-      });
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: String(err) } : m));
     } finally {
       setIsGenerating(false);
     }
@@ -2778,6 +2953,7 @@ export default function InspirationPage() {
         upsertAgentStep({ id: stepId, status: "done", note: undefined });
         setSelectedVideo(videoUrl);
         setSelectedImage(null);
+        addVideoToCanvas(videoUrl);
       } else {
         upsertAgentStep({ id: stepId, status: "failed" });
       }
@@ -3083,28 +3259,45 @@ export default function InspirationPage() {
   };
 
   // ── C7: canvas export ────────────────────────────────────────────────────────
+  // True when the canvas has any visible video — flatten ("合并为一张") is then
+  // impossible (a frame can't composite a clip), so the modal forces zip mode.
+  const canvasHasVideo = canvasItems.some((ci) => ci.kind === "video" && !ci.hidden);
   const openCanvasExport = () => {
-    const imgs = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && !ci.hidden);
-    if (imgs.length === 0) { showToast("画布上没有可导出的图片"); return; }
+    const exportable = canvasItems.filter((ci) => (ci.kind === "image" || ci.kind === "video") && !ci.hidden);
+    if (exportable.length === 0) { showToast("画布上没有可导出的素材"); return; }
+    // A video on the canvas can only be packaged per-item, never flattened.
+    if (canvasItems.some((ci) => ci.kind === "video" && !ci.hidden)) setExportMode("zip");
     setPendingDownload("canvas");
     setShowDownloadModal(true);
   };
 
   const executeCanvasExport = async () => {
     setShowDownloadModal(false);
-    // Image items only (v1). Scope: all visible, or just the current selection.
-    let imgs = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && !ci.hidden);
-    if (exportScope === "selected") imgs = imgs.filter((ci) => canvasSelectedIds.has(ci.id));
-    if (imgs.length === 0) { showToast("没有可导出的图片"); setPendingDownload(null); return; }
+    // Images + videos. Scope: all visible, or just the current selection.
+    let media = canvasItems.filter(
+      (ci): ci is ImageItem | VideoItem => (ci.kind === "image" || ci.kind === "video") && !ci.hidden
+    );
+    if (exportScope === "selected") media = media.filter((ci) => canvasSelectedIds.has(ci.id));
+    if (media.length === 0) { showToast("没有可导出的素材"); setPendingDownload(null); return; }
+    if (media.length > 40) { showToast("素材过多（最多 40 个），请减少后再导出"); setPendingDownload(null); return; }
     if (canvasItems.some((ci) => ci.kind === "text" && !ci.hidden)) showToast("文字图层暂不支持导出，已跳过");
 
-    // Bounding box in canvas units (same mapping as 合并图层).
+    const hasVideo = media.some((it) => it.kind === "video");
+    // Video can't be flattened — backend rejects it too. Force zip defensively.
+    const mode = hasVideo || exportMode === "zip" ? "items" : "flatten";
+
+    // Bounding box in canvas units (same mapping as 合并图层) — used by flatten only.
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const it of imgs) for (const p of itemCorners(it)) {
+    for (const it of media) for (const p of itemCorners(it)) {
       if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
       if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
     }
-    const layers = imgs.map((it) => ({ url: it.url, x: it.x - minX, y: it.y - minY, w: it.width, h: itemHeight(it), rotation: it.rotation || 0 }));
+    // Each layer carries its kind: videos pass through, images convert/composite.
+    const layers = media.map((it) =>
+      it.kind === "video"
+        ? { url: it.url, kind: "video" as const }
+        : { url: it.url, x: it.x - minX, y: it.y - minY, w: it.width, h: itemHeight(it), rotation: it.rotation || 0, kind: "image" as const }
+    );
 
     showToast("正在导出...");
     try {
@@ -3113,7 +3306,7 @@ export default function InspirationPage() {
         body: JSON.stringify({
           layers, outW: maxX - minX, outH: maxY - minY,
           format: downloadFormat, quality: downloadQuality,
-          mode: exportMode === "zip" ? "items" : "flatten",
+          mode,
           background: exportBg,
           watermark: exportWatermark ? "ENGINTEL" : undefined,
         }),
@@ -3123,7 +3316,7 @@ export default function InspirationPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = exportMode === "zip" ? "canvas.zip" : `canvas.${downloadFormat}`;
+      a.download = mode === "items" ? "canvas.zip" : `canvas.${downloadFormat}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -3346,7 +3539,7 @@ export default function InspirationPage() {
           {/* History flyout — lists projects, click to reopen */}
           <div style={{ position: "relative", flexShrink: 0 }}>
             <button
-              onClick={() => { if (!showHistory) setProjectList(listProjects()); setShowHistory((v) => !v); }}
+              onClick={() => { if (!showHistory) { setProjectList(listProjectsLocal()); fetchProjects().then(setProjectList).catch(() => {}); } setShowHistory((v) => !v); }}
               title="历史记录"
               style={{
                 height: 30, padding: "0 11px",
@@ -3512,29 +3705,40 @@ export default function InspirationPage() {
             if (msg.type === "loading") {
               const isOverlay = msg.phase === "overlay";
               const isThinking = genPhase === "thinking";
-              // 固定的"期望时长"基线（按交付物/画质），仅决定快慢曲线，不再让进度随它跳变。
-              const estTotal = msg.isVideo ? Math.max(120, (wf.videoDuration || 5) * 15) : imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
-              // 平滑、单调的进度：progress = 1 - e^(-t/τ)，对 elapsed 严格递增、渐近逼近但
-              // 永不到 100%（真正出图前封顶 95%）。因 msg.elapsed 已单调（见上方 SSE clamp），
-              // 百分比只增不减，"预计还需"也只减不增 —— 杜绝 96s→47s→96s 的来回跳动。
-              const tau = estTotal / 2.5; // 时间常数：约 estTotal 时到 ~92%，平滑收敛
+              // The real video render wait: video, past the "thinking" expand step,
+              // and not yet in the subtitle-overlay phase. 火山/fal 不返回真实进度，所以
+              // 这里走「诚实指示」——只显示已用时 + 阶段文案 + 不确定态进度条，绝不显示假百分比。
+              const isVideoRender = !!msg.isVideo && !isThinking && !isOverlay;
+
+              // 图片：保留原有「平滑、单调、封顶 95%」曲线（不动）。视频不参与本计算。
+              const estTotal = imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
+              const tau = estTotal / 2.5;
               const progress = 1 - Math.exp(-msg.elapsed / tau);
               const pct = Math.min(95, Math.round(progress * 100));
-              // 由同一条曲线反推剩余秒数，保证与进度条同向：剩余 = τ·ln(1/(1-目标进度))−已用，
-              // 夹到 ≥0 且按整秒取整。两者同源 → 不会出现"百分比涨、剩余也涨"的矛盾。
               const remaining = Math.max(0, Math.round(tau * Math.log(1 / (1 - 0.95)) - msg.elapsed));
+
+              // Honest video phase, driven by the real poll status (Bug C). No %, no ETA.
+              const videoPhaseLabel = (() => {
+                const s = msg.videoStatus;
+                if (!s || s === "IN_QUEUE" || s === "PENDING" || s === "SUBMITTED") return t("提交中...", "Submitting...");
+                if (s === "COMPLETED") return t("即将完成...", "Almost done...");
+                return t("视频渲染中...", "Rendering video...");
+              })();
               const phaseLabel = isOverlay
                 ? t("添加字幕中...", "Adding captions...")
                 : isThinking
                   ? t("分析优化提示词...", "Analyzing & optimizing prompt...")
-                  : msg.isVideo ? t("视频生成中...", "Generating video...") : t("AI图片生成中...", "AI generating image...");
-              const etaLabel = isOverlay
-                ? ""
-                : isThinking
-                  ? t("准备中", "Preparing")
-                  : remaining > 0
-                    ? t(`预计还需 ${remaining}s`, `~${remaining}s remaining`)
-                    : t("即将完成...", "Almost done...");
+                  : isVideoRender
+                    ? videoPhaseLabel
+                    : t("AI图片生成中...", "AI generating image...");
+              // 图片才有 ETA / 百分比；视频用 indeterminate，故 etaLabel 仅作图片用途。
+              const etaLabel = remaining > 0
+                ? t(`预计还需 ${remaining}s`, `~${remaining}s remaining`)
+                : t("即将完成...", "Almost done...");
+              // 视频本来就可能要几分钟：超过 120s 追加耐心文案，而不是给假数字。
+              const slowHint = isVideoRender && msg.elapsed >= 120
+                ? t("视频渲染较慢,请耐心等待…", "Rendering is taking a while — please hang on…")
+                : "";
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
                   <div
@@ -3560,20 +3764,38 @@ export default function InspirationPage() {
                     </div>
                     {/* Progress bar */}
                     <div style={{ height: 3, background: "rgba(255,255,255,0.07)", borderRadius: 99, overflow: "hidden", marginBottom: 6 }}>
-                      <div style={{
-                        height: "100%",
-                        width: isOverlay ? "70%" : isThinking ? "15%" : `${pct}%`,
-                        background: "linear-gradient(90deg, #6B4EFF, #9B6BFF)",
-                        borderRadius: 99,
-                        transition: isOverlay ? "none" : "width 1s linear",
-                        animation: isOverlay ? "pulse-bar 1.5s ease-in-out infinite" : "none",
-                      }} />
+                      {isVideoRender ? (
+                        // Indeterminate: a 40%-wide segment sweeps across — no fake fill width.
+                        <div style={{
+                          height: "100%",
+                          width: "40%",
+                          background: "linear-gradient(90deg, rgba(107,78,255,0) 0%, #6B4EFF 50%, #9B6BFF 100%)",
+                          borderRadius: 99,
+                          animation: "indeterminate-slide 1.4s ease-in-out infinite",
+                        }} />
+                      ) : (
+                        <div style={{
+                          height: "100%",
+                          width: isOverlay ? "70%" : isThinking ? "15%" : `${pct}%`,
+                          background: "linear-gradient(90deg, #6B4EFF, #9B6BFF)",
+                          borderRadius: 99,
+                          transition: isOverlay ? "none" : "width 1s linear",
+                          animation: isOverlay ? "pulse-bar 1.5s ease-in-out infinite" : "none",
+                        }} />
+                      )}
                     </div>
-                    {/* ETA */}
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                      <span>{etaLabel}</span>
-                      <span>{isThinking || isOverlay ? "" : `${pct}%`}</span>
-                    </div>
+                    {/* Bottom row */}
+                    {isVideoRender ? (
+                      // Honest video footer: phase hint only, never a percentage.
+                      <div style={{ fontSize: 10, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif", minHeight: 13 }}>
+                        {slowHint || (msg.videoStatus === "COMPLETED" ? t("正在收尾...", "Finishing up...") : t("视频生成可能需要几分钟", "Video can take a few minutes"))}
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        <span>{isOverlay ? "" : isThinking ? t("准备中", "Preparing") : etaLabel}</span>
+                        <span>{isThinking || isOverlay ? "" : `${pct}%`}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -5296,6 +5518,7 @@ export default function InspirationPage() {
                   onHandleDown={onTransformHandleDown}
                   onStartEdit={onStartTextEdit}
                   onEndEdit={onEndTextEdit}
+                  onMagnifyVideo={setSelectedVideo}
                   commitHistory={commitHistory}
                   setCanvasItems={setCanvasItems}
                   setCanvasSelectedIds={setCanvasSelectedIds}
@@ -5760,11 +5983,16 @@ export default function InspirationPage() {
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
                 图层
               </button>
-              <button onClick={openCanvasExport} disabled={canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0}
-                style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-                导出图片
-              </button>
+              {(() => {
+                const noExportable = canvasItems.filter((it) => (it.kind === "image" || it.kind === "video") && !it.hidden).length === 0;
+                return (
+                  <button onClick={openCanvasExport} disabled={noExportable}
+                    style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: noExportable ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: noExportable ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                    导出图片
+                  </button>
+                );
+              })()}
             </div>
 
             {/* ── Layer panel (front → back) ── */}
@@ -5784,7 +6012,11 @@ export default function InspirationPage() {
                     const arrIdx = canvasItems.length - 1 - ri;
                     const it = canvasItems[arrIdx];
                     const sel = canvasSelectedIds.has(it.id);
-                    const name = it.kind === "text" ? (it.text || "文字").slice(0, 14) : (it.sourcePrompt ? it.sourcePrompt.slice(0, 14) : `图层 ${arrIdx + 1}`);
+                    const name = it.kind === "text"
+                      ? (it.text || "文字").slice(0, 14)
+                      : it.kind === "video"
+                        ? `视频 ${arrIdx + 1}`
+                        : (it.sourcePrompt ? it.sourcePrompt.slice(0, 14) : `图层 ${arrIdx + 1}`);
                     const isFront = arrIdx === canvasItems.length - 1;
                     const isBack = arrIdx === 0;
                     return (
@@ -5797,7 +6029,9 @@ export default function InspirationPage() {
                         <div style={{ width: 30, height: 30, borderRadius: 5, flexShrink: 0, overflow: "hidden", background: "rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "center", opacity: it.hidden ? 0.35 : 1 }}>
                           {it.kind === "image"
                             ? <img src={it.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                            : <span style={{ fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,0.6)" }}>T</span>}
+                            : it.kind === "video"
+                              ? <svg width="14" height="14" viewBox="0 0 24 24" fill="rgba(255,255,255,0.6)" aria-hidden><path d="M8 5v14l11-7z" /></svg>
+                              : <span style={{ fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,0.6)" }}>T</span>}
                         </div>
                         <span style={{ flex: 1, fontSize: 11, color: it.hidden ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.78)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
                         {/* visibility */}
@@ -6014,9 +6248,20 @@ export default function InspirationPage() {
                   <div style={{ marginBottom: 16 }}>
                     <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>导出方式</div>
                     <div style={{ display: "flex", gap: 8 }}>
-                      {seg("flatten", exportMode, () => setExportMode("flatten"), "合并为一张")}
+                      {canvasHasVideo ? (
+                        <button key="flatten" disabled title="画布含视频，只能打包每张" style={{
+                          flex: 1, height: 36, borderRadius: 8, cursor: "not-allowed", fontSize: 12, fontWeight: 500,
+                          border: "1px solid rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.03)",
+                          color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif",
+                        }}>合并为一张</button>
+                      ) : (
+                        seg("flatten", exportMode, () => setExportMode("flatten"), "合并为一张")
+                      )}
                       {seg("zip", exportMode, () => setExportMode("zip"), "打包每张")}
                     </div>
+                    {canvasHasVideo && (
+                      <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginTop: 6 }}>画布含视频，只能打包每张</div>
+                    )}
                   </div>
                   {exportMode === "flatten" && downloadFormat !== "jpg" && (
                     <div style={{ marginBottom: 16 }}>
@@ -6132,6 +6377,12 @@ export default function InspirationPage() {
         @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes canvasDot { 0%, 100% { transform: scale(0.55); } 50% { transform: scale(1); } }
         @keyframes pulse-bar { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+        /* Indeterminate progress: a segment sweeps across the track. Used for video
+           rendering where the provider returns no real % (honest, no fake number). */
+        @keyframes indeterminate-slide {
+          0%   { transform: translateX(-100%); }
+          100% { transform: translateX(250%); }
+        }
         [data-placeholder]:empty::before {
           content: attr(data-placeholder);
           color: rgba(255,255,255,0.18);

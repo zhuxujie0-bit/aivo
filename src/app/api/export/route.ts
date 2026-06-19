@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
-import { isAllowedImageHost } from "@/lib/url-allowlist";
+import { isAllowedImageHost, isAllowedMediaHost } from "@/lib/url-allowlist";
 import { makeZip } from "@/lib/zip";
 
 export const maxDuration = 120;
 
-type Layer = { url: string; x: number; y: number; w: number; h: number; rotation?: number };
+type Layer = { url: string; x: number; y: number; w: number; h: number; rotation?: number; kind?: "image" | "video" };
 type Format = "jpg" | "png" | "webp";
 
-const MAX_LAYERS = 24;
+const MAX_LAYERS = 40;
 const MAX_DIM = 2048;
 
 // Convert a buffer to the requested format/quality (mirrors /api/download).
@@ -44,26 +44,58 @@ export async function POST(req: NextRequest) {
 
     if (!Array.isArray(layers) || layers.length < 1) return NextResponse.json({ error: "need at least 1 layer" }, { status: 400 });
     if (layers.length > MAX_LAYERS) return NextResponse.json({ error: `too many layers (max ${MAX_LAYERS})` }, { status: 400 });
-    for (const l of layers) {
-      if (!isAllowedImageHost(l.url)) return NextResponse.json({ error: "layer host not allowed" }, { status: 400 });
-    }
 
-    // ── items mode: convert each layer, zip them ──
+    // ── items mode: bundle each layer into a zip (images converted, videos passed through) ──
     if (mode === "items") {
+      // Validate against the media allowlist (permits 火山/Ark video hosts too).
+      for (const l of layers) {
+        if (!isAllowedMediaHost(l.url)) return NextResponse.json({ error: "layer host not allowed" }, { status: 400 });
+      }
       const fmt = format;
       const files: { name: string; data: Uint8Array }[] = [];
+      // Per-layer best-effort: a single un-fetchable layer (e.g. a video still
+      // rendering → 404) must NOT sink the whole zip. Skip the bad one, count it,
+      // and keep bundling the rest. Only if EVERY layer fails do we 400.
+      let skipped = 0;
       for (let i = 0; i < layers.length; i++) {
-        const res = await fetch(layers[i].url);
-        if (!res.ok) return NextResponse.json({ error: `failed to fetch layer (${res.status})` }, { status: 502 });
-        const buf = Buffer.from(await res.arrayBuffer());
-        const { data, ext } = await convert(buf, fmt, quality);
-        files.push({ name: `图层-${String(i + 1).padStart(2, "0")}.${ext}`, data: new Uint8Array(data) });
+        const nn = String(i + 1).padStart(2, "0");
+        try {
+          const res = await fetch(layers[i].url);
+          if (!res.ok) { skipped++; continue; }
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (layers[i].kind === "video") {
+            // Video bytes go in raw — sharp can't process video.
+            files.push({ name: `素材-${nn}.mp4`, data: new Uint8Array(buf) });
+          } else {
+            const { data, ext } = await convert(buf, fmt, quality);
+            files.push({ name: `图层-${nn}.${ext}`, data: new Uint8Array(data) });
+          }
+        } catch (err) {
+          // Network error / corrupt-image decode failure → skip this layer too.
+          console.error(`[export] layer ${nn} skipped:`, String(err));
+          skipped++;
+        }
+      }
+      if (files.length === 0) {
+        return NextResponse.json({ error: "所有素材都无法获取" }, { status: 400 });
       }
       const zip = makeZip(files);
-      return fileResponse(Buffer.from(zip), "application/zip", "canvas.zip");
+      return new NextResponse(new Uint8Array(Buffer.from(zip)), {
+        headers: {
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="canvas.zip"`,
+          "Content-Length": String(zip.length),
+          "X-Export-Skipped": String(skipped),
+        },
+      });
     }
 
-    // ── flatten mode: composite onto one canvas ──
+    // ── flatten mode: composite onto one canvas (images only) ──
+    // Validate against the stricter image allowlist; videos cannot be flattened.
+    for (const l of layers) {
+      if (l.kind === "video") return NextResponse.json({ error: "视频无法合并为一张图,请用打包每张" }, { status: 400 });
+      if (!isAllowedImageHost(l.url)) return NextResponse.json({ error: "layer host not allowed" }, { status: 400 });
+    }
     if (!(outW > 0 && outH > 0)) return NextResponse.json({ error: "bad output dims" }, { status: 400 });
     const scale = Math.min(MAX_DIM / Math.max(outW, outH), 4);
     const W = Math.max(1, Math.round(outW * scale));

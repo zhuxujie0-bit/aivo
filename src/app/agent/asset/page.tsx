@@ -2,25 +2,9 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { listProjects, deleteProject, newProjectId, type ProjectMeta } from "@/lib/projects";
-import type { Generation } from "@/lib/generations";
+import { listProjectsLocal, fetchProjects, removeProjectRemote, newProjectId, pushFavorite, fetchProject, type ProjectMeta } from "@/lib/projects";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
-
-// 读取生成历史 → GET /api/generations（服务端读 PG）。
-// 旧版直接 import 服务端 loadGenerations（anon-key Supabase，可跑在浏览器）；迁到
-// node-postgres 后数据层仅服务端可用，故客户端改走这个 fetch。出错时返回 []（与旧
-// 数据层的优雅降级一致），调用点的 .then((data)=>...) 无需改动。
-async function loadGenerations(): Promise<Generation[]> {
-  try {
-    const res = await fetch("/api/generations");
-    if (!res.ok) return [];
-    const json = (await res.json()) as { generations?: Generation[] };
-    return json.generations ?? [];
-  } catch {
-    return [];
-  }
-}
 
 type TimeFilter = "all" | "today" | "7d" | "30d";
 
@@ -48,33 +32,91 @@ export default function AssetPage() {
   // 我的项目 — real projects (localStorage)
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
   const [menuId, setMenuId] = useState<string | null>(null);
-  const refresh = useCallback(() => setProjects(listProjects()), []);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  // Layered load: paint the cached (per-browser) list instantly, then sync the
+  // authoritative per-account list down from the server and overwrite.
+  const refresh = useCallback(() => {
+    setProjects(listProjectsLocal());
+    fetchProjects().then(setProjects).catch(() => {});
+  }, []);
   useEffect(() => { refresh(); }, [refresh]);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2600);
+  }, []);
+
+  // 下载全部 — gather every asset url in the project's chat (generated images,
+  // videos, 详情图 sections) and POST them to /api/export (mode:"items"), which
+  // returns a zip. Images convert to jpg@90; videos pass through untouched.
+  const downloadAllAssets = useCallback(async (p: ProjectMeta) => {
+    setMenuId(null);
+    if (downloadingId) return; // one at a time
+    const data = await fetchProject(p.id); // server source of truth, falls back to local
+
+    const msgs = (data?.messages ?? []) as Array<Record<string, unknown>>;
+    const layers: { url: string; kind: "image" | "video" }[] = [];
+    const seen = new Set<string>();
+    const add = (url: unknown, kind: "image" | "video") => {
+      if (typeof url === "string" && url && !seen.has(url)) { seen.add(url); layers.push({ url, kind }); }
+    };
+    for (const m of msgs) {
+      if (m?.type === "result" && Array.isArray(m.images)) m.images.forEach((u) => add(u, "image"));
+      else if (m?.type === "video") add(m.videoUrl, "video");
+      else if (m?.type === "detail-sections" && Array.isArray(m.sections)) {
+        (m.sections as Array<{ url?: string }>).forEach((s) => add(s?.url, "image"));
+      }
+    }
+    if (layers.length === 0) { showToast(t("该项目暂无可下载素材", "No downloadable assets in this project")); return; }
+    if (layers.length > 40) { showToast(t("素材过多（最多 40 个），请在画布中分批导出", "Too many assets (max 40) — export in batches from the canvas")); return; }
+
+    setDownloadingId(p.id);
+    showToast(t("正在打包下载...", "Packaging download..."));
+    try {
+      const res = await fetch("/api/export", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "items", layers, format: "jpg", quality: 90 }),
+      });
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "export failed"); }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(p.title || "项目").replace(/[\\/:*?"<>|]/g, "_")}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(t("下载失败: ", "Download failed: ") + String(err).slice(0, 40));
+    } finally {
+      setDownloadingId(null);
+    }
+  }, [downloadingId, showToast, t]);
+
+  // 收藏 — 现在以项目的 `favorite` 字段为准（来自 API，跨设备同步）。乐观本地翻转
+  // 后 pushFavorite 同步到服务端;失败 best-effort 回退本地标记。
+  const toggleFav = useCallback((id: string) => {
+    let next = false;
+    setProjects((prev) => prev.map((p) => {
+      if (p.id !== id) return p;
+      next = !p.favorite;
+      return { ...p, favorite: next };
+    }));
+    pushFavorite(id, next).catch(() => {});
+  }, []);
+
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
+  const [filterOpen, setFilterOpen] = useState(false);
 
   const openProject = (id: string) => router.push(`/agent/inspiration?project=${id}`);
   const createProject = () => router.push(`/agent/inspiration?project=${newProjectId()}`);
   const removeProject = (id: string) => {
     if (!window.confirm("删除该项目？此操作不可撤销。")) return;
-    deleteProject(id);
+    setProjects((prev) => prev.filter((p) => p.id !== id)); // optimistic remove
+    removeProjectRemote(id).catch(() => {});
     setMenuId(null);
-    refresh();
   };
-
-  // 我的收藏 → 项目 — saved generations (Supabase)
-  const [favProjects, setFavProjects] = useState<Generation[]>([]);
-  const [loadingFav, setLoadingFav] = useState(false);
-  const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
-  const [filterOpen, setFilterOpen] = useState(false);
-
-  useEffect(() => {
-    if (tab === "favorites" && favTab === "project") {
-      setLoadingFav(true);
-      loadGenerations().then((data) => {
-        setFavProjects(data);
-        setLoadingFav(false);
-      });
-    }
-  }, [tab, favTab]);
 
   // Close the time-filter dropdown on any outside click
   useEffect(() => {
@@ -103,19 +145,109 @@ export default function AssetPage() {
     return null;
   })();
 
-  const filtered = favProjects.filter(
-    (g) =>
-      (search ? g.prompt_preview.includes(search) : true) &&
-      (timeCutoff === null || new Date(g.created_at).getTime() >= timeCutoff)
+  // 搜索 + 时间筛选都作用在「我的项目」上（修复：旧版时间筛选只筛收藏 generations，不筛项目）。
+  const filteredProjects = projects.filter(
+    (p) =>
+      p.title.toLowerCase().includes(search.trim().toLowerCase()) &&
+      (timeCutoff === null || p.updatedAt >= timeCutoff)
   );
-  const filteredProjects = projects.filter((p) => p.title.toLowerCase().includes(search.trim().toLowerCase()));
+  // 我的收藏 → 项目 = 被收藏的项目（favorite 字段,来自 API;同样吃搜索/时间筛选）。
+  const favoriteProjects = filteredProjects.filter((p) => p.favorite);
 
   const filterActive = timeFilter !== "all";
   const activeOption = timeOptions.find((o) => o.value === timeFilter)!;
 
+  // 共用的项目卡片（我的项目 + 我的收藏 都用它）。
+  const renderProjectCard = (p: ProjectMeta) => {
+    const faved = p.favorite;
+    return (
+      <div
+        key={p.id}
+        onClick={() => openProject(p.id)}
+        style={{
+          position: "relative",
+          height: 220,
+          borderRadius: 14,
+          overflow: "hidden",
+          background: "#1a1a2e",
+          border: "1px solid rgba(255,255,255,0.07)",
+          cursor: "pointer",
+          display: "flex",
+          flexDirection: "column",
+          transition: "transform 0.18s, box-shadow 0.18s, border-color 0.18s",
+        }}
+        onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(-3px)"; (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.4)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 14px 36px rgba(0,0,0,0.5)"; }}
+        onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)"; (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.07)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "none"; }}
+      >
+        {/* Cover */}
+        <div style={{ flex: 1, background: "rgba(255,255,255,0.03)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+          {p.thumbnail ? (
+            <img src={p.thumbnail} alt={p.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          ) : (
+            <svg width="38" height="38" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="1.4" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
+          )}
+        </div>
+        {/* Meta */}
+        <div style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: 4 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, color: "#fff", fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
+            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginTop: 3 }}>{relativeTime(p.updatedAt)}</div>
+          </div>
+          {/* ★ 收藏 — 放在三个点旁边 */}
+          <button
+            onClick={(e) => { e.stopPropagation(); toggleFav(p.id); }}
+            title={faved ? t("取消收藏", "Unfavorite") : t("收藏", "Favorite")}
+            style={{ width: 26, height: 26, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, cursor: "pointer" }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill={faved ? "#6B4EFF" : "none"} stroke={faved ? "#6B4EFF" : "rgba(255,255,255,0.45)"} strokeWidth="1.6" strokeLinejoin="round">
+              <path d="M12 2.6l2.7 5.6 6.1.5-4.6 4 1.4 6L12 15.6 6 18.7l1.4-6-4.6-4 6.1-.5z" />
+            </svg>
+          </button>
+          {/* ⋮ menu */}
+          <div style={{ position: "relative", flexShrink: 0 }}>
+            <button
+              onClick={(e) => { e.stopPropagation(); setMenuId(menuId === p.id ? null : p.id); }}
+              style={{ width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.5)", cursor: "pointer" }}
+            >
+              <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
+            </button>
+            {menuId === p.id && (
+              <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", bottom: 30, right: 0, width: 120, zIndex: 10, background: "rgba(20,20,32,0.98)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 9, boxShadow: "0 10px 30px rgba(0,0,0,0.55)", padding: 4 }}>
+                <button onClick={() => openProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.8)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>打开</button>
+                <button onClick={() => { toggleFav(p.id); setMenuId(null); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.8)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>{faved ? "取消收藏" : "收藏"}</button>
+                <button onClick={() => downloadAllAssets(p)} disabled={downloadingId === p.id} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: downloadingId === p.id ? "rgba(255,255,255,0.4)" : "rgba(255,255,255,0.8)", fontSize: 12, cursor: downloadingId === p.id ? "default" : "pointer", textAlign: "left" }}>{downloadingId === p.id ? t("下载中…", "Downloading…") : t("下载全部", "Download all")}</button>
+                <button onClick={() => removeProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "#ff6b6b", fontSize: 12, cursor: "pointer", textAlign: "left" }}>删除</button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const emptyState = (msg: string) => (
+    <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 80, gap: 12 }}>
+      <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
+      <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>{msg}</span>
+    </div>
+  );
+
+  const gridStyle = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16 } as const;
+
   return (
     <div style={{ minHeight: "100vh", background: tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}
       onClick={() => setMenuId(null)}>
+
+      {/* Toast */}
+      {toast && (
+        <div style={{
+          position: "fixed", top: 20, left: "50%", transform: "translateX(-50%)",
+          background: "rgba(20,20,34,0.92)", border: "1px solid rgba(255,255,255,0.1)",
+          color: "rgba(255,255,255,0.85)", padding: "8px 18px", borderRadius: 999,
+          fontSize: 12, zIndex: 500, fontFamily: "'Noto Sans SC', sans-serif",
+          pointerEvents: "none", whiteSpace: "nowrap", boxShadow: "0 8px 30px rgba(0,0,0,0.45)",
+        }}>{toast}</div>
+      )}
 
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 28 }}>
@@ -147,15 +279,7 @@ export default function AssetPage() {
       {/* Filters */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 24, flexWrap: "wrap" }}>
         <div style={{ position: "relative", flex: isMobile ? "1 1 100%" : undefined, minWidth: 0 }}>
-          <svg
-            width="14"
-            height="14"
-            fill="none"
-            stroke={tokens.textAlpha(0.3)}
-            strokeWidth="2"
-            viewBox="0 0 24 24"
-            style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)" }}
-          >
+          <svg width="14" height="14" fill="none" stroke={tokens.textAlpha(0.3)} strokeWidth="2" viewBox="0 0 24 24" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)" }}>
             <circle cx="11" cy="11" r="8" />
             <line x1="21" y1="21" x2="16.65" y2="16.65" />
           </svg>
@@ -186,9 +310,7 @@ export default function AssetPage() {
               gap: 6,
               padding: "8px 14px",
               background: filterActive ? (mode === "light" ? "rgba(107,78,255,0.10)" : "rgba(107,78,255,0.14)") : tokens.card,
-              border: filterActive
-                ? "1px solid rgba(107,78,255,0.55)"
-                : `1px solid ${tokens.borderAlpha(0.08)}`,
+              border: filterActive ? "1px solid rgba(107,78,255,0.55)" : `1px solid ${tokens.borderAlpha(0.08)}`,
               borderRadius: 999,
               color: filterActive ? tokens.accentSoft : tokens.textAlpha(0.6),
               fontSize: 13,
@@ -203,15 +325,7 @@ export default function AssetPage() {
               <span style={{ width: 5, height: 5, borderRadius: "50%", background: "#9B6BFF", flexShrink: 0 }} />
             )}
             {filterActive ? t(activeOption.zh, activeOption.en) : t("时间筛选", "Time filter")}
-            <svg
-              width="8"
-              height="8"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              viewBox="0 0 24 24"
-              style={{ transform: filterOpen ? "rotate(180deg)" : "none", transition: "transform 0.14s ease" }}
-            >
+            <svg width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24" style={{ transform: filterOpen ? "rotate(180deg)" : "none", transition: "transform 0.14s ease" }}>
               <path d="M6 9l6 6 6-6" />
             </svg>
           </button>
@@ -240,12 +354,8 @@ export default function AssetPage() {
                   <button
                     key={opt.value}
                     onClick={() => { setTimeFilter(opt.value); setFilterOpen(false); }}
-                    onMouseEnter={(e) => {
-                      if (!active) (e.currentTarget as HTMLButtonElement).style.background = tokens.textAlpha(0.04);
-                    }}
-                    onMouseLeave={(e) => {
-                      if (!active) (e.currentTarget as HTMLButtonElement).style.background = "transparent";
-                    }}
+                    onMouseEnter={(e) => { if (!active) (e.currentTarget as HTMLButtonElement).style.background = tokens.textAlpha(0.04); }}
+                    onMouseLeave={(e) => { if (!active) (e.currentTarget as HTMLButtonElement).style.background = "transparent"; }}
                     style={{
                       width: "100%",
                       padding: "8px 12px",
@@ -269,21 +379,15 @@ export default function AssetPage() {
         <span style={{ marginLeft: "auto", fontSize: 12, color: tokens.textAlpha(0.3) }}>
           {tab === "projects"
             ? `${filteredProjects.length} ${t("条", "items")}`
-            : tab === "favorites" && favTab === "project"
-            ? `${filtered.length} ${t("条", "items")}`
+            : favTab === "project"
+            ? `${favoriteProjects.length} ${t("条", "items")}`
             : `0 ${t("条", "items")}`}
         </span>
       </div>
 
       {/* Content */}
       {tab === "projects" ? (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
-            gap: 16,
-          }}
-        >
+        <div style={gridStyle}>
           {/* New Project Card */}
           <div
             onClick={createProject}
@@ -303,17 +407,7 @@ export default function AssetPage() {
             onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.5)"; (e.currentTarget as HTMLDivElement).style.background = "rgba(107,78,255,0.06)"; }}
             onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.15)"; (e.currentTarget as HTMLDivElement).style.background = "#1a1a2e"; }}
           >
-            <div
-              style={{
-                width: 46,
-                height: 46,
-                borderRadius: "50%",
-                background: "rgba(107,78,255,0.15)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
+            <div style={{ width: 46, height: 46, borderRadius: "50%", background: "rgba(107,78,255,0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="20" height="20" fill="none" stroke="#9B6BFF" strokeWidth="2.5" viewBox="0 0 24 24">
                 <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
               </svg>
@@ -321,66 +415,9 @@ export default function AssetPage() {
             <span style={{ fontSize: 14, color: "rgba(255,255,255,0.5)" }}>新建项目</span>
           </div>
 
-          {/* Project cards */}
-          {filteredProjects.map((p) => (
-            <div
-              key={p.id}
-              onClick={() => openProject(p.id)}
-              style={{
-                position: "relative",
-                height: 220,
-                borderRadius: 14,
-                overflow: "hidden",
-                background: "#1a1a2e",
-                border: "1px solid rgba(255,255,255,0.07)",
-                cursor: "pointer",
-                display: "flex",
-                flexDirection: "column",
-                transition: "transform 0.18s, box-shadow 0.18s, border-color 0.18s",
-              }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(-3px)"; (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.4)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 14px 36px rgba(0,0,0,0.5)"; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)"; (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.07)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "none"; }}
-            >
-              {/* Cover */}
-              <div style={{ flex: 1, background: "rgba(255,255,255,0.03)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-                {p.thumbnail ? (
-                  <img src={p.thumbnail} alt={p.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                ) : (
-                  <svg width="38" height="38" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="1.4" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
-                )}
-              </div>
-              {/* Meta */}
-              <div style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: 8 }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, color: "#fff", fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
-                  <div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginTop: 3 }}>{relativeTime(p.updatedAt)}</div>
-                </div>
-                {/* ⋮ menu */}
-                <div style={{ position: "relative", flexShrink: 0 }}>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); setMenuId(menuId === p.id ? null : p.id); }}
-                    style={{ width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.5)", cursor: "pointer" }}
-                  >
-                    <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
-                  </button>
-                  {menuId === p.id && (
-                    <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", bottom: 30, right: 0, width: 120, zIndex: 10, background: "rgba(20,20,32,0.98)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 9, boxShadow: "0 10px 30px rgba(0,0,0,0.55)", padding: 4 }}>
-                      <button onClick={() => openProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.8)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>打开</button>
-                      <button onClick={() => removeProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "#ff6b6b", fontSize: 12, cursor: "pointer", textAlign: "left" }}>删除</button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
+          {filteredProjects.map(renderProjectCard)}
 
-          {/* Empty hint when no projects (full-width row) */}
-          {projects.length === 0 && (
-            <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 60, gap: 12 }}>
-              <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
-              <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>暂无项目，点击「新建项目」开始创作~</span>
-            </div>
-          )}
+          {projects.length === 0 && emptyState("暂无项目，点击「新建项目」开始创作~")}
         </div>
       ) : (
         <div>
@@ -406,57 +443,14 @@ export default function AssetPage() {
             ))}
           </div>
 
-          {/* 项目 sub-tab — shows saved generations from Supabase */}
           {favTab === "project" ? (
-            loadingFav ? (
-              <div style={{ textAlign: "center", paddingTop: 80, color: tokens.textAlpha(0.3), fontSize: 14 }}>{t("加载中…", "Loading…")}</div>
-            ) : filtered.length === 0 ? (
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 100, gap: 12 }}>
-                <span style={{ fontSize: 64, fontWeight: "900", color: tokens.textAlpha(0.04), fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
-                <span style={{ fontSize: 14, color: tokens.textAlpha(0.2) }}>{t("暂无内容~", "No content yet~")}</span>
-              </div>
+            favoriteProjects.length === 0 ? (
+              emptyState(t("暂无收藏~ 在项目卡片点 ★ 收藏", "No favorites yet — tap ★ on a project card"))
             ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16 }}>
-                {filtered.map((gen) => (
-                  <div
-                    key={gen.id}
-                    style={{ borderRadius: 10, overflow: "hidden", background: tokens.card, position: "relative", cursor: "pointer", border: `1px solid ${tokens.borderAlpha(0.06)}` }}
-                    onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.35)")}
-                    onMouseLeave={(e) => ((e.currentTarget as HTMLDivElement).style.borderColor = tokens.borderAlpha(0.06))}
-                  >
-                    {gen.media_type === "video" ? (
-                      <video
-                        src={gen.video_url!}
-                        style={{ width: "100%", height: 160, objectFit: "cover", display: "block" }}
-                        muted
-                        playsInline
-                        onMouseEnter={(e) => (e.currentTarget as HTMLVideoElement).play()}
-                        onMouseLeave={(e) => (e.currentTarget as HTMLVideoElement).pause()}
-                      />
-                    ) : (
-                      <img
-                        src={gen.thumbnail_url}
-                        alt={gen.prompt_preview}
-                        style={{ width: "100%", height: 160, objectFit: "cover", display: "block" }}
-                      />
-                    )}
-                    <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "20px 12px 10px", background: "linear-gradient(transparent, rgba(0,0,0,0.8))" }}>
-                      <p style={{ fontSize: 12, fontWeight: 600, color: "#fff", marginBottom: 2, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{gen.prompt_preview}</p>
-                      <p style={{ fontSize: 10, color: "rgba(255,255,255,0.45)" }}>{gen.context}</p>
-                    </div>
-                    {gen.media_type === "video" && (
-                      <div style={{ position: "absolute", top: 8, right: 8, background: "rgba(0,0,0,0.6)", borderRadius: 4, padding: "2px 6px", fontSize: 10, color: "#fff" }}>{t("视频", "Video")}</div>
-                    )}
-                  </div>
-                ))}
-              </div>
+              <div style={gridStyle}>{favoriteProjects.map(renderProjectCard)}</div>
             )
           ) : (
-            /* 案例 sub-tab — empty for now */
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 100, gap: 12 }}>
-              <span style={{ fontSize: 64, fontWeight: "900", color: tokens.textAlpha(0.04), fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
-              <span style={{ fontSize: 14, color: tokens.textAlpha(0.2) }}>{t("暂无内容~", "No content yet~")}</span>
-            </div>
+            emptyState("暂无内容~")
           )}
         </div>
       )}

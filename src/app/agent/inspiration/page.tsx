@@ -166,7 +166,16 @@ type TextItem = BaseCanvasItem & {
   fontSize: number;
   color: string;
 };
-type CanvasItem = ImageItem | TextItem;
+// Video lives on the canvas with the same geometry model as an image. `ratio` is
+// width/height (≈1.78 for 16:9, the default) — height derives as width / ratio.
+// `poster` is an optional first-frame thumbnail; while paused the <video> shows it.
+type VideoItem = BaseCanvasItem & {
+  kind: "video";
+  url: string;
+  poster?: string;
+  ratio?: number; // width / height, captured at add time (default 16/9)
+};
+type CanvasItem = ImageItem | TextItem | VideoItem;
 
 // ── Canvas geometry (C3) ─────────────────────────────────────────────────────
 // Image height derives from the display aspect. Text height is an estimate:
@@ -174,6 +183,7 @@ type CanvasItem = ImageItem | TextItem;
 // marquee / group boxes — actual rendering flows in the DOM).
 function itemHeight(it: CanvasItem): number {
   if (it.kind === "image") return it.width * (it.aspect || 0.75);
+  if (it.kind === "video") return it.width / (it.ratio || 16 / 9);
   const cpl = Math.max(1, Math.floor(it.width / (it.fontSize * 0.95)));
   let lines = 0;
   for (const seg of it.text.split("\n")) lines += Math.max(1, Math.ceil([...seg].length / cpl));
@@ -227,7 +237,7 @@ const TRANSFORM_HANDLES: { key: string; lx: number; ly: number; cursor: string }
 // delegated to the canvas container via [data-canvas-item], so this node is
 // presentational + its own delete/resize handles.
 const CanvasItemNode = memo(function CanvasItemNode({
-  item, isSelected, loadingLabel, invZoom, isEditing, onHandleDown, onStartEdit, onEndEdit, commitHistory, setCanvasItems, setCanvasSelectedIds,
+  item, isSelected, loadingLabel, invZoom, isEditing, onHandleDown, onStartEdit, onEndEdit, onMagnifyVideo, commitHistory, setCanvasItems, setCanvasSelectedIds,
 }: {
   item: CanvasItem;
   isSelected: boolean;
@@ -237,6 +247,7 @@ const CanvasItemNode = memo(function CanvasItemNode({
   onHandleDown: (e: React.MouseEvent, id: string, handle: string) => void;
   onStartEdit: (id: string) => void;
   onEndEdit: () => void;
+  onMagnifyVideo: (url: string) => void;
   commitHistory: () => void;
   setCanvasItems: Dispatch<SetStateAction<CanvasItem[]>>;
   setCanvasSelectedIds: Dispatch<SetStateAction<Set<string>>>;
@@ -263,6 +274,43 @@ const CanvasItemNode = memo(function CanvasItemNode({
       {item.kind === "image" ? (
         <img src={item.url} alt="" draggable={false}
           style={{ width: "100%", height: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
+      ) : item.kind === "video" ? (
+        <>
+          {/* Paused poster frame — preload="metadata" shows the first frame; no autoplay */}
+          <video
+            src={item.url}
+            poster={item.poster}
+            muted
+            playsInline
+            preload="metadata"
+            draggable={false}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth && v.videoHeight) {
+                const r = v.videoWidth / v.videoHeight;
+                setCanvasItems((prev) => prev.map((ci) =>
+                  ci.id === item.id && ci.kind === "video" && (ci.ratio === undefined || Math.abs((ci.ratio || 0) - r) > 0.001)
+                    ? { ...ci, ratio: r } : ci));
+              }
+            }}
+            style={{ width: "100%", height: "100%", display: "block", objectFit: "cover", borderRadius: "inherit", pointerEvents: "none", background: "#000" }}
+          />
+          {/* Play badge — click to open the full-screen player overlay */}
+          <button
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); onMagnifyVideo(item.url); }}
+            title={t("放大播放", "Play")}
+            style={{
+              position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)",
+              width: 52, height: 52, borderRadius: "50%",
+              background: "rgba(13,13,26,0.62)", border: "1.5px solid rgba(255,255,255,0.85)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "pointer", zIndex: 5, backdropFilter: "blur(2px)",
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="#fff" aria-hidden><path d="M8 5v14l11-7z" /></svg>
+          </button>
+        </>
       ) : isEditing ? (
         <textarea
           autoFocus
@@ -1273,6 +1321,38 @@ export default function InspirationPage() {
     probe.src = url;
   }, []);
 
+  // Drop a generated video onto the canvas. Same placement maths as
+  // addImageToCanvas; ratio defaults to 16/9 and is back-filled from the
+  // <video> onLoadedMetadata once it knows its real videoWidth/videoHeight.
+  // De-dupes on url so re-renders / re-saves don't stack the same clip.
+  const addVideoToCanvas = useCallback((url: string, ratio?: number, poster?: string, placement?: { x: number; y: number; width: number }) => {
+    if (!url) return;
+    if (canvasItemsRef.current.some((it) => it.kind === "video" && it.url === url)) return;
+    let x: number, y: number, width: number;
+    if (placement) {
+      ({ x, y, width } = placement);
+    } else {
+      const el = canvasRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const off = canvasOffsetRef.current;
+      const zoom = canvasZoomRef.current;
+      const items = canvasItemsRef.current;
+      const cx = (-off.x + rect.width / 2) / zoom;
+      const cy = (-off.y + rect.height / 2) / zoom;
+      const jitter = (items.length % 5) * 40 + 20;
+      x = cx - 150 + jitter;
+      y = cy - 150 + jitter;
+      width = 300;
+    }
+    commitHistory();
+    setCanvasItems((prev) => [...prev, {
+      kind: "video",
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      url, x, y, width, rotation: 0, ratio: ratio || 16 / 9, poster,
+    }]);
+  }, []);
+
   // AI tool: call endpoint, add result to canvas next to the original
   // Add-image (bottom toolbar): upload to fal, then drop on the canvas.
   // Separate from uploadFile (which sets the composer reference image).
@@ -1408,6 +1488,9 @@ export default function InspirationPage() {
         if (ci.id !== id) return ci;
         const base = { ...ci, x: ncx - newW / 2, y: ncy - newH / 2, width: newW };
         if (ci.kind === "image") return { ...base, aspect: newAspect };
+        // video: keep ratio (=width/height) in sync so itemHeight matches the
+        // dragged box after release — same role aspect plays for an image.
+        if (ci.kind === "video") return { ...base, ratio: newH > 0 ? newW / newH : ci.ratio };
         // text: corners scale the font with the box; e/w just re-wraps at the new width
         return isCorner ? { ...base, fontSize: Math.max(6, startFontSize * (newW / startW)) } : base;
       }));
@@ -1914,6 +1997,7 @@ export default function InspirationPage() {
         return [...without, { type: "video", videoUrl: videoUrl as string, context }];
       });
       setSelectedVideo(videoUrl); setSelectedImage(null);
+      addVideoToCanvas(videoUrl);
       // Server-persisted route (ark) → markDone the existing row with the final url
       // (no duplicate). Multimodal /api/generate-video (no assetId) → client save fallback.
       if (assetId) markGenerationComplete(assetId, videoUrl).catch(() => {});
@@ -2266,6 +2350,7 @@ export default function InspirationPage() {
           return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
         });
         setSelectedVideo(finalVideoUrl); setSelectedImage(null);
+        addVideoToCanvas(finalVideoUrl);
         // Mark the server-persisted pending row done with the FINAL (overlaid) url.
         // status-guarded server-side, so if the sweeper already saved the raw clip
         // this is a no-op (one row per job, never duplicated).
@@ -2539,6 +2624,7 @@ export default function InspirationPage() {
       });
       setSelectedVideo(finalVideoUrl);
       setSelectedImage(null);
+      addVideoToCanvas(finalVideoUrl);
       // Mark the server-persisted pending row done with the FINAL (overlaid) url.
       if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
       else saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
@@ -2778,6 +2864,7 @@ export default function InspirationPage() {
         upsertAgentStep({ id: stepId, status: "done", note: undefined });
         setSelectedVideo(videoUrl);
         setSelectedImage(null);
+        addVideoToCanvas(videoUrl);
       } else {
         upsertAgentStep({ id: stepId, status: "failed" });
       }
@@ -3083,28 +3170,45 @@ export default function InspirationPage() {
   };
 
   // ── C7: canvas export ────────────────────────────────────────────────────────
+  // True when the canvas has any visible video — flatten ("合并为一张") is then
+  // impossible (a frame can't composite a clip), so the modal forces zip mode.
+  const canvasHasVideo = canvasItems.some((ci) => ci.kind === "video" && !ci.hidden);
   const openCanvasExport = () => {
-    const imgs = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && !ci.hidden);
-    if (imgs.length === 0) { showToast("画布上没有可导出的图片"); return; }
+    const exportable = canvasItems.filter((ci) => (ci.kind === "image" || ci.kind === "video") && !ci.hidden);
+    if (exportable.length === 0) { showToast("画布上没有可导出的素材"); return; }
+    // A video on the canvas can only be packaged per-item, never flattened.
+    if (canvasItems.some((ci) => ci.kind === "video" && !ci.hidden)) setExportMode("zip");
     setPendingDownload("canvas");
     setShowDownloadModal(true);
   };
 
   const executeCanvasExport = async () => {
     setShowDownloadModal(false);
-    // Image items only (v1). Scope: all visible, or just the current selection.
-    let imgs = canvasItems.filter((ci): ci is ImageItem => ci.kind === "image" && !ci.hidden);
-    if (exportScope === "selected") imgs = imgs.filter((ci) => canvasSelectedIds.has(ci.id));
-    if (imgs.length === 0) { showToast("没有可导出的图片"); setPendingDownload(null); return; }
+    // Images + videos. Scope: all visible, or just the current selection.
+    let media = canvasItems.filter(
+      (ci): ci is ImageItem | VideoItem => (ci.kind === "image" || ci.kind === "video") && !ci.hidden
+    );
+    if (exportScope === "selected") media = media.filter((ci) => canvasSelectedIds.has(ci.id));
+    if (media.length === 0) { showToast("没有可导出的素材"); setPendingDownload(null); return; }
+    if (media.length > 40) { showToast("素材过多（最多 40 个），请减少后再导出"); setPendingDownload(null); return; }
     if (canvasItems.some((ci) => ci.kind === "text" && !ci.hidden)) showToast("文字图层暂不支持导出，已跳过");
 
-    // Bounding box in canvas units (same mapping as 合并图层).
+    const hasVideo = media.some((it) => it.kind === "video");
+    // Video can't be flattened — backend rejects it too. Force zip defensively.
+    const mode = hasVideo || exportMode === "zip" ? "items" : "flatten";
+
+    // Bounding box in canvas units (same mapping as 合并图层) — used by flatten only.
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const it of imgs) for (const p of itemCorners(it)) {
+    for (const it of media) for (const p of itemCorners(it)) {
       if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
       if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
     }
-    const layers = imgs.map((it) => ({ url: it.url, x: it.x - minX, y: it.y - minY, w: it.width, h: itemHeight(it), rotation: it.rotation || 0 }));
+    // Each layer carries its kind: videos pass through, images convert/composite.
+    const layers = media.map((it) =>
+      it.kind === "video"
+        ? { url: it.url, kind: "video" as const }
+        : { url: it.url, x: it.x - minX, y: it.y - minY, w: it.width, h: itemHeight(it), rotation: it.rotation || 0, kind: "image" as const }
+    );
 
     showToast("正在导出...");
     try {
@@ -3113,7 +3217,7 @@ export default function InspirationPage() {
         body: JSON.stringify({
           layers, outW: maxX - minX, outH: maxY - minY,
           format: downloadFormat, quality: downloadQuality,
-          mode: exportMode === "zip" ? "items" : "flatten",
+          mode,
           background: exportBg,
           watermark: exportWatermark ? "ENGINTEL" : undefined,
         }),
@@ -3123,7 +3227,7 @@ export default function InspirationPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = exportMode === "zip" ? "canvas.zip" : `canvas.${downloadFormat}`;
+      a.download = mode === "items" ? "canvas.zip" : `canvas.${downloadFormat}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -5296,6 +5400,7 @@ export default function InspirationPage() {
                   onHandleDown={onTransformHandleDown}
                   onStartEdit={onStartTextEdit}
                   onEndEdit={onEndTextEdit}
+                  onMagnifyVideo={setSelectedVideo}
                   commitHistory={commitHistory}
                   setCanvasItems={setCanvasItems}
                   setCanvasSelectedIds={setCanvasSelectedIds}
@@ -5760,11 +5865,16 @@ export default function InspirationPage() {
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
                 图层
               </button>
-              <button onClick={openCanvasExport} disabled={canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0}
-                style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0 ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: canvasItems.filter((it) => it.kind === "image" && !it.hidden).length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-                导出图片
-              </button>
+              {(() => {
+                const noExportable = canvasItems.filter((it) => (it.kind === "image" || it.kind === "video") && !it.hidden).length === 0;
+                return (
+                  <button onClick={openCanvasExport} disabled={noExportable}
+                    style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: noExportable ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: noExportable ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                    导出图片
+                  </button>
+                );
+              })()}
             </div>
 
             {/* ── Layer panel (front → back) ── */}
@@ -5784,7 +5894,11 @@ export default function InspirationPage() {
                     const arrIdx = canvasItems.length - 1 - ri;
                     const it = canvasItems[arrIdx];
                     const sel = canvasSelectedIds.has(it.id);
-                    const name = it.kind === "text" ? (it.text || "文字").slice(0, 14) : (it.sourcePrompt ? it.sourcePrompt.slice(0, 14) : `图层 ${arrIdx + 1}`);
+                    const name = it.kind === "text"
+                      ? (it.text || "文字").slice(0, 14)
+                      : it.kind === "video"
+                        ? `视频 ${arrIdx + 1}`
+                        : (it.sourcePrompt ? it.sourcePrompt.slice(0, 14) : `图层 ${arrIdx + 1}`);
                     const isFront = arrIdx === canvasItems.length - 1;
                     const isBack = arrIdx === 0;
                     return (
@@ -5797,7 +5911,9 @@ export default function InspirationPage() {
                         <div style={{ width: 30, height: 30, borderRadius: 5, flexShrink: 0, overflow: "hidden", background: "rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "center", opacity: it.hidden ? 0.35 : 1 }}>
                           {it.kind === "image"
                             ? <img src={it.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                            : <span style={{ fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,0.6)" }}>T</span>}
+                            : it.kind === "video"
+                              ? <svg width="14" height="14" viewBox="0 0 24 24" fill="rgba(255,255,255,0.6)" aria-hidden><path d="M8 5v14l11-7z" /></svg>
+                              : <span style={{ fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,0.6)" }}>T</span>}
                         </div>
                         <span style={{ flex: 1, fontSize: 11, color: it.hidden ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.78)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
                         {/* visibility */}
@@ -6014,9 +6130,20 @@ export default function InspirationPage() {
                   <div style={{ marginBottom: 16 }}>
                     <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>导出方式</div>
                     <div style={{ display: "flex", gap: 8 }}>
-                      {seg("flatten", exportMode, () => setExportMode("flatten"), "合并为一张")}
+                      {canvasHasVideo ? (
+                        <button key="flatten" disabled title="画布含视频，只能打包每张" style={{
+                          flex: 1, height: 36, borderRadius: 8, cursor: "not-allowed", fontSize: 12, fontWeight: 500,
+                          border: "1px solid rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.03)",
+                          color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif",
+                        }}>合并为一张</button>
+                      ) : (
+                        seg("flatten", exportMode, () => setExportMode("flatten"), "合并为一张")
+                      )}
                       {seg("zip", exportMode, () => setExportMode("zip"), "打包每张")}
                     </div>
+                    {canvasHasVideo && (
+                      <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginTop: 6 }}>画布含视频，只能打包每张</div>
+                    )}
                   </div>
                   {exportMode === "flatten" && downloadFormat !== "jpg" && (
                     <div style={{ marginBottom: 16 }}>

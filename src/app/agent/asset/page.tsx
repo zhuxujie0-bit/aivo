@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { listProjects, deleteProject, newProjectId, listFavoriteIds, toggleFavorite, type ProjectMeta } from "@/lib/projects";
+import { listProjects, deleteProject, newProjectId, listFavoriteIds, toggleFavorite, getProject, type ProjectMeta } from "@/lib/projects";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
@@ -32,8 +32,61 @@ export default function AssetPage() {
   // 我的项目 — real projects (localStorage)
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
   const [menuId, setMenuId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const refresh = useCallback(() => setProjects(listProjects()), []);
   useEffect(() => { refresh(); }, [refresh]);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2600);
+  }, []);
+
+  // 下载全部 — gather every asset url in the project's chat (generated images,
+  // videos, 详情图 sections) and POST them to /api/export (mode:"items"), which
+  // returns a zip. Images convert to jpg@90; videos pass through untouched.
+  const downloadAllAssets = useCallback(async (p: ProjectMeta) => {
+    setMenuId(null);
+    if (downloadingId) return; // one at a time
+    const data = getProject(p.id);
+    const msgs = (data?.messages ?? []) as Array<Record<string, unknown>>;
+    const layers: { url: string; kind: "image" | "video" }[] = [];
+    const seen = new Set<string>();
+    const add = (url: unknown, kind: "image" | "video") => {
+      if (typeof url === "string" && url && !seen.has(url)) { seen.add(url); layers.push({ url, kind }); }
+    };
+    for (const m of msgs) {
+      if (m?.type === "result" && Array.isArray(m.images)) m.images.forEach((u) => add(u, "image"));
+      else if (m?.type === "video") add(m.videoUrl, "video");
+      else if (m?.type === "detail-sections" && Array.isArray(m.sections)) {
+        (m.sections as Array<{ url?: string }>).forEach((s) => add(s?.url, "image"));
+      }
+    }
+    if (layers.length === 0) { showToast(t("该项目暂无可下载素材", "No downloadable assets in this project")); return; }
+    if (layers.length > 40) { showToast(t("素材过多（最多 40 个），请在画布中分批导出", "Too many assets (max 40) — export in batches from the canvas")); return; }
+
+    setDownloadingId(p.id);
+    showToast(t("正在打包下载...", "Packaging download..."));
+    try {
+      const res = await fetch("/api/export", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "items", layers, format: "jpg", quality: 90 }),
+      });
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "export failed"); }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(p.title || "项目").replace(/[\\/:*?"<>|]/g, "_")}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(t("下载失败: ", "Download failed: ") + String(err).slice(0, 40));
+    } finally {
+      setDownloadingId(null);
+    }
+  }, [downloadingId, showToast, t]);
 
   // 收藏（localStorage 收藏的项目 id 集合）
   const [favIds, setFavIds] = useState<string[]>([]);
@@ -149,6 +202,7 @@ export default function AssetPage() {
               <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", bottom: 30, right: 0, width: 120, zIndex: 10, background: "rgba(20,20,32,0.98)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 9, boxShadow: "0 10px 30px rgba(0,0,0,0.55)", padding: 4 }}>
                 <button onClick={() => openProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.8)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>打开</button>
                 <button onClick={() => { toggleFav(p.id); setMenuId(null); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.8)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>{faved ? "取消收藏" : "收藏"}</button>
+                <button onClick={() => downloadAllAssets(p)} disabled={downloadingId === p.id} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: downloadingId === p.id ? "rgba(255,255,255,0.4)" : "rgba(255,255,255,0.8)", fontSize: 12, cursor: downloadingId === p.id ? "default" : "pointer", textAlign: "left" }}>{downloadingId === p.id ? t("下载中…", "Downloading…") : t("下载全部", "Download all")}</button>
                 <button onClick={() => removeProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "#ff6b6b", fontSize: 12, cursor: "pointer", textAlign: "left" }}>删除</button>
               </div>
             )}
@@ -170,6 +224,17 @@ export default function AssetPage() {
   return (
     <div style={{ minHeight: "100vh", background: tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}
       onClick={() => setMenuId(null)}>
+
+      {/* Toast */}
+      {toast && (
+        <div style={{
+          position: "fixed", top: 20, left: "50%", transform: "translateX(-50%)",
+          background: "rgba(20,20,34,0.92)", border: "1px solid rgba(255,255,255,0.1)",
+          color: "rgba(255,255,255,0.85)", padding: "8px 18px", borderRadius: 999,
+          fontSize: 12, zIndex: 500, fontFamily: "'Noto Sans SC', sans-serif",
+          pointerEvents: "none", whiteSpace: "nowrap", boxShadow: "0 8px 30px rgba(0,0,0,0.45)",
+        }}>{toast}</div>
+      )}
 
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 28 }}>

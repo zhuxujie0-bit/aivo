@@ -487,32 +487,60 @@ const RATIOS = [
   { label: "21:9", key: "21:9" },
 ];
 
-const INTL_PLATFORMS = [
-  { name: "Amazon",    icon: "a",  color: "#FF9900" },
-  { name: "Temu",      icon: "T",  color: "#FF6600" },
-  { name: "Shopee",    icon: "S",  color: "#EE4D2D" },
-  { name: "TikTok",    icon: "♪",  color: "#010101" },
-  { name: "AliExpress", icon: "A",  color: "#FF6A00" },
-  { name: "阿里巴巴",   icon: "阿", color: "#FF6A00" },
-  { name: "OZON",      icon: "O",  color: "#005BFF" },
-  { name: "Lazada",    icon: "L",  color: "#6B2D8B" },
-  { name: "DHgate",    icon: "D",  color: "#E60026" },
-  { name: "Coupang",   icon: "C",  color: "#E31837" },
+type PlatformPill = { name: string; icon: string; color: string; iconSrc?: string };
+
+const INTL_PLATFORMS: PlatformPill[] = [
+  { name: "Amazon",    icon: "a",  color: "#FF9900", iconSrc: "/platform-icons/amazon.svg" },
+  { name: "Temu",      icon: "T",  color: "#FF6600", iconSrc: "/platform-icons/temu.svg" },
+  { name: "Shopee",    icon: "S",  color: "#EE4D2D", iconSrc: "/platform-icons/shopee.svg" },
+  { name: "TikTok",    icon: "♪",  color: "#010101", iconSrc: "/platform-icons/tiktok.svg" },
+  { name: "AliExpress", icon: "A",  color: "#FF6A00", iconSrc: "/platform-icons/aliexpress.svg" },
+  { name: "阿里巴巴",   icon: "阿", color: "#FF6A00", iconSrc: "/platform-icons/alibaba.svg" },
+  { name: "OZON",      icon: "O",  color: "#005BFF", iconSrc: "/platform-icons/ozon.svg" },
+  { name: "Lazada",    icon: "L",  color: "#6B2D8B", iconSrc: "/platform-icons/lazada.svg" },
+  { name: "DHgate",    icon: "D",  color: "#E60026", iconSrc: "/platform-icons/dhgate.svg" },
+  { name: "Coupang",   icon: "C",  color: "#E31837", iconSrc: "/platform-icons/coupang.svg" },
   { name: "11Street",  icon: "11", color: "#E60028" },
-  { name: "Wayfair",   icon: "W",  color: "#7B189F" },
-  { name: "Etsy",      icon: "E",  color: "#F1641E" },
-  { name: "Noon",      icon: "N",  color: "#FEEE00" },
-  { name: "eBay",      icon: "e",  color: "#E53238" },
+  { name: "Wayfair",   icon: "W",  color: "#7B189F", iconSrc: "/platform-icons/wayfair.svg" },
+  { name: "Etsy",      icon: "E",  color: "#F1641E", iconSrc: "/platform-icons/etsy.svg" },
+  { name: "Noon",      icon: "N",  color: "#FEEE00", iconSrc: "/platform-icons/noon.svg" },
+  { name: "eBay",      icon: "e",  color: "#E53238", iconSrc: "/platform-icons/ebay.svg" },
 ];
 
-const DOMESTIC_PLATFORMS = [
-  { name: "淘宝", icon: "淘", color: "#FF5000" },
-  { name: "京东", icon: "J",  color: "#CC0000" },
-  { name: "拼多多", icon: "拼", color: "#E02E24" },
-  { name: "1688", icon: "1",  color: "#FF6A00" },
-  { name: "小红书", icon: "小", color: "#FF2442" },
-  { name: "抖音", icon: "♪",  color: "#010101" },
+const DOMESTIC_PLATFORMS: PlatformPill[] = [
+  { name: "淘宝", icon: "淘", color: "#FF5000", iconSrc: "/platform-icons/taobao.svg" },
+  { name: "京东", icon: "J",  color: "#CC0000", iconSrc: "/platform-icons/jd.svg" },
+  { name: "拼多多", icon: "拼", color: "#E02E24", iconSrc: "/platform-icons/pinduoduo.svg" },
+  { name: "1688", icon: "1",  color: "#FF6A00", iconSrc: "/platform-icons/1688.svg" },
+  { name: "小红书", icon: "小", color: "#FF2442", iconSrc: "/platform-icons/xiaohongshu.svg" },
+  { name: "抖音", icon: "♪",  color: "#010101", iconSrc: "/platform-icons/douyin.svg" },
 ];
+
+// Maps a workflow Platform name → full-color brand icon slug under /public/platform-icons.
+// Platforms without an entry (Instagram, 11Street, 通用) gracefully fall back to the dot.
+const PLATFORM_ICON_SLUGS: Record<string, string> = {
+  "小红书": "xiaohongshu",
+  "TikTok": "tiktok",
+  "TikTok Shop": "tiktok",
+  "Amazon": "amazon",
+  "抖音": "douyin",
+  "Shopee": "shopee",
+  "淘宝": "taobao",
+  "京东": "jd",
+  "拼多多": "pinduoduo",
+  "1688": "1688",
+  "Temu": "temu",
+  "AliExpress": "aliexpress",
+  "阿里巴巴": "alibaba",
+  "OZON": "ozon",
+  "Lazada": "lazada",
+  "DHgate": "dhgate",
+  "Coupang": "coupang",
+  "Wayfair": "wayfair",
+  "Etsy": "etsy",
+  "Noon": "noon",
+  "eBay": "ebay",
+};
 
 const POST_ACTIONS = [
   { label: "AI抠图",  cost: 5  },
@@ -534,6 +562,7 @@ interface DropOption {
   sub?: string;
   badge?: string;
   dot?: string;
+  iconSrc?: string;
 }
 
 function DropdownPill({
@@ -679,7 +708,15 @@ function DropdownPill({
                   fontFamily: "'Noto Sans SC', sans-serif",
                 }}
               >
-                {opt.dot && (
+                {opt.iconSrc ? (
+                  <img
+                    src={opt.iconSrc}
+                    width={16}
+                    height={16}
+                    style={{ borderRadius: 4, display: "block", flexShrink: 0, objectFit: "cover" }}
+                    alt=""
+                  />
+                ) : opt.dot ? (
                   <span
                     style={{
                       width: 6,
@@ -689,7 +726,7 @@ function DropdownPill({
                       flexShrink: 0,
                     }}
                   />
-                )}
+                ) : null}
                 <span style={{ flex: 1 }}>
                   {opt.label}
                   {opt.sub && (
@@ -924,9 +961,13 @@ export default function InspirationPage() {
                 onClick={() => selectPlatform(p.name)}
                 style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "8px 4px", background: selectedPlatform === p.name ? "rgba(255,255,255,0.1)" : "transparent", border: selectedPlatform === p.name ? "1px solid rgba(255,255,255,0.15)" : "1px solid transparent", borderRadius: 8, cursor: "pointer" }}
               >
-                <div style={{ width: 32, height: 32, borderRadius: 8, background: p.color === "#010101" ? "#111" : p.color + "22", border: `1px solid ${p.color}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, color: p.color }}>
-                  {p.icon}
-                </div>
+                {p.iconSrc ? (
+                  <img src={p.iconSrc} width={32} height={32} style={{ borderRadius: 8, display: "block", objectFit: "cover" }} alt={p.name} />
+                ) : (
+                  <div style={{ width: 32, height: 32, borderRadius: 8, background: p.color === "#010101" ? "#111" : p.color + "22", border: `1px solid ${p.color}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, color: p.color }}>
+                    {p.icon}
+                  </div>
+                )}
                 <span style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.2, maxWidth: 44, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {p.name}
                 </span>
@@ -3433,6 +3474,7 @@ export default function InspirationPage() {
     value: p,
     label: t(p, enLabel(p)),
     dot: PLATFORM_CONFIGS[p].color,
+    iconSrc: PLATFORM_ICON_SLUGS[p] ? `/platform-icons/${PLATFORM_ICON_SLUGS[p]}.svg` : undefined,
     badge: PLATFORM_CONFIGS[p].ratioDefault,
   }));
 

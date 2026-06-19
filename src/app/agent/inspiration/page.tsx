@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch, type SetStateAction } from "react";
-import { listProjects, getProject, saveProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectMeta } from "@/lib/projects";
+import { listProjectsLocal, getProjectLocal, fetchProjects, fetchProject, pushProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectData, type ProjectMeta } from "@/lib/projects";
 import type { SaveGenerationInput } from "@/lib/generations";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
@@ -905,10 +905,8 @@ export default function InspirationPage() {
   // resumed poll stops touching the (now hidden) conversation.
   const resumeVideoJobsRef = useRef<((msgs: Message[]) => void) | null>(null);
 
-  // Write a project's stored snapshot into live state + the flat working-copy keys.
-  const loadProjectIntoState = useCallback((id: string) => {
-    const data = getProject(id);
-    if (!data) return;
+  // Apply a project's stored snapshot into live state + the flat working-copy keys.
+  const applyProjectData = useCallback((data: ProjectData) => {
     const msgs = (data.messages as Message[]) ?? [];
     setMessages(msgs);
     // Bug D: re-attach polls for any video still "loading" in this project.
@@ -937,6 +935,26 @@ export default function InspirationPage() {
     } catch {}
   }, []);
 
+  // Load a project into live state. Layered: apply the local cache instantly (if
+  // present), then sync the authoritative server copy down and re-apply. The
+  // re-apply is guarded to the still-active project so it can't clobber state if
+  // the user navigated to another project while the fetch was in flight.
+  // Cross-browser key case: when there's no local copy but the server has it
+  // (a fresh browser/device/incognito), fetchProject pulls it down and applies it.
+  const loadProjectIntoState = useCallback((id: string) => {
+    // Set the ref synchronously so the async server re-apply below can reliably
+    // tell whether THIS project is still the active one (setCurrentProjectId only
+    // updates the ref on the next render, which may be after the fetch resolves).
+    currentProjectIdRef.current = id;
+    const local = getProjectLocal(id);
+    if (local) applyProjectData(local); // instant paint from cache
+    fetchProject(id).then((data) => {
+      if (!data) return;
+      if (currentProjectIdRef.current !== id) return; // user moved on — don't clobber
+      applyProjectData(data); // server is source of truth → overwrite with synced copy
+    }).catch(() => {});
+  }, [applyProjectData]);
+
   // Resolve the active project on mount: ?project=<id> opens that conversation,
   // otherwise resume the last project (whose working copy is already loaded from
   // the flat keys by the useState initializers above).
@@ -946,18 +964,34 @@ export default function InspirationPage() {
     const params = new URLSearchParams(window.location.search);
     const requested = params.get("project");
     const fromCreate = params.get("from") === "create";
-    if (requested && getProject(requested)) {
-      // Existing project → resume it.
-      loadProjectIntoState(requested);
+    if (requested && getProjectLocal(requested)) {
+      // Existing project (local cache present) → resume it: paint cache instantly,
+      // then sync the authoritative server copy down (loadProjectIntoState).
       setCurrentProjectId(requested);
       setLastProjectId(requested);
-    } else if (requested || fromCreate) {
-      // Bugfix: 「新建项目」navigates here with a FRESH ?project=<newId> that isn't
-      // saved yet → getProject() returns null, so this used to fall through to the
-      // "load last project" branch and reopened the PREVIOUS project. Treat a
-      // requested-but-unsaved id (or a fresh 创意 brief) as a BLANK project, honoring
-      // the requested id so URL ↔ project stays consistent.
-      const id = requested || newProjectId();
+      loadProjectIntoState(requested);
+    } else if (requested) {
+      // A requested id with NO local copy is ambiguous: it's either a brand-new
+      // project (新建项目 navigates here with a FRESH ?project=<newId>) OR an existing
+      // project living on the server only — a fresh browser/device/incognito
+      // (cross-browser sync). Resolve by clearing to BLANK first (preserves the
+      // 新建项目 fix — never flash the previous project), honoring the requested id,
+      // then fetch: if the server has it, loadProjectIntoState pulls it down and
+      // applies it; if not, it stays a blank new project.
+      setCurrentProjectId(requested);
+      setLastProjectId(requested);
+      setMessages([]); setSelectedImage(null); setSelectedVideo(null); setEditSourceUrl(null);
+      setCanvasItems([]); setCanvasSelectedIds(new Set()); setDetailSections([]);
+      try {
+        localStorage.removeItem("szyqai_messages");
+        localStorage.removeItem("szyqai_selectedImage");
+        localStorage.removeItem("szyqai_selectedVideo");
+        localStorage.removeItem("szyqai_canvas");
+      } catch {}
+      loadProjectIntoState(requested); // cross-browser: hydrate from server if it exists
+    } else if (fromCreate) {
+      // Fresh 创意 brief with no id → a BLANK new project (same 新建项目 fix).
+      const id = newProjectId();
       setCurrentProjectId(id);
       setLastProjectId(id);
       setMessages([]); setSelectedImage(null); setSelectedVideo(null); setEditSourceUrl(null);
@@ -975,6 +1009,12 @@ export default function InspirationPage() {
       // Working copy is already restored from the flat keys by the useState
       // initializers → reconnect any in-flight video poll in it (Bug D).
       resumeVideoJobsRef.current?.(messagesRef.current);
+      // Cross-browser sync of the *last* project is intentionally NOT clobbered
+      // here: the flat-key working copy is the live truth on this path and the
+      // user may already be typing, so a server re-apply could drop in-flight
+      // edits. Cross-browser hydration happens on the explicit open paths
+      // (?project=, 历史 click, 我的资产) which flush-then-load. The save effect
+      // still pushes this project up to the server.
     }
     projectResolved.current = true;
   }, [loadProjectIntoState]);
@@ -1109,11 +1149,13 @@ export default function InspirationPage() {
     if (messages.length === 0 && canvasItems.length === 0) return;
     if (projectSaveTimer.current) clearTimeout(projectSaveTimer.current);
     projectSaveTimer.current = setTimeout(() => {
-      saveProject(currentProjectId, {
+      // pushProject = instant localStorage write + debounced best-effort server PUT
+      // (the whole data blob is replaced each PUT, so debounce — don't PUT per keystroke).
+      pushProject(currentProjectId, {
         messages, selectedImage, selectedVideo,
         canvas: { items: canvasItems, offset: canvasOffset, zoom: canvasZoom },
       });
-    }, 800);
+    }, 2000);
   }, [messages, selectedImage, selectedVideo, canvasItems, canvasOffset, canvasZoom, currentProjectId]);
 
   // Flush the active project a final time before unload / tab close.
@@ -1121,7 +1163,10 @@ export default function InspirationPage() {
     const flush = () => {
       const id = currentProjectIdRef.current;
       if (!id || (messagesRef.current.length === 0 && canvasItemsRef.current.length === 0)) return;
-      saveProject(id, {
+      // pushProject writes localStorage synchronously (guaranteed before unload),
+      // then fires a best-effort server PUT (may not land on a hard close — re-pushes
+      // next session). Never lose the local copy.
+      pushProject(id, {
         messages: messagesRef.current,
         selectedImage: selectedImageRef.current,
         selectedVideo: selectedVideoRef.current,
@@ -1136,7 +1181,7 @@ export default function InspirationPage() {
   const handleNewProject = useCallback(() => {
     const id = currentProjectIdRef.current;
     if (id && (messagesRef.current.length || canvasItemsRef.current.length)) {
-      saveProject(id, {
+      pushProject(id, { // flush previous project: instant local + best-effort server sync
         messages: messagesRef.current, selectedImage: selectedImageRef.current, selectedVideo: selectedVideoRef.current,
         canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
       });
@@ -1164,14 +1209,16 @@ export default function InspirationPage() {
     if (id === currentProjectIdRef.current) { setShowHistory(false); return; }
     const cur = currentProjectIdRef.current;
     if (cur && (messagesRef.current.length || canvasItemsRef.current.length)) {
-      saveProject(cur, {
+      pushProject(cur, { // flush previous project: instant local + best-effort server sync
         messages: messagesRef.current, selectedImage: selectedImageRef.current, selectedVideo: selectedVideoRef.current,
         canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
       });
     }
-    loadProjectIntoState(id);
+    // Set current BEFORE loading so loadProjectIntoState's guarded server re-apply
+    // matches this id (and cross-browser hydration lands in the right project).
     setCurrentProjectId(id);
     setLastProjectId(id);
+    loadProjectIntoState(id);
     setShowHistory(false);
   }, [loadProjectIntoState]);
 
@@ -3492,7 +3539,7 @@ export default function InspirationPage() {
           {/* History flyout — lists projects, click to reopen */}
           <div style={{ position: "relative", flexShrink: 0 }}>
             <button
-              onClick={() => { if (!showHistory) setProjectList(listProjects()); setShowHistory((v) => !v); }}
+              onClick={() => { if (!showHistory) { setProjectList(listProjectsLocal()); fetchProjects().then(setProjectList).catch(() => {}); } setShowHistory((v) => !v); }}
               title="历史记录"
               style={{
                 height: 30, padding: "0 11px",

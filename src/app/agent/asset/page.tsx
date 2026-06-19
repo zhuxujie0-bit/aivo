@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { listProjects, deleteProject, newProjectId, listFavoriteIds, toggleFavorite, getProject, type ProjectMeta } from "@/lib/projects";
+import { listProjectsLocal, fetchProjects, removeProjectRemote, newProjectId, pushFavorite, fetchProject, type ProjectMeta } from "@/lib/projects";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
@@ -34,7 +34,12 @@ export default function AssetPage() {
   const [menuId, setMenuId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const refresh = useCallback(() => setProjects(listProjects()), []);
+  // Layered load: paint the cached (per-browser) list instantly, then sync the
+  // authoritative per-account list down from the server and overwrite.
+  const refresh = useCallback(() => {
+    setProjects(listProjectsLocal());
+    fetchProjects().then(setProjects).catch(() => {});
+  }, []);
   useEffect(() => { refresh(); }, [refresh]);
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -47,7 +52,8 @@ export default function AssetPage() {
   const downloadAllAssets = useCallback(async (p: ProjectMeta) => {
     setMenuId(null);
     if (downloadingId) return; // one at a time
-    const data = getProject(p.id);
+    const data = await fetchProject(p.id); // server source of truth, falls back to local
+
     const msgs = (data?.messages ?? []) as Array<Record<string, unknown>>;
     const layers: { url: string; kind: "image" | "video" }[] = [];
     const seen = new Set<string>();
@@ -88,10 +94,17 @@ export default function AssetPage() {
     }
   }, [downloadingId, showToast, t]);
 
-  // 收藏（localStorage 收藏的项目 id 集合）
-  const [favIds, setFavIds] = useState<string[]>([]);
-  useEffect(() => { setFavIds(listFavoriteIds()); }, []);
-  const toggleFav = useCallback((id: string) => { toggleFavorite(id); setFavIds(listFavoriteIds()); }, []);
+  // 收藏 — 现在以项目的 `favorite` 字段为准（来自 API，跨设备同步）。乐观本地翻转
+  // 后 pushFavorite 同步到服务端;失败 best-effort 回退本地标记。
+  const toggleFav = useCallback((id: string) => {
+    let next = false;
+    setProjects((prev) => prev.map((p) => {
+      if (p.id !== id) return p;
+      next = !p.favorite;
+      return { ...p, favorite: next };
+    }));
+    pushFavorite(id, next).catch(() => {});
+  }, []);
 
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [filterOpen, setFilterOpen] = useState(false);
@@ -100,9 +113,9 @@ export default function AssetPage() {
   const createProject = () => router.push(`/agent/inspiration?project=${newProjectId()}`);
   const removeProject = (id: string) => {
     if (!window.confirm("删除该项目？此操作不可撤销。")) return;
-    deleteProject(id);
+    setProjects((prev) => prev.filter((p) => p.id !== id)); // optimistic remove
+    removeProjectRemote(id).catch(() => {});
     setMenuId(null);
-    refresh();
   };
 
   // Close the time-filter dropdown on any outside click
@@ -138,15 +151,15 @@ export default function AssetPage() {
       p.title.toLowerCase().includes(search.trim().toLowerCase()) &&
       (timeCutoff === null || p.updatedAt >= timeCutoff)
   );
-  // 我的收藏 → 项目 = 被收藏的项目（同样吃搜索/时间筛选）。
-  const favoriteProjects = filteredProjects.filter((p) => favIds.includes(p.id));
+  // 我的收藏 → 项目 = 被收藏的项目（favorite 字段,来自 API;同样吃搜索/时间筛选）。
+  const favoriteProjects = filteredProjects.filter((p) => p.favorite);
 
   const filterActive = timeFilter !== "all";
   const activeOption = timeOptions.find((o) => o.value === timeFilter)!;
 
   // 共用的项目卡片（我的项目 + 我的收藏 都用它）。
   const renderProjectCard = (p: ProjectMeta) => {
-    const faved = favIds.includes(p.id);
+    const faved = p.favorite;
     return (
       <div
         key={p.id}

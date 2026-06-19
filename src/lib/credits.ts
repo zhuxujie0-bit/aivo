@@ -292,6 +292,33 @@ export interface CreditResult {
 }
 
 /**
+ * 一次性领取欢迎算力：调 claim_welcome_credit 函数（行锁 + welcome_credit_claimed_at 列幂等）。
+ * - 首次领取：+amount 算力 + 写 'welcome' 流水 + 标记领取时间 → credited=true。
+ * - 已领过：直接返回当前余额 → credited=false（按钮显示「已领取」）。
+ * 返回 { credited, balance }。fail-soft 由调用方按抛错决定（领取失败应让用户重试）。
+ */
+export async function claimWelcomeCredit(
+  userId: string,
+  amount: number,
+): Promise<CreditResult> {
+  const pool = getPool();
+  if (!pool) throw new Error("supabase not configured");
+  try {
+    const { rows } = await pool.query(
+      `SELECT * FROM claim_welcome_credit($1, $2)`,
+      [userId, amount],
+    );
+    const row = rows[0] as { credited?: unknown; new_balance?: unknown } | undefined;
+    return {
+      credited: Boolean(row?.credited),
+      balance: Number(row?.new_balance ?? 0),
+    };
+  } catch (err) {
+    throw new Error("claim_welcome_credit rpc failed: " + (err as Error).message);
+  }
+}
+
+/**
  * 幂等到账：调 credit_order 函数（行锁 + 唯一约束 → 只加一次算力）。
  * @param outTradeNo  商户订单号
  * @param providerTxn 支付宝 trade_no

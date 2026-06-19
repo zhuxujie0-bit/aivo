@@ -122,24 +122,32 @@ export async function findUserById(id: string): Promise<UserRecord | null> {
  * Find an existing user by phone, or create one. Handles the unique-violation
  * race (two concurrent verifies for a brand-new phone) by re-fetching on
  * insert error rather than surfacing the conflict.
+ *
+ * `isNew` is true ONLY when this call actually INSERTed the row (i.e. a genuine
+ * first-time registration). It is false for an existing user and false when an
+ * insert race re-fetches an already-created row — so callers can gate one-time
+ * onboarding effects (e.g. referral rewards) on a real first sign-up.
  */
-export async function findOrCreateUser(phone: string): Promise<UserRecord | null> {
+export async function findOrCreateUser(
+  phone: string,
+): Promise<{ user: UserRecord | null; isNew: boolean }> {
   const existing = await findUserByPhone(phone);
-  if (existing) return existing;
+  if (existing) return { user: existing, isNew: false };
 
   const pool = getPool();
-  if (!pool) return null;
+  if (!pool) return { user: null, isNew: false };
 
   try {
     const { rows } = await pool.query(
       `INSERT INTO users (phone) VALUES ($1) RETURNING ${USER_COLUMNS}`,
       [phone],
     );
-    return mapUser(rows[0]);
+    return { user: mapUser(rows[0]), isNew: true };
   } catch (err) {
     // Likely a unique-violation race — the row now exists, so re-fetch.
+    // Not a new sign-up from THIS call → isNew=false (the row already existed).
     console.error("[users] insert failed, re-fetching:", (err as Error).message);
-    return findUserByPhone(phone);
+    return { user: await findUserByPhone(phone), isNew: false };
   }
 }
 

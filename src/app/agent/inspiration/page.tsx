@@ -10,6 +10,7 @@ import VersionModal from "@/components/VersionModal";
 import CropOverlay from "@/components/canvas/CropOverlay";
 import MaskBrush from "@/components/canvas/MaskBrush";
 import UploadTray from "@/components/UploadTray";
+import GuidedTour from "@/components/GuidedTour";
 import {
   deriveVideoRoute,
   UPLOAD_CAPS,
@@ -3383,6 +3384,28 @@ export default function InspirationPage() {
         <VersionModal onClose={() => setShowVersionModal(false)} />
       )}
 
+      {/* 引导式新手教程(交互式聚光灯)。首访自动开;侧栏「新手教程」重开;
+          首次切到视频生成弹迷你引导。「填个示例」把生成框填上示例(不自动点生成)。 */}
+      <GuidedTour
+        engine={wf.engine}
+        isMobile={isMobile}
+        showFirstTimeHint={messages.length === 0 && !agentMode}
+        onFillExample={() => {
+          // 填示例:国内电商 + 淘宝 + 中文,生成框写「保温杯，白底，高级感」。
+          setEcomType("domestic");
+          setSelectedPlatform("淘宝");
+          wf.setPlatform(null);
+          setOutputLang("中文");
+          if (wf.engine === "视频生成") wf.setEngine("图片生成");
+          if (promptRef.current) {
+            promptRef.current.textContent = "保温杯，白底，高级感";
+            lastUserTextRef.current = "保温杯，白底，高级感";
+            setHasInputText(true);
+            promptRef.current.focus();
+          }
+        }}
+      />
+
       {/* Knowledge Base Modal */}
       {showKBModal && (
         <div
@@ -4932,6 +4955,7 @@ export default function InspirationPage() {
 
                 <div
                   ref={promptRef}
+                  data-tour="composer"
                   contentEditable
                   suppressContentEditableWarning
                   data-placeholder={
@@ -5085,6 +5109,7 @@ export default function InspirationPage() {
               {/* ── Dropdown orchestration pills ── */}
               <div
                 className="pill-row"
+                data-tour="pills"
                 style={{
                   padding: "6px 12px 8px",
                   borderTop: "1px solid rgba(255,255,255,0.04)",
@@ -5105,15 +5130,18 @@ export default function InspirationPage() {
                   onToggle={() => toggleDropdown("type")}
                 />
 
-                {/* Platform */}
-                <DropdownPill
-                  label="平台"
-                  selectedValue={wf.platform}
-                  options={platformOptions}
-                  onChange={(v) => wf.setPlatform(v as Platform | null)}
-                  isOpen={openDropdown === "platform"}
-                  onToggle={() => toggleDropdown("platform")}
-                />
+                {/* Platform — also the 引导 ②「选你在哪卖货」锚点(图片模式下电商类型
+                    的可见等价物;span 只为给引导一个 bounding box,不改 pill 结构/样式)。 */}
+                <span data-tour="ecomtype" style={{ display: "inline-flex", flexShrink: 0 }}>
+                  <DropdownPill
+                    label="平台"
+                    selectedValue={wf.platform}
+                    options={platformOptions}
+                    onChange={(v) => wf.setPlatform(v as Platform | null)}
+                    isOpen={openDropdown === "platform"}
+                    onToggle={() => toggleDropdown("platform")}
+                  />
+                </span>
 
                 {/* Audience / Mood / Style — image mode only */}
                 {!orchestration.isVideoMode && (
@@ -5209,6 +5237,7 @@ export default function InspirationPage() {
                   const busy = agentMode ? agentBusy : isGenerating;
                   return (
                 <button
+                  data-tour="generate"
                   onClick={() => (agentMode ? runAgent() : handleGenerate())}
                   disabled={busy}
                   style={{

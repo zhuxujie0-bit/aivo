@@ -188,6 +188,17 @@ input[type='range']::-webkit-slider-thumb {
   100% { transform: translateX(-40%); }
 }
 
+/* GuidedTour 新手引导 — 聚光灯高亮框的呼吸光晕 + 空状态轻提示脉冲。
+   品牌锁定:仅用紫色 #6B4EFF 的 alpha 光晕,无新色。 */
+@keyframes tourSpotPulse {
+  0%, 100% { box-shadow: 0 0 0 9999px rgba(8,8,18,0.74), 0 0 0 2px rgba(107,78,255,0.0); }
+  50%      { box-shadow: 0 0 0 9999px rgba(8,8,18,0.74), 0 0 18px 2px rgba(107,78,255,0.45); }
+}
+@keyframes tourHintPulse {
+  0%, 100% { box-shadow: 0 6px 22px rgba(0,0,0,0.45), 0 0 0 1px rgba(107,78,255,0.13); }
+  50%      { box-shadow: 0 6px 26px rgba(0,0,0,0.5), 0 0 0 3px rgba(107,78,255,0.28); }
+}
+
 /* Layer 0 — ambient glows. Negative inset so the up-scaling blob never reveals
    a hard edge during drift. */
 .login-glow {

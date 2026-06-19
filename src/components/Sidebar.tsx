@@ -540,6 +540,40 @@ export default function Sidebar() {
           {t("领100算力", "Claim 100 Credits")}
         </div>
 
+        {/* 新手教程 — 重开引导式聚光灯教程。不在生成页时先跳转,再 dispatch 事件
+            让 inspiration 页的 GuidedTour 接住并重开(挂载后稍延迟确保监听就绪)。 */}
+        <button
+          onClick={() => {
+            const fire = () => window.dispatchEvent(new CustomEvent("engintel:open-tour"));
+            if (pathname.startsWith("/agent/inspiration")) {
+              fire();
+            } else {
+              router.push("/agent/inspiration");
+              setTimeout(fire, 600);
+            }
+          }}
+          aria-label={t("新手教程", "Tour")}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 3,
+            background: "none",
+            border: "none",
+            padding: 0,
+            color: tokens.textAlpha(0.5),
+            cursor: "pointer",
+            fontFamily: "'Noto Sans SC', sans-serif",
+          }}
+        >
+          <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9.5 9a2.5 2.5 0 015 0c0 1.7-2.5 2-2.5 3.5" strokeLinecap="round" />
+            <circle cx="12" cy="17" r="0.6" fill="currentColor" stroke="none" />
+          </svg>
+          <span style={{ fontSize: 10, fontWeight: 500 }}>{t("新手教程", "Tour")}</span>
+        </button>
+
         {/* Feedback */}
         <button
           onClick={() => setShowFeedbackModal(true)}

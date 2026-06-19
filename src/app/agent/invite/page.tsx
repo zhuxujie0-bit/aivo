@@ -1,31 +1,67 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
-const INVITE_URL = "https://www.szyqai.com/#/login?inviteCode=SZYQAI8";
-const QR_URL = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(INVITE_URL)}`;
-const QR_DOWNLOAD_URL = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(INVITE_URL)}`;
+// 邀请链接基址：登录页 + ?inviteCode=（LoginModal 会从该 query 预填邀请码）。
+const buildInviteUrl = (code: string) =>
+  `https://www.szyqai.com/login?inviteCode=${encodeURIComponent(code)}`;
+const buildQrUrl = (url: string, size: number) =>
+  `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(url)}`;
 
 export default function InvitePage() {
   const [copied, setCopied] = useState<"link" | "code" | null>(null);
+  // 真实邀请数据（来自 /api/referrals/me）。加载前用占位，避免闪现假值。
+  const [code, setCode] = useState("");
+  const [invitedCount, setInvitedCount] = useState(0);
+  const [creditsEarned, setCreditsEarned] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   const { t } = useI18n();
   const { tokens } = useTheme();
   const isMobile = useIsMobile();
   const padX = isMobile ? 16 : 32;
 
+  // 拉取当前用户真实邀请码 + 统计。失败/未登录 → 保持占位（fail-soft，不报错）。
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/referrals/me");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled) return;
+        if (typeof data.code === "string") setCode(data.code);
+        setInvitedCount(Number(data.invitedCount) || 0);
+        setCreditsEarned(Number(data.creditsEarned) || 0);
+      } catch {
+        /* 网络异常：保持占位 */
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const inviteUrl = code ? buildInviteUrl(code) : "";
+  const qrUrl = inviteUrl ? buildQrUrl(inviteUrl, 150) : "";
+  const qrDownloadUrl = inviteUrl ? buildQrUrl(inviteUrl, 300) : "";
+
   const handleCopy = (type: "link" | "code") => {
-    const text = type === "link" ? INVITE_URL : "SZYQAI8";
+    const text = type === "link" ? inviteUrl : code;
+    if (!text) return;
     navigator.clipboard.writeText(text).catch(() => {});
     setCopied(type);
     setTimeout(() => setCopied(null), 2000);
   };
 
   async function handleDownloadQR() {
+    if (!qrDownloadUrl) return;
     try {
-      const res = await fetch(QR_DOWNLOAD_URL);
+      const res = await fetch(qrDownloadUrl);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -36,7 +72,7 @@ export default function InvitePage() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch {
-      window.open(QR_DOWNLOAD_URL, "_blank");
+      window.open(qrDownloadUrl, "_blank");
     }
   }
 
@@ -162,7 +198,7 @@ export default function InvitePage() {
             <div style={{ display: "flex", gap: 8 }}>
               <input
                 readOnly
-                value={INVITE_URL}
+                value={inviteUrl || (loaded ? "" : t("加载中…", "Loading…"))}
                 style={{
                   flex: 1,
                   padding: "8px 12px",
@@ -200,7 +236,7 @@ export default function InvitePage() {
             <div style={{ display: "flex", gap: 8 }}>
               <input
                 readOnly
-                value="SZYQAI8"
+                value={code || (loaded ? "" : t("加载中…", "Loading…"))}
                 style={{
                   flex: 1,
                   padding: "8px 12px",
@@ -268,14 +304,20 @@ export default function InvitePage() {
               padding: 6,
             }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={QR_URL}
-              alt={t("邀请二维码", "Invite QR code")}
-              width={138}
-              height={138}
-              style={{ display: "block", borderRadius: 2 }}
-            />
+            {qrUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={qrUrl}
+                alt={t("邀请二维码", "Invite QR code")}
+                width={138}
+                height={138}
+                style={{ display: "block", borderRadius: 2 }}
+              />
+            ) : (
+              <span style={{ fontSize: 12, color: "#888" }}>
+                {loaded ? t("暂不可用", "Unavailable") : t("加载中…", "Loading…")}
+              </span>
+            )}
           </div>
           <button
             onClick={handleDownloadQR}
@@ -312,7 +354,10 @@ export default function InvitePage() {
             <span style={{ fontSize: 15, fontWeight: "600", color: tokens.text }}>{t("我的邀请进度", "My Invite Progress")}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "center", gap: isMobile ? 48 : 80 }}>
-            {[{ num: "0", label: t("已获算力", "Compute earned") }, { num: "0", label: t("邀请好友数量", "Friends invited") }].map((stat) => (
+            {[
+              { num: creditsEarned, label: t("已获算力", "Compute earned") },
+              { num: invitedCount, label: t("邀请好友数量", "Friends invited") },
+            ].map((stat) => (
               <div key={stat.label} style={{ textAlign: "center" }}>
                 <p style={{ fontSize: isMobile ? 40 : 48, fontWeight: "900", color: tokens.text, lineHeight: 1, marginBottom: 6 }}>{stat.num}</p>
                 <p style={{ fontSize: 13, color: tokens.textAlpha(0.45) }}>{stat.label}</p>

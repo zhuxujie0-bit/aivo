@@ -102,6 +102,9 @@ export async function POST(req: NextRequest) {
           audioUrl,
           ratio: clampArkRatio(ratio),
           duration: clampArkDuration(duration),
+          // Forward the user's resolution choice (480p/720p/1080p) to Ark — it's
+          // a top-level field on the seedance-2.0 task. submitArkTask re-clamps.
+          resolution,
           generateAudio: true,
         });
       } catch (e) {

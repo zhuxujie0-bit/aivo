@@ -10,6 +10,7 @@ import VersionModal from "@/components/VersionModal";
 import CropOverlay from "@/components/canvas/CropOverlay";
 import MaskBrush from "@/components/canvas/MaskBrush";
 import UploadTray from "@/components/UploadTray";
+import GuidedTour from "@/components/GuidedTour";
 import {
   deriveVideoRoute,
   UPLOAD_CAPS,
@@ -491,8 +492,8 @@ const INTL_PLATFORMS = [
   { name: "Temu",      icon: "T",  color: "#FF6600" },
   { name: "Shopee",    icon: "S",  color: "#EE4D2D" },
   { name: "TikTok",    icon: "♪",  color: "#010101" },
-  { name: "AliExpr…",  icon: "A",  color: "#FF6A00" },
-  { name: "阿里巴…",   icon: "阿", color: "#FF6A00" },
+  { name: "AliExpress", icon: "A",  color: "#FF6A00" },
+  { name: "阿里巴巴",   icon: "阿", color: "#FF6A00" },
   { name: "OZON",      icon: "O",  color: "#005BFF" },
   { name: "Lazada",    icon: "L",  color: "#6B2D8B" },
   { name: "DHgate",    icon: "D",  color: "#E60026" },
@@ -754,7 +755,11 @@ function relativeTime(ts: number): string {
 }
 
 export default function InspirationPage() {
-  const wf = useWorkflow();
+  // ecomType lives above useWorkflow so it can drive market rules into the
+  // orchestration template (China vs Western), which feeds the "direct generate"
+  // path (AI优化 off). Declared here, used by the settings panel below.
+  const [ecomType, setEcomType] = useState<"international" | "domestic">("international");
+  const wf = useWorkflow(ecomType);
   const { orchestration, contextTrail } = wf;
   // Live mirror of the current engine, so async upload callbacks read the
   // up-to-date mode without re-creating the callback on every engine switch.
@@ -792,7 +797,9 @@ export default function InspirationPage() {
   const [kbImageUrl, setKbImageUrl] = useState<string | null>(null);
   const [kbAnalysis, setKbAnalysis] = useState<string | null>(null);
   const [kbEntries, setKbEntries] = useState<Record<string, string[]>>({});
-  const [outputLang, setOutputLang] = useState("中文");
+  // 图内文字语言默认跟随默认电商类型(ecomType 初始为 international)→ 默认英文,
+  // 否则选了 Amazon 却出一堆中文字的产品图。切换电商类型时联动(见「电商类型」按钮)。
+  const [outputLang, setOutputLang] = useState("English");
   const [openDropdown, setOpenDropdown] = useState<DropdownId | null>(null);
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [showVersionModal, setShowVersionModal] = useState(true);
@@ -820,6 +827,10 @@ export default function InspirationPage() {
   const [promptTab, setPromptTab] = useState<0 | 1 | 2>(0);
   const [expandedPromptCards, setExpandedPromptCards] = useState<Set<number>>(new Set());
   const [useAIOptimization, setUseAIOptimization] = useState(true);
+  // 深入思考 / Deep Think: when ON (only meaningful while AI优化 is ON), expand-prompt
+  // runs a multi-step reasoning chain instead of a single call → stronger prompt,
+  // a few extra seconds. Sent as `deepThink:true` in baseBody.
+  const [deepThink, setDeepThink] = useState(false);
   const [aiRewriteLoading, setAiRewriteLoading] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
   const [hasInputText, setHasInputText] = useState(false);
@@ -858,9 +869,74 @@ export default function InspirationPage() {
   const [customHighlight, setCustomHighlight] = useState("");
   const [customExtra, setCustomExtra] = useState("");
   const [imageQuality, setImageQuality] = useState<"low" | "medium" | "high">("high");
-  const [ecomType, setEcomType] = useState<"international" | "domestic">("international");
   const [videoLang, setVideoLang] = useState("中文");
   const [selectedPlatform, setSelectedPlatform] = useState("Amazon");
+  // Single source of truth for picking a platform pill: keep the visual highlight
+  // (selectedPlatform → also the agentMode platformHint) and the prompt driver
+  // (wf.platform → expand-prompt + orchestration template) in lock-step, so a
+  // highlighted platform always actually reaches generation. Every UI pill name
+  // is a valid Platform now, so this never silently drops to null.
+  const selectPlatform = useCallback((name: string) => {
+    setSelectedPlatform(name);
+    wf.setPlatform(ALL_PLATFORMS.includes(name as Platform) ? (name as Platform) : null);
+  }, [wf]);
+  // Switching 国际/国内 resets the platform + in-image text language to that
+  // market's default. Shared by the settings toggle and the guided tour so they
+  // can't drift apart.
+  const switchEcomType = useCallback((next: "international" | "domestic") => {
+    setEcomType(next);
+    selectPlatform(next === "international" ? "Amazon" : "淘宝");
+    setOutputLang(next === "international" ? "English" : "中文");
+  }, [selectPlatform]);
+  // Shared 电商类型 + 电商平台 controls. Rendered in BOTH image and video modes so
+  // image users can pick market + platform too (previously these only existed in
+  // video mode, so image generation silently ignored ecomType/platform choices).
+  const renderEcomTypeAndPlatform = () => (
+    <>
+      {/* 电商类型 */}
+      <div style={{ marginBottom: 14 }}>
+        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商类型</div>
+        <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: 9, padding: 3, gap: 2 }}>
+          {([
+            { value: "international", label: "国际电商", icon: "⊕" },
+            { value: "domestic",      label: "国内电商", icon: "CN" },
+          ] as const).map((opt) => (
+            <button
+              key={opt.value}
+              onClick={() => switchEcomType(opt.value)}
+              style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "6px 0", border: ecomType === opt.value ? "1px solid rgba(107,78,255,0.35)" : "1px solid transparent", borderRadius: 7, background: ecomType === opt.value ? "#1c1830" : "transparent", color: ecomType === opt.value ? "#c4b5ff" : "rgba(255,255,255,0.32)", fontSize: 12, fontWeight: ecomType === opt.value ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
+            >
+              <span style={{ fontSize: opt.value === "domestic" ? 10 : 13 }}>{opt.icon}</span>
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 电商平台 */}
+      <div style={{ marginBottom: 14 }}>
+        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商平台</div>
+        <div style={{ background: "#1a1a2e", borderRadius: 10, border: "1px solid rgba(255,255,255,0.07)", padding: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4 }}>
+            {(ecomType === "international" ? INTL_PLATFORMS : DOMESTIC_PLATFORMS).map((p) => (
+              <button
+                key={p.name}
+                onClick={() => selectPlatform(p.name)}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "8px 4px", background: selectedPlatform === p.name ? "rgba(255,255,255,0.1)" : "transparent", border: selectedPlatform === p.name ? "1px solid rgba(255,255,255,0.15)" : "1px solid transparent", borderRadius: 8, cursor: "pointer" }}
+              >
+                <div style={{ width: 32, height: 32, borderRadius: 8, background: p.color === "#010101" ? "#111" : p.color + "22", border: `1px solid ${p.color}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, color: p.color }}>
+                  {p.icon}
+                </div>
+                <span style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.2, maxWidth: 44, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {p.name}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  );
   const [generationMethod, setGenerationMethod] = useState<"full" | "firstlast">("full");
   const [resolution, setResolution] = useState("720P");
   const [ctaText, setCtaText] = useState("");
@@ -2385,6 +2461,9 @@ export default function InspirationPage() {
       platformContext: orchestration.hiddenPromptTemplate,
       ratio: orchestration.effectiveRatio,
       ecomType,
+      // 深入思考: image path runs a multi-step reasoning chain in expand-prompt.
+      // Image-only by design (video already has its own pipeline server-side).
+      deepThink: !isVideoMode && deepThink,
       videoDuration: isVideoMode ? wf.videoDuration : undefined,
       // Memory payload (image mode resolves references; video ignores it server-side)
       history,
@@ -3381,6 +3460,26 @@ export default function InspirationPage() {
         <VersionModal onClose={() => setShowVersionModal(false)} />
       )}
 
+      {/* 引导式新手教程(交互式聚光灯)。首访自动开;侧栏「新手教程」重开;
+          首次切到视频生成弹迷你引导。「填个示例」把生成框填上示例(不自动点生成)。 */}
+      <GuidedTour
+        engine={wf.engine}
+        isMobile={isMobile}
+        showFirstTimeHint={messages.length === 0 && !agentMode}
+        onFillExample={() => {
+          // 填示例:国内电商 + 淘宝 + 中文,生成框写「保温杯，白底，高级感」。
+          // switchEcomType now sets 淘宝 as a real Platform (was dropped to null before).
+          switchEcomType("domestic");
+          if (wf.engine === "视频生成") wf.setEngine("图片生成");
+          if (promptRef.current) {
+            promptRef.current.textContent = "保温杯，白底，高级感";
+            lastUserTextRef.current = "保温杯，白底，高级感";
+            setHasInputText(true);
+            promptRef.current.focus();
+          }
+        }}
+      />
+
       {/* Knowledge Base Modal */}
       {showKBModal && (
         <div
@@ -3742,7 +3841,9 @@ export default function InspirationPage() {
               const phaseLabel = isOverlay
                 ? t("添加字幕中...", "Adding captions...")
                 : isThinking
-                  ? t("分析优化提示词...", "Analyzing & optimizing prompt...")
+                  ? (deepThink && !msg.isVideo
+                      ? t("深入思考中...", "Thinking deeply...")
+                      : t("分析优化提示词...", "Analyzing & optimizing prompt..."))
                   : isVideoRender
                     ? videoPhaseLabel
                     : t("AI图片生成中...", "AI generating image...");
@@ -4394,8 +4495,15 @@ export default function InspirationPage() {
                 </div>
               )}
 
+              {/* IMAGE MODE: 电商类型 + 电商平台 — image users pick market + platform too
+                  (drives market rules + platform aesthetics into the prompt). */}
+              {!orchestration.isVideoMode && renderEcomTypeAndPlatform()}
 
-              {!orchestration.isVideoMode && wf.deliverable !== "产品单图" && (
+
+              {/* 生成张数 — hidden for 详情图: its section count is fixed server-side by
+                  ecomType (8 国内 / 6 国际) and never reads numImages, so the knob is a
+                  no-op there. Also hidden for 产品单图 (always 1). */}
+              {!orchestration.isVideoMode && wf.deliverable !== "产品单图" && wf.deliverable !== "详情图" && (
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                     生成张数
@@ -4507,29 +4615,8 @@ export default function InspirationPage() {
                     )}
                   </div>
 
-                  {/* 电商类型 */}
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商类型</div>
-                    <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: 9, padding: 3, gap: 2 }}>
-                      {([
-                        { value: "international", label: "国际电商", icon: "⊕" },
-                        { value: "domestic",      label: "国内电商", icon: "CN" },
-                      ] as const).map((opt) => (
-                        <button
-                          key={opt.value}
-                          onClick={() => {
-                            setEcomType(opt.value);
-                            setSelectedPlatform(opt.value === "international" ? "Amazon" : "淘宝");
-                            wf.setPlatform(opt.value === "international" ? "Amazon" : null);
-                          }}
-                          style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "6px 0", border: ecomType === opt.value ? "1px solid rgba(107,78,255,0.35)" : "1px solid transparent", borderRadius: 7, background: ecomType === opt.value ? "#1c1830" : "transparent", color: ecomType === opt.value ? "#c4b5ff" : "rgba(255,255,255,0.32)", fontSize: 12, fontWeight: ecomType === opt.value ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
-                        >
-                          <span style={{ fontSize: opt.value === "domestic" ? 10 : 13 }}>{opt.icon}</span>
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  {/* 电商类型 + 电商平台 (shared with image mode) */}
+                  {renderEcomTypeAndPlatform()}
 
                   {/* 语言 */}
                   <div style={{ marginBottom: 14 }}>
@@ -4549,32 +4636,6 @@ export default function InspirationPage() {
                       <svg width="12" height="12" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="2" viewBox="0 0 24 24" style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
                         <path d="M6 9l6 6 6-6" />
                       </svg>
-                    </div>
-                  </div>
-
-                  {/* 电商平台 */}
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商平台</div>
-                    <div style={{ background: "#1a1a2e", borderRadius: 10, border: "1px solid rgba(255,255,255,0.07)", padding: 8 }}>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4 }}>
-                        {(ecomType === "international" ? INTL_PLATFORMS : DOMESTIC_PLATFORMS).map((p) => (
-                          <button
-                            key={p.name}
-                            onClick={() => {
-                              setSelectedPlatform(p.name);
-                              wf.setPlatform(ALL_PLATFORMS.includes(p.name as Platform) ? p.name as Platform : null);
-                            }}
-                            style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "8px 4px", background: selectedPlatform === p.name ? "rgba(255,255,255,0.1)" : "transparent", border: selectedPlatform === p.name ? "1px solid rgba(255,255,255,0.15)" : "1px solid transparent", borderRadius: 8, cursor: "pointer" }}
-                          >
-                            <div style={{ width: 32, height: 32, borderRadius: 8, background: p.color === "#010101" ? "#111" : p.color + "22", border: `1px solid ${p.color}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, color: p.color }}>
-                              {p.icon}
-                            </div>
-                            <span style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.2, maxWidth: 44, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                              {p.name}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
                     </div>
                   </div>
 
@@ -4928,6 +4989,7 @@ export default function InspirationPage() {
 
                 <div
                   ref={promptRef}
+                  data-tour="composer"
                   contentEditable
                   suppressContentEditableWarning
                   data-placeholder={
@@ -5018,6 +5080,36 @@ export default function InspirationPage() {
                   AI 优化
                 </button>
 
+                {/* 深入思考 — multi-step reasoning in expand-prompt. Only meaningful
+                    on the AI-优化 path, and image-only (video has its own pipeline). */}
+                {useAIOptimization && !orchestration.isVideoMode && !agentMode && (
+                  <button
+                    onClick={() => setDeepThink((v) => !v)}
+                    title="深入思考：多步推理打磨提示词，更强但多花几秒"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 5,
+                      background: deepThink ? "rgba(107,78,255,0.15)" : "rgba(255,255,255,0.04)",
+                      border: `1px solid ${deepThink ? "rgba(107,78,255,0.35)" : "rgba(255,255,255,0.1)"}`,
+                      borderRadius: 7,
+                      padding: "4px 9px",
+                      cursor: "pointer",
+                      fontSize: 10,
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                      color: deepThink ? "#c4b5ff" : "rgba(255,255,255,0.35)",
+                      transition: "all 0.12s",
+                    }}
+                  >
+                    <span style={{
+                      width: 7, height: 7, borderRadius: "50%",
+                      background: deepThink ? "#6B4EFF" : "rgba(255,255,255,0.2)",
+                      transition: "all 0.12s",
+                    }} />
+                    深入思考
+                  </button>
+                )}
+
                 {!useAIOptimization && hasInputText && !agentMode && (
                   <span style={{ fontSize: 9, color: "rgba(255,255,255,0.22)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                     跳过AI优化，直接用原始提示词生成
@@ -5081,6 +5173,7 @@ export default function InspirationPage() {
               {/* ── Dropdown orchestration pills ── */}
               <div
                 className="pill-row"
+                data-tour="pills"
                 style={{
                   padding: "6px 12px 8px",
                   borderTop: "1px solid rgba(255,255,255,0.04)",
@@ -5101,15 +5194,18 @@ export default function InspirationPage() {
                   onToggle={() => toggleDropdown("type")}
                 />
 
-                {/* Platform */}
-                <DropdownPill
-                  label="平台"
-                  selectedValue={wf.platform}
-                  options={platformOptions}
-                  onChange={(v) => wf.setPlatform(v as Platform | null)}
-                  isOpen={openDropdown === "platform"}
-                  onToggle={() => toggleDropdown("platform")}
-                />
+                {/* Platform — also the 引导 ②「选你在哪卖货」锚点(图片模式下电商类型
+                    的可见等价物;span 只为给引导一个 bounding box,不改 pill 结构/样式)。 */}
+                <span data-tour="ecomtype" style={{ display: "inline-flex", flexShrink: 0 }}>
+                  <DropdownPill
+                    label="平台"
+                    selectedValue={wf.platform}
+                    options={platformOptions}
+                    onChange={(v) => wf.setPlatform(v as Platform | null)}
+                    isOpen={openDropdown === "platform"}
+                    onToggle={() => toggleDropdown("platform")}
+                  />
+                </span>
 
                 {/* Audience / Mood / Style — image mode only */}
                 {!orchestration.isVideoMode && (
@@ -5205,6 +5301,7 @@ export default function InspirationPage() {
                   const busy = agentMode ? agentBusy : isGenerating;
                   return (
                 <button
+                  data-tour="generate"
                   onClick={() => (agentMode ? runAgent() : handleGenerate())}
                   disabled={busy}
                   style={{

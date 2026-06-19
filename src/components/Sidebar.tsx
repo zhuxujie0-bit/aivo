@@ -41,16 +41,6 @@ const navItems = [
   {
     icon: (
       <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
-        <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" />
-      </svg>
-    ),
-    labelZh: "品牌",
-    labelEn: "Brand",
-    href: "/agent/brand",
-  },
-  {
-    icon: (
-      <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
         <circle cx="12" cy="8" r="4" />
         <path d="M5.5 21a6.5 6.5 0 0113 0" />
         <path d="M19 3l2 2-2 2M5 3L3 5l2 2" />
@@ -126,6 +116,33 @@ export default function Sidebar() {
     setTimeout(() => setToast(null), 2500);
   }
 
+  // 领100算力：调 /api/credits/claim 一次性发放,更新余额;已领过则置「已领取」。
+  const [claimingWelcome, setClaimingWelcome] = useState(false);
+  const [welcomeClaimed, setWelcomeClaimed] = useState(false);
+  async function claimWelcomeCredit() {
+    if (claimingWelcome || welcomeClaimed) return;
+    setClaimingWelcome(true);
+    try {
+      const res = await fetch("/api/credits/claim", { method: "POST" });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.ok) {
+        if (typeof d.balance === "number") setBalance(d.balance);
+        setWelcomeClaimed(true);
+        showToast(d.credited === false
+          ? t("你已经领取过了", "Already claimed")
+          : t(`已领取 ${d.amount ?? 100} 算力`, `Claimed ${d.amount ?? 100} credits`));
+      } else if (res.status === 401) {
+        showToast(t("请先登录再领取", "Log in to claim"));
+      } else {
+        showToast(t("领取失败，请稍后再试", "Claim failed — try again"));
+      }
+    } catch {
+      showToast(t("领取失败，请稍后再试", "Claim failed — try again"));
+    } finally {
+      setClaimingWelcome(false);
+    }
+  }
+
   async function handleLogout() {
     await logout(router);
   }
@@ -178,7 +195,7 @@ export default function Sidebar() {
           }}
         >
           {/* Mobile bottom nav is intentionally lean — only 创意 + 我的资产
-              (plus VIP + 我的 below). AI工具 and 品牌 are desktop-only. */}
+              (plus VIP + 我的 below). AI工具 is desktop-only. */}
           {navItems
             .filter((item) => item.href === "/agent/create" || item.href === "/agent/asset")
             .map((item) => {
@@ -523,22 +540,57 @@ export default function Sidebar() {
           {/* 用户菜单渲染在根层（见 return 顶部），避免被 aside 的 z-index 堆叠上下文困住 */}
         </div>
 
-        {/* Compute Claim Badge */}
+        {/* Compute Claim Badge — 一次性领取 100 算力 */}
         <div
-          onClick={() => showToast(t("活动即将上线，敬请期待", "Event coming soon — stay tuned"))}
+          onClick={claimWelcomeCredit}
           style={{
             padding: "4px 8px",
             borderRadius: 999,
-            background: "linear-gradient(135deg, #FF6EC7, #9B6BFF)",
+            background: welcomeClaimed ? "rgba(255,255,255,0.08)" : "linear-gradient(135deg, #FF6EC7, #9B6BFF)",
             fontSize: 10,
             fontWeight: "700",
-            color: "#fff",
-            cursor: "pointer",
+            color: welcomeClaimed ? "rgba(255,255,255,0.5)" : "#fff",
+            cursor: welcomeClaimed ? "default" : "pointer",
             whiteSpace: "nowrap",
+            opacity: claimingWelcome ? 0.6 : 1,
           }}
         >
-          {t("领100算力", "Claim 100 Credits")}
+          {welcomeClaimed ? t("已领取", "Claimed") : claimingWelcome ? t("领取中…", "Claiming…") : t("领100算力", "Claim 100 Credits")}
         </div>
+
+        {/* 新手教程 — 重开引导式聚光灯教程。不在生成页时先跳转,再 dispatch 事件
+            让 inspiration 页的 GuidedTour 接住并重开(挂载后稍延迟确保监听就绪)。 */}
+        <button
+          onClick={() => {
+            const fire = () => window.dispatchEvent(new CustomEvent("engintel:open-tour"));
+            if (pathname.startsWith("/agent/inspiration")) {
+              fire();
+            } else {
+              router.push("/agent/inspiration");
+              setTimeout(fire, 600);
+            }
+          }}
+          aria-label={t("新手教程", "Tour")}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 3,
+            background: "none",
+            border: "none",
+            padding: 0,
+            color: tokens.textAlpha(0.5),
+            cursor: "pointer",
+            fontFamily: "'Noto Sans SC', sans-serif",
+          }}
+        >
+          <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9.5 9a2.5 2.5 0 015 0c0 1.7-2.5 2-2.5 3.5" strokeLinecap="round" />
+            <circle cx="12" cy="17" r="0.6" fill="currentColor" stroke="none" />
+          </svg>
+          <span style={{ fontSize: 10, fontWeight: 500 }}>{t("新手教程", "Tour")}</span>
+        </button>
 
         {/* Feedback */}
         <button

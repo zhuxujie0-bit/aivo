@@ -8,7 +8,7 @@ import {
 } from '@/lib/workflow'
 import type { Engine, Deliverable, Platform, StyleTag, Audience, Mood } from '@/lib/workflow'
 
-export function useWorkflow() {
+export function useWorkflow(ecomType: 'international' | 'domestic' = 'international') {
   // Engine is the top-level switch — everything cascades from it
   const [engine, setEngineState] = useState<Engine>('图片生成')
   const [deliverable, setDeliverableState] = useState<Deliverable | null>(null)
@@ -49,8 +49,8 @@ export function useWorkflow() {
 
   // Orchestration config is always computed, never stored
   const orchestration = useMemo(() => deriveOrchestration({
-    engine, deliverable, platform, style, audience, mood, ratio, videoModel,
-  }), [engine, deliverable, platform, style, audience, mood, ratio, videoModel])
+    engine, deliverable, platform, style, audience, mood, ratio, videoModel, ecomType,
+  }), [engine, deliverable, platform, style, audience, mood, ratio, videoModel, ecomType])
 
   const contextTrail = [
     deliverable ? DELIVERABLE_SHORT[deliverable] : null,

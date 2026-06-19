@@ -124,6 +124,13 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
     return () => window.removeEventListener("resize", check);
   }, [isOpen]);
 
+  // ── 从 URL 预填邀请码 ───────────────────────────────────────────────────────
+  // 好友点开邀请链接 `…/login?inviteCode=XXXX` → 自动填入邀请码输入框（仍可手动改）。
+  useEffect(() => {
+    const fromUrl = searchParams.get("inviteCode");
+    if (fromUrl && fromUrl.trim()) setInviteCode(fromUrl.trim());
+  }, [searchParams]);
+
   // ── Carousel auto-play ────────────────────────────────────────────────────
   useEffect(() => {
     if (!isOpen) return;
@@ -250,6 +257,8 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
         body: JSON.stringify({
           phone: phone.trim(),
           code: code.trim(),
+          // 邀请码选填：带上去，后端仅在「真正新注册」时据此发放双方各 100 算力。
+          ...(inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}),
         }),
       });
       const data = await res.json();

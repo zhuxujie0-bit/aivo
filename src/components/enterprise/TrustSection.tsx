@@ -47,13 +47,19 @@ export function TrustSection() {
         </div>
       </FadeUp>
 
+      <style>{`
+        @media (max-width: 560px) {
+          .platform-grid { grid-template-columns: repeat(2, 1fr) !important; }
+        }
+      `}</style>
       <FadeUp delay={0.1}>
         <div
+          className="platform-grid"
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
-            gap: 12,
-            maxWidth: 980,
+            gridTemplateColumns: "repeat(4, 1fr)",
+            gap: 14,
+            maxWidth: 720,
             margin: "0 auto 96px",
           }}
         >
@@ -126,27 +132,37 @@ function PlatformTile({ platform }: { platform: PlatformLogo }) {
       }}
       title={platform.name}
     >
-      <div
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: 8,
-          background: `${platform.brandColor}26`,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {platform.path ? (
-          <svg width="22" height="22" viewBox="0 0 24 24" fill={platform.brandColor === "#0a0a0a" ? "#fff" : platform.brandColor}>
-            <path d={platform.path} />
-          </svg>
-        ) : (
-          <span style={{ fontSize: 13, fontWeight: 700, color: platform.brandColor, letterSpacing: 0.5 }}>
-            {platform.mark}
-          </span>
-        )}
-      </div>
+      {platform.iconSrc ? (
+        <img
+          src={platform.iconSrc}
+          width={40}
+          height={40}
+          style={{ borderRadius: 8, display: "block", objectFit: "cover" }}
+          alt={platform.name}
+        />
+      ) : (
+        <div
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 8,
+            background: `${platform.brandColor}26`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {platform.path ? (
+            <svg width="22" height="22" viewBox="0 0 24 24" fill={platform.brandColor === "#0a0a0a" ? "#fff" : platform.brandColor}>
+              <path d={platform.path} />
+            </svg>
+          ) : (
+            <span style={{ fontSize: 13, fontWeight: 700, color: platform.brandColor, letterSpacing: 0.5 }}>
+              {platform.mark}
+            </span>
+          )}
+        </div>
+      )}
       <div style={{ fontSize: 12, fontWeight: 500, color: tokens.textMuted, textAlign: "center" }}>{platform.name}</div>
     </motion.div>
   );

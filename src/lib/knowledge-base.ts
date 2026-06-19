@@ -53,6 +53,22 @@ export const PLATFORM_EXAMPLES: Record<string, string[]> = {
     "Clean product shot on white background with light blue accent elements. Flash sale countdown timer graphic overlay. Bold discount percentage badge. Clear product name in Chinese and English.",
     "Lifestyle scene with product in modern apartment. Bright natural lighting. Aspirational but accessible aesthetic. Product clearly visible center frame.",
   ],
+  "淘宝": [
+    "产品主图，商品居中略带3/4角度展示立体感，暖色灯光从左上打来，干净投影。背景留出中文标题与卖点文案区，右侧三个利益点图标。促销活力但不杂乱，淘宝主图风格。",
+    "生活场景图，商品置于温馨家居环境真实使用，暖色自然光，浅景深虚化背景。左上角醒目折扣角标，底部商品名中文文案。种草氛围，转化导向。",
+  ],
+  "京东": [
+    "纯白背景产品主图，商品占画面85%，柔和箱式布光，干净投影。右侧纵向排列功能利益点图标配简短中文标签，右下角信任徽章（正品保障/京东物流）。蓝白配色，专业清晰。",
+    "信息图布局，商品居中白底，上方深蓝粗体中文标题，规格参数清晰可读。专业可靠的产品展示，强调品质与信任。",
+  ],
+  "拼多多": [
+    "高能量产品主图，明亮饱和色彩，商品居中突出，左上角醒目大号折扣角标，底部超大价格数字。拼团氛围，强促销视觉冲击，醒目中文字体区。",
+    "对比图布局，左侧痛点场景低饱和，右侧产品效果鲜亮饱和，中间粗箭头。顶部留中文标题区。极致性价比视觉语言，冲动下单感。",
+  ],
+  "1688": [
+    "B2B批发主图，商品多角度/多规格变体排列展示，工厂级可信感，规格参数与材质细节可见。中性专业背景，强调批量与货源信任。",
+    "货源展示图，主商品居中，周围排列不同型号/颜色变体，干净网格布局，规格表友好。批发买家视角，专业可靠。",
+  ],
 };
 
 // Platform visual rules — injected alongside examples
@@ -65,6 +81,23 @@ export const PLATFORM_RULES: Record<string, string> = {
   "抖音": "Douyin is high-energy, fast-paced. Bold visuals that communicate value instantly. Live-commerce aesthetic — product should feel exciting and urgent. High contrast, vivid colors, dynamic composition.",
   "Shopee": "Shopee serves a value-conscious Southeast Asian market. Clear product, obvious pricing signals, promotional energy. Trust and authenticity matter. Bright friendly colors over dark luxury aesthetics.",
   "Lazada": "Lazada customers respond to clear product presentation and obvious deals. Clean backgrounds, visible pricing signals, product features clearly called out.",
+  // ── Domestic (China) marketplaces ──
+  "淘宝": "淘宝 main images favor warm promotional energy: product hero with lifestyle context, bold discount/price signals, room for Chinese headline copy. Conversion-forward and vibrant, not clinical.",
+  "京东": "京东 rewards clean, professional, trust-first layouts. Product clarity above all, blue/white palette, reliability and authenticity signals, catalog-grade precision.",
+  "拼多多": "拼多多 is high-energy and value-driven. Bright saturated colors, group-buy excitement, bold price-value emphasis, punchy Chinese typography. Bargain urgency over luxury.",
+  "1688": "1688 is B2B wholesale: show multiple product variants, factory/bulk credibility, specifications prominently. Trade-buyer trust signals matter more than lifestyle gloss.",
+  // ── International marketplaces ──
+  "Temu": "Temu is value-forward: bold pricing signals, bright energetic colors, comparison-friendly framing, impulse-deal visual language. Make the deal obvious.",
+  "AliExpress": "AliExpress serves global buyers: multi-language-friendly clean layout, product specifications visible, international shipping trust cues, value-forward hero.",
+  "阿里巴巴": "阿里巴巴 (Alibaba) is B2B sourcing: wholesale credibility, multiple variants and specs visible, factory-direct trust signals, professional trade-buyer layout.",
+  "OZON": "OZON serves the Russian market: clean product shots, Cyrillic-friendly text space, seasonal promotional feel, neutral trust-forward composition.",
+  "DHgate": "DHgate is wholesale/bulk: multiple variants shown, factory credibility, specification-table-friendly layout, value-at-scale signals.",
+  "Coupang": "Coupang is Korean fast-commerce: clean product hero, Korean text space, rocket-delivery trust signals, crisp catalog clarity.",
+  "11Street": "11Street is a Korean marketplace: bright promotional energy, clear product hero, deal-badge friendly, Korean headline space, trust-forward layout.",
+  "Wayfair": "Wayfair is home/lifestyle: room-setting product photography, aspirational interior staging, neutral warm tones, lifestyle-in-context composition.",
+  "Etsy": "Etsy is handmade/artisan: natural organic textures, warm intimate product photography, story-first craft presentation, maker authenticity.",
+  "Noon": "Noon serves the Middle East: clean bright product hero, Arabic-friendly text space, premium-value composition, regional trust and quality signals.",
+  "eBay": "eBay rewards listing clarity: clean neutral background, product fills frame, condition and detail visible, buyer-confidence composition.",
 };
 
 // Platform video rules — injected into video expand-prompt calls alongside the orchestration context

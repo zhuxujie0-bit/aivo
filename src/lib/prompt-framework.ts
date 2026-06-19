@@ -7,7 +7,10 @@ export function getMarket(platform?: string): "China" | "Western" {
   return platform && CHINA_PLATFORMS.has(platform) ? "China" : "Western";
 }
 
-const MARKET_RULES: Record<string, string> = {
+// Exported so the orchestration engine (src/lib/workflow.ts) can inject the same
+// market rule into the hidden prompt template used by the "direct generate" path
+// (AI优化 off), keeping a single source of truth for China vs Western aesthetics.
+export const MARKET_RULES: Record<"China" | "Western", string> = {
   China: "Chinese e-commerce aesthetic: warm emotional connection, lifestyle aspiration, 种草 (grass-planting) discovery feel, high-contrast vibrant colors, social proof through lifestyle imagery, strong promotional energy, relatable human moments.",
   Western: "Western e-commerce aesthetic: trust-first, benefit-led, clean product photography, generous whitespace, clinical clarity, social proof through ratings and certifications, conversion-optimized layout, professional credibility.",
 };
@@ -31,6 +34,11 @@ const PLATFORM_VISUAL_RULES: Record<string, string> = {
   "DHgate":    "Wholesale/bulk buyer aesthetic, multiple variants shown, factory credibility, specification tables.",
   "Wayfair":   "Home/lifestyle context, room setting photography, aspirational interior aesthetic, neutral tones.",
   "Etsy":      "Handmade/artisan aesthetic, natural textures, warm intimate photography, story-first product presentation.",
+  "阿里巴巴":  "B2B sourcing aesthetic, multiple product variants shown, factory/wholesale credibility, specifications visible, trade-buyer trust.",
+  "Coupang":   "Korean fast-commerce, clean product hero, Korean text space, rocket-delivery trust signals, crisp catalog clarity.",
+  "11Street":  "Korean marketplace, bright promotional energy, clear product, deal-badge friendly, Korean headline space, trust-forward layout.",
+  "Noon":      "Middle East marketplace, clean bright product, Arabic text space, premium-value composition, regional trust and quality signals.",
+  "eBay":      "Marketplace listing clarity, clean neutral background, product fills frame, condition/detail visible, buyer-confidence composition.",
 };
 
 const CONVERSION_GOALS: Record<string, string> = {

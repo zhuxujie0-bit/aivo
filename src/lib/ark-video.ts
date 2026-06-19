@@ -81,6 +81,19 @@ export function clampArkRatio(ratio?: string): string {
   return "16:9";
 }
 
+// Ark/doubao-seedance-2.0 accepts a top-level `resolution` (sibling to ratio/
+// duration). Verified-supported values are lowercase "480p" | "720p" | "1080p"
+// (2K exists but we don't expose it). The UI sends these via RESOLUTION_MAP;
+// normalize case defensively and default to the cost-safe 720p on anything
+// unknown — without this the ARK path dropped the user's resolution choice.
+const ARK_RESOLUTIONS = new Set(["480p", "720p", "1080p"]);
+
+export function clampArkResolution(resolution?: string): string {
+  const r = (resolution || "").toLowerCase();
+  if (ARK_RESOLUTIONS.has(r)) return r;
+  return "720p";
+}
+
 export function clampArkDuration(seconds?: number): number {
   const n = typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds) : 5;
   return Math.min(12, Math.max(3, n));
@@ -91,6 +104,7 @@ export function clampArkDuration(seconds?: number): number {
 export interface SubmitArkArgs extends ArkContentArgs {
   ratio?: string;
   duration?: number;
+  resolution?: string;
   generateAudio?: boolean;
 }
 
@@ -105,6 +119,7 @@ export async function submitArkTask(args: SubmitArkArgs): Promise<string> {
     generate_audio: args.generateAudio !== false,
     ratio: clampArkRatio(args.ratio),
     duration: clampArkDuration(args.duration),
+    resolution: clampArkResolution(args.resolution),
     watermark: false,
   };
 

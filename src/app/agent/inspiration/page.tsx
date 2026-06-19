@@ -492,8 +492,8 @@ const INTL_PLATFORMS = [
   { name: "Temu",      icon: "T",  color: "#FF6600" },
   { name: "Shopee",    icon: "S",  color: "#EE4D2D" },
   { name: "TikTok",    icon: "♪",  color: "#010101" },
-  { name: "AliExpr…",  icon: "A",  color: "#FF6A00" },
-  { name: "阿里巴…",   icon: "阿", color: "#FF6A00" },
+  { name: "AliExpress", icon: "A",  color: "#FF6A00" },
+  { name: "阿里巴巴",   icon: "阿", color: "#FF6A00" },
   { name: "OZON",      icon: "O",  color: "#005BFF" },
   { name: "Lazada",    icon: "L",  color: "#6B2D8B" },
   { name: "DHgate",    icon: "D",  color: "#E60026" },
@@ -755,7 +755,11 @@ function relativeTime(ts: number): string {
 }
 
 export default function InspirationPage() {
-  const wf = useWorkflow();
+  // ecomType lives above useWorkflow so it can drive market rules into the
+  // orchestration template (China vs Western), which feeds the "direct generate"
+  // path (AI优化 off). Declared here, used by the settings panel below.
+  const [ecomType, setEcomType] = useState<"international" | "domestic">("international");
+  const wf = useWorkflow(ecomType);
   const { orchestration, contextTrail } = wf;
   // Live mirror of the current engine, so async upload callbacks read the
   // up-to-date mode without re-creating the callback on every engine switch.
@@ -861,9 +865,74 @@ export default function InspirationPage() {
   const [customHighlight, setCustomHighlight] = useState("");
   const [customExtra, setCustomExtra] = useState("");
   const [imageQuality, setImageQuality] = useState<"low" | "medium" | "high">("high");
-  const [ecomType, setEcomType] = useState<"international" | "domestic">("international");
   const [videoLang, setVideoLang] = useState("中文");
   const [selectedPlatform, setSelectedPlatform] = useState("Amazon");
+  // Single source of truth for picking a platform pill: keep the visual highlight
+  // (selectedPlatform → also the agentMode platformHint) and the prompt driver
+  // (wf.platform → expand-prompt + orchestration template) in lock-step, so a
+  // highlighted platform always actually reaches generation. Every UI pill name
+  // is a valid Platform now, so this never silently drops to null.
+  const selectPlatform = useCallback((name: string) => {
+    setSelectedPlatform(name);
+    wf.setPlatform(ALL_PLATFORMS.includes(name as Platform) ? (name as Platform) : null);
+  }, [wf]);
+  // Switching 国际/国内 resets the platform + in-image text language to that
+  // market's default. Shared by the settings toggle and the guided tour so they
+  // can't drift apart.
+  const switchEcomType = useCallback((next: "international" | "domestic") => {
+    setEcomType(next);
+    selectPlatform(next === "international" ? "Amazon" : "淘宝");
+    setOutputLang(next === "international" ? "English" : "中文");
+  }, [selectPlatform]);
+  // Shared 电商类型 + 电商平台 controls. Rendered in BOTH image and video modes so
+  // image users can pick market + platform too (previously these only existed in
+  // video mode, so image generation silently ignored ecomType/platform choices).
+  const renderEcomTypeAndPlatform = () => (
+    <>
+      {/* 电商类型 */}
+      <div style={{ marginBottom: 14 }}>
+        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商类型</div>
+        <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: 9, padding: 3, gap: 2 }}>
+          {([
+            { value: "international", label: "国际电商", icon: "⊕" },
+            { value: "domestic",      label: "国内电商", icon: "CN" },
+          ] as const).map((opt) => (
+            <button
+              key={opt.value}
+              onClick={() => switchEcomType(opt.value)}
+              style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "6px 0", border: ecomType === opt.value ? "1px solid rgba(107,78,255,0.35)" : "1px solid transparent", borderRadius: 7, background: ecomType === opt.value ? "#1c1830" : "transparent", color: ecomType === opt.value ? "#c4b5ff" : "rgba(255,255,255,0.32)", fontSize: 12, fontWeight: ecomType === opt.value ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
+            >
+              <span style={{ fontSize: opt.value === "domestic" ? 10 : 13 }}>{opt.icon}</span>
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 电商平台 */}
+      <div style={{ marginBottom: 14 }}>
+        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商平台</div>
+        <div style={{ background: "#1a1a2e", borderRadius: 10, border: "1px solid rgba(255,255,255,0.07)", padding: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4 }}>
+            {(ecomType === "international" ? INTL_PLATFORMS : DOMESTIC_PLATFORMS).map((p) => (
+              <button
+                key={p.name}
+                onClick={() => selectPlatform(p.name)}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "8px 4px", background: selectedPlatform === p.name ? "rgba(255,255,255,0.1)" : "transparent", border: selectedPlatform === p.name ? "1px solid rgba(255,255,255,0.15)" : "1px solid transparent", borderRadius: 8, cursor: "pointer" }}
+              >
+                <div style={{ width: 32, height: 32, borderRadius: 8, background: p.color === "#010101" ? "#111" : p.color + "22", border: `1px solid ${p.color}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, color: p.color }}>
+                  {p.icon}
+                </div>
+                <span style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.2, maxWidth: 44, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {p.name}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  );
   const [generationMethod, setGenerationMethod] = useState<"full" | "firstlast">("full");
   const [resolution, setResolution] = useState("720P");
   const [ctaText, setCtaText] = useState("");
@@ -3392,10 +3461,8 @@ export default function InspirationPage() {
         showFirstTimeHint={messages.length === 0 && !agentMode}
         onFillExample={() => {
           // 填示例:国内电商 + 淘宝 + 中文,生成框写「保温杯，白底，高级感」。
-          setEcomType("domestic");
-          setSelectedPlatform("淘宝");
-          wf.setPlatform(null);
-          setOutputLang("中文");
+          // switchEcomType now sets 淘宝 as a real Platform (was dropped to null before).
+          switchEcomType("domestic");
           if (wf.engine === "视频生成") wf.setEngine("图片生成");
           if (promptRef.current) {
             promptRef.current.textContent = "保温杯，白底，高级感";
@@ -4419,6 +4486,10 @@ export default function InspirationPage() {
                 </div>
               )}
 
+              {/* IMAGE MODE: 电商类型 + 电商平台 — image users pick market + platform too
+                  (drives market rules + platform aesthetics into the prompt). */}
+              {!orchestration.isVideoMode && renderEcomTypeAndPlatform()}
+
 
               {!orchestration.isVideoMode && wf.deliverable !== "产品单图" && (
                 <div style={{ marginBottom: 14 }}>
@@ -4532,31 +4603,8 @@ export default function InspirationPage() {
                     )}
                   </div>
 
-                  {/* 电商类型 */}
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商类型</div>
-                    <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: 9, padding: 3, gap: 2 }}>
-                      {([
-                        { value: "international", label: "国际电商", icon: "⊕" },
-                        { value: "domestic",      label: "国内电商", icon: "CN" },
-                      ] as const).map((opt) => (
-                        <button
-                          key={opt.value}
-                          onClick={() => {
-                            setEcomType(opt.value);
-                            setSelectedPlatform(opt.value === "international" ? "Amazon" : "淘宝");
-                            wf.setPlatform(opt.value === "international" ? "Amazon" : null);
-                            // 图内文字语言跟随电商类型:国际→英文、国内→中文(仍可在「输出语言」手动覆盖)。
-                            setOutputLang(opt.value === "international" ? "English" : "中文");
-                          }}
-                          style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "6px 0", border: ecomType === opt.value ? "1px solid rgba(107,78,255,0.35)" : "1px solid transparent", borderRadius: 7, background: ecomType === opt.value ? "#1c1830" : "transparent", color: ecomType === opt.value ? "#c4b5ff" : "rgba(255,255,255,0.32)", fontSize: 12, fontWeight: ecomType === opt.value ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
-                        >
-                          <span style={{ fontSize: opt.value === "domestic" ? 10 : 13 }}>{opt.icon}</span>
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  {/* 电商类型 + 电商平台 (shared with image mode) */}
+                  {renderEcomTypeAndPlatform()}
 
                   {/* 语言 */}
                   <div style={{ marginBottom: 14 }}>
@@ -4576,32 +4624,6 @@ export default function InspirationPage() {
                       <svg width="12" height="12" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="2" viewBox="0 0 24 24" style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
                         <path d="M6 9l6 6 6-6" />
                       </svg>
-                    </div>
-                  </div>
-
-                  {/* 电商平台 */}
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商平台</div>
-                    <div style={{ background: "#1a1a2e", borderRadius: 10, border: "1px solid rgba(255,255,255,0.07)", padding: 8 }}>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4 }}>
-                        {(ecomType === "international" ? INTL_PLATFORMS : DOMESTIC_PLATFORMS).map((p) => (
-                          <button
-                            key={p.name}
-                            onClick={() => {
-                              setSelectedPlatform(p.name);
-                              wf.setPlatform(ALL_PLATFORMS.includes(p.name as Platform) ? p.name as Platform : null);
-                            }}
-                            style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "8px 4px", background: selectedPlatform === p.name ? "rgba(255,255,255,0.1)" : "transparent", border: selectedPlatform === p.name ? "1px solid rgba(255,255,255,0.15)" : "1px solid transparent", borderRadius: 8, cursor: "pointer" }}
-                          >
-                            <div style={{ width: 32, height: 32, borderRadius: 8, background: p.color === "#010101" ? "#111" : p.color + "22", border: `1px solid ${p.color}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, color: p.color }}>
-                              {p.icon}
-                            </div>
-                            <span style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.2, maxWidth: 44, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                              {p.name}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
                     </div>
                   </div>
 

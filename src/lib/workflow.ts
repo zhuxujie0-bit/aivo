@@ -1,9 +1,17 @@
 // Creative orchestration engine.
 // Every config value here is a routing + prompt-injection decision, not a UI label.
 
+import { MARKET_RULES } from './prompt-framework'
+
 export type Engine = '图片生成' | '视频生成'
 export type Deliverable = '产品主图' | '详情图' | '白底主图' | '产品单图' | '主图视频' | '种草视频' | '品牌宣传'
-export type Platform = 'Amazon' | 'TikTok Shop' | 'Shopee' | '小红书' | '抖音' | 'Instagram' | 'TikTok'
+export type Platform =
+  // International marketplaces
+  | 'Amazon' | 'TikTok Shop' | 'Shopee' | 'Instagram' | 'TikTok'
+  | 'Temu' | 'AliExpress' | '阿里巴巴' | 'OZON' | 'Lazada' | 'DHgate'
+  | 'Coupang' | '11Street' | 'Wayfair' | 'Etsy' | 'Noon' | 'eBay'
+  // Domestic (China) marketplaces
+  | '淘宝' | '京东' | '拼多多' | '1688' | '小红书' | '抖音'
 export type StyleTag = '商务' | '现代' | '简约' | '可爱' | '科技' | '复古' | '时尚' | '动感' | '西式' | 'pop'
 export type Audience = '精致女性' | 'Z世代' | '职场精英' | '宝妈群体' | '潮流人群'
 export type Mood = '憧憬' | '活力' | '温暖' | '奢华' | '极简' | '趣味'
@@ -12,7 +20,19 @@ export const VIDEO_DELIVERABLES: Deliverable[] = ['种草视频', '品牌宣传'
 export const IMAGE_DELIVERABLES: Deliverable[] = ['产品主图', '详情图', '白底主图', '产品单图']
 export const ALL_DELIVERABLES: Deliverable[] = [...IMAGE_DELIVERABLES, ...VIDEO_DELIVERABLES]
 
-export const ALL_PLATFORMS: Platform[] = ['小红书', 'TikTok', 'Amazon', '抖音', 'Instagram', 'TikTok Shop', 'Shopee']
+export const ALL_PLATFORMS: Platform[] = [
+  // Domestic
+  '淘宝', '京东', '拼多多', '1688', '小红书', '抖音',
+  // International
+  'Amazon', 'TikTok', 'TikTok Shop', 'Instagram', 'Shopee', 'Temu', 'AliExpress',
+  '阿里巴巴', 'OZON', 'Lazada', 'DHgate', 'Coupang', '11Street', 'Wayfair', 'Etsy', 'Noon', 'eBay',
+]
+
+// Platforms whose UI pills live under the 国内电商 tab (drives China market when
+// ecomType isn't explicitly set, and lets the page map a 国内 selection cleanly).
+export const DOMESTIC_PLATFORM_SET: Set<Platform> = new Set([
+  '淘宝', '京东', '拼多多', '1688', '小红书', '抖音',
+])
 export const ALL_STYLE_TAGS: StyleTag[] = ['简约', '时尚', '可爱', '科技', '商务', '复古', '动感', '西式', 'pop', '现代']
 export const ALL_AUDIENCES: Audience[] = ['精致女性', 'Z世代', '职场精英', '宝妈群体', '潮流人群']
 export const ALL_MOODS: Mood[] = ['憧憬', '活力', '温暖', '奢华', '极简', '趣味']
@@ -41,6 +61,24 @@ export const PLATFORM_CONFIGS: Record<Platform, {
   'Instagram':   { ratioDefault: '4:5',  color: '#E1306C', promptSuffix: 'Instagram editorial luxury composition, cinematic premium framing, aspirational lifestyle aesthetic, feed-optimized hero product shot, brand-elevated visual language' },
   'TikTok Shop': { ratioDefault: '9:16', color: '#EE1D52', promptSuffix: 'TikTok Shop commerce conversion, mobile-first vertical product showcase, viral-adjacent aesthetic, social proof visual language, impulse-buy trigger composition' },
   'Shopee':      { ratioDefault: '1:1',  color: '#EE4D2D', promptSuffix: 'Shopee Southeast Asia e-commerce warmth, inviting value-forward composition, clear product hero, promotional energy with trust signals' },
+  // ── Domestic (China) marketplaces ──────────────────────────────────────────
+  '淘宝':        { ratioDefault: '3:4',  color: '#FF5000', promptSuffix: 'Taobao 淘宝 promotional e-commerce energy, product hero with lifestyle context, bold discount and price signals, Chinese headline copy zones, warm conversion-forward composition' },
+  '京东':        { ratioDefault: '1:1',  color: '#CC0000', promptSuffix: 'JD 京东 clean professional layout, product clarity first, blue and white trust palette, reliability and authenticity signals, catalog-grade precision' },
+  '拼多多':      { ratioDefault: '3:4',  color: '#E02E24', promptSuffix: 'Pinduoduo 拼多多 high-energy value composition, bright saturated colors, group-buy excitement, bold price-value emphasis, punchy Chinese typography zones' },
+  '1688':        { ratioDefault: '1:1',  color: '#FF6A00', promptSuffix: '1688 B2B wholesale sourcing aesthetic, multiple product variants visible, factory and bulk credibility, specifications-forward layout, trade-buyer trust signals' },
+  // ── International marketplaces ─────────────────────────────────────────────
+  'Temu':        { ratioDefault: '1:1',  color: '#FF6600', promptSuffix: 'Temu value-forward marketplace composition, bold pricing signals, bright energetic colors, comparison-friendly framing, impulse-deal visual language' },
+  'AliExpress':  { ratioDefault: '1:1',  color: '#FF6A00', promptSuffix: 'AliExpress global-buyer appeal, multi-language-friendly clean layout, product specifications visible, international shipping trust cues, value-forward hero' },
+  '阿里巴巴':    { ratioDefault: '1:1',  color: '#FF6A00', promptSuffix: 'Alibaba 阿里巴巴 B2B sourcing aesthetic, wholesale credibility, multiple variants and specs visible, factory-direct trust signals, trade-buyer professional layout' },
+  'OZON':        { ratioDefault: '1:1',  color: '#005BFF', promptSuffix: 'OZON Russian-market e-commerce, clean product shots, Cyrillic-friendly text zones, seasonal promotional feel, trust-forward neutral composition' },
+  'Lazada':      { ratioDefault: '1:1',  color: '#6B2D8B', promptSuffix: 'Lazada Southeast Asia marketplace, clean product presentation, obvious deal and discount signals, product features clearly called out, trust-building layout' },
+  'DHgate':      { ratioDefault: '1:1',  color: '#E60026', promptSuffix: 'DHgate wholesale and bulk-buyer aesthetic, multiple variants shown, factory credibility, specification-table-friendly layout, value-at-scale signals' },
+  'Coupang':     { ratioDefault: '1:1',  color: '#E31837', promptSuffix: 'Coupang Korean marketplace, fast-commerce clean product hero, Korean-friendly text zones, rocket-delivery trust signals, crisp catalog clarity' },
+  '11Street':    { ratioDefault: '1:1',  color: '#E60028', promptSuffix: '11Street Korean marketplace, bright promotional energy, clear product hero, deal-badge friendly composition, Korean headline zones, trust-forward layout' },
+  'Wayfair':     { ratioDefault: '4:3',  color: '#7B189F', promptSuffix: 'Wayfair home and lifestyle context, room-setting product photography, aspirational interior staging, neutral warm tones, lifestyle-in-context composition' },
+  'Etsy':        { ratioDefault: '1:1',  color: '#F1641E', promptSuffix: 'Etsy handmade and artisan aesthetic, natural organic textures, warm intimate product photography, story-first craft presentation, maker authenticity' },
+  'Noon':        { ratioDefault: '1:1',  color: '#FEEE00', promptSuffix: 'Noon Middle East marketplace, clean bright product hero, Arabic-friendly text zones, premium-value composition, regional trust and quality signals' },
+  'eBay':        { ratioDefault: '1:1',  color: '#E53238', promptSuffix: 'eBay marketplace listing clarity, clean neutral background, product fills frame, condition and detail visible, trustworthy buyer-confidence composition' },
 }
 
 // Deliverable-level: composition constraints, upload routing, cost, hidden structural template
@@ -194,8 +232,12 @@ export function deriveOrchestration(state: {
   mood: Mood | null
   ratio: string
   videoModel: 'seeddance' | 'veo3'
+  // 'domestic' forces China market aesthetics, 'international' forces Western.
+  // Drives the "direct generate" path (AI优化 off) where this template is the
+  // only prompt the model sees — without it, ecomType had zero effect there.
+  ecomType?: 'international' | 'domestic'
 }): OrchestrationConfig {
-  const { engine, deliverable, platform, style, audience, mood, ratio, videoModel } = state
+  const { engine, deliverable, platform, style, audience, mood, ratio, videoModel, ecomType } = state
   const delivCfg = deliverable ? DELIVERABLE_CONFIGS[deliverable] : null
   const platformCfg = platform ? PLATFORM_CONFIGS[platform] : null
   // Engine is the authoritative source — not inferred from deliverable
@@ -209,6 +251,17 @@ export function deriveOrchestration(state: {
 
   // Hidden commercial prompt — layered in priority order
   const parts: string[] = []
+
+  // Layer 0: Market aesthetic frame (China vs Western). Resolved from ecomType
+  // when set, else inferred from whether the platform is a domestic one. This is
+  // the only place ecomType reaches the "direct generate" (AI优化 off) path.
+  const market: 'China' | 'Western' =
+    ecomType === 'domestic'
+      ? 'China'
+      : ecomType === 'international'
+        ? 'Western'
+        : (platform && DOMESTIC_PLATFORM_SET.has(platform) ? 'China' : 'Western')
+  parts.push(MARKET_RULES[market])
 
   // Layer 1: Deliverable structural constraints (composition architecture)
   if (delivCfg) parts.push(delivCfg.promptTemplate)

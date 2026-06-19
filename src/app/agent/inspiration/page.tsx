@@ -63,11 +63,40 @@ async function markGenerationComplete(assetId: string, url: string): Promise<voi
   });
 }
 
+// Stable id for a "loading" message so an (possibly resumed) video poll can
+// target exactly its own bubble even when several jobs coexist.
+function newLoadingId(): string {
+  return `vload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type Message =
   | { type: "user"; text: string; context: string; ratio: string }
-  | { type: "loading"; elapsed: number; isVideo: boolean; phase?: "generating" | "overlay" }
+  | {
+      type: "loading";
+      elapsed: number;
+      isVideo: boolean;
+      phase?: "generating" | "overlay";
+      // ── Video job resume fields (Bug D) ──────────────────────────────────
+      // Stable id so an in-flight video poll can target THIS loading message by
+      // id (multiple jobs can co-exist). Persisted with the project so a
+      // re-entered project can reconnect the poll.
+      id?: string;
+      requestId?: string;
+      videoModel?: string;      // fal model id used by /api/video-status
+      videoProvider?: string;   // "ark" | undefined (fal) discriminator
+      assetId?: string;         // server pending-row id for markGenerationComplete
+      videoContext?: string;    // context label to attach to the resulting video
+      overlayCtaText?: string;  // CTA text to bake into the overlay on resume
+      overlayModel?: string;    // wf.videoModel at submit time (veo3/seeddance) for overlay
+      overlayDuration?: number; // wf.videoDuration at submit time for overlay
+      overlayLang?: string;     // outputLang at submit time for overlay
+      // ── Honest video progress (Bug C) ───────────────────────────────────
+      // Real poll status from /api/video-status (IN_QUEUE/IN_PROGRESS/…) drives
+      // the phase label; no fake percentage for video.
+      videoStatus?: string;
+    }
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
@@ -871,12 +900,19 @@ export default function InspirationPage() {
   const agentRunIdRef = useRef<string | null>(null);
   const agentStopRef = useRef(false); // client-side guard: halt the SSE read loop
 
+  // Set when entering a project so any in-flight video poll reconnects to THIS
+  // project; if the user navigates away again, the ref no longer matches and the
+  // resumed poll stops touching the (now hidden) conversation.
+  const resumeVideoJobsRef = useRef<((msgs: Message[]) => void) | null>(null);
+
   // Write a project's stored snapshot into live state + the flat working-copy keys.
   const loadProjectIntoState = useCallback((id: string) => {
     const data = getProject(id);
     if (!data) return;
     const msgs = (data.messages as Message[]) ?? [];
     setMessages(msgs);
+    // Bug D: re-attach polls for any video still "loading" in this project.
+    resumeVideoJobsRef.current?.(msgs);
     setSelectedImage(data.selectedImage ?? null);
     setSelectedVideo(data.selectedVideo ?? null);
     if (data.canvas) {
@@ -936,6 +972,9 @@ export default function InspirationPage() {
       const id = getLastProjectId() || newProjectId();
       setCurrentProjectId(id);
       setLastProjectId(id);
+      // Working copy is already restored from the flat keys by the useState
+      // initializers → reconnect any in-flight video poll in it (Bug D).
+      resumeVideoJobsRef.current?.(messagesRef.current);
     }
     projectResolved.current = true;
   }, [loadProjectIntoState]);
@@ -1139,17 +1178,25 @@ export default function InspirationPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLDivElement>(null);
-  const videoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Per-job elapsed timers, keyed by the loading message id. Lets multiple video
+  // jobs (incl. resumed ones) each tick their own honest "已用时" independently.
+  // Cleared on completion/failure and on unmount.
+  const videoJobTimersRef = useRef<Map<string, ReturnType<typeof setInterval>>>(new Map());
+  // Guard so we never start two polls for the same job (e.g. project re-loaded
+  // twice, or a resume racing a live poll).
+  const activeVideoJobsRef = useRef<Set<string>>(new Set());
   const lastUserTextRef = useRef("");
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // Cleanup video timer on unmount — prevents orphaned intervals
+  // Cleanup per-job video timers on unmount — prevents orphaned intervals
   useEffect(() => {
+    const jobTimers = videoJobTimersRef.current;
     return () => {
-      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
+      jobTimers.forEach((tmr) => clearInterval(tmr));
+      jobTimers.clear();
     };
   }, []);
 
@@ -1352,6 +1399,194 @@ export default function InspirationPage() {
       url, x, y, width, rotation: 0, ratio: ratio || 16 / 9, poster,
     }]);
   }, []);
+
+  // ── Reusable video poll (Bug C + Bug D) ──────────────────────────────────
+  // Drives a SINGLE already-submitted video job to completion, targeting its
+  // loading message by id. Used by every live generation path AND by project
+  // re-load resume — so an in-flight render survives navigating away and back.
+  //
+  //  - Honest progress (Bug C): no fake %. We stamp the real poll status onto the
+  //    loading message (videoStatus) and run a per-job 已用时 timer; the renderer
+  //    turns that into 提交中 → 渲染中 → 即将完成 + an indeterminate bar.
+  //  - Resume (Bug D): the loading message persists requestId/model/provider/
+  //    assetId, so on COMPLETED we markGenerationComplete + drop the clip even if
+  //    the original promise is long gone. On FAILED / repeated 404 we replace the
+  //    loading message with a "couldn't recover, please retry" notice instead of
+  //    freezing forever.
+  //
+  // `applyOverlay` is true for the live path (it owns the CTA + subtitle bake);
+  // on resume we skip the overlay step (server sweeper persists the raw clip; the
+  // user can re-add captions) and just surface whatever the job produced.
+  type PollVideoJobOpts = {
+    loadingId: string;
+    requestId: string;
+    model: string;
+    provider?: string;
+    assetId?: string;
+    context: string;
+    applyOverlay: boolean;
+    overlay?: { ctaText: string; model: string; duration: number; outputLang: string };
+    startElapsed?: number;
+    // For routes with no server-persisted pending row (multimodal /api/generate-video):
+    // a client-side save fallback invoked with the final url on COMPLETED.
+    saveFallback?: (url: string) => void;
+  };
+  const pollVideoJobRef = useRef<((opts: PollVideoJobOpts) => Promise<void>) | null>(null);
+
+  const pollVideoJob = useCallback(async (opts: PollVideoJobOpts): Promise<void> => {
+    const { loadingId, requestId, model, provider, assetId, context, applyOverlay, overlay } = opts;
+    // Dedup: never run two polls for the same loading message at once.
+    if (activeVideoJobsRef.current.has(loadingId)) return;
+    activeVideoJobsRef.current.add(loadingId);
+
+    // Patch helper — only ever touches THE loading message with this id.
+    const patchLoading = (patch: Partial<Extract<Message, { type: "loading" }>>) =>
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? { ...m, ...patch } : m)));
+    const replaceLoading = (replacement: Message) =>
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? replacement : m)));
+
+    // Per-job honest 已用时 timer (Bug C). Starts from startElapsed so a resumed
+    // job keeps counting from where it left off rather than resetting to 0.
+    let elapsed = opts.startElapsed ?? 0;
+    const existing = videoJobTimersRef.current.get(loadingId);
+    if (existing) clearInterval(existing);
+    const timer = setInterval(() => {
+      elapsed++;
+      if (elapsed > 1200) return; // hard safety cap (video can legitimately take minutes)
+      patchLoading({ elapsed });
+    }, 1000);
+    videoJobTimersRef.current.set(loadingId, timer);
+
+    const stopTimer = () => {
+      const tmr = videoJobTimersRef.current.get(loadingId);
+      if (tmr) clearInterval(tmr);
+      videoJobTimersRef.current.delete(loadingId);
+    };
+
+    const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
+    const MAX_POLLS = 240;          // ~20 min at 5s — video renders can be slow
+    const POLL_INTERVAL = 5000;
+    const FETCH_TIMEOUT = 15000;
+    const MAX_CONSECUTIVE_FAILS = 6; // ~30s of solid 404/network before giving up to resume
+
+    try {
+      let videoUrl: string | null = null;
+      let consecutiveFails = 0;
+      for (let i = 0; i < MAX_POLLS; i++) {
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+        const ac = new AbortController();
+        const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+        try {
+          const statusRes = await fetch(
+            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(model)}${providerParam}`,
+            { signal: ac.signal }
+          );
+          clearTimeout(timeoutId);
+
+          if (!statusRes.ok) {
+            // Non-OK (404 job-unknown, or 5xx). A few in a row are transient; a
+            // solid run of them means the job is gone (resume case where the
+            // backend can no longer resolve this requestId) → give up honestly
+            // rather than spin for the full timeout or freeze forever.
+            consecutiveFails++;
+            patchLoading({ videoStatus: "IN_PROGRESS" });
+            if (consecutiveFails >= MAX_CONSECUTIVE_FAILS) {
+              throw new Error("__UNRECOVERABLE__");
+            }
+            continue;
+          }
+          consecutiveFails = 0;
+
+          const statusData = await statusRes.json();
+          // Bug C: stamp the real status so the UI shows an honest phase.
+          if (typeof statusData.status === "string") patchLoading({ videoStatus: statusData.status });
+
+          if (statusData.status === "COMPLETED") {
+            if (statusData.videoUrl) { videoUrl = statusData.videoUrl; break; }
+            throw new Error(statusData.error || "Video completed but no URL returned");
+          }
+          if (statusData.status === "FAILED") {
+            throw new Error(statusData.error || "Video generation failed");
+          }
+          // IN_QUEUE / IN_PROGRESS / etc. → keep polling.
+        } catch (pollErr) {
+          clearTimeout(timeoutId);
+          if (pollErr instanceof Error && pollErr.name === "AbortError") { consecutiveFails++; continue; }
+          throw pollErr;
+        }
+      }
+
+      if (!videoUrl) throw new Error("Video generation timed out");
+
+      stopTimer();
+
+      // Overlay (live path only). Indeterminate "overlay" phase during the bake.
+      let finalVideoUrl = videoUrl;
+      if (applyOverlay && overlay && (overlay.model === "veo3" || overlay.model === "seeddance")) {
+        patchLoading({ phase: "overlay" });
+        try {
+          const overlayRes = await fetch("/api/add-overlay", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ videoUrl, ctaText: overlay.ctaText.trim(), model: overlay.model, duration: overlay.duration, outputLang: overlay.outputLang, skipSubtitles: false }),
+          });
+          const overlayData = await overlayRes.json();
+          if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
+        } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
+      }
+
+      replaceLoading({ type: "video", videoUrl: finalVideoUrl, context });
+      setSelectedVideo(finalVideoUrl); setSelectedImage(null);
+      addVideoToCanvas(finalVideoUrl);
+      // Server-persisted route (assetId present) → markDone the existing row.
+      // Multimodal /api/generate-video (no assetId) → client save fallback.
+      if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
+      else if (opts.saveFallback) opts.saveFallback(finalVideoUrl);
+    } catch (err) {
+      stopTimer();
+      const unrecoverable = err instanceof Error && err.message === "__UNRECOVERABLE__";
+      replaceLoading({
+        type: "error",
+        text: unrecoverable
+          ? t("该视频未能恢复,请重试", "This video couldn't be recovered — please try again")
+          : String(err),
+      });
+    } finally {
+      activeVideoJobsRef.current.delete(loadingId);
+    }
+  }, [t, addVideoToCanvas]);
+  pollVideoJobRef.current = pollVideoJob;
+
+  // ── Resume in-flight video jobs on project (re)load (Bug D) ──────────────
+  // Scans the freshly-loaded messages for video "loading" bubbles that carry a
+  // requestId (i.e. a job was submitted but the original poll died when the user
+  // navigated away) and reconnects each one. Idempotent — pollVideoJob dedups by
+  // loadingId, so calling this twice (mount + explicit open) is safe.
+  const resumeVideoJobs = useCallback((msgs: Message[]) => {
+    for (const m of msgs) {
+      if (m.type !== "loading" || !m.isVideo || !m.requestId || !m.id) continue;
+      // Already being polled (e.g. the live submit is still running) → skip.
+      if (activeVideoJobsRef.current.has(m.id)) continue;
+      const fn = pollVideoJobRef.current;
+      if (!fn) continue;
+      // A resumed bubble may not have a recorded elapsed beyond what was persisted;
+      // continue counting from there so 已用时 doesn't reset to 0.
+      void fn({
+        loadingId: m.id,
+        requestId: m.requestId,
+        model: m.videoModel ?? "",
+        provider: m.videoProvider,
+        assetId: m.assetId,
+        context: m.videoContext ?? "视频",
+        // On resume we don't re-bake the overlay (the live owner already applied it
+        // if it got that far; otherwise the raw clip is surfaced and the user can
+        // re-add captions) — surfacing the clip beats freezing forever.
+        applyOverlay: false,
+        startElapsed: typeof m.elapsed === "number" ? m.elapsed : 0,
+      });
+    }
+  }, []);
+  resumeVideoJobsRef.current = resumeVideoJobs;
 
   // AI tool: call endpoint, add result to canvas next to the original
   // Add-image (bottom toolbar): upload to fal, then drop on the canvas.
@@ -1912,18 +2147,12 @@ export default function InspirationPage() {
     setIsGenerating(true);
     setGenPhase("generating");
     setDetailSections([]);
+    const loadingId = newLoadingId();
     setMessages((prev) => [
       ...prev,
       ...(userText ? [{ type: "user" as const, text: userText, context, ratio: effectiveRatio }] : []),
-      { type: "loading" as const, elapsed: 0, isVideo: true },
+      { type: "loading" as const, id: loadingId, elapsed: 0, isVideo: true, videoStatus: "IN_QUEUE" },
     ]);
-
-    let elapsed = 0;
-    videoTimerRef.current = setInterval(() => {
-      elapsed++;
-      if (elapsed > 600) return;
-      setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m)));
-    }, 1000);
 
     try {
       // SeedDance multimodal → Volcengine Ark (orchestration.backendRoute is
@@ -1953,61 +2182,22 @@ export default function InspirationPage() {
       // assetId present only on the server-persisted routes (generate-ark here);
       // the /api/generate-video multimodal path returns none → client save fallback.
       const { requestId, model: falModel, cost, provider, assetId } = submitData;
-      // Explicit provider discriminator for the poll (Ark vs fal). Omit when
-      // absent so the backend infers from the model id (fal fallback path).
-      const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
       if (typeof cost === "number") showToast(`已提交 · ${route.label} · ${cost} 算力`);
 
-      const MAX_POLLS = 120;
-      const POLL_INTERVAL = 5000;
-      const FETCH_TIMEOUT = 15000;
-      let videoUrl: string | null = null;
+      // Persist resume fields onto the loading bubble (Bug D) so re-entering the
+      // project reconnects this poll. No overlay on the multimodal path.
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { ...m, requestId, videoModel: falModel, videoProvider: provider, assetId, videoContext: context }
+          : m));
 
-      for (let i = 0; i < MAX_POLLS; i++) {
-        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
-        const ac = new AbortController();
-        const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
-        try {
-          const statusRes = await fetch(
-            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}${providerParam}`,
-            { signal: ac.signal }
-          );
-          clearTimeout(timeoutId);
-          if (!statusRes.ok) continue;
-          const statusData = await statusRes.json();
-          if (statusData.status === "COMPLETED") {
-            if (statusData.videoUrl) { videoUrl = statusData.videoUrl; break; }
-            throw new Error(statusData.error || "Video completed but no URL returned");
-          }
-          if (statusData.status === "FAILED") {
-            throw new Error(statusData.error || "Video generation failed");
-          }
-        } catch (pollErr) {
-          clearTimeout(timeoutId);
-          if (pollErr instanceof Error && pollErr.name === "AbortError") continue;
-          throw pollErr;
-        }
-      }
-
-      if (!videoUrl) throw new Error("Video generation timed out after 10 minutes");
-      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "video", videoUrl: videoUrl as string, context }];
+      await pollVideoJob({
+        loadingId, requestId, model: falModel, provider, assetId, context, applyOverlay: false,
+        saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl: url, context }).catch(() => {}),
       });
-      setSelectedVideo(videoUrl); setSelectedImage(null);
-      addVideoToCanvas(videoUrl);
-      // Server-persisted route (ark) → markDone the existing row with the final url
-      // (no duplicate). Multimodal /api/generate-video (no assetId) → client save fallback.
-      if (assetId) markGenerationComplete(assetId, videoUrl).catch(() => {});
-      else saveGeneration({ thumbnailUrl: videoUrl, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl, context }).catch(() => {});
     } catch (err) {
-      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "error", text: String(err) }];
-      });
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: String(err) } : m));
     } finally {
       setIsGenerating(false); setGenPhase("idle");
     }
@@ -2219,7 +2409,8 @@ export default function InspirationPage() {
     setIsGenerating(true);
     setGenPhase("thinking");
     setDetailSections([]);       // dismiss any detail overlay so canvas is visible
-    setMessages((prev) => [...prev, { type: "loading", elapsed: 0, isVideo }]);
+    const loadingId = newLoadingId();
+    setMessages((prev) => [...prev, { type: "loading", id: loadingId, elapsed: 0, isVideo, ...(isVideo ? { videoStatus: "IN_QUEUE" } : {}) }]);
 
     // Custom tab: run user's short description through LLM expansion first
     // so it gets full e-commerce + product context before hitting the image model
@@ -2259,12 +2450,6 @@ export default function InspirationPage() {
     const { backendRoute } = orchestration;
 
     if (isVideo) {
-      let elapsed = 0;
-      videoTimerRef.current = setInterval(() => {
-        elapsed++;
-        if (elapsed > 600) return; // safety cap — stop incrementing after 10 min
-        setMessages((prev) => prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m)));
-      }, 1000);
       try {
         // Step 1: submit the video generation job (returns immediately with requestId)
         const submitRes = await fetch(backendRoute, {
@@ -2277,91 +2462,25 @@ export default function InspirationPage() {
           throw new Error(submitData.error || "Failed to submit video generation job");
         }
         const { requestId, model: falModel, provider, assetId } = submitData;
-        // Explicit provider discriminator for the poll (Ark vs fal). Omit when
-        // absent so the backend infers from the model id (fal fallback path).
-        const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
+        const overlayModel = wf.videoModel;
 
-        // Step 2: poll for completion
-        const MAX_POLLS = 120;
-        const POLL_INTERVAL = 5000;
-        const FETCH_TIMEOUT = 15000;
+        // Persist resume fields onto the loading bubble (Bug D) so re-entering the
+        // project reconnects this exact poll (incl. the overlay it would apply).
+        setMessages((prev) => prev.map((m) =>
+          m.type === "loading" && m.id === loadingId
+            ? { ...m, requestId, videoModel: falModel, videoProvider: provider, assetId, videoContext: context,
+                overlayCtaText: ctaText.trim(), overlayModel, overlayDuration: wf.videoDuration, overlayLang: outputLang }
+            : m));
 
-        let videoUrl: string | null = null;
-        for (let i = 0; i < MAX_POLLS; i++) {
-          await new Promise((r) => setTimeout(r, POLL_INTERVAL));
-
-          const ac = new AbortController();
-          const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
-          try {
-            const statusRes = await fetch(
-              `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}${providerParam}`,
-              { signal: ac.signal }
-            );
-            clearTimeout(timeoutId);
-
-            if (!statusRes.ok) continue;
-
-            const statusData = await statusRes.json();
-
-            if (statusData.status === "COMPLETED") {
-              if (statusData.videoUrl) {
-                videoUrl = statusData.videoUrl;
-                break;
-              }
-              throw new Error(statusData.error || "Video completed but no URL returned");
-            }
-
-            if (statusData.status === "FAILED") {
-              throw new Error(statusData.error || "Video generation failed");
-            }
-          } catch (pollErr) {
-            clearTimeout(timeoutId);
-            if (pollErr instanceof Error && pollErr.name === "AbortError") continue;
-            throw pollErr;
-          }
-        }
-
-        if (!videoUrl) {
-          throw new Error("Video generation timed out after 10 minutes");
-        }
-
-        if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-
-        // Transition to overlay phase — shows indeterminate progress during subtitle generation
-        setMessages((prev) => prev.map((m) => m.type === "loading" ? { ...m, phase: "overlay" as const } : m));
-
-        // Step 3: apply text overlay if applicable
-        let finalVideoUrl = videoUrl;
-        if (wf.videoModel === "veo3" || wf.videoModel === "seeddance") {
-          try {
-            const overlayRes = await fetch("/api/add-overlay", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ videoUrl, ctaText: ctaText.trim(), model: wf.videoModel, duration: wf.videoDuration, outputLang, skipSubtitles: false }),
-            });
-            const overlayData = await overlayRes.json();
-            console.log("[overlay]", overlayData);
-            if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
-          } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
-        }
-
-        setMessages((prev) => {
-          const without = prev.filter((m) => m.type !== "loading");
-          return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
+        // Step 2/3: poll → overlay → drop clip (Bug C: honest progress, no fake %).
+        await pollVideoJob({
+          loadingId, requestId, model: falModel, provider, assetId, context, applyOverlay: true,
+          overlay: { ctaText: ctaText.trim(), model: overlayModel, duration: wf.videoDuration, outputLang },
+          saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: url, context }).catch(() => {}),
         });
-        setSelectedVideo(finalVideoUrl); setSelectedImage(null);
-        addVideoToCanvas(finalVideoUrl);
-        // Mark the server-persisted pending row done with the FINAL (overlaid) url.
-        // status-guarded server-side, so if the sweeper already saved the raw clip
-        // this is a no-op (one row per job, never duplicated).
-        if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
-        else saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
       } catch (err) {
-        if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-        setMessages((prev) => {
-          const without = prev.filter((m) => m.type !== "loading");
-          return [...without, { type: "error", text: String(err) }];
-        });
+        setMessages((prev) => prev.map((m) =>
+          m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: String(err) } : m));
       } finally {
         setIsGenerating(false); setGenPhase("idle");
       }
@@ -2476,9 +2595,10 @@ export default function InspirationPage() {
     // body and falls back to fal SeedDance when ARK_VIDEO_ENABLED is off.
     const endpoint = wf.videoModel === "veo3" ? "/api/generate-veo3" : "/api/generate-ark";
 
+    const loadingId = newLoadingId();
     setMessages((prev) => [
       ...prev,
-      { type: "loading", elapsed: 0, isVideo: true },
+      { type: "loading", id: loadingId, elapsed: 0, isVideo: true, videoStatus: "IN_QUEUE" },
     ]);
     setIsGenerating(true);
 
@@ -2510,15 +2630,6 @@ export default function InspirationPage() {
       }
     } catch { /* fall back to commercial prompt */ }
 
-    let elapsed = 0;
-    videoTimerRef.current = setInterval(() => {
-      elapsed++;
-      if (elapsed > 600) return; // safety cap — stop incrementing after 10 min
-      setMessages((prev) =>
-        prev.map((m) => (m.type === "loading" ? { ...m, elapsed } : m))
-      );
-    }, 1000);
-
     try {
       // Step 1: submit the video generation job (returns immediately with requestId)
       const submitRes = await fetch(endpoint, {
@@ -2547,93 +2658,24 @@ export default function InspirationPage() {
         throw new Error(submitData.error || "Failed to submit video generation job");
       }
       const { requestId, model: falModel, provider, assetId } = submitData;
-      // Explicit provider discriminator for the poll (Ark vs fal). Omit when
-      // absent so the backend infers from the model id (fal fallback path).
-      const providerParam = provider ? `&provider=${encodeURIComponent(provider)}` : "";
+      const overlayModel = wf.videoModel;
 
-      // Step 2: poll for completion (with AbortController timeout and max-iteration safety net)
-      const MAX_POLLS = 120;       // 10 minutes at 5s intervals
-      const POLL_INTERVAL = 5000;
-      const FETCH_TIMEOUT = 15000; // per-request timeout
+      // Persist resume fields onto the loading bubble (Bug D).
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { ...m, requestId, videoModel: falModel, videoProvider: provider, assetId, videoContext: context,
+              overlayCtaText: ctaText.trim(), overlayModel, overlayDuration: wf.videoDuration, overlayLang: outputLang }
+          : m));
 
-      let videoUrl: string | null = null;
-      for (let i = 0; i < MAX_POLLS; i++) {
-        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
-
-        const ac = new AbortController();
-        const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
-        try {
-          const statusRes = await fetch(
-            `/api/video-status?requestId=${encodeURIComponent(requestId)}&model=${encodeURIComponent(falModel)}${providerParam}`,
-            { signal: ac.signal }
-          );
-          clearTimeout(timeoutId);
-
-          if (!statusRes.ok) continue; // transient server error, retry
-
-          const statusData = await statusRes.json();
-
-          if (statusData.status === "COMPLETED") {
-            if (statusData.videoUrl) {
-              videoUrl = statusData.videoUrl;
-              break;
-            }
-            // COMPLETED but no URL — treat as error
-            throw new Error(statusData.error || "Video completed but no URL returned");
-          }
-
-          if (statusData.status === "FAILED") {
-            throw new Error(statusData.error || "Video generation failed");
-          }
-
-          // IN_PROGRESS, IN_QUEUE, etc. → continue polling
-        } catch (pollErr) {
-          clearTimeout(timeoutId);
-          if (pollErr instanceof Error && pollErr.name === "AbortError") continue; // fetch timeout, retry
-          throw pollErr; // re-throw real errors (FAILED, network error from submit, etc.)
-        }
-      }
-
-      if (!videoUrl) {
-        throw new Error("Video generation timed out after 10 minutes");
-      }
-
-      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-
-      // Transition to overlay phase — shows indeterminate progress during subtitle generation
-      setMessages((prev) => prev.map((m) => m.type === "loading" ? { ...m, phase: "overlay" as const } : m));
-
-      // Step 3: apply text overlay if applicable
-      let finalVideoUrl = videoUrl;
-      if (wf.videoModel === "veo3" || wf.videoModel === "seeddance") {
-        try {
-          const overlayRes = await fetch("/api/add-overlay", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ videoUrl, ctaText: ctaText.trim(), model: wf.videoModel, duration: wf.videoDuration, outputLang, skipSubtitles: false }),
-          });
-          const overlayData = await overlayRes.json();
-          console.log("[overlay]", overlayData);
-          if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
-        } catch (overlayErr) { console.error("[overlay error]", overlayErr); }
-      }
-
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "video", videoUrl: finalVideoUrl, context }];
+      // Step 2/3: poll → overlay → drop clip (Bug C: honest progress, no fake %).
+      await pollVideoJob({
+        loadingId, requestId, model: falModel, provider, assetId, context, applyOverlay: true,
+        overlay: { ctaText: ctaText.trim(), model: overlayModel, duration: wf.videoDuration, outputLang },
+        saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: url, context }).catch(() => {}),
       });
-      setSelectedVideo(finalVideoUrl);
-      setSelectedImage(null);
-      addVideoToCanvas(finalVideoUrl);
-      // Mark the server-persisted pending row done with the FINAL (overlaid) url.
-      if (assetId) markGenerationComplete(assetId, finalVideoUrl).catch(() => {});
-      else saveGeneration({ thumbnailUrl: finalVideoUrl, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: finalVideoUrl, context }).catch(() => {});
     } catch (err) {
-      if (videoTimerRef.current) clearInterval(videoTimerRef.current);
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "error", text: String(err) }];
-      });
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: String(err) } : m));
     } finally {
       setIsGenerating(false);
     }
@@ -3616,29 +3658,40 @@ export default function InspirationPage() {
             if (msg.type === "loading") {
               const isOverlay = msg.phase === "overlay";
               const isThinking = genPhase === "thinking";
-              // 固定的"期望时长"基线（按交付物/画质），仅决定快慢曲线，不再让进度随它跳变。
-              const estTotal = msg.isVideo ? Math.max(120, (wf.videoDuration || 5) * 15) : imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
-              // 平滑、单调的进度：progress = 1 - e^(-t/τ)，对 elapsed 严格递增、渐近逼近但
-              // 永不到 100%（真正出图前封顶 95%）。因 msg.elapsed 已单调（见上方 SSE clamp），
-              // 百分比只增不减，"预计还需"也只减不增 —— 杜绝 96s→47s→96s 的来回跳动。
-              const tau = estTotal / 2.5; // 时间常数：约 estTotal 时到 ~92%，平滑收敛
+              // The real video render wait: video, past the "thinking" expand step,
+              // and not yet in the subtitle-overlay phase. 火山/fal 不返回真实进度，所以
+              // 这里走「诚实指示」——只显示已用时 + 阶段文案 + 不确定态进度条，绝不显示假百分比。
+              const isVideoRender = !!msg.isVideo && !isThinking && !isOverlay;
+
+              // 图片：保留原有「平滑、单调、封顶 95%」曲线（不动）。视频不参与本计算。
+              const estTotal = imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
+              const tau = estTotal / 2.5;
               const progress = 1 - Math.exp(-msg.elapsed / tau);
               const pct = Math.min(95, Math.round(progress * 100));
-              // 由同一条曲线反推剩余秒数，保证与进度条同向：剩余 = τ·ln(1/(1-目标进度))−已用，
-              // 夹到 ≥0 且按整秒取整。两者同源 → 不会出现"百分比涨、剩余也涨"的矛盾。
               const remaining = Math.max(0, Math.round(tau * Math.log(1 / (1 - 0.95)) - msg.elapsed));
+
+              // Honest video phase, driven by the real poll status (Bug C). No %, no ETA.
+              const videoPhaseLabel = (() => {
+                const s = msg.videoStatus;
+                if (!s || s === "IN_QUEUE" || s === "PENDING" || s === "SUBMITTED") return t("提交中...", "Submitting...");
+                if (s === "COMPLETED") return t("即将完成...", "Almost done...");
+                return t("视频渲染中...", "Rendering video...");
+              })();
               const phaseLabel = isOverlay
                 ? t("添加字幕中...", "Adding captions...")
                 : isThinking
                   ? t("分析优化提示词...", "Analyzing & optimizing prompt...")
-                  : msg.isVideo ? t("视频生成中...", "Generating video...") : t("AI图片生成中...", "AI generating image...");
-              const etaLabel = isOverlay
-                ? ""
-                : isThinking
-                  ? t("准备中", "Preparing")
-                  : remaining > 0
-                    ? t(`预计还需 ${remaining}s`, `~${remaining}s remaining`)
-                    : t("即将完成...", "Almost done...");
+                  : isVideoRender
+                    ? videoPhaseLabel
+                    : t("AI图片生成中...", "AI generating image...");
+              // 图片才有 ETA / 百分比；视频用 indeterminate，故 etaLabel 仅作图片用途。
+              const etaLabel = remaining > 0
+                ? t(`预计还需 ${remaining}s`, `~${remaining}s remaining`)
+                : t("即将完成...", "Almost done...");
+              // 视频本来就可能要几分钟：超过 120s 追加耐心文案，而不是给假数字。
+              const slowHint = isVideoRender && msg.elapsed >= 120
+                ? t("视频渲染较慢,请耐心等待…", "Rendering is taking a while — please hang on…")
+                : "";
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
                   <div
@@ -3664,20 +3717,38 @@ export default function InspirationPage() {
                     </div>
                     {/* Progress bar */}
                     <div style={{ height: 3, background: "rgba(255,255,255,0.07)", borderRadius: 99, overflow: "hidden", marginBottom: 6 }}>
-                      <div style={{
-                        height: "100%",
-                        width: isOverlay ? "70%" : isThinking ? "15%" : `${pct}%`,
-                        background: "linear-gradient(90deg, #6B4EFF, #9B6BFF)",
-                        borderRadius: 99,
-                        transition: isOverlay ? "none" : "width 1s linear",
-                        animation: isOverlay ? "pulse-bar 1.5s ease-in-out infinite" : "none",
-                      }} />
+                      {isVideoRender ? (
+                        // Indeterminate: a 40%-wide segment sweeps across — no fake fill width.
+                        <div style={{
+                          height: "100%",
+                          width: "40%",
+                          background: "linear-gradient(90deg, rgba(107,78,255,0) 0%, #6B4EFF 50%, #9B6BFF 100%)",
+                          borderRadius: 99,
+                          animation: "indeterminate-slide 1.4s ease-in-out infinite",
+                        }} />
+                      ) : (
+                        <div style={{
+                          height: "100%",
+                          width: isOverlay ? "70%" : isThinking ? "15%" : `${pct}%`,
+                          background: "linear-gradient(90deg, #6B4EFF, #9B6BFF)",
+                          borderRadius: 99,
+                          transition: isOverlay ? "none" : "width 1s linear",
+                          animation: isOverlay ? "pulse-bar 1.5s ease-in-out infinite" : "none",
+                        }} />
+                      )}
                     </div>
-                    {/* ETA */}
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                      <span>{etaLabel}</span>
-                      <span>{isThinking || isOverlay ? "" : `${pct}%`}</span>
-                    </div>
+                    {/* Bottom row */}
+                    {isVideoRender ? (
+                      // Honest video footer: phase hint only, never a percentage.
+                      <div style={{ fontSize: 10, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif", minHeight: 13 }}>
+                        {slowHint || (msg.videoStatus === "COMPLETED" ? t("正在收尾...", "Finishing up...") : t("视频生成可能需要几分钟", "Video can take a few minutes"))}
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        <span>{isOverlay ? "" : isThinking ? t("准备中", "Preparing") : etaLabel}</span>
+                        <span>{isThinking || isOverlay ? "" : `${pct}%`}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -6259,6 +6330,12 @@ export default function InspirationPage() {
         @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes canvasDot { 0%, 100% { transform: scale(0.55); } 50% { transform: scale(1); } }
         @keyframes pulse-bar { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+        /* Indeterminate progress: a segment sweeps across the track. Used for video
+           rendering where the provider returns no real % (honest, no fake number). */
+        @keyframes indeterminate-slide {
+          0%   { transform: translateX(-100%); }
+          100% { transform: translateX(250%); }
+        }
         [data-placeholder]:empty::before {
           content: attr(data-placeholder);
           color: rgba(255,255,255,0.18);

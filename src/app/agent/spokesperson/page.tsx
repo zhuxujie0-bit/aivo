@@ -419,7 +419,7 @@ export default function SpokespersonPage() {
   const canRender = !!ttsAudioUrl && !!clip;
 
   return (
-    <div style={{ minHeight: "100dvh", background: C.bg, fontFamily: FONT, color: C.text }}>
+    <div style={{ minHeight: "100dvh", background: "transparent", fontFamily: FONT, color: C.text }}>
       <div
         style={{
           maxWidth: 960,

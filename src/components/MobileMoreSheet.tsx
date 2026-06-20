@@ -331,7 +331,7 @@ export default function MobileMoreSheet({ onClose, onAccount, onFeedback }: Mobi
 
         {/* ICP filing — must be publicly visible on a China-facing site */}
         <div style={{ padding: "12px 20px 4px", fontSize: 11, color: tokens.textAlpha(0.3), textAlign: "center" }}>
-          粤ICP备2023093796号-3
+          浙ICP备2026039734号-2
         </div>
       </div>
     </>

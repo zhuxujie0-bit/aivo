@@ -7,8 +7,9 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 // fixed behind all page content at 60% opacity over the locked #0d0d1a base —
 // additive, no content/color/font changes. Pages that paint their own opaque
 // root (create, spokesperson) are made transparent so this shows through.
-const APP_BG_VIDEO =
-  "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260328_065045_c44942da-53c6-4804-b734-f9e07fc22e08.mp4";
+// Self-hosted from public/ → served by the app off the Aliyun ECS (fast in
+// China). To move to Aliyun OSS + CDN later, just swap this for the bucket URL.
+const APP_BG_VIDEO = "/videos/app-bg.mp4";
 
 // Client wrapper for the agent shell's <main>. The agent layout is a Server
 // Component and can't call useTheme(), so the themed base background lives

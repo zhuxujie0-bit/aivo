@@ -60,6 +60,11 @@ export interface COTParams {
   hasReferenceImage?: boolean;
   ratio?: string;
   ecomType?: string;
+  // Language for the generated PROMPT text — follows the user's chat/input
+  // language (e.g. "Simplified Chinese (中文简体)" or "English"). This is the text
+  // the user reads/edits, so it must match how they typed. Separate from the
+  // in-image text language (which is set via outputLanguage). Default Chinese.
+  promptLang?: string;
   // ── Conversational memory (chat-edit-iterate, Phase 2/3) ──────────────────
   // When true, prior conversation turns + generated assets are supplied to the
   // model as additional `messages` (see /api/expand-prompt). The system prompt
@@ -101,10 +106,14 @@ EDIT_TARGET 行只允许在确实要编辑某张已生成图片时出现，绝�
 }
 
 export function buildCOTSystemPrompt(params: COTParams): string {
-  const { platform, deliverable, style, mood, audience, hasReferenceImage, ratio, ecomType, isContinuation, assetManifest } = params;
+  const { platform, deliverable, style, mood, audience, hasReferenceImage, ratio, ecomType, isContinuation, assetManifest, promptLang } = params;
   // ecomType "domestic" forces China market rules; otherwise fall back to platform detection
   const market = ecomType === "domestic" ? "China" : ecomType === "international" ? "Western" : getMarket(platform);
   const marketRule = MARKET_RULES[market];
+  // The prompt body is written in the user's input language (set by the route),
+  // default Chinese. Note: MARKET (aesthetic) and prompt LANGUAGE are independent
+  // — a Chinese user can target the Western/Amazon market and still read a 中文 prompt.
+  const lang = promptLang || "Simplified Chinese (中文简体)";
   const platformRule = platform ? (PLATFORM_VISUAL_RULES[platform] ?? "") : "";
   const conversionGoal = deliverable ? (CONVERSION_GOALS[deliverable] ?? "") : "";
 
@@ -140,6 +149,7 @@ Structure: "Keep the [precise product description] exactly as-is. [Describe the 
 
 - Be specific about colors, materials, light direction
 - Length: 60-100 words
+- Write the entire prompt in ${lang}
 - Output ONLY the final prompt — no explanation, no labels`;
   }
 
@@ -163,7 +173,7 @@ Use this structured Chain of Thought process:
 Write the final Nano Banana 2 prompt.
 
 Requirements:
-- English only
+- Write the entire prompt in ${lang}
 - Photorealistic photography language (lens: 85mm f/1.8 or 50mm f/1.4 for lifestyle; lighting: specify direction — soft window light, Rembrandt, rim light; depth of field: shallow for portraits)
 - For any human subjects: natural skin texture with visible pores (no AI smoothing, no airbrushing), subtle freckles or slight natural asymmetry, faint under-eye shadows, candid unposed expression, individual hair strands with natural flyaways, real eye catchlights, 85mm f/1.8 portrait lens shallow bokeh — documentary portrait photography style
 - Any text overlays must have exact words in "quotes"

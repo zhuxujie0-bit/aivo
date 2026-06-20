@@ -9,13 +9,13 @@ import { LogoMark, LogoWordmark } from "@/components/Logo";
 
 const CONTENT_DEMOS: Record<string, { video?: string; img?: string; tags: string[] }> = {
   "电商内容": {
-    video: "https://agent-1404002717.cos.ap-guangzhou.myqcloud.com/cos_static_file/2026-05-19/b55f55f40e76443bb333b457cf81e0fd.mp4",
-    img: "https://agent-1404002717.cos.ap-guangzhou.myqcloud.com/cos_static_file/2026-05-20/420a123dc49246c4aa2de9eeee90fa0a.png",
+    video: "/videos/landing-1.mp4",
+    img: "/images/landing-1.png",
     tags: ["产品主图", "详情页生成", "多语言翻译", "A+页面制作"],
   },
   "广告营销": {
-    video: "https://dy-yuan-gu.obs.cn-south-1.myhuaweicloud.com/static_file/2026-04-13/c3eed32567204c599784e2f7b99005e4.mp4",
-    img: "https://agent-1312672019.cos.ap-guangzhou.myqcloud.com/cos_static_file/2026-04-15/2dc1ecd655774deb8f5871fb0a78b84e.png",
+    video: "/videos/landing-2.mp4",
+    img: "/images/landing-2.png",
     tags: ["广告创意", "营销海报", "社交推广", "多平台适配"],
   },
 };

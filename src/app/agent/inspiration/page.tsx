@@ -2903,16 +2903,33 @@ export default function InspirationPage() {
       }
     } catch (err) {
       clearInterval(imgTimer);
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.type !== "loading");
-        const msg = String(err);
-        const friendly = msg.includes("content_policy") || msg.includes("safety") || msg.includes("violat")
-          ? t("内容不符合生成规范，请修改描述后重试", "Content violates generation rules — please revise and retry")
-          : msg.includes("timeout") || msg.includes("network")
-          ? t("网络超时，请稍后重试", "Network timeout — please retry later")
-          : t("生成失败，请重试", "Generation failed, please retry");
-        return [...without, { type: "error", text: friendly }];
-      });
+      // If this job was already persisted server-side (carries imageAssetId), the
+      // RESULT IS SAFE regardless of this SSE aborting/erroring — /api/generate-stream
+      // finishes the fal call + markDone on the long-lived server. So NEVER turn it
+      // into a premature "生成失败" (which destroyed the resumable bubble and misled
+      // users into thinking 算力 got refunded). Leave the loading bubble so the
+      // persisted-row poll (/api/generate-status) surfaces the finished image — on
+      // reload via resumeVideoJobs, or right now (soft-nav / SSE hiccup) via
+      // pollImageJob. Only a job that never reached the server (no assetId) is a
+      // genuine client-side failure worth surfacing as an error.
+      const aborted = err instanceof Error && err.name === "AbortError";
+      const resumable = messagesRef.current.find(
+        (m): m is Extract<Message, { type: "loading" }> => m.type === "loading" && !!m.imageAssetId,
+      );
+      if (resumable) {
+        if (!aborted) pollImageJobRef.current?.(resumable);
+      } else {
+        setMessages((prev) => {
+          const without = prev.filter((m) => m.type !== "loading");
+          const msg = String(err);
+          const friendly = msg.includes("content_policy") || msg.includes("safety") || msg.includes("violat")
+            ? t("内容不符合生成规范，请修改描述后重试", "Content violates generation rules — please revise and retry")
+            : msg.includes("timeout") || msg.includes("network")
+            ? t("网络超时，请稍后重试", "Network timeout — please retry later")
+            : t("生成失败，请重试", "Generation failed, please retry");
+          return [...without, { type: "error", text: friendly }];
+        });
+      }
     } finally {
       clearInterval(imgTimer);
       setIsGenerating(false); setGenPhase("idle");

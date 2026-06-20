@@ -8,18 +8,18 @@ import { useEffect, useRef, useState } from "react";
 // 渲染：固定定位的视频/画布/网格 + 顶部导航。导航链接通过 data-scroll 锚点平滑滚动。
 // 移动菜单状态由本组件持有。
 
-// 固定全屏「滚动逐帧」背景（参考稿 scroll-scrubbed video）：一朵花随页面下滚而盛开。
-// 本地 same-origin mp4 可被逐帧抽取（不像 Mux HLS），故能精确按滚动进度切帧。
-// 机制：抽帧到 ImageBitmap[] → rAF 里按滚动进度 round 到某帧 → cover 方式画到 canvas。
-// 兜底链：抽帧未就绪时下面的 <video> 环境循环播放；移动端也照样抽帧滚动盛开，只是用
-// 更少帧数 + 更小解码尺寸以省内存/CPU。仅 reduce-motion 才停在首帧不动。滚动容器是
-// body（见 getOfficialScroller）。
+// 固定全屏「滚动驱动」花朵盛开背景（参考稿 scroll-scrubbed video）：花随页面下滚而开。
+// 关键：视频「不自动播放、不循环」——否则会自顾自盛开。两条切帧路径，都由滚动进度驱动：
+//   · 桌面：把本地 mp4 抽成 ImageBitmap[] 画到 canvas，按进度切帧（最顺滑）。
+//   · 移动端 / 抽帧就绪前：直接把可见 <video> 的 currentTime seek 到 progress×时长
+//     （iOS 上 createImageBitmap 抽帧不可靠，故移动端只用 seek，不抽帧）。
+// 仅 reduce-motion 停在首帧不动。滚动容器是 body（见 getOfficialScroller）。
 const BLOOM_SRC = "/videos/official-bloom.mp4";
 
 export function OfficialVideoBg() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [ambient, setAmbient] = useState(false);
+  const [shown, setShown] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -28,22 +28,30 @@ export function OfficialVideoBg() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    setShown(true);
+
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const isSmall = window.matchMedia?.("(max-width: 768px)").matches;
 
-    // 仅 reduce-motion：不抽帧、不滚动切帧；让 <video> 停在首帧当静态背景。
+    // 仅 reduce-motion：停在首帧静态背景，不滚动切帧。
     if (reduceMotion) {
-      setAmbient(true);
       video.pause();
       return;
     }
+
+    const scroller = getOfficialScroller();
+    const progress = () => {
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      if (max <= 0) return 0;
+      return Math.min(1, Math.max(0, (scroller.scrollTop || window.scrollY) / max));
+    };
 
     let frames: ImageBitmap[] = [];
     let framesReady = false;
     let lastIdx = -1;
     let raf = 0;
     let cancelled = false;
-    const scroller = getOfficialScroller();
+    let seeking = false;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     const resize = () => {
@@ -58,12 +66,6 @@ export function OfficialVideoBg() {
     resize();
     window.addEventListener("resize", resize);
 
-    const progress = () => {
-      const max = scroller.scrollHeight - scroller.clientHeight;
-      if (max <= 0) return 0;
-      return Math.min(1, Math.max(0, (scroller.scrollTop || window.scrollY) / max));
-    };
-
     const drawCover = (bmp: ImageBitmap) => {
       const cw = canvas.width;
       const ch = canvas.height;
@@ -74,6 +76,26 @@ export function OfficialVideoBg() {
       ctx.drawImage(bmp, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
     };
 
+    // 把可见 <video> 按滚动进度 seek（移动端主路径 + 桌面抽帧就绪前的过渡）。视频是暂停的、
+    // 只跳帧——所以永远不会自动盛开。seeking 守卫避免在上一次 seek 完成前堆积新的 seek。
+    const onSeeked = () => {
+      seeking = false;
+    };
+    video.addEventListener("seeked", onSeeked);
+    const scrubVideo = () => {
+      const d = video.duration;
+      if (!d || !isFinite(d) || video.readyState < 2) return;
+      const target = progress() * Math.max(0, d - 0.05);
+      if (!seeking && Math.abs(video.currentTime - target) > 0.04) {
+        seeking = true;
+        try {
+          video.currentTime = target;
+        } catch {
+          seeking = false;
+        }
+      }
+    };
+
     const tick = () => {
       if (cancelled) return;
       if (framesReady && frames.length) {
@@ -82,10 +104,22 @@ export function OfficialVideoBg() {
           lastIdx = idx;
           if (frames[idx]) drawCover(frames[idx]);
         }
+      } else {
+        scrubVideo();
       }
       raf = requestAnimationFrame(tick);
     };
 
+    // 让 <video> 可被 seek（iOS 通常需先 play 一次再立即暂停才能 seek 渲染）；不循环、不续播。
+    const prime = () => {
+      const p = video.play();
+      if (p && typeof p.then === "function") p.then(() => video.pause()).catch(() => video.pause());
+      else video.pause();
+    };
+    if (video.readyState >= 2) prime();
+    else video.addEventListener("loadeddata", prime, { once: true });
+
+    // 桌面：抽帧到 canvas，切帧更顺滑（移动端 iOS 抽帧不可靠，故跳过，只用上面的 seek）。
     const extract = async () => {
       try {
         const v = document.createElement("video");
@@ -99,26 +133,21 @@ export function OfficialVideoBg() {
           v.onerror = () => rej(new Error("metadata"));
           setTimeout(() => rej(new Error("timeout")), 15000);
         });
-        // 移动端用更小解码尺寸 + 更少帧数，控内存/CPU（约 36 帧 ×640 宽 ≈ 30MB 上限）；
-        // 桌面更精细。
-        const maxDecode = isSmall ? 640 : 1280;
-        const scale = Math.min(1, maxDecode / v.videoWidth);
+        const scale = Math.min(1, 1280 / v.videoWidth);
         const sw = Math.round(v.videoWidth * scale);
         const sh = Math.round(v.videoHeight * scale);
-        const count = isSmall
-          ? Math.max(20, Math.min(36, Math.round(v.duration * 5)))
-          : Math.max(36, Math.min(96, Math.round(v.duration * 12)));
+        const count = Math.max(36, Math.min(96, Math.round(v.duration * 12)));
         for (let i = 0; i < count && !cancelled; i++) {
           const t = (i / (count - 1)) * (v.duration - 0.05);
           v.currentTime = t;
           await new Promise<void>((res, rej) => {
-            const onSeeked = () => {
-              v.removeEventListener("seeked", onSeeked);
+            const onFrameSeeked = () => {
+              v.removeEventListener("seeked", onFrameSeeked);
               res();
             };
-            v.addEventListener("seeked", onSeeked);
+            v.addEventListener("seeked", onFrameSeeked);
             setTimeout(() => {
-              v.removeEventListener("seeked", onSeeked);
+              v.removeEventListener("seeked", onFrameSeeked);
               rej(new Error("seek"));
             }, 3000);
           });
@@ -127,24 +156,22 @@ export function OfficialVideoBg() {
         if (frames.length && !cancelled) {
           framesReady = true;
           lastIdx = -1;
-          canvas.style.opacity = "1"; // 逐帧就绪：显示 canvas，淡出环境视频
+          canvas.style.opacity = "1"; // 逐帧就绪：canvas 接管，淡出 <video>
           video.style.opacity = "0";
         }
       } catch {
-        // 抽帧失败：保持环境视频循环播放（已在播）。
+        // 抽帧失败：继续用 <video> 的滚动 seek（scrubVideo），仍随滚动盛开。
       }
     };
 
-    // 环境视频先播，抽帧就绪后接管。
-    setAmbient(true);
-    video.play?.().catch(() => {});
     tick();
-    extract();
+    if (!isSmall) extract();
 
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
+      video.removeEventListener("seeked", onSeeked);
       frames.forEach((f) => f.close?.());
       frames = [];
     };
@@ -155,12 +182,10 @@ export function OfficialVideoBg() {
       <canvas ref={canvasRef} className="official-video-canvas" />
       <video
         ref={videoRef}
-        className={`official-video-el${ambient ? " ready" : ""}`}
+        className={`official-video-el${shown ? " ready" : ""}`}
         src={BLOOM_SRC}
         muted
-        loop
         playsInline
-        autoPlay
         preload="auto"
       />
       <div className="official-video-scrim" />

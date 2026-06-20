@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import OpenAI from "openai";
-import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
+import { chatCompletionWithFallback } from "@/lib/llm";
 import { buildScriptRewritePrompt } from "@/lib/prompt-framework";
 import { CHARS_PER_SECOND } from "@/lib/video-script-pipeline";
 import {
@@ -13,11 +12,8 @@ import { REWRITE_SCRIPT_COST } from "@/lib/credit-costs";
 
 export const maxDuration = 60;
 
-let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
-
 // Stage 3: rewrite a reference 口播 script into an original spoken script for the
-// user's own product. Reuses OPENAI_TEXT_MODEL + buildScriptRewritePrompt (a
+// user's own product. Reuses the LLM fallback chain + buildScriptRewritePrompt (a
 // thin sibling to /api/expand-prompt). Output is plain spoken text → goes to TTS.
 //
 // Charge = REWRITE_SCRIPT_COST, refunded on failure.
@@ -68,8 +64,7 @@ export async function POST(req: NextRequest) {
         toneHint,
       ];
 
-      const response = await getOpenAI().chat.completions.create({
-        model: OPENAI_TEXT_MODEL,
+      const response = await chatCompletionWithFallback({
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userParts.join("\n") },

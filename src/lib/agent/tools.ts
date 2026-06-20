@@ -22,9 +22,8 @@
 // runs server-side) one streaming impl. The planner LLM is handed each tool's
 // `description` + `inputHint` verbatim.
 
-import OpenAI from "openai";
 import { fal } from "@fal-ai/client";
-import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
+import { chatCompletionWithFallback } from "@/lib/llm";
 import {
   buildCOTSystemPrompt,
   buildVideoCOTSystemPrompt,
@@ -42,9 +41,6 @@ import {
 } from "@/lib/credit-costs";
 
 fal.config({ credentials: process.env.FAL_KEY });
-
-let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 
 // ── Inner progress events a streaming tool yields up to the loop ──────────────
 // The loop re-wraps these as the run's own `step_progress` / `asset` SSE events,
@@ -162,8 +158,7 @@ async function* expandPrompt(
       ? [{ type: "image_url", image_url: { url: imageUrl } }, { type: "text", text: userText }]
       : userText;
 
-  const response = await getOpenAI().chat.completions.create({
-    model: OPENAI_TEXT_MODEL,
+  const response = await chatCompletionWithFallback({
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: userContent },
@@ -350,8 +345,7 @@ async function* generateDetailPage(
       ? [{ type: "image_url", image_url: { url: imageUrl } }, { type: "text", text: `产品描述：${productDesc}` }]
       : `产品描述：${productDesc}`;
 
-  const planResult = await getOpenAI().chat.completions.create({
-    model: OPENAI_TEXT_MODEL,
+  const planResult = await chatCompletionWithFallback({
     messages: [
       {
         role: "system",

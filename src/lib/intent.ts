@@ -12,19 +12,13 @@
 // are unsure we return `generate`. The classifier failing must NEVER block a
 // generation, so every error path falls back to `{ intent: "generate" }`.
 
-import OpenAI from "openai";
-import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
+import { chatCompletionWithFallback } from "@/lib/llm";
 import {
   type HistoryTurn,
   type AssetEntry,
   buildAssetManifest,
   snippet,
 } from "@/lib/chat-history";
-
-// Singleton OpenAI client — same pattern as /api/expand-prompt so we don't open
-// a new connection per request.
-let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 
 export type IntentResult =
   | { intent: "generate" }
@@ -155,8 +149,7 @@ export async function routeIntent(args: RouteIntentArgs): Promise<IntentResult> 
       ? `${context}\n\n【用户最新这句话】\n${text}`
       : `【用户最新这句话】\n${text}`;
 
-    const response = await getOpenAI().chat.completions.create({
-      model: OPENAI_TEXT_MODEL,
+    const response = await chatCompletionWithFallback({
       messages: [
         { role: "system", content: buildSystemPrompt(lang) },
         { role: "user", content: userContent },

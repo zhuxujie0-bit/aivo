@@ -2,13 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import { runAiToolCharge } from "@/lib/credit-guard";
 import sharp from "sharp";
-import OpenAI from "openai";
-import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
+import { chatCompletionWithFallback } from "@/lib/llm";
 import { isAllowedImageHost } from "@/lib/url-allowlist";
 
 fal.config({ credentials: process.env.FAL_KEY });
-let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 export const maxDuration = 120;
 
 // EVF-SAM needs a CONCRETE noun — vague prompts ("the main product") return an
@@ -16,8 +13,7 @@ export const maxDuration = 120;
 // prompt is always specific.
 async function nameMainSubject(imageUrl: string): Promise<string> {
   try {
-    const r = await getOpenAI().chat.completions.create({
-      model: OPENAI_TEXT_MODEL,
+    const r = await chatCompletionWithFallback({
       max_completion_tokens: 30,
       messages: [{
         role: "user",

@@ -11,8 +11,9 @@ import { useEffect, useRef, useState } from "react";
 // 固定全屏「滚动逐帧」背景（参考稿 scroll-scrubbed video）：一朵花随页面下滚而盛开。
 // 本地 same-origin mp4 可被逐帧抽取（不像 Mux HLS），故能精确按滚动进度切帧。
 // 机制：抽帧到 ImageBitmap[] → rAF 里按滚动进度 round 到某帧 → cover 方式画到 canvas。
-// 兜底链：抽帧未就绪时下面的 <video> 环境循环播放；reduce-motion / 移动端不抽帧，
-// 只让 <video> 停在首帧（不自动播放、不耗 CPU）。滚动容器是 body（见 getOfficialScroller）。
+// 兜底链：抽帧未就绪时下面的 <video> 环境循环播放；移动端也照样抽帧滚动盛开，只是用
+// 更少帧数 + 更小解码尺寸以省内存/CPU。仅 reduce-motion 才停在首帧不动。滚动容器是
+// body（见 getOfficialScroller）。
 const BLOOM_SRC = "/videos/official-bloom.mp4";
 
 export function OfficialVideoBg() {
@@ -30,8 +31,8 @@ export function OfficialVideoBg() {
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const isSmall = window.matchMedia?.("(max-width: 768px)").matches;
 
-    // reduce-motion / 移动端：不抽帧、不滚动切帧；让 <video> 停在首帧当静态背景。
-    if (reduceMotion || isSmall) {
+    // 仅 reduce-motion：不抽帧、不滚动切帧；让 <video> 停在首帧当静态背景。
+    if (reduceMotion) {
       setAmbient(true);
       video.pause();
       return;
@@ -98,10 +99,15 @@ export function OfficialVideoBg() {
           v.onerror = () => rej(new Error("metadata"));
           setTimeout(() => rej(new Error("timeout")), 15000);
         });
-        const scale = Math.min(1, 1280 / v.videoWidth);
+        // 移动端用更小解码尺寸 + 更少帧数，控内存/CPU（约 36 帧 ×640 宽 ≈ 30MB 上限）；
+        // 桌面更精细。
+        const maxDecode = isSmall ? 640 : 1280;
+        const scale = Math.min(1, maxDecode / v.videoWidth);
         const sw = Math.round(v.videoWidth * scale);
         const sh = Math.round(v.videoHeight * scale);
-        const count = Math.max(36, Math.min(96, Math.round(v.duration * 12)));
+        const count = isSmall
+          ? Math.max(20, Math.min(36, Math.round(v.duration * 5)))
+          : Math.max(36, Math.min(96, Math.round(v.duration * 12)));
         for (let i = 0; i < count && !cancelled; i++) {
           const t = (i / (count - 1)) * (v.duration - 0.05);
           v.currentTime = t;

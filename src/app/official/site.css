@@ -245,6 +245,33 @@
   align-items: center;
   position: relative;
   padding: 100px 0;
+  overflow: hidden; /* clip the full-bleed background video */
+}
+/* Background video layer — behind glows (auto z-index) and content (z-index:2).
+   Dimmed video + a gradient overlay that blends to --deep-blue keep the locked
+   dark palette and text contrast intact. */
+.official-root .hero-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.official-root .hero-bg-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.4;
+}
+.official-root .hero-bg-overlay {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 85% at 50% 28%, rgba(10, 14, 39, 0.2) 0%, rgba(10, 14, 39, 0.72) 68%, var(--deep-blue) 100%),
+    linear-gradient(180deg, rgba(10, 14, 39, 0.55) 0%, rgba(10, 14, 39, 0.38) 38%, rgba(10, 14, 39, 0.86) 86%, var(--deep-blue) 100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .official-root .hero-bg-video { display: none; }
 }
 .official-root .hero-glow {
   position: absolute;

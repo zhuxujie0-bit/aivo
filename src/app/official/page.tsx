@@ -32,6 +32,21 @@ export default async function OfficialPage() {
       <main>
         {/* Hero */}
         <section className="hero" id="top">
+          {/* Full-bleed background video (brand-safe): sits behind the existing
+              dark hero, dimmed + overlaid so the locked palette and text
+              contrast are preserved. Copy and glows unchanged. */}
+          <div className="hero-bg" aria-hidden="true">
+            <video
+              className="hero-bg-video"
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="auto"
+              src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260603_132049_036591b8-6e92-4760-b94c-a7ea6eef315c.mp4"
+            />
+            <div className="hero-bg-overlay" />
+          </div>
           <div className="hero-glow hero-glow-1" />
           <div className="hero-glow hero-glow-2" />
           <div className="container">

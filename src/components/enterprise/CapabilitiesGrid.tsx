@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { motion, useInView } from "framer-motion";
+import { useInView } from "framer-motion";
 import { SectionContainer, FadeUp } from "./shared/SectionContainer";
 import { CAPABILITIES, Capability } from "./shared/data";
 import { tokens } from "./shared/tokens";
+import { GlowCard, GLOW_GRADIENTS } from "./shared/GlowCard";
 import { DatabaseIcon, ShieldIcon, BoltIcon, LayersIcon } from "./shared/icons";
 
 const ICONS = {
@@ -55,7 +56,7 @@ export function CapabilitiesGrid() {
       >
         {CAPABILITIES.map((c, i) => (
           <FadeUp key={c.label} delay={i * 0.08}>
-            <CapabilityCard cap={c} />
+            <CapabilityCard cap={c} gradient={GLOW_GRADIENTS[i % GLOW_GRADIENTS.length]} />
           </FadeUp>
         ))}
       </div>
@@ -63,24 +64,20 @@ export function CapabilitiesGrid() {
   );
 }
 
-function CapabilityCard({ cap }: { cap: Capability }) {
+function CapabilityCard({ cap, gradient }: { cap: Capability; gradient: string }) {
   const Icon = ICONS[cap.iconKey as keyof typeof ICONS];
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, margin: "-60px" });
 
   return (
-    <motion.div
+    <GlowCard
       ref={ref}
-      whileHover={{ y: -4, borderColor: "rgba(107,78,255,0.4)" }}
-      transition={{ duration: 0.3, ease: tokens.easeOut }}
-      style={{
-        padding: 28,
-        borderRadius: 20,
-        background: "linear-gradient(180deg, rgba(26,26,46,0.85), rgba(16,16,30,0.85))",
-        border: "1px solid rgba(255,255,255,0.07)",
-        height: "100%",
-        boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
-      }}
+      gradient={gradient}
+      radius={20}
+      glowOpacity={0.36}
+      glowBlur={44}
+      cardBg="linear-gradient(180deg, #15151f, #0f0f18)"
+      style={{ padding: 28 }}
     >
       <div
         style={{
@@ -133,7 +130,7 @@ function CapabilityCard({ cap }: { cap: Capability }) {
       >
         {cap.body}
       </div>
-    </motion.div>
+    </GlowCard>
   );
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { GlowCard, GLOW_GRADIENTS } from "./shared/GlowCard";
 import { SectionContainer, FadeUp } from "./shared/SectionContainer";
 import { SOLUTIONS, SolutionCard } from "./shared/data";
 import { tokens } from "./shared/tokens";
@@ -67,7 +67,7 @@ export function SolutionsGrid() {
       >
         {SOLUTIONS.map((card, i) => (
           <FadeUp key={card.number} delay={i * 0.06}>
-            <SolutionTile card={card} />
+            <SolutionTile card={card} gradient={GLOW_GRADIENTS[i % GLOW_GRADIENTS.length]} />
           </FadeUp>
         ))}
       </div>
@@ -84,23 +84,19 @@ export function SolutionsGrid() {
   );
 }
 
-function SolutionTile({ card }: { card: SolutionCard }) {
+function SolutionTile({ card, gradient }: { card: SolutionCard; gradient: string }) {
   const Icon = ICONS[card.iconKey as keyof typeof ICONS];
   return (
-    <motion.article
-      whileHover={{ y: -6, borderColor: "rgba(107,78,255,0.4)" }}
-      transition={{ duration: 0.3, ease: tokens.easeOut }}
+    <GlowCard
+      gradient={gradient}
+      radius={22}
+      glowOpacity={0.4}
+      glowBlur={48}
+      hoverLift={-6}
+      cardBg="linear-gradient(180deg, #16161f, #0f0f18)"
       style={{
-        position: "relative",
-        borderRadius: 22,
-        background: "linear-gradient(180deg, rgba(26,26,46,0.85), rgba(16,16,30,0.85))",
-        border: "1px solid rgba(255,255,255,0.07)",
-        padding: 0,
-        boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
-        height: "100%",
         display: "flex",
         flexDirection: "column",
-        overflow: "hidden",
       }}
     >
       {card.image && (
@@ -254,6 +250,6 @@ function SolutionTile({ card }: { card: SolutionCard }) {
         </div>
       </div>
       </div>
-    </motion.article>
+    </GlowCard>
   );
 }

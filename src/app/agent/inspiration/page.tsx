@@ -922,12 +922,18 @@ export default function InspirationPage() {
     setSelectedPlatform(name);
     wf.setPlatform(ALL_PLATFORMS.includes(name as Platform) ? (name as Platform) : null);
   }, [wf]);
-  // Switching 国际/国内 resets the platform + in-image text language to that
-  // market's default. Shared by the settings toggle and the guided tour so they
+  // Remember the chosen platform per market, so switching 国际/国内 and back
+  // restores the user's last pick instead of snapping to the first platform.
+  const lastPlatformRef = useRef<{ international: string; domestic: string }>({ international: "Amazon", domestic: "淘宝" });
+  useEffect(() => {
+    if (selectedPlatform) lastPlatformRef.current[ecomType] = selectedPlatform;
+  }, [selectedPlatform, ecomType]);
+  // Switching 国际/国内 restores that market's last-used platform + in-image text
+  // language default. Shared by the settings toggle and the guided tour so they
   // can't drift apart.
   const switchEcomType = useCallback((next: "international" | "domestic") => {
     setEcomType(next);
-    selectPlatform(next === "international" ? "Amazon" : "淘宝");
+    selectPlatform(lastPlatformRef.current[next]);
     setOutputLang(next === "international" ? "English" : "中文");
   }, [selectPlatform]);
   // Shared 电商类型 + 电商平台 controls. Rendered in BOTH image and video modes so

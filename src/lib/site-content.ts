@@ -303,7 +303,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       },
     ],
     copyright: "© 2026 宁波引擎数智人工智能有限公司. All rights reserved.",
-    icp: "浙ICP备XXXXXXXX号",
+    icp: "浙ICP备2026039734号-2",
   },
 };
 

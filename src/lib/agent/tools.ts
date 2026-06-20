@@ -44,7 +44,7 @@ import {
 fal.config({ credentials: process.env.FAL_KEY });
 
 let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 
 // ── Inner progress events a streaming tool yields up to the loop ──────────────
 // The loop re-wraps these as the run's own `step_progress` / `asset` SSE events,

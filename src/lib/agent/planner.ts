@@ -17,7 +17,7 @@ import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 import { toolCatalogForPlanner, getTool } from "@/lib/agent/tools";
 
 let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 
 export interface PlannedStep {
   tool: string; // a registry tool name

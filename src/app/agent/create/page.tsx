@@ -27,7 +27,7 @@ export default function CreatePage() {
   };
 
   return (
-    <div style={{ position: "relative", height: "100dvh", overflow: "hidden", background: "#0d0d1a" }}>
+    <div style={{ position: "relative", height: "100dvh", overflow: "hidden", background: "transparent" }}>
       {/* top-right global actions — glass pills so they read over any scrolled content.
           Hidden on mobile to keep the generation view to the basics (composer only). */}
       <div style={{ position: "absolute", top: 18, right: 24, display: isMobile ? "none" : "flex", gap: 10, zIndex: 60 }}>

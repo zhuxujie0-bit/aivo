@@ -1190,12 +1190,18 @@ export default function InspirationPage() {
       wf.setEngine(m === "video" ? "视频生成" : "图片生成");
     }
     if (typeof payload.deliverable === "string") wf.setDeliverable(payload.deliverable as Deliverable);
+    // carry the 创意 composer's 图片质量 selection (low/medium/high)
+    if (payload.imageQuality === "low" || payload.imageQuality === "medium" || payload.imageQuality === "high") {
+      setImageQuality(payload.imageQuality);
+    }
     if (typeof payload.platform === "string" && ALL_PLATFORMS.includes(payload.platform as Platform)) {
       wf.setPlatform(payload.platform as Platform);
     }
     if (typeof payload.ecomType === "string") {
       const intl = payload.ecomType === "跨境设计" || payload.ecomType === "国际电商";
       setEcomType(intl ? "international" : "domestic");
+      // language follows the market, mirroring the composer's derived 语言
+      setOutputLang(intl ? "English" : "中文");
     }
     // carried reference material (uploaded product image(s) → image-to-image).
     // Seed the multi-modal tray (the new source of truth); the anchor effect

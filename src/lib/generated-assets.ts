@@ -241,6 +241,28 @@ export async function findByRequestId(requestId: string): Promise<GeneratedAsset
 }
 
 /**
+ * Owner-scoped single-row lookup by primary id. Used by the IMAGE resume poll
+ * (/api/generate-status): image jobs have no provider request_id, so the client
+ * holds the row's `id` (handed back via an SSE `pending` frame) and polls it on
+ * return. `user_id = $2` (same defence-in-depth as markDoneForUser) so a user can
+ * only read the status of their OWN job. Returns null if not theirs / DB down.
+ */
+export async function findByIdForUser(id: string, userId: string): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id || !userId) return null;
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${COLUMNS} FROM generated_assets WHERE id = $1 AND user_id = $2 LIMIT 1`,
+      [id, userId],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (err) {
+    console.error("[generated_assets] findByIdForUser failed:", String(err));
+    return null;
+  }
+}
+
+/**
  * A user's own assets (history / 我的资产). User-scoped — this replaces the old
  * anon-key loadGenerations that returned the 50 newest with NO user filter (a
  * cross-user leak). Only `done` rows are returned; mapped to the legacy
@@ -258,8 +280,8 @@ export async function listForUser(userId: string | null, limit = 50): Promise<Ge
       [userId, limit],
     );
     return rows
-      .map((r) => normalize(r as Record<string, unknown>))
-      .filter((a): a is GeneratedAsset => !!a)
+      .map((r: Record<string, unknown>) => normalize(r))
+      .filter((a: GeneratedAsset | null): a is GeneratedAsset => !!a)
       .map(toGeneration);
   } catch (err) {
     console.error("[generated_assets] listForUser failed:", String(err));

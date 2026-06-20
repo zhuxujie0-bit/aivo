@@ -73,7 +73,9 @@ function newLoadingId(): string {
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type Message =
-  | { type: "user"; text: string; context: string; ratio: string }
+  // `images`: reference image(s) the user attached to THIS turn (Bug 5) — the
+  // ready upload urls snapshotted at send time, shown as thumbnails in the bubble.
+  | { type: "user"; text: string; context: string; ratio: string; images?: string[] }
   | {
       type: "loading";
       elapsed: number;
@@ -97,6 +99,15 @@ type Message =
       // Real poll status from /api/video-status (IN_QUEUE/IN_PROGRESS/…) drives
       // the phase label; no fake percentage for video.
       videoStatus?: string;
+      // ── Image job resume fields (Bug 4) ──────────────────────────────────
+      // The /api/generate-stream pending-row id (handed back via an SSE `pending`
+      // frame). Persisted with the project so on re-entry resumeVideoJobs can poll
+      // /api/generate-status and surface the finished image — instead of falsely
+      // telling the user it was cancelled + refunded. Uses the shared `id` above
+      // as the bubble handle. imageContext/imagePrompt reconstruct the result.
+      imageAssetId?: string;
+      imageContext?: string;
+      imagePrompt?: string;
     }
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean }
   | { type: "result"; images: string[]; context: string; prompt?: string }
@@ -1186,20 +1197,28 @@ export default function InspirationPage() {
       const intl = payload.ecomType === "跨境设计" || payload.ecomType === "国际电商";
       setEcomType(intl ? "international" : "domestic");
     }
-    // carried reference material (uploaded product image → image-to-image).
+    // carried reference material (uploaded product image(s) → image-to-image).
     // Seed the multi-modal tray (the new source of truth); the anchor effect
-    // then mirrors it onto uploadedImageUrl/uploadedPreview.
-    if (typeof payload.uploadedImageUrl === "string" && payload.uploadedImageUrl) {
-      const url = payload.uploadedImageUrl;
-      setUploadedFiles([{
-        id: `up_handoff_${Date.now()}`,
+    // then mirrors the FIRST one onto uploadedImageUrl, while readyImages keeps
+    // the full set for multi-image flows. The 创意 composer carries ALL uploads
+    // via `uploadedImageUrls` (array); `uploadedImageUrl` is the legacy single
+    // fallback. Seed every url so nothing is dropped on the way over (Bug 3).
+    const carriedUrls: string[] = Array.isArray(payload.uploadedImageUrls)
+      ? (payload.uploadedImageUrls as unknown[]).filter((u): u is string => typeof u === "string" && !!u)
+      : typeof payload.uploadedImageUrl === "string" && payload.uploadedImageUrl
+        ? [payload.uploadedImageUrl]
+        : [];
+    if (carriedUrls.length) {
+      const stamp = Date.now();
+      setUploadedFiles(carriedUrls.slice(0, UPLOAD_CAPS.image).map((url, i) => ({
+        id: `up_handoff_${stamp}_${i}`,
         url,
-        kind: "image",
+        kind: "image" as const,
         mime: "image/jpeg",
-        name: "reference",
+        name: `reference-${i + 1}`,
         preview: url,
         uploading: false,
-      }]);
+      })));
     }
 
     if (prompt && promptRef.current) {
@@ -1360,6 +1379,8 @@ export default function InspirationPage() {
   // Guard so we never start two polls for the same job (e.g. project re-loaded
   // twice, or a resume racing a live poll).
   const activeVideoJobsRef = useRef<Set<string>>(new Set());
+  // Same dedup guard for resumed IMAGE jobs (Bug 4): keyed by the loading bubble id.
+  const activeImageJobsRef = useRef<Set<string>>(new Set());
   const lastUserTextRef = useRef("");
 
   useEffect(() => {
@@ -1732,13 +1753,108 @@ export default function InspirationPage() {
   }, [t, addVideoToCanvas]);
   pollVideoJobRef.current = pollVideoJob;
 
+  // ── Resume an in-flight IMAGE job by polling its persisted row (Bug 4) ────
+  // The image path is synchronous + persisted server-side: /api/generate-stream
+  // charges, createPending, runs fal, then markDone BEFORE the SSE result. So a
+  // job left mid-flight still completes + persists on the (long-lived ECS) server
+  // — nothing was cancelled or refunded. This poll reads /api/generate-status:
+  //   done    → swap the loading bubble for the finished image (surface in chat)
+  //   failed  → the server already refunded → show an error bubble
+  //   pending → keep polling (the server fal call is still running)
+  // Bounded; if it's still pending after the cap, leave an honest "still in the
+  // background, see 我的资产" note rather than spinning forever. Deduped by id.
+  const pollImageJobRef = useRef<((m: Extract<Message, { type: "loading" }>) => Promise<void>) | null>(null);
+  const pollImageJob = useCallback(async (loading: Extract<Message, { type: "loading" }>): Promise<void> => {
+    const loadingId = loading.id;
+    const assetId = loading.imageAssetId;
+    if (!loadingId || !assetId) return;
+    if (activeImageJobsRef.current.has(loadingId)) return;
+    activeImageJobsRef.current.add(loadingId);
+
+    const context = loading.imageContext ?? "图片生成";
+    const prompt = loading.imagePrompt;
+
+    const replaceLoading = (replacement: Message) =>
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? replacement : m)));
+
+    // Honest 已用时 timer, continuing from the persisted elapsed (don't reset to 0).
+    let elapsed = typeof loading.elapsed === "number" ? loading.elapsed : 0;
+    const timer = setInterval(() => {
+      elapsed++;
+      if (elapsed > 600) return;
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? { ...m, elapsed } : m)));
+    }, 1000);
+
+    const MAX_POLLS = 90;            // ~7.5 min at 5s — generous for a slow render
+    const POLL_INTERVAL = 5000;
+    const FETCH_TIMEOUT = 15000;
+    const MAX_CONSECUTIVE_FAILS = 6; // ~30s of solid network errors before giving up
+
+    try {
+      let urls: string[] | null = null;
+      let consecutiveFails = 0;
+      for (let i = 0; i < MAX_POLLS; i++) {
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+        const ac = new AbortController();
+        const timeoutId = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+        try {
+          const res = await fetch(`/api/generate-status?assetId=${encodeURIComponent(assetId)}`, { signal: ac.signal });
+          clearTimeout(timeoutId);
+          if (!res.ok) {
+            consecutiveFails++;
+            if (consecutiveFails >= MAX_CONSECUTIVE_FAILS) throw new Error("__UNRECOVERABLE__");
+            continue;
+          }
+          consecutiveFails = 0;
+          const data = await res.json();
+          if (data.status === "done" && Array.isArray(data.urls) && data.urls.length) {
+            urls = (data.urls as unknown[]).filter((u): u is string => typeof u === "string" && !!u);
+            break;
+          }
+          if (data.status === "failed") throw new Error(data.error || "Image generation failed");
+          // pending → keep polling.
+        } catch (pollErr) {
+          clearTimeout(timeoutId);
+          if (pollErr instanceof Error && pollErr.name === "AbortError") { consecutiveFails++; continue; }
+          throw pollErr;
+        }
+      }
+
+      clearInterval(timer);
+
+      if (urls && urls.length) {
+        replaceLoading({ type: "result", images: urls, context, prompt });
+        setSelectedImage(urls[0]); setSelectedVideo(null);
+        urls.forEach((u) => addImageToCanvas(u, prompt));
+      } else {
+        // Still pending after the cap → honest note (the server may still finish it;
+        // it'll land in 我的资产). Never claim it was cancelled/refunded.
+        replaceLoading({
+          type: "assistant",
+          text: t("上次的图片仍在后台生成，完成后可在「我的资产」查看。", "Your image is still generating in the background — find it in 我的资产 when it's done."),
+        });
+      }
+    } catch (err) {
+      clearInterval(timer);
+      const unrecoverable = err instanceof Error && err.message === "__UNRECOVERABLE__";
+      replaceLoading(
+        unrecoverable
+          ? { type: "assistant", text: t("上次的图片仍在后台生成，完成后可在「我的资产」查看。", "Your image is still generating in the background — find it in 我的资产 when it's done.") }
+          : { type: "error", text: String(err) }
+      );
+    } finally {
+      activeImageJobsRef.current.delete(loadingId);
+    }
+  }, [t, addImageToCanvas]);
+  pollImageJobRef.current = pollImageJob;
+
   // ── Resume in-flight video jobs on project (re)load (Bug D) ──────────────
   // Scans the freshly-loaded messages for video "loading" bubbles that carry a
   // requestId (i.e. a job was submitted but the original poll died when the user
   // navigated away) and reconnects each one. Idempotent — pollVideoJob dedups by
   // loadingId, so calling this twice (mount + explicit open) is safe.
   const resumeVideoJobs = useCallback((msgs: Message[]) => {
-    // 1) Re-poll video jobs that carry a handle (Bug D resume). Iterate the passed
+    // 1) Re-poll VIDEO jobs that carry a handle (Bug D resume). Iterate the passed
     //    msgs (reliable) — never read a value assigned inside a setState updater.
     const resumableIds = new Set<string>();
     for (const m of msgs) {
@@ -1758,20 +1874,30 @@ export default function InspirationPage() {
         startElapsed: typeof m.elapsed === "number" ? m.elapsed : 0,
       });
     }
-    // 2) Any OTHER stale loading bubble can't be resumed (#3): a live image SSE was
-    //    aborted + refunded when the page was left; or a video was left during 「提交中」
-    //    before its requestId returned. Replace it with an informative note instead of
-    //    freezing forever — video results are still captured server-side to 我的资产;
-    //    images were refunded and need a retry. Runs only on project load.
+    // 1b) Re-poll IMAGE jobs that carry a persisted-row handle (Bug 4 resume). The
+    //     image already completed (or is still completing) + persisted server-side,
+    //     so polling /api/generate-status surfaces the finished image rather than
+    //     refunding. Deduped by id (pollImageJob guards re-entry).
+    for (const m of msgs) {
+      if (m.type !== "loading" || m.isVideo || !m.imageAssetId || !m.id) continue;
+      if (activeImageJobsRef.current.has(m.id)) continue;
+      resumableIds.add(m.id);
+      pollImageJobRef.current?.(m);
+    }
+    // 2) Any OTHER stale loading bubble can't be resumed (#3): a video left during
+    //    「提交中」 before its requestId returned, or an image whose pending-row id never
+    //    reached the client (DB down at submit). Replace it with an honest note rather
+    //    than freezing forever — BOTH images and videos are captured server-side to
+    //    我的资产 once submitted, so neither was cancelled/refunded. Runs on project load.
     setMessages((prev) =>
       prev.map((m) => {
         if (m.type !== "loading") return m;
-        if (m.id && (resumableIds.has(m.id) || activeVideoJobsRef.current.has(m.id))) return m;
+        if (m.id && (resumableIds.has(m.id) || activeVideoJobsRef.current.has(m.id) || activeImageJobsRef.current.has(m.id))) return m;
         return {
           type: "assistant" as const,
           text: m.isVideo
             ? "上次的视频仍在后台生成，完成后可在「我的资产」查看。"
-            : "上次的生成已中断（离开页面时已取消、算力已退回），请重新生成。",
+            : "上次的图片仍在后台生成，完成后可在「我的资产」查看。",
         };
       }),
     );
@@ -2437,6 +2563,13 @@ export default function InspirationPage() {
     if (!userText) { showToast(t("请输入内容后再生成", "Enter a description before generating")); return; }
     if (isGenerating) return;
 
+    // Snapshot the reference image(s) attached to THIS turn so the user bubble can
+    // show them as thumbnails (Bug 5). Only finished uploads (url present); empty
+    // when nothing was uploaded → the bubble renders text-only as before. Spread
+    // into each user-message push below via `...userImages`.
+    const turnImages = readyImages.map((f) => f.url).filter((u): u is string => !!u);
+    const userImages = turnImages.length ? { images: turnImages } : {};
+
     lastUserTextRef.current = userText;
     if (promptRef.current) promptRef.current.textContent = "";
     setHasInputText(false);
@@ -2455,7 +2588,7 @@ export default function InspirationPage() {
     if (!useAIOptimization || directOverride) {
       setMessages((prev) => [
         ...prev,
-        { type: "user", text: userText, context, ratio: effectiveRatio },
+        { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
       ]);
       const rawPrompt = buildCommercialPrompt(userText, orchestration.hiddenPromptTemplate);
       handleGenerateWithPrompt(rawPrompt, isVideoMode, context, effectiveRatio, false);
@@ -2489,7 +2622,7 @@ export default function InspirationPage() {
           // return. No setIsGenerating, no loading row, no generation, no 扣费.
           setMessages((prev) => [
             ...prev,
-            { type: "user", text: userText, context, ratio: effectiveRatio },
+            { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
             { type: "assistant", text: chatData.reply },
           ]);
           return;
@@ -2527,7 +2660,7 @@ export default function InspirationPage() {
     setGenPhase("thinking");
     setMessages((prev) => [
       ...prev,
-      { type: "user", text: userText, context, ratio: effectiveRatio },
+      { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
       { type: "loading", elapsed: 0, isVideo: isVideoMode },
     ]);
 
@@ -2723,7 +2856,18 @@ export default function InspirationPage() {
           if (!line.startsWith("data: ")) continue;
           try {
             const data = JSON.parse(line.slice(6));
-            if (data.event === "generating") {
+            if (data.event === "pending") {
+              // Stamp the server pending-row id onto THIS loading bubble (Bug 4).
+              // If the user now leaves, the persisted bubble carries this handle so
+              // resumeVideoJobs can poll /api/generate-status on return instead of
+              // falsely refunding. The fal call finishes + persists server-side.
+              if (typeof data.assetId === "string" && data.assetId) {
+                setMessages((prev) => prev.map((m) =>
+                  m.type === "loading" && m.id === loadingId
+                    ? { ...m, imageAssetId: data.assetId, imageContext: context, imagePrompt: finalPrompt }
+                    : m));
+              }
+            } else if (data.event === "generating") {
               // 不直接用服务端的 data.elapsed 覆盖——它与客户端 1s 计时器(imgElapsed)互相竞争，
               // 服务端 tick 偶尔落后会把已走过的秒数往回拉，导致"已用 Ns"倒退、"预计还需"先减后增。
               // 只在服务端值确实领先时单调推进，永不回退；其余时间由 imgElapsed 平滑驱动。
@@ -3849,6 +3993,21 @@ export default function InspirationPage() {
                     <div style={{ textAlign: "right", fontSize: 9, color: "rgba(255,255,255,0.18)", marginBottom: 3, fontFamily: "'Noto Sans SC', sans-serif" }}>
                       {msg.context} · {msg.ratio}
                     </div>
+                    {/* reference image(s) attached to this turn (Bug 5) — thumbnails
+                        above the text, right-aligned to the bubble; tap to enlarge. */}
+                    {msg.images && msg.images.length > 0 && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, justifyContent: "flex-end", marginBottom: 5, maxWidth: 268 }}>
+                        {msg.images.map((src, ii) => (
+                          <img
+                            key={ii}
+                            src={src}
+                            alt=""
+                            onClick={() => { if (isMobile) setMobileModalImage(src); else { setSelectedImage(src); setSelectedVideo(null); } }}
+                            style={{ width: msg.images!.length > 1 ? 56 : 84, height: msg.images!.length > 1 ? 56 : 84, objectFit: "cover", borderRadius: 10, border: "1px solid rgba(255,255,255,0.18)", cursor: "pointer" }}
+                          />
+                        ))}
+                      </div>
+                    )}
                     <div
                       style={{
                         background: "rgba(107,78,255,0.8)",

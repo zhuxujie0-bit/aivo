@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { SectionContainer, FadeUp } from "./shared/SectionContainer";
 import { PLATFORMS, TESTIMONIALS, PlatformLogo, Testimonial, COPY } from "./shared/data";
 import { tokens } from "./shared/tokens";
+import { GlowCard, GLOW_GRADIENTS } from "./shared/GlowCard";
 
 export function TrustSection() {
   return (
@@ -63,8 +64,8 @@ export function TrustSection() {
             margin: "0 auto 96px",
           }}
         >
-          {PLATFORMS.map((p) => (
-            <PlatformTile key={p.name} platform={p} />
+          {PLATFORMS.map((p, i) => (
+            <PlatformTile key={p.name} platform={p} gradient={GLOW_GRADIENTS[i % GLOW_GRADIENTS.length]} />
           ))}
         </div>
       </FadeUp>
@@ -105,7 +106,7 @@ export function TrustSection() {
       >
         {TESTIMONIALS.map((tm, i) => (
           <FadeUp key={tm.attribution} delay={i * 0.08}>
-            <TestimonialCard testimonial={tm} gradient={TESTIMONIAL_GRADIENTS[i % TESTIMONIAL_GRADIENTS.length]} />
+            <TestimonialCard testimonial={tm} gradient={GLOW_GRADIENTS[i % GLOW_GRADIENTS.length]} />
           </FadeUp>
         ))}
       </div>
@@ -113,16 +114,17 @@ export function TrustSection() {
   );
 }
 
-function PlatformTile({ platform }: { platform: PlatformLogo }) {
+function PlatformTile({ platform, gradient }: { platform: PlatformLogo; gradient: string }) {
   return (
-    <motion.div
-      whileHover={{ y: -3, borderColor: "rgba(107,78,255,0.4)" }}
-      transition={{ duration: 0.25, ease: tokens.easeOut }}
+    <GlowCard
+      gradient={gradient}
+      radius={14}
+      glowBlur={22}
+      glowOpacity={0.28}
+      hoverLift={-3}
+      cardBg="linear-gradient(180deg, #16161f, #0f0f18)"
       style={{
         aspectRatio: "1.4 / 1",
-        borderRadius: 14,
-        background: "rgba(255,255,255,0.04)",
-        border: "1px solid rgba(255,255,255,0.07)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -130,7 +132,6 @@ function PlatformTile({ platform }: { platform: PlatformLogo }) {
         gap: 10,
         padding: 14,
       }}
-      title={platform.name}
     >
       {platform.iconSrc ? (
         <img
@@ -164,16 +165,9 @@ function PlatformTile({ platform }: { platform: PlatformLogo }) {
         </div>
       )}
       <div style={{ fontSize: 12, fontWeight: 500, color: tokens.textMuted, textAlign: "center" }}>{platform.name}</div>
-    </motion.div>
+    </GlowCard>
   );
 }
-
-// On-brand glowing gradients for the testimonial cards (purple / blue / cyan family).
-const TESTIMONIAL_GRADIENTS = [
-  "linear-gradient(137deg, #6B4EFF 0%, #9B6BFF 45%, #5FDFDF 100%)",
-  "linear-gradient(137deg, #3B82F6 0%, #9B6BFF 45%, #E0AEFF 100%)",
-  "linear-gradient(137deg, #5FDFDF 0%, #3B82F6 45%, #6B4EFF 100%)",
-] as const;
 
 function TestimonialCard({ testimonial, gradient }: { testimonial: Testimonial; gradient: string }) {
   return (

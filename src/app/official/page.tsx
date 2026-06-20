@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
-import { OfficialBackdrop, OfficialNav, AnchorLink } from "./OfficialClient";
+import { OfficialVideoBg, OfficialBackdrop, OfficialNav, AnchorLink } from "./OfficialClient";
 import { EngintelLogo } from "./LogoMark";
 import { OfficialIcon } from "./Icon";
 import "./site.css";
@@ -19,12 +19,30 @@ export const dynamic = "force-dynamic";
 
 const stars = (n: number) => "★".repeat(Math.max(0, Math.min(5, Math.round(n))));
 
+// 在标题中给某个关键词套上「蓝色下划线」处理（参考稿 underlined treatment）。
+// 仅做展示层包裹——逐字保留原文，命中不到关键词时原样返回，绝不改动任何文案。
+function underlineKeyword(text: string, keyword: string) {
+  const idx = text.indexOf(keyword);
+  if (idx === -1) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <span className="hl-underline">
+        <span className="hl-bar" />
+        <span className="hl-text">{keyword}</span>
+      </span>
+      {text.slice(idx + keyword.length)}
+    </>
+  );
+}
+
 export default async function OfficialPage() {
   const c = await getSiteContent();
 
   return (
     <div className="official-root">
-      {/* 字体 Rajdhani 由 site.css 的 @import 加载（仅 /official）；Noto Sans SC 由全局 layout 提供。 */}
+      {/* 字体 Inter 由 site.css 的 @import 加载（仅 /official）；Noto Sans SC 由全局 layout 提供。 */}
+      <OfficialVideoBg />
       <OfficialBackdrop />
 
       <OfficialNav brand={<EngintelLogo height={40} />} links={c.nav.links} />
@@ -32,22 +50,6 @@ export default async function OfficialPage() {
       <main>
         {/* Hero */}
         <section className="hero" id="top">
-          {/* Full-bleed background video (brand-safe): sits behind the existing
-              dark hero, dimmed + overlaid so the locked palette and text
-              contrast are preserved. Copy and glows unchanged. */}
-          <div className="hero-bg" aria-hidden="true">
-            <video
-              className="hero-bg-video"
-              autoPlay
-              loop
-              muted
-              playsInline
-              preload="auto"
-              src="/videos/official-hero.mp4"
-            />
-            <div className="hero-bg-tint" />
-            <div className="hero-bg-overlay" />
-          </div>
           <div className="hero-glow hero-glow-1" />
           <div className="hero-glow hero-glow-2" />
           <div className="container">
@@ -59,18 +61,14 @@ export default async function OfficialPage() {
               <h1>
                 <span>{c.hero.titleLine1}</span>
                 <br />
-                {c.hero.titleLine2}
+                {underlineKeyword(c.hero.titleLine2, "实战落地")}
               </h1>
               <p className="hero-sub">{c.hero.sub}</p>
               <div className="hero-ctas">
-                <AnchorLink target="products" className="btn btn-primary btn-lg">
-                  {c.hero.ctaPrimaryLabel}
-                </AnchorLink>
-                <AnchorLink target="about" className="btn btn-outline btn-lg">
+                <AnchorLink target="products" className="btn btn-outline btn-lg">
                   {c.hero.ctaSecondaryLabel}
                 </AnchorLink>
               </div>
-              <p className="hero-trust">服务于 政府 · 园区 · 行业龙头 · 中小企业</p>
               <div className="hero-stats">
                 {c.hero.stats.map((s, i) => (
                   <div className="hero-stat" key={i}>
@@ -81,12 +79,11 @@ export default async function OfficialPage() {
               </div>
             </div>
           </div>
-          <AnchorLink target="about" className="hero-scroll">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="false">
-              <title>向下滚动</title>
-              <path d="M6 9l6 6 6-6" />
+          <div className="bounce-arrow" aria-hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
             </svg>
-          </AnchorLink>
+          </div>
         </section>
 
         {/* About */}
@@ -197,7 +194,7 @@ export default async function OfficialPage() {
               <h2>{c.solutions.heading}</h2>
               <p>{c.solutions.subheading}</p>
             </div>
-            <div className="solutions-grid reveal">
+            <div className="solutions-grid reveal-mask">
               {c.solutions.items.map((s, i) => (
                 <div className="solution-card" key={i}>
                   <div className="s-icon">
@@ -221,7 +218,7 @@ export default async function OfficialPage() {
               <h2>{c.testimonials.heading}</h2>
               <p>{c.testimonials.subheading}</p>
             </div>
-            <div className="testimonials-grid reveal">
+            <div className="testimonials-grid reveal-mask">
               {c.testimonials.items.map((t, i) => (
                 <div className="testi-card" key={i}>
                   <p className="stars">{stars(t.stars)}</p>

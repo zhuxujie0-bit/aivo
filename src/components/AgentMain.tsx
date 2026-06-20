@@ -1,6 +1,7 @@
 "use client";
 
 import { useTheme } from "@/components/uiPrefs";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 // Looping background video for the whole /agent shell (dark mode only). Sits
 // fixed behind all page content at 60% opacity over the locked #0d0d1a base —
@@ -19,6 +20,7 @@ export default function AgentMain({
   children: React.ReactNode;
 }): React.JSX.Element {
   const { tokens, mode } = useTheme();
+  const isMobile = useIsMobile();
   return (
     <main
       style={{ marginLeft: 85, minHeight: "100dvh", background: tokens.bg }}
@@ -36,11 +38,13 @@ export default function AgentMain({
           style={{
             position: "fixed",
             top: 0,
-            left: 85,
-            width: "calc(100vw - 85px)",
+            // Mobile has no 85px sidebar (.agent-main margin-left:0) → full-width, centered.
+            left: isMobile ? 0 : 85,
+            width: isMobile ? "100vw" : "calc(100vw - 85px)",
             height: "100dvh",
             objectFit: "cover",
-            opacity: 0.6,
+            objectPosition: "center",
+            opacity: 0.3,
             zIndex: 0,
             pointerEvents: "none",
           }}

@@ -14,7 +14,7 @@ import { REWRITE_SCRIPT_COST } from "@/lib/credit-costs";
 export const maxDuration = 60;
 
 let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 
 // Stage 3: rewrite a reference 口播 script into an original spoken script for the
 // user's own product. Reuses OPENAI_TEXT_MODEL + buildScriptRewritePrompt (a

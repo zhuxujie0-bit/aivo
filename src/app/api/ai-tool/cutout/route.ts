@@ -8,7 +8,7 @@ import { isAllowedImageHost } from "@/lib/url-allowlist";
 
 fal.config({ credentials: process.env.FAL_KEY });
 let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 export const maxDuration = 120;
 
 // EVF-SAM needs a CONCRETE noun — vague prompts ("the main product") return an

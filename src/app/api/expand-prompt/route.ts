@@ -19,7 +19,7 @@ import {
 } from "@/lib/chat-history";
 
 let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 
 // OpenAI chat content-part shapes (text + vision).
 type ContentPart =

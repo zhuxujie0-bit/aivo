@@ -110,8 +110,10 @@ export async function chatCompletionWithFallback(
   for (const p of enabled) {
     // No usable key → skip without counting as a real attempt (nothing was sent).
     if (!p.apiKey) {
-      console.warn(`[llm] skip provider "${p.label}" (${p.id}): env ${p.apiKeyEnv} not set`);
-      lastError = new Error(`provider "${p.label}" missing API key (${p.apiKeyEnv})`);
+      // NEVER interpolate p.apiKeyEnv here — an operator may have pasted the raw
+      // key into that field, so printing it would leak the secret to the UI/logs.
+      console.warn(`[llm] skip provider "${p.label}" (${p.id}): no usable API key`);
+      lastError = new Error(`provider "${p.label}" has no usable API key — check the admin LLM config`);
       continue;
     }
 

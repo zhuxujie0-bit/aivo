@@ -19,16 +19,22 @@ const KIND_LABEL: Record<string, string> = { llm: "LLM 文本模型", image: "�
 const KIND_ORDER = ["llm", "image", "video"];
 
 function normalize(raw: unknown): HealthItem[] {
+  // Backend returns { checks: [...] }; tolerate a bare array or { models: [...] } too.
+  const obj = raw as { checks?: unknown; models?: unknown };
   const arr = Array.isArray(raw)
     ? raw
-    : Array.isArray((raw as { models?: unknown })?.models)
-    ? (raw as { models: unknown[] }).models
+    : Array.isArray(obj?.checks)
+    ? obj.checks
+    : Array.isArray(obj?.models)
+    ? obj.models
     : [];
   return arr.map((m, i) => {
     const o = (m ?? {}) as Record<string, unknown>;
+    const kindRaw = o.kind != null ? String(o.kind) : "llm";
     return {
       id: String(o.id ?? `model_${i}`),
-      kind: o.kind != null ? String(o.kind) : "llm",
+      // backend kind "fal-image" → "image" so it maps to the 图片模型 group label.
+      kind: kindRaw === "fal-image" ? "image" : kindRaw,
       ok: o.ok === true,
       latencyMs: typeof o.latencyMs === "number" ? o.latencyMs : null,
       error: o.error != null ? String(o.error) : null,

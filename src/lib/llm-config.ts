@@ -150,30 +150,64 @@ async function loadAll(force = false): Promise<ProviderRecord[]> {
   return rows;
 }
 
+// ── Key resolution ────────────────────────────────────────────────────────────
+// `apiKeyEnv` historically held the NAME of an env var. Operators naturally paste
+// the actual key instead, so we accept BOTH: if the value names a real env var (or
+// looks like an UPPER_SNAKE env-var name), resolve from env; otherwise treat it as
+// a literal key pasted in the admin UI. The literal key is masked in the admin GET
+// and never printed, so it isn't echoed back over HTTP or in error messages.
+function looksLikeEnvName(s: string): boolean {
+  return /^[A-Z][A-Z0-9_]*$/.test(s);
+}
+/** True when apiKeyEnv holds a pasted literal key (not an env-var name). */
+function isLiteralKey(s: string): boolean {
+  return !!s && !(s in process.env) && !looksLikeEnvName(s);
+}
+/** Resolve the usable key: env value for an env name, else the literal itself. */
+function resolveKey(s: string): string {
+  if (!s) return "";
+  if (s in process.env) return process.env[s] ?? "";
+  if (looksLikeEnvName(s)) return ""; // an (unset) env-var name → no key
+  return s; // literal pasted key
+}
+/** Mask a literal key for display so the admin GET never echoes the raw secret. */
+function maskKey(s: string): string {
+  return s.length <= 10 ? "••••" : `${s.slice(0, 5)}…${s.slice(-4)}`;
+}
+/** Did the UI send back a masked placeholder (= "keep the stored key")? */
+export function isMaskedKey(s: string | undefined): boolean {
+  return !!s && (s.includes("…") || s.includes("•"));
+}
+
 // ── Public read API ──────────────────────────────────────────────────────────
 
 /**
  * All providers as admin-safe config (with `hasKey`, no raw secret), sorted by
- * `order`. Used by the admin GET route and (after resolving keys) by llm.ts.
+ * `order`. A literal pasted key is MASKED in `apiKeyEnv` so the GET never echoes
+ * it; an env-var NAME is returned as-is (it isn't secret).
  */
 export async function listProviders(): Promise<ProviderConfig[]> {
   const rows = await loadAll(true); // admin/runtime read → always fresh-ish; cache still set
   return rows
     .slice()
     .sort((a, b) => a.order - b.order)
-    .map((r) => ({ ...r, hasKey: !!process.env[r.apiKeyEnv] }));
+    .map((r) => ({
+      ...r,
+      apiKeyEnv: isLiteralKey(r.apiKeyEnv) ? maskKey(r.apiKeyEnv) : r.apiKeyEnv,
+      hasKey: !!resolveKey(r.apiKeyEnv),
+    }));
 }
 
 /**
- * Internal: providers with their API keys resolved from env. NEVER expose this
- * over HTTP — it carries the raw secret. Consumed only by llm.ts in-process.
+ * Internal: providers with their API keys resolved (env value OR literal paste).
+ * NEVER expose this over HTTP — it carries the raw secret. Consumed only by llm.ts.
  */
 export async function listResolvedProviders(): Promise<ResolvedProvider[]> {
   const rows = await loadAll();
   return rows
     .slice()
     .sort((a, b) => a.order - b.order)
-    .map((r) => ({ ...r, apiKey: process.env[r.apiKeyEnv] ?? "" }));
+    .map((r) => ({ ...r, apiKey: resolveKey(r.apiKeyEnv) }));
 }
 
 // ── Public write API (admin) ─────────────────────────────────────────────────
@@ -190,10 +224,22 @@ export async function listResolvedProviders(): Promise<ResolvedProvider[]> {
 export async function replaceProviders(
   input: Array<Partial<ProviderRecord>>,
 ): Promise<ProviderConfig[]> {
+  // If the UI sent back a MASKED apiKeyEnv (= "key unchanged"), restore the real
+  // stored value for that provider id so a re-save doesn't clobber the key with
+  // its own mask. A freshly-typed key (not masked) is stored as-is.
+  const existing = await loadAll(true);
   // Sanitize + assign deterministic order from array position.
-  const rows: ProviderRecord[] = input.map((raw, idx) =>
-    normalize({ ...raw, order: typeof raw.order === "number" ? raw.order : idx }, idx),
-  );
+  const rows: ProviderRecord[] = input.map((raw, idx) => {
+    let apiKeyEnv = typeof raw.apiKeyEnv === "string" ? raw.apiKeyEnv : "";
+    if (isMaskedKey(apiKeyEnv)) {
+      const prev = existing.find((e) => e.id === raw.id);
+      if (prev) apiKeyEnv = prev.apiKeyEnv;
+    }
+    return normalize(
+      { ...raw, apiKeyEnv, order: typeof raw.order === "number" ? raw.order : idx },
+      idx,
+    );
+  });
 
   const pool = getPool();
   if (pool) {

@@ -29,7 +29,7 @@ export interface HealthCheck {
 
 // Per-probe wall-clock budget. Kept under 5s so the whole panel returns fast even
 // when several backends are down (they all time out concurrently, not serially).
-const PROBE_TIMEOUT_MS = 4_500;
+const PROBE_TIMEOUT_MS = 8_000;
 
 /** Race a promise against a timeout; reject with a clear message on timeout. */
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {

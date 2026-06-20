@@ -251,7 +251,7 @@ export default function HamburgerMenu({ onClose }: HamburgerMenuProps) {
 
         {/* ICP footer */}
         <div style={{ padding: "8px 16px 10px", fontSize: 10, color: tokens.textAlpha(0.25) }}>
-          粤ICP备2023093796号-3
+          浙ICP备2026039734号-2
         </div>
       </div>
     </>

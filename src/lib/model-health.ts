@@ -76,14 +76,23 @@ async function probeLlm(
       client.chat.completions.create({
         model,
         messages: [{ role: "user", content: "ping" }],
-        // 1-token reply → minimal spend; we only care that the round-trip works.
-        max_completion_tokens: 1,
+        // Tiny reply → minimal spend; we only care that the round-trip works.
+        // Kept small but non-trivial so non-reasoning models can emit a token.
+        max_completion_tokens: 16,
       }),
       PROBE_TIMEOUT_MS,
       `llm:${label}`,
     );
     return { id, kind: "llm", ok: true, latencyMs: Date.now() - started };
   } catch (err) {
+    // A 400 caused purely by our own tiny token cap (the model began generating but
+    // hit max_completion_tokens / its output limit — typical of reasoning models like
+    // gpt-5.x / deepseek-*-pro) still proves the baseURL + key + model all work. Treat
+    // that as alive rather than a false "down"; only real auth/404/network = down.
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/max_tokens|max tokens|output limit|finish the message/i.test(msg)) {
+      return { id, kind: "llm", ok: true, latencyMs: Date.now() - started };
+    }
     return { id, kind: "llm", ok: false, latencyMs: Date.now() - started, error: short(err) };
   }
 }

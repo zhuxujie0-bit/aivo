@@ -213,6 +213,11 @@ export async function POST(req: NextRequest) {
 
     const effectiveInput = userInput?.trim() || "（请根据图片识别商品并生成内容）";
     const isVideo = imageModel === "video" || imageModel === "veo3";
+    // The OPTIMIZED PROMPT is written in the user's input language — Chinese input
+    // → 中文 prompt, otherwise English. (In-image text language is separate; it
+    // stays driven by outputLanguage.) This is what the user reads/edits, so it
+    // must match how they typed instead of being hard-forced to one language.
+    const promptLang = /[一-鿿]/.test(effectiveInput) ? "Simplified Chinese (中文简体)" : "English";
 
     // ── Build user message (the brief) ────────────────────────────────────────
     const parts: string[] = [`Product/Creative brief: ${effectiveInput}`];
@@ -222,7 +227,7 @@ export async function POST(req: NextRequest) {
     if (mood)           parts.push(`Mood: ${mood}`);
     if (audience)       parts.push(`Target audience: ${audience}`);
     const textLang = outputLanguage === "中文" ? "Simplified Chinese (中文简体)" : (outputLanguage || "Simplified Chinese (中文简体)");
-    parts.push(`In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${textLang}. Write this prompt in Simplified Chinese (中文简体).`);
+    parts.push(`In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${textLang}. Write this prompt in ${promptLang}.`);
     if (imageUrl && !hasReferenceImage) parts.push("(Reference product image uploaded)");
     if (variantNote)    parts.push(`Variant direction: ${variantNote}`);
     if (ratio)          parts.push(`Aspect ratio: ${ratio}`);
@@ -277,6 +282,7 @@ export async function POST(req: NextRequest) {
         hasReferenceImage,
         ratio,
         ecomType,
+        promptLang,
         // Memory: only for the image path (video uses a separate pipeline).
         isContinuation,
         assetManifest,

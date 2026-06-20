@@ -6,7 +6,7 @@ import type { SaveGenerationInput } from "@/lib/generations";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import AgentTimeline, { type UIStep, type UIRunStatus } from "@/components/Agent/AgentTimeline";
-import VersionModal from "@/components/VersionModal";
+import VersionModal, { VERSION } from "@/components/VersionModal";
 import CropOverlay from "@/components/canvas/CropOverlay";
 import MaskBrush from "@/components/canvas/MaskBrush";
 import UploadTray from "@/components/UploadTray";
@@ -839,7 +839,12 @@ export default function InspirationPage() {
   const [outputLang, setOutputLang] = useState("English");
   const [openDropdown, setOpenDropdown] = useState<DropdownId | null>(null);
   const [showQueuePanel, setShowQueuePanel] = useState(false);
-  const [showVersionModal, setShowVersionModal] = useState(true);
+  const [showVersionModal, setShowVersionModal] = useState(false);
+  // 版本更新弹窗:只在「没看过当前版本」时弹一次(看过即记 localStorage,换版本号才再弹)。
+  // 用 useEffect 而非 useState 初始化,避免 SSR 读不到 localStorage 造成 hydration 不一致。
+  useEffect(() => {
+    try { if (localStorage.getItem("szyqai_version_seen") !== VERSION) setShowVersionModal(true); } catch {}
+  }, []);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   // ── "继续编辑" edit source (Phase 0 chat-iterate) ──────────────────────────
@@ -3499,7 +3504,7 @@ export default function InspirationPage() {
       }}
     >
       {showVersionModal && (
-        <VersionModal onClose={() => setShowVersionModal(false)} />
+        <VersionModal onClose={() => { try { localStorage.setItem("szyqai_version_seen", VERSION); } catch {} setShowVersionModal(false); }} />
       )}
 
       {/* 引导式新手教程(交互式聚光灯)。首访自动开;侧栏「新手教程」重开;

@@ -96,7 +96,10 @@ export function clampArkResolution(resolution?: string): string {
 
 export function clampArkDuration(seconds?: number): number {
   const n = typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds) : 5;
-  return Math.min(12, Math.max(3, n));
+  // Ark/doubao-seedance-2.0 accepts any integer 4–15s (live-verified: 11 and 15
+  // both accepted). The old 3–12 clamp silently truncated the UI's 15s pick to
+  // 12s (while the cost path still billed for 15s) AND admitted an illegal 3.
+  return Math.min(15, Math.max(4, n));
 }
 
 // ── submit (create task) ──────────────────────────────────────────────────────

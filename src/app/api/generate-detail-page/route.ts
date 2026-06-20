@@ -16,7 +16,7 @@ import { getModelCost } from "@/lib/model-configs";
 export const maxDuration = 300;
 
 let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 fal.config({ credentials: process.env.FAL_KEY });
 
 const SSE_HEADERS = {

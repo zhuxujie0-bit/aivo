@@ -5,7 +5,7 @@ import OpenAI from "openai";
 import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 
 let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 
 const KB_PATH = path.join(process.cwd(), "src/lib/knowledge-base-user.json");
 

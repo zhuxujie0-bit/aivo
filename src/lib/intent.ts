@@ -24,7 +24,7 @@ import {
 // Singleton OpenAI client — same pattern as /api/expand-prompt so we don't open
 // a new connection per request.
 let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 
 export type IntentResult =
   | { intent: "generate" }

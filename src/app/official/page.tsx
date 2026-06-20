@@ -45,6 +45,7 @@ export default async function OfficialPage() {
               preload="auto"
               src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260603_132049_036591b8-6e92-4760-b94c-a7ea6eef315c.mp4"
             />
+            <div className="hero-bg-tint" />
             <div className="hero-bg-overlay" />
           </div>
           <div className="hero-glow hero-glow-1" />
@@ -62,10 +63,14 @@ export default async function OfficialPage() {
               </h1>
               <p className="hero-sub">{c.hero.sub}</p>
               <div className="hero-ctas">
-                <AnchorLink target="products" className="btn btn-outline btn-lg">
+                <AnchorLink target="products" className="btn btn-primary btn-lg">
+                  {c.hero.ctaPrimaryLabel}
+                </AnchorLink>
+                <AnchorLink target="about" className="btn btn-outline btn-lg">
                   {c.hero.ctaSecondaryLabel}
                 </AnchorLink>
               </div>
+              <p className="hero-trust">服务于 政府 · 园区 · 行业龙头 · 中小企业</p>
               <div className="hero-stats">
                 {c.hero.stats.map((s, i) => (
                   <div className="hero-stat" key={i}>
@@ -76,6 +81,12 @@ export default async function OfficialPage() {
               </div>
             </div>
           </div>
+          <AnchorLink target="about" className="hero-scroll">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="false">
+              <title>向下滚动</title>
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </AnchorLink>
         </section>
 
         {/* About */}

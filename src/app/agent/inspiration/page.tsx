@@ -428,7 +428,7 @@ const CanvasItemNode = memo(function CanvasItemNode({
   );
 });
 
-type DropdownId = "type" | "platform" | "audience" | "mood" | "style";
+type DropdownId = "type" | "platform" | "audience" | "mood" | "style" | "language" | "quality" | "duration" | "resolution";
 
 // ── EN display labels for fixed Chinese domain values (display only — the
 //    Chinese strings remain the canonical keys sent to workflow/APIs) ─────────
@@ -3498,6 +3498,24 @@ export default function InspirationPage() {
 
   const styleOptions: DropOption[] = ALL_STYLE_TAGS.map((s) => ({ value: s, label: t(s, enLabel(s)) }));
 
+  // ── Pill option arrays surfaced from the settings panel ──────────────────────
+  const imageLangOptions: DropOption[] = ["中文", "English", "한국어", "日本語", "العربية", "Português"].map((l) => ({ value: l, label: l }));
+  const videoLangOptions: DropOption[] = ["英文", "中文", "日文", "韩文"].map((l) => ({ value: l, label: l }));
+  const qualityOptions: DropOption[] = [
+    { value: "low", label: t("快速", "Fast"), sub: t("速度优先", "Speed"), badge: "~15s" },
+    { value: "medium", label: t("标准", "Standard"), sub: t("平衡", "Balanced"), badge: "~30s" },
+    { value: "high", label: t("精细", "Best"), sub: t("最佳质量", "Top quality"), badge: "~60s" },
+  ];
+  const resolutionOptions: DropOption[] = ["480P", "720P", "1080P"].map((r) => ({ value: r, label: r }));
+  const durationOptions: DropOption[] = (wf.videoModel === "veo3" ? [4, 6, 8] : [5, 8, 10, 15]).map((s) => ({ value: String(s), label: `${s}秒` }));
+
+  // 受众 / 情绪 / 风格 — moved out of the pill row into the settings panel.
+  const settingsTagGroups: { label: string; opts: DropOption[]; val: string | null; set: (v: string | null) => void }[] = [
+    { label: "受众", opts: audienceOptions, val: wf.audience, set: (v) => wf.setAudience(v as Audience | null) },
+    { label: "情绪", opts: moodOptions, val: wf.mood, set: (v) => wf.setMood(v as Mood | null) },
+    { label: "风格", opts: styleOptions, val: wf.style, set: (v) => wf.setStyle(v as StyleTag | null) },
+  ];
+
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
     <div
@@ -4519,34 +4537,37 @@ export default function InspirationPage() {
                 overflowY: "auto",
               }}
             >
-              {/* IMAGE MODE: language + model selector + image count */}
-              {!orchestration.isVideoMode && (
-                <div style={{ marginBottom: 14 }}>
+              {/* IMAGE MODE: 受众 / 情绪 / 风格 — moved here from the pill row */}
+              {!orchestration.isVideoMode && settingsTagGroups.map((grp) => (
+                <div key={grp.label} style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    输出语言
+                    {grp.label}
                   </div>
-                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 14 }}>
-                    {(["中文", "English", "한국어", "日本語", "العربية", "Português"] as const).map((lang) => (
-                      <button
-                        key={lang}
-                        onClick={() => setOutputLang(lang)}
-                        style={{
-                          padding: "5px 10px",
-                          background: outputLang === lang ? "rgba(107,78,255,0.22)" : "rgba(255,255,255,0.04)",
-                          border: `1px solid ${outputLang === lang ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
-                          borderRadius: 8,
-                          color: outputLang === lang ? "#c4b5ff" : "rgba(255,255,255,0.38)",
-                          cursor: "pointer",
-                          fontSize: 12,
-                          fontFamily: "'Noto Sans SC', sans-serif",
-                        }}
-                      >
-                        {lang}
-                      </button>
-                    ))}
+                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                    {grp.opts.map((o) => {
+                      const sel = grp.val === o.value;
+                      return (
+                        <button
+                          key={o.value}
+                          onClick={() => grp.set(sel ? null : o.value)}
+                          style={{
+                            padding: "5px 10px",
+                            background: sel ? "rgba(107,78,255,0.22)" : "rgba(255,255,255,0.04)",
+                            border: `1px solid ${sel ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
+                            borderRadius: 8,
+                            color: sel ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                            cursor: "pointer",
+                            fontSize: 12,
+                            fontFamily: "'Noto Sans SC', sans-serif",
+                          }}
+                        >
+                          {o.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-              )}
+              ))}
 
               {/* IMAGE MODE: 电商类型 + 电商平台 — image users pick market + platform too
                   (drives market rules + platform aesthetics into the prompt). */}
@@ -4586,41 +4607,7 @@ export default function InspirationPage() {
               )}
 
 
-              {/* IMAGE MODE: quality toggle */}
-              {!orchestration.isVideoMode && (
-                <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    画质
-                    <span style={{ marginLeft: 8, fontWeight: 400, color: "rgba(255,255,255,0.25)", fontSize: 10 }}>
-                      {imageQuality === "low" ? "速度优先" : imageQuality === "medium" ? "平衡" : "最佳质量"}
-                    </span>
-                  </div>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    {([
-                      { value: "low",    label: "快速", desc: "~15s" },
-                      { value: "medium", label: "标准", desc: "~30s" },
-                      { value: "high",   label: "精细", desc: "~60s" },
-                    ] as const).map((q) => (
-                      <button
-                        key={q.value}
-                        onClick={() => setImageQuality(q.value)}
-                        style={{
-                          flex: 1, padding: "6px 0",
-                          background: imageQuality === q.value ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)",
-                          border: `1px solid ${imageQuality === q.value ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
-                          borderRadius: 8,
-                          color: imageQuality === q.value ? "#c4b5ff" : "rgba(255,255,255,0.38)",
-                          fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
-                          display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-                        }}
-                      >
-                        <span style={{ fontWeight: 600 }}>{q.label}</span>
-                        <span style={{ fontSize: 9, opacity: 0.6 }}>{q.desc}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {/* IMAGE MODE: 画质 is now a pill in the control bar (see pill row). */}
 
               {/* VIDEO MODE: full settings panel */}
               {orchestration.isVideoMode && (
@@ -4671,51 +4658,9 @@ export default function InspirationPage() {
                   {/* 电商类型 + 电商平台 (shared with image mode) */}
                   {renderEcomTypeAndPlatform()}
 
-                  {/* 语言 */}
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>语言</div>
-                    <div style={{ position: "relative" }}>
-                      <select
-                        value={videoLang}
-                        onChange={(e) => {
-                          setVideoLang(e.target.value);
-                          const langMap: Record<string, string> = { "英文": "English", "中文": "中文", "日文": "日本語", "韩文": "한국어" };
-                          setOutputLang(langMap[e.target.value] ?? "中文");
-                        }}
-                        style={{ width: "100%", padding: "8px 32px 8px 12px", background: "#1a1a2e", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.8)", fontSize: 13, cursor: "pointer", appearance: "none", fontFamily: "'Noto Sans SC', sans-serif" }}
-                      >
-                        {["英文", "中文", "日文", "韩文"].map((l) => <option key={l} value={l}>{l}</option>)}
-                      </select>
-                      <svg width="12" height="12" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="2" viewBox="0 0 24 24" style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
-                        <path d="M6 9l6 6 6-6" />
-                      </svg>
-                    </div>
-                  </div>
+                  {/* 语言 is now a pill in the control bar (see pill row). */}
 
-                  {/* 视频时长 */}
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                      视频时长
-                    </div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      {(wf.videoModel === "veo3" ? [4, 6, 8] : [5, 8, 10, 15]).map((s) => (
-                        <button
-                          key={s}
-                          onClick={() => wf.setVideoDuration(s)}
-                          style={{
-                            flex: 1, padding: "7px 0", borderRadius: 8, fontSize: 12,
-                            cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
-                            background: wf.videoDuration === s ? "rgba(107,78,255,0.25)" : "rgba(255,255,255,0.05)",
-                            border: wf.videoDuration === s ? "1px solid rgba(107,78,255,0.6)" : "1px solid rgba(255,255,255,0.1)",
-                            color: wf.videoDuration === s ? "#c4b5ff" : "rgba(255,255,255,0.5)",
-                            transition: "all 0.12s",
-                          }}
-                        >
-                          {s} 秒
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  {/* 视频时长 is now a pill in the control bar (see pill row). */}
 
                   {/* Seedance 风格技能 — only for SeedDance */}
                   {wf.videoModel === "seeddance" && (
@@ -4781,17 +4726,7 @@ export default function InspirationPage() {
                     </div>
                   </div>
 
-                  {/* 分辨率 */}
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>分辨率</div>
-                    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                      {["480P", "720P", "1080P"].map((r) => (
-                        <button key={r} onClick={() => setResolution(r)} style={{ padding: "5px 11px", background: resolution === r ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)", border: `1px solid ${resolution === r ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`, borderRadius: 7, color: resolution === r ? "#c4b5ff" : "rgba(255,255,255,0.38)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                          {r}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  {/* 分辨率 is now a pill in the control bar (see pill row). */}
 
                   {/* CTA文字 overlay */}
                   <div style={{ marginBottom: 14 }}>
@@ -5260,33 +5195,62 @@ export default function InspirationPage() {
                   />
                 </span>
 
-                {/* Audience / Mood / Style — image mode only */}
-                {!orchestration.isVideoMode && (
+                {/* Image: 语言 · 画质  |  Video: 语言 · 时长 · 分辨率
+                    (受众/情绪/风格 moved into the settings panel). */}
+                {!orchestration.isVideoMode ? (
                   <>
                     <DropdownPill
-                      label="受众"
-                      selectedValue={wf.audience}
-                      options={audienceOptions}
-                      onChange={(v) => wf.setAudience(v as Audience | null)}
-                      isOpen={openDropdown === "audience"}
-                      onToggle={() => toggleDropdown("audience")}
-                    />
-                    <DropdownPill
-                      label="情绪"
-                      selectedValue={wf.mood}
-                      options={moodOptions}
-                      onChange={(v) => wf.setMood(v as Mood | null)}
-                      isOpen={openDropdown === "mood"}
-                      onToggle={() => toggleDropdown("mood")}
+                      label="语言"
+                      selectedValue={outputLang}
+                      options={imageLangOptions}
+                      onChange={(v) => setOutputLang(v ?? "中文")}
+                      isOpen={openDropdown === "language"}
+                      onToggle={() => toggleDropdown("language")}
                       alignRight
                     />
                     <DropdownPill
-                      label="风格"
-                      selectedValue={wf.style}
-                      options={styleOptions}
-                      onChange={(v) => wf.setStyle(v as StyleTag | null)}
-                      isOpen={openDropdown === "style"}
-                      onToggle={() => toggleDropdown("style")}
+                      label="画质"
+                      selectedValue={imageQuality}
+                      selectedLabel={imageQuality === "low" ? "快速" : imageQuality === "medium" ? "标准" : "精细"}
+                      options={qualityOptions}
+                      onChange={(v) => setImageQuality((v as "low" | "medium" | "high") ?? "high")}
+                      isOpen={openDropdown === "quality"}
+                      onToggle={() => toggleDropdown("quality")}
+                      alignRight
+                    />
+                  </>
+                ) : (
+                  <>
+                    <DropdownPill
+                      label="语言"
+                      selectedValue={videoLang}
+                      options={videoLangOptions}
+                      onChange={(v) => {
+                        const val = v ?? "中文";
+                        setVideoLang(val);
+                        const langMap: Record<string, string> = { "英文": "English", "中文": "中文", "日文": "日本語", "韩文": "한국어" };
+                        setOutputLang(langMap[val] ?? "中文");
+                      }}
+                      isOpen={openDropdown === "language"}
+                      onToggle={() => toggleDropdown("language")}
+                    />
+                    <DropdownPill
+                      label="时长"
+                      selectedValue={String(wf.videoDuration)}
+                      selectedLabel={`${wf.videoDuration}秒`}
+                      options={durationOptions}
+                      onChange={(v) => wf.setVideoDuration(Number(v))}
+                      isOpen={openDropdown === "duration"}
+                      onToggle={() => toggleDropdown("duration")}
+                      alignRight
+                    />
+                    <DropdownPill
+                      label="分辨率"
+                      selectedValue={resolution}
+                      options={resolutionOptions}
+                      onChange={(v) => setResolution(v ?? "720P")}
+                      isOpen={openDropdown === "resolution"}
+                      onToggle={() => toggleDropdown("resolution")}
                       alignRight
                     />
                   </>

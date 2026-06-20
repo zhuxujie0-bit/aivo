@@ -290,13 +290,11 @@ input[type='range']::-webkit-slider-thumb {
     display: none !important;
   }
 
-  /* Pill row: scrollable horizontally so no pill clips off-screen */
+  /* Pill row: wrap onto multiple lines on phones so every control (语言/画质/
+     时长/分辨率) stays visible instead of scrolling off-screen. */
   .pill-row {
-    overflow-x: auto !important;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-  .pill-row::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    row-gap: 6px !important;
   }
 }

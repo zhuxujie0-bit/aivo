@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
-import OpenAI from "openai";
-import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
+import { chatCompletionWithFallback } from "@/lib/llm";
 import { fal } from "@fal-ai/client";
 import { DETAIL_PAGE_FORMAT_CHINESE, DETAIL_PAGE_FORMAT_WESTERN } from "@/lib/knowledge-base";
 import {
@@ -15,8 +14,6 @@ import { getModelCost } from "@/lib/model-configs";
 
 export const maxDuration = 300;
 
-let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 fal.config({ credentials: process.env.FAL_KEY });
 
 const SSE_HEADERS = {
@@ -164,8 +161,7 @@ export async function POST(req: NextRequest) {
             ]
           : `产品描述：${productDesc}`;
 
-        const planResult = await getOpenAI().chat.completions.create({
-          model: OPENAI_TEXT_MODEL,
+        const planResult = await chatCompletionWithFallback({
           messages: [
             { role: "system", content: hasReferenceImage ? buildPlannerImage(outputLanguage, isChinese) : buildPlannerText(outputLanguage, isChinese) },
             { role: "user", content: userContent },

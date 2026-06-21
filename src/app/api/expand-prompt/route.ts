@@ -4,6 +4,7 @@ import path from "path";
 import OpenAI from "openai";
 import { PLATFORM_EXAMPLES, PLATFORM_RULES } from "@/lib/knowledge-base";
 import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
+import { chatCompletionWithFallback } from "@/lib/llm";
 import { buildCOTSystemPrompt, buildVideoCOTSystemPrompt } from "@/lib/prompt-framework";
 import { runVideoScriptPipeline } from "@/lib/video-script-pipeline";
 import { runImageDeepThinkPipeline } from "@/lib/image-deepthink-pipeline";
@@ -340,8 +341,10 @@ export async function POST(req: NextRequest) {
       const historyMessages = isContinuation
         ? await buildHistoryMessages(historyTurns, getOpenAI())
         : [];
-      const response = await getOpenAI().chat.completions.create({
-        model: OPENAI_TEXT_MODEL,
+      // Primary expand call goes through the provider fallback chain so a blocked
+      // primary (e.g. OpenAI from the 北京 ECS) transparently fails over. The
+      // multi-step pipelines + history summarizer below keep their own client.
+      const response = await chatCompletionWithFallback({
         messages: [
           { role: "system", content: systemPrompt },
           ...historyMessages,

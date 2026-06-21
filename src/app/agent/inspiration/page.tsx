@@ -4409,8 +4409,16 @@ export default function InspirationPage() {
                           </div>
                           {/* Editable prompt */}
                           <textarea
-                            value={promptTab === 0 ? editedStyle0 : editedStyle1}
-                            onChange={e => promptTab === 0 ? setEditedStyle0(e.target.value) : setEditedStyle1(e.target.value)}
+                            // Historical prompt-select cards show THEIR OWN prompts (msg.prompts).
+                            // Only the LATEST card binds to the shared editable editedStyle0/1 —
+                            // otherwise a new generation re-seeds editedStyle0/1 and visibly
+                            // OVERWRITES every earlier card's prompt (the reported bug: 杯子's card
+                            // showed 水壶's prompt). Earlier cards are read-only history.
+                            value={isLatest
+                              ? (promptTab === 0 ? editedStyle0 : editedStyle1)
+                              : (promptTab === 0 ? msg.prompts[0] : msg.prompts[1])}
+                            onChange={e => { if (!isLatest) return; promptTab === 0 ? setEditedStyle0(e.target.value) : setEditedStyle1(e.target.value); }}
+                            readOnly={!isLatest}
                             rows={6}
                             style={{
                               width: "100%", boxSizing: "border-box",

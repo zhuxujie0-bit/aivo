@@ -120,8 +120,19 @@ export async function chatCompletionWithFallback(
     attempted++;
     try {
       const client = clientFor(p);
+      // OpenAI uses `max_completion_tokens`, but many OpenAI-COMPATIBLE providers
+      // (notably DeepSeek) ONLY honor `max_tokens` and SILENTLY IGNORE
+      // `max_completion_tokens` → the model generates UNBOUNDED (14s+ for a one-line
+      // request, vs 0.8s with max_tokens) instead of stopping at the cap. For
+      // non-OpenAI baseURLs, normalize to `max_tokens` so the limit is respected.
+      let sendParams = params as ChatFallbackParams & { max_completion_tokens?: number | null };
+      const isOpenAIHost = !p.baseURL || /(^|\/\/|\.)openai\.com/.test(p.baseURL);
+      if (!isOpenAIHost && sendParams.max_completion_tokens != null) {
+        const { max_completion_tokens, ...rest } = sendParams;
+        sendParams = { ...rest, max_tokens: max_completion_tokens };
+      }
       const res = await client.chat.completions.create({
-        ...params,
+        ...sendParams,
         model: p.model,
         stream: false,
       });

@@ -76,9 +76,14 @@ async function probeLlm(
       client.chat.completions.create({
         model,
         messages: [{ role: "user", content: "ping" }],
-        // Tiny reply → minimal spend; we only care that the round-trip works.
-        // Kept small but non-trivial so non-reasoning models can emit a token.
-        max_completion_tokens: 16,
+        // Tiny reply → minimal spend; we only care that the round-trip works. But
+        // DeepSeek (and other OpenAI-compatible hosts) IGNORE max_completion_tokens
+        // → unbounded ~14s generation → a FALSE "timed out after 8000ms". Send
+        // max_tokens to them (which they honor); reserve max_completion_tokens for
+        // real OpenAI hosts (whose reasoning models require it).
+        ...((!baseURL || /(^|\/\/|\.)openai\.com/.test(baseURL))
+          ? { max_completion_tokens: 16 }
+          : { max_tokens: 16 }),
       }),
       PROBE_TIMEOUT_MS,
       `llm:${label}`,

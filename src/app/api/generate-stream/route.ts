@@ -110,6 +110,13 @@ export async function POST(req: NextRequest) {
       try {
         if (!prompt?.trim()) throw new Error("Prompt is required");
 
+        // Hand the persisted pending-row id to the client up front (Bug 4 resume).
+        // If the user leaves mid-generation the SSE dies, but this fal call still
+        // completes server-side and markDone persists the image below — so on
+        // return the client polls /api/generate-status?assetId=<id> to surface the
+        // finished image into chat instead of being told it was cancelled/refunded.
+        if (pending) send({ event: "pending", assetId: pending.id });
+
         send({ event: "queue_status", data: { status: "running", position: 0 } });
 
         timerId = setInterval(() => {

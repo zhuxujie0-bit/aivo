@@ -38,6 +38,10 @@ const ECOM_CONTENT = ['电商内容', '广告营销', '全能创作'] as const;
 // Platform lists come from the shared @/lib/platforms module (synced with the
 // inspiration console), switched by market — see platformList below.
 
+// Output languages — mirrors the inspiration console's image language options so
+// cross-border sellers aren't limited to English.
+const LANGUAGES = ['中文', 'English', '한국어', '日本語', 'العربية', 'Português'];
+
 const IMG_RATIOS = ['智能比例', '1:1', '3:2', '2:3', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
 const VID_RATIOS = ['智能比例', '1:1', '4:3', '3:4', '16:9', '9:16', '21:9'];
 const RESOLUTIONS = ['480P', '720P', '1080P', '2K', '4K'];
@@ -244,6 +248,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   // keep the 电商类型 selection valid when the user toggles image↔video mode
   useEffect(() => { setEcomType(mode === 'image' ? '跨境设计' : '国际电商'); }, [mode]);
   const [platform, setPlatform] = useState<string>('Amazon');
+  const [language, setLanguage] = useState<string>('English');
   const [imgCount, setImgCount] = useState<number>(1);
   const [imgText, setImgText] = useState<string>('有文本');
   const [imgQuality, setImgQuality] = useState<'low' | 'medium' | 'high'>('high');
@@ -297,15 +302,23 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const crossLabel = mode === 'image' ? '跨境设计' : '国际电商';
   const crossTypeOptions = mode === 'image' ? ['跨境设计', '中文电商'] : ['国际电商', '国内电商'];
 
-  // Platform list + output language follow the selected market, synced with the
-  // inspiration console via @/lib/platforms (跨境/国际 → international, else domestic).
+  // Platform list follows the selected market, synced with the inspiration console
+  // via @/lib/platforms (跨境/国际 → international, else domestic).
   const isIntl = isIntlMarket(ecomType);
   const platformList = isIntl ? INTL_PLATFORMS : DOMESTIC_PLATFORMS;
-  const language = isIntl ? '英文' : '中文';
   // keep the selected platform valid when the market (or mode) flips its list
   useEffect(() => {
     if (!platformList.some((p) => p.name === platform)) setPlatform(platformList[0].name);
   }, [platformList, platform]);
+  // reset the output language to the market default ONLY when the market flips
+  // (跨境 → English, 中文电商 → 中文); the user can then pick any language freely.
+  const marketRef = useRef(isIntl);
+  useEffect(() => {
+    if (marketRef.current !== isIntl) {
+      marketRef.current = isIntl;
+      setLanguage(isIntl ? 'English' : '中文');
+    }
+  }, [isIntl]);
 
   // close panel on outside click / Esc
   useEffect(() => {
@@ -587,8 +600,10 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                 </Section>
                 <Section>
                   <PanelLabel>语言</PanelLabel>
-                  <div style={{ display: 'flex' }}>
-                    <Chip label={language} active onClick={() => { }} />
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {LANGUAGES.map((l) => (
+                      <Chip key={l} label={l} active={language === l} onClick={() => setLanguage(l)} />
+                    ))}
                   </div>
                 </Section>
                 <Section last>

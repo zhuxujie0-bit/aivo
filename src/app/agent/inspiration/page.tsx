@@ -1200,8 +1200,12 @@ export default function InspirationPage() {
     if (typeof payload.ecomType === "string") {
       const intl = payload.ecomType === "跨境设计" || payload.ecomType === "国际电商";
       setEcomType(intl ? "international" : "domestic");
-      // language follows the market, mirroring the composer's derived 语言
-      setOutputLang(intl ? "English" : "中文");
+      // language: prefer the composer's explicit 语言 selection, else market default
+      setOutputLang(
+        typeof payload.language === "string" && payload.language
+          ? payload.language
+          : intl ? "English" : "中文",
+      );
     }
     // carried reference material (uploaded product image(s) → image-to-image).
     // Seed the multi-modal tray (the new source of truth); the anchor effect

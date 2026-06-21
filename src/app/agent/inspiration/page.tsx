@@ -1914,6 +1914,45 @@ export default function InspirationPage() {
   }, []);
   resumeVideoJobsRef.current = resumeVideoJobs;
 
+  // ── Shared catch for the VIDEO submit/poll paths (Bug D, mirrors the image
+  //    fix in handleGenerateWithPrompt). Same principle as images: once a video
+  //    job has a requestId, it lives server-side — fal keeps rendering and the
+  //    backend captures the clip to 我的资产 regardless of this client's poll
+  //    dying (refresh, soft-nav, SSE hiccup). So a catch firing AFTER submit must
+  //    NEVER turn a requestId-carrying bubble into a premature "生成失败" (which
+  //    destroyed the resumable bubble and falsely implied 算力 was refunded).
+  //    Instead, leave the loading bubble so resumeVideoJobs reconnects it on
+  //    reload — or, if we're still mounted (non-AbortError), re-attach pollVideoJob
+  //    right now via the persisted resume fields (applyOverlay:false, exactly as
+  //    resumeVideoJobs does — surface the raw clip rather than re-baking captions).
+  //    Only a bubble that never got a requestId (genuine early submit failure) is
+  //    a real client-side error worth surfacing. Each video path calls this from
+  //    its catch with the same loadingId it created.
+  const handleVideoSubmitError = useCallback((loadingId: string, err: unknown) => {
+    const aborted = err instanceof Error && err.name === "AbortError";
+    const resumable = messagesRef.current.find(
+      (m): m is Extract<Message, { type: "loading" }> =>
+        m.type === "loading" && m.id === loadingId && !!m.requestId,
+    );
+    if (resumable) {
+      if (!aborted) {
+        pollVideoJobRef.current?.({
+          loadingId,
+          requestId: resumable.requestId!,
+          model: resumable.videoModel ?? "",
+          provider: resumable.videoProvider,
+          assetId: resumable.assetId,
+          context: resumable.videoContext ?? "视频",
+          applyOverlay: false,
+          startElapsed: typeof resumable.elapsed === "number" ? resumable.elapsed : 0,
+        });
+      }
+      return;
+    }
+    setMessages((prev) => prev.map((m) =>
+      m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: String(err) } : m));
+  }, []);
+
   // AI tool: call endpoint, add result to canvas next to the original
   // Add-image (bottom toolbar): upload to fal, then drop on the canvas.
   // Separate from uploadFile (which sets the composer reference image).
@@ -2522,8 +2561,9 @@ export default function InspirationPage() {
         saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (userText || route.label).slice(0, 20), videoUrl: url, context }).catch(() => {}),
       });
     } catch (err) {
-      setMessages((prev) => prev.map((m) =>
-        m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: String(err) } : m));
+      // Resumable (requestId present) → keep the bubble for the resume poll, no
+      // premature 生成失败 / false refund. Only an early submit failure surfaces.
+      handleVideoSubmitError(loadingId, err);
     } finally {
       setIsGenerating(false); setGenPhase("idle");
     }
@@ -2815,8 +2855,9 @@ export default function InspirationPage() {
           saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: url, context }).catch(() => {}),
         });
       } catch (err) {
-        setMessages((prev) => prev.map((m) =>
-          m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: String(err) } : m));
+        // Resumable (requestId present) → keep the bubble for the resume poll, no
+        // premature 生成失败 / false refund. Only an early submit failure surfaces.
+        handleVideoSubmitError(loadingId, err);
       } finally {
         setIsGenerating(false); setGenPhase("idle");
       }
@@ -3038,8 +3079,9 @@ export default function InspirationPage() {
         saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: url, context }).catch(() => {}),
       });
     } catch (err) {
-      setMessages((prev) => prev.map((m) =>
-        m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: String(err) } : m));
+      // Resumable (requestId present) → keep the bubble for the resume poll, no
+      // premature 生成失败 / false refund. Only an early submit failure surfaces.
+      handleVideoSubmitError(loadingId, err);
     } finally {
       setIsGenerating(false);
     }

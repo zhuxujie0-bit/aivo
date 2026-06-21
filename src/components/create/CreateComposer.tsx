@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { INTL_PLATFORMS, DOMESTIC_PLATFORMS, isIntlMarket } from '@/lib/platforms';
 
 /* ============================================================================
  * CreateComposer — 1:1 replica of Flyelep「创意」multi-material composer.
@@ -34,11 +35,12 @@ export interface CreateComposerProps {
 
 const ECOM_CONTENT = ['电商内容', '广告营销', '全能创作'] as const;
 
-const PLATFORMS = [
-  'Amazon', 'Temu', 'Shopee', 'TikTok Shop', 'AliExpress',
-  '阿里巴巴国际站', 'OZON', 'Lazada', 'DHgate', 'Coupang',
-  '11Street', 'Wayfair', 'Etsy', 'Noon', 'eBay',
-];
+// Platform lists come from the shared @/lib/platforms module (synced with the
+// inspiration console), switched by market — see platformList below.
+
+// Output languages — mirrors the inspiration console's image language options so
+// cross-border sellers aren't limited to English.
+const LANGUAGES = ['中文', 'English', '한국어', '日本語', 'العربية', 'Português'];
 
 const IMG_RATIOS = ['智能比例', '1:1', '3:2', '2:3', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
 const VID_RATIOS = ['智能比例', '1:1', '4:3', '3:4', '16:9', '9:16', '21:9'];
@@ -245,10 +247,11 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const [ecomType, setEcomType] = useState<string>(mode === 'image' ? '跨境设计' : '国际电商');
   // keep the 电商类型 selection valid when the user toggles image↔video mode
   useEffect(() => { setEcomType(mode === 'image' ? '跨境设计' : '国际电商'); }, [mode]);
-  const [language] = useState<string>('英文');
   const [platform, setPlatform] = useState<string>('Amazon');
+  const [language, setLanguage] = useState<string>('English');
   const [imgCount, setImgCount] = useState<number>(1);
   const [imgText, setImgText] = useState<string>('有文本');
+  const [imgQuality, setImgQuality] = useState<'low' | 'medium' | 'high'>('high');
   const [imgRatio, setImgRatio] = useState<string>('智能比例');
   const [vidDuration, setVidDuration] = useState<number>(15);
   const [vidMethod, setVidMethod] = useState<string>('全能参考');
@@ -299,6 +302,24 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const crossLabel = mode === 'image' ? '跨境设计' : '国际电商';
   const crossTypeOptions = mode === 'image' ? ['跨境设计', '中文电商'] : ['国际电商', '国内电商'];
 
+  // Platform list follows the selected market, synced with the inspiration console
+  // via @/lib/platforms (跨境/国际 → international, else domestic).
+  const isIntl = isIntlMarket(ecomType);
+  const platformList = isIntl ? INTL_PLATFORMS : DOMESTIC_PLATFORMS;
+  // keep the selected platform valid when the market (or mode) flips its list
+  useEffect(() => {
+    if (!platformList.some((p) => p.name === platform)) setPlatform(platformList[0].name);
+  }, [platformList, platform]);
+  // reset the output language to the market default ONLY when the market flips
+  // (跨境 → English, 中文电商 → 中文); the user can then pick any language freely.
+  const marketRef = useRef(isIntl);
+  useEffect(() => {
+    if (marketRef.current !== isIntl) {
+      marketRef.current = isIntl;
+      setLanguage(isIntl ? 'English' : '中文');
+    }
+  }, [isIntl]);
+
   // close panel on outside click / Esc
   useEffect(() => {
     if (!openPanel && !faceModal) return;
@@ -338,12 +359,12 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
       uploadedImageUrl: uploadedUrls[0] ?? null,
       uploadedImageUrls: uploadedUrls,
       ...(mode === 'image'
-        ? { imageCount: imgCount, imageText: imgText }
+        ? { imageCount: imgCount, imageText: imgText, imageQuality: imgQuality }
         : { videoDuration: vidDuration, generateMethod: vidMethod, resolution }),
       referenceStyle: refStyle,
     });
   }, [mode, deliverable, model, ratio, platform, ecom, ecomType, language, imgCount,
-    imgText, vidDuration, vidMethod, resolution, refStyle, uploadedUrls, onGenerate]);
+    imgText, imgQuality, vidDuration, vidMethod, resolution, refStyle, uploadedUrls, onGenerate]);
 
   /* ---- pill primitive ---*/
   const pillBase: React.CSSProperties = {
@@ -579,16 +600,34 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                 </Section>
                 <Section>
                   <PanelLabel>语言</PanelLabel>
-                  <div style={{ display: 'flex' }}>
-                    <Chip label="英文" active onClick={() => { }} />
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {LANGUAGES.map((l) => (
+                      <Chip key={l} label={l} active={language === l} onClick={() => setLanguage(l)} />
+                    ))}
                   </div>
                 </Section>
                 <Section last>
                   <PanelLabel>{mode === 'image' ? '平台类型' : '电商平台'}</PanelLabel>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {PLATFORMS.map((p) => (
-                      <Chip key={p} label={p} active={platform === p} onClick={() => setPlatform(p)} />
-                    ))}
+                    {platformList.map((p) => {
+                      const on = platform === p.name;
+                      return (
+                        <button key={p.name} type="button" onClick={() => setPlatform(p.name)}
+                          style={{
+                            display: 'inline-flex', alignItems: 'center', gap: 6,
+                            padding: '0 11px', height: 32, borderRadius: 8, cursor: 'pointer', fontFamily: FONT,
+                            background: on ? 'rgba(107,78,255,.16)' : 'rgba(255,255,255,.05)',
+                            border: on ? `1px solid ${PURPLE}` : '1px solid rgba(255,255,255,.08)',
+                            color: on ? '#fff' : 'rgba(255,255,255,.7)', fontSize: 12, fontWeight: 300,
+                            transition: 'all .16s ease',
+                          }}>
+                          {p.iconSrc
+                            ? <img src={p.iconSrc} alt="" width={15} height={15} style={{ borderRadius: 3, objectFit: 'contain' }} />
+                            : <span style={{ width: 15, height: 15, borderRadius: 3, background: p.color, color: '#fff', fontSize: 8, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{p.icon}</span>}
+                          <span style={{ whiteSpace: 'nowrap' }}>{p.name}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </Section>
               </Dropdown>
@@ -608,6 +647,14 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                 <Section>
                   <PanelLabel>画面文本</PanelLabel>
                   <Segment options={['有文本', '无文本']} value={imgText} onChange={setImgText} />
+                </Section>
+                <Section>
+                  <PanelLabel>图片质量</PanelLabel>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {([['low', '快速'], ['medium', '标准'], ['high', '精细']] as const).map(([v, lbl]) => (
+                      <Chip key={v} label={lbl} active={imgQuality === v} onClick={() => setImgQuality(v)} />
+                    ))}
+                  </div>
                 </Section>
                 <Section last>
                   <PanelLabel>图片比例</PanelLabel>

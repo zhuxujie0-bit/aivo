@@ -34,6 +34,12 @@ yarn-error.log*
 /src/lib/feedback.json
 /src/lib/feedback.json.*.tmp
 
+# admin V2 local-dev fallbacks (durable store is Postgres; these are local/dev only)
+/src/lib/llm-providers.json
+/src/lib/llm-providers.json.*.tmp
+/src/lib/prompt-overrides.json
+/src/lib/prompt-overrides.json.*.tmp
+
 # vercel
 .vercel
 

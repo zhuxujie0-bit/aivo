@@ -1,7 +1,7 @@
 // Agent Mode planner (design spec §1.2 / §6 — Plan-and-Execute MVP).
 //
-// One LLM call (GPT-5.4 via OPENAI_TEXT_MODEL — same convention as
-// /api/expand-prompt) turns a high-level user goal into a LINEAR plan of tool
+// One LLM call (via chatCompletionWithFallback — the configured provider chain,
+// same convention as /api/expand-prompt) turns a high-level user goal into a LINEAR plan of tool
 // invocations. The executor (loop.ts) then walks the steps in order. Planning
 // once (not every step) caps cost and keeps the run predictable — the MVP trade.
 //
@@ -12,12 +12,8 @@
 // Reuses the Chain-of-Thought authoring style of src/lib/prompt-framework.ts:
 // reason about deliverables → platform → dependencies, THEN emit the plan.
 
-import OpenAI from "openai";
-import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
+import { chatCompletionWithFallback } from "@/lib/llm";
 import { toolCatalogForPlanner, getTool } from "@/lib/agent/tools";
-
-let _openai: OpenAI | null = null;
-const getOpenAI = () => (_openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL }));
 
 export interface PlannedStep {
   tool: string; // a registry tool name
@@ -90,8 +86,7 @@ ${ctx.deliverableHint ? `UI 当前交付物提示：${ctx.deliverableHint}` : ""
 export async function runPlanner(ctx: PlannerContext): Promise<PlanResult> {
   const system = buildPlannerSystemPrompt(ctx);
 
-  const response = await getOpenAI().chat.completions.create({
-    model: OPENAI_TEXT_MODEL,
+  const response = await chatCompletionWithFallback({
     messages: [
       { role: "system", content: system },
       { role: "user", content: ctx.goal },

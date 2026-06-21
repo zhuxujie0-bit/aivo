@@ -7,8 +7,17 @@ import {
   VIDEO_DELIVERABLES,
 } from '@/lib/workflow'
 import type { Engine, Deliverable, Platform, StyleTag, Audience, Mood } from '@/lib/workflow'
+import type { TemplateLang } from '@/lib/prompt-templates-i18n'
 
-export function useWorkflow(ecomType: 'international' | 'domestic' = 'international') {
+// `promptLang` (optional) overrides the FALLBACK template language. When omitted,
+// deriveOrchestration derives it from market (China → zh, Western → en). Pass a
+// value (e.g. detectPromptLang(userInput)) to honor a Chinese brief on a Western
+// platform. Backward-compatible: callers that omit it get the old market-only
+// behavior, which is enough to fix the reported all-English 拼多多 fallback.
+export function useWorkflow(
+  ecomType: 'international' | 'domestic' = 'international',
+  promptLang?: TemplateLang,
+) {
   // Engine is the top-level switch — everything cascades from it
   const [engine, setEngineState] = useState<Engine>('图片生成')
   const [deliverable, setDeliverableState] = useState<Deliverable | null>(null)
@@ -49,8 +58,8 @@ export function useWorkflow(ecomType: 'international' | 'domestic' = 'internatio
 
   // Orchestration config is always computed, never stored
   const orchestration = useMemo(() => deriveOrchestration({
-    engine, deliverable, platform, style, audience, mood, ratio, videoModel, ecomType,
-  }), [engine, deliverable, platform, style, audience, mood, ratio, videoModel, ecomType])
+    engine, deliverable, platform, style, audience, mood, ratio, videoModel, ecomType, promptLang,
+  }), [engine, deliverable, platform, style, audience, mood, ratio, videoModel, ecomType, promptLang])
 
   const contextTrail = [
     deliverable ? DELIVERABLE_SHORT[deliverable] : null,

@@ -109,7 +109,7 @@ type Message =
       imageContext?: string;
       imagePrompt?: string;
     }
-  | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean }
+  | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
@@ -4218,12 +4218,18 @@ export default function InspirationPage() {
 
             if (msg.type === "prompt-select") {
               const isLatest = i === messages.length - 1;
-              const isCollapsed = !expandedPromptCards.has(i);
+              // New (ungenerated) cards default to EXPANDED so the user can review/edit the AI
+              // prompt; once generated (chosenStyle stamped) they auto-collapse to a strip. The
+              // manual expand toggle (expandedPromptCards) re-opens a collapsed card.
+              const isCollapsed = msg.chosenStyle != null && !expandedPromptCards.has(i);
               const tabLabels = ["风格一", "风格二", "自定义"];
 
               // Collapsed strip — compact one-liner to save space
               if (isCollapsed) {
-                const chosenLabel = promptTab === 2 ? "自定义方案" : tabLabels[promptTab];
+                // This card's OWN chosen style (stamped at generate), NOT the shared promptTab —
+                // so switching the latest card's style doesn't relabel every earlier card's strip.
+                const cardStyle = msg.chosenStyle ?? promptTab;
+                const chosenLabel = cardStyle === 2 ? "自定义方案" : tabLabels[cardStyle];
                 return (
                   <div key={i} style={{ marginBottom: 8, maxWidth: 300 }}>
                     <div
@@ -4464,7 +4470,15 @@ export default function InspirationPage() {
                           </button>
                         )}
                         <button
-                          onClick={() => msg.isDetail ? handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt) : handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2)}
+                          onClick={() => {
+                            // Stamp THIS card's chosen style so its collapsed strip shows the style
+                            // the user actually used here, and so the card auto-collapses after
+                            // generating (isCollapsed keys off chosenStyle).
+                            setMessages((prev) => prev.map((mm, idx) =>
+                              idx === i && mm.type === "prompt-select" ? { ...mm, chosenStyle: promptTab } : mm));
+                            if (msg.isDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt);
+                            else handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2);
+                          }}
                           disabled={isGenerating || !customIsReady}
                           style={{
                             width: "100%", padding: "10px 0",

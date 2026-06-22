@@ -307,8 +307,8 @@ const CanvasItemNode = memo(function CanvasItemNode({
         cursor: isSelected ? "move" : "pointer", userSelect: "none",
         borderRadius: isText ? 0 : isSelected ? 6 : 4,
         boxShadow: isText
-          ? (isSelected ? "0 0 0 2px #6B4EFF" : "none")
-          : (isSelected ? "0 0 0 2px #6B4EFF, 0 8px 32px rgba(0,0,0,0.6)" : "0 4px 16px rgba(0,0,0,0.4)"),
+          ? (isSelected ? "0 0 0 2px var(--et-accent)" : "none")
+          : (isSelected ? "0 0 0 2px var(--et-accent), 0 8px 32px rgba(0,0,0,0.6)" : "0 4px 16px rgba(0,0,0,0.4)"),
         zIndex: isSelected ? 10 : 1,
       }}
     >
@@ -344,7 +344,7 @@ const CanvasItemNode = memo(function CanvasItemNode({
             style={{
               position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)",
               width: 52, height: 52, borderRadius: "50%",
-              background: "rgba(13,13,26,0.62)", border: "1.5px solid rgba(255,255,255,0.85)",
+              background: "rgba(13,13,26,0.62)", border: "1.5px solid rgba(var(--et-ink-rgb),0.85)",
               display: "flex", alignItems: "center", justifyContent: "center",
               cursor: "pointer", zIndex: 5, backdropFilter: "blur(2px)",
             }}
@@ -364,7 +364,7 @@ const CanvasItemNode = memo(function CanvasItemNode({
             position: "absolute", inset: 0, width: "100%", height: "100%",
             background: "transparent", color: item.color, fontSize: item.fontSize,
             fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.3, fontWeight: 600,
-            border: "none", outline: `${1 * invZoom}px dashed rgba(107,78,255,0.6)`,
+            border: "none", outline: `${1 * invZoom}px dashed rgba(var(--et-accent-rgb),0.6)`,
             resize: "none", padding: 0, overflow: "hidden",
           }}
         />
@@ -382,13 +382,13 @@ const CanvasItemNode = memo(function CanvasItemNode({
             onMouseDown={(e) => e.stopPropagation()}
             style={{
               position: "absolute", top: -12 * invZoom, right: -12 * invZoom, width: 20 * invZoom, height: 20 * invZoom,
-              background: "rgba(16,16,26,0.95)", border: `${1.5 * invZoom}px solid rgba(255,255,255,0.25)`, borderRadius: "50%",
-              color: "rgba(255,255,255,0.75)", fontSize: 11 * invZoom, fontWeight: 600, cursor: "pointer",
+              background: "var(--et-surface)", border: `${1.5 * invZoom}px solid rgba(var(--et-ink-rgb),0.25)`, borderRadius: "50%",
+              color: "rgba(var(--et-ink-rgb),0.75)", fontSize: 11 * invZoom, fontWeight: 600, cursor: "pointer",
               display: "flex", alignItems: "center", justifyContent: "center",
               zIndex: 21, lineHeight: 1, boxShadow: "0 2px 8px rgba(0,0,0,0.4)",
             }}
             onMouseEnter={(e) => { e.currentTarget.style.background = "#E5484D"; e.currentTarget.style.color = "#fff"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(16,16,26,0.95)"; e.currentTarget.style.color = "rgba(255,255,255,0.75)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = "var(--et-surface)"; e.currentTarget.style.color = "rgba(var(--et-ink-rgb),0.75)"; }}
           >×</button>
           {/* 8-point resize handles — constant screen size via invZoom (text: no n/s, height flows from content) */}
           {(isText ? TRANSFORM_HANDLES.filter((hd) => hd.key !== "n" && hd.key !== "s") : TRANSFORM_HANDLES).map((hd) => (
@@ -428,9 +428,9 @@ const CanvasItemNode = memo(function CanvasItemNode({
       {loadingLabel && (
         <div style={{ position: "absolute", inset: 0, background: "rgba(13,13,26,0.55)", borderRadius: "inherit", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
           <div style={{ display: "flex", gap: 6 }}>
-            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 1, animation: "canvasDot 1s ease-in-out infinite" }} />
-            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 0.6, animation: "canvasDot 1s ease-in-out 0.15s infinite" }} />
-            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#6B4EFF", opacity: 0.3, animation: "canvasDot 1s ease-in-out 0.3s infinite" }} />
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "var(--et-accent)", opacity: 1, animation: "canvasDot 1s ease-in-out infinite" }} />
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "var(--et-accent)", opacity: 0.6, animation: "canvasDot 1s ease-in-out 0.15s infinite" }} />
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "var(--et-accent)", opacity: 0.3, animation: "canvasDot 1s ease-in-out 0.3s infinite" }} />
           </div>
           <span style={{ fontSize: 12, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", textShadow: "0 1px 4px rgba(0,0,0,0.6)" }}>{t(`${loadingLabel}中...`, `${enLabel(loadingLabel)}...`)}</span>
         </div>
@@ -615,10 +615,10 @@ function DropdownPill({
           fontFamily: "'Noto Sans SC', sans-serif",
           cursor: "pointer",
           border: hasValue || isOpen
-            ? "1px solid rgba(107,78,255,0.55)"
+            ? "1px solid rgba(var(--et-accent-rgb),0.55)"
             : `1px solid ${tokens.borderAlpha(0.1)}`,
           background: hasValue || isOpen
-            ? "rgba(107,78,255,0.14)"
+            ? "rgba(var(--et-accent-rgb),0.14)"
             : tokens.textAlpha(0.04),
           color: hasValue || isOpen ? tokens.accentSoft : tokens.textAlpha(0.42),
           transition: "all 0.12s ease",
@@ -630,7 +630,7 @@ function DropdownPill({
               width: 5,
               height: 5,
               borderRadius: "50%",
-              background: "#9B6BFF",
+              background: "var(--et-accent-soft)",
               flexShrink: 0,
             }}
           />
@@ -666,7 +666,7 @@ function DropdownPill({
             background: tokens.cardAlt,
             border: `1px solid ${tokens.borderAlpha(0.1)}`,
             borderRadius: 10,
-            boxShadow: "0 -12px 40px rgba(0,0,0,0.7), 0 0 0 1px rgba(107,78,255,0.1)",
+            boxShadow: "0 -12px 40px rgba(0,0,0,0.7), 0 0 0 1px rgba(var(--et-accent-rgb),0.1)",
             zIndex: 310,
           }}
         >
@@ -703,7 +703,7 @@ function DropdownPill({
                 style={{
                   width: "100%",
                   padding: "8px 12px",
-                  background: active ? "rgba(107,78,255,0.14)" : "transparent",
+                  background: active ? "rgba(var(--et-accent-rgb),0.14)" : "transparent",
                   border: "none",
                   borderBottom:
                     i < options.length - 1
@@ -771,7 +771,7 @@ function DropdownPill({
                     width="10"
                     height="10"
                     fill="none"
-                    stroke="#9B6BFF"
+                    stroke="#8f7cff"
                     strokeWidth="2.5"
                     viewBox="0 0 24 24"
                   >
@@ -954,8 +954,8 @@ export default function InspirationPage() {
     <>
       {/* 电商类型 */}
       <div style={{ marginBottom: 14 }}>
-        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商类型</div>
-        <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: 9, padding: 3, gap: 2 }}>
+        <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商类型</div>
+        <div style={{ display: "flex", background: "rgba(var(--et-ink-rgb),0.04)", borderRadius: 9, padding: 3, gap: 2 }}>
           {([
             { value: "international", label: "国际电商", icon: "⊕" },
             { value: "domestic",      label: "国内电商", icon: "CN" },
@@ -963,7 +963,7 @@ export default function InspirationPage() {
             <button
               key={opt.value}
               onClick={() => switchEcomType(opt.value)}
-              style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "6px 0", border: ecomType === opt.value ? "1px solid rgba(107,78,255,0.35)" : "1px solid transparent", borderRadius: 7, background: ecomType === opt.value ? "#1c1830" : "transparent", color: ecomType === opt.value ? "#c4b5ff" : "rgba(255,255,255,0.32)", fontSize: 12, fontWeight: ecomType === opt.value ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
+              style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "6px 0", border: ecomType === opt.value ? "1px solid rgba(var(--et-accent-rgb),0.35)" : "1px solid transparent", borderRadius: 7, background: ecomType === opt.value ? "#1c1830" : "transparent", color: ecomType === opt.value ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.32)", fontSize: 12, fontWeight: ecomType === opt.value ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
             >
               <span style={{ fontSize: opt.value === "domestic" ? 10 : 13 }}>{opt.icon}</span>
               {opt.label}
@@ -974,14 +974,14 @@ export default function InspirationPage() {
 
       {/* 电商平台 */}
       <div style={{ marginBottom: 14 }}>
-        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商平台</div>
-        <div style={{ background: "#1a1a2e", borderRadius: 10, border: "1px solid rgba(255,255,255,0.07)", padding: 8 }}>
+        <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>电商平台</div>
+        <div style={{ background: "var(--et-surface)", borderRadius: 10, border: "1px solid rgba(var(--et-ink-rgb),0.07)", padding: 8 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4 }}>
             {(ecomType === "international" ? INTL_PLATFORMS : DOMESTIC_PLATFORMS).map((p) => (
               <button
                 key={p.name}
                 onClick={() => selectPlatform(p.name)}
-                style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "8px 4px", background: selectedPlatform === p.name ? "rgba(255,255,255,0.1)" : "transparent", border: selectedPlatform === p.name ? "1px solid rgba(255,255,255,0.15)" : "1px solid transparent", borderRadius: 8, cursor: "pointer" }}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "8px 4px", background: selectedPlatform === p.name ? "rgba(var(--et-ink-rgb),0.1)" : "transparent", border: selectedPlatform === p.name ? "1px solid rgba(var(--et-ink-rgb),0.15)" : "1px solid transparent", borderRadius: 8, cursor: "pointer" }}
               >
                 {p.iconSrc ? (
                   <img src={p.iconSrc} width={32} height={32} style={{ borderRadius: 8, display: "block", objectFit: "cover" }} alt={p.name} />
@@ -990,7 +990,7 @@ export default function InspirationPage() {
                     {p.icon}
                   </div>
                 )}
-                <span style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.2, maxWidth: 44, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.6)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.2, maxWidth: 44, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {p.name}
                 </span>
               </button>
@@ -3805,12 +3805,12 @@ export default function InspirationPage() {
                 setKbImageUrl(d.url);
                 setKbUploading(false);
               }; inp.click(); }}
-              style={{ border: "2px dashed rgba(107,78,255,0.4)", borderRadius: 12, padding: 20, textAlign: "center", cursor: "pointer", marginBottom: 14, background: "rgba(107,78,255,0.04)" }}
+              style={{ border: "2px dashed rgba(var(--et-accent-rgb),0.4)", borderRadius: 12, padding: 20, textAlign: "center", cursor: "pointer", marginBottom: 14, background: "rgba(var(--et-accent-rgb),0.04)" }}
             >
               {kbPreview ? (
                 <img src={kbPreview} style={{ maxHeight: 160, maxWidth: "100%", borderRadius: 8, objectFit: "contain" }} alt="preview" />
               ) : (
-                <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                <div style={{ color: "rgba(var(--et-ink-rgb),0.35)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif" }}>
                   {kbUploading ? t("上传中...", "Uploading...") : t("点击上传参考广告图片", "Click to upload a reference ad image")}
                 </div>
               )}
@@ -3828,26 +3828,26 @@ export default function InspirationPage() {
                   setKbSaving(false);
                 }}
                 disabled={kbSaving}
-                style={{ width: "100%", padding: "10px 0", background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)", border: "none", borderRadius: 9, color: "#fff", fontSize: 13, fontWeight: 700, cursor: kbSaving ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 14 }}
+                style={{ width: "100%", padding: "10px 0", background: "linear-gradient(135deg, var(--et-accent), var(--et-accent-soft))", border: "none", borderRadius: 9, color: "#fff", fontSize: 13, fontWeight: 700, cursor: kbSaving ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 14 }}
               >
                 {kbSaving ? t("AI分析中...", "AI analyzing...") : t("分析并保存到知识库", "Analyze & save to knowledge base")}
               </button>
             )}
 
             {kbAnalysis && (
-              <div style={{ background: "rgba(107,78,255,0.1)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 8, padding: 12, marginBottom: 14 }}>
-                <div style={{ fontSize: 10, color: "#9B6BFF", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("已保存 — AI提示词描述", "Saved — AI prompt description")}</div>
-                <div style={{ fontSize: 12, color: "rgba(255,255,255,0.7)", lineHeight: 1.5 }}>{kbAnalysis}</div>
+              <div style={{ background: "rgba(var(--et-accent-rgb),0.1)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 8, padding: 12, marginBottom: 14 }}>
+                <div style={{ fontSize: 10, color: "var(--et-accent-soft)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("已保存 — AI提示词描述", "Saved — AI prompt description")}</div>
+                <div style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.7)", lineHeight: 1.5 }}>{kbAnalysis}</div>
               </div>
             )}
 
             {/* Existing entries */}
             {Object.entries(kbEntries).map(([plat, examples]) => (
               <div key={plat} style={{ marginBottom: 12 }}>
-                <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>{plat} ({examples.length}条)</div>
+                <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>{plat} ({examples.length}条)</div>
                 {examples.map((ex, idx) => (
                   <div key={idx} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6 }}>
-                    <div style={{ flex: 1, fontSize: 11, color: "rgba(255,255,255,0.5)", lineHeight: 1.4, background: "rgba(255,255,255,0.03)", borderRadius: 6, padding: "6px 8px" }}>{ex.slice(0, 100)}{ex.length > 100 ? "..." : ""}</div>
+                    <div style={{ flex: 1, fontSize: 11, color: "rgba(var(--et-ink-rgb),0.5)", lineHeight: 1.4, background: "rgba(var(--et-ink-rgb),0.03)", borderRadius: 6, padding: "6px 8px" }}>{ex.slice(0, 100)}{ex.length > 100 ? "..." : ""}</div>
                     <button onClick={async () => { await fetch("/api/knowledge-base", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ platform: plat, index: idx }) }); const kb = await fetch("/api/knowledge-base").then(r => r.json()); setKbEntries(kb); }} style={{ background: "none", border: "none", color: "rgba(255,100,100,0.6)", cursor: "pointer", fontSize: 13, padding: "2px 4px" }}>✕</button>
                   </div>
                 ))}
@@ -3855,7 +3855,7 @@ export default function InspirationPage() {
             ))}
 
             {Object.keys(kbEntries).length === 0 && !kbAnalysis && (
-              <div style={{ color: "rgba(255,255,255,0.25)", fontSize: 12, textAlign: "center", fontFamily: "'Noto Sans SC', sans-serif" }}>知识库为空 — 上传广告图片开始学习</div>
+              <div style={{ color: "rgba(var(--et-ink-rgb),0.25)", fontSize: 12, textAlign: "center", fontFamily: "'Noto Sans SC', sans-serif" }}>知识库为空 — 上传广告图片开始学习</div>
             )}
           </div>
         </div>
@@ -3897,8 +3897,8 @@ export default function InspirationPage() {
           flexShrink: 0,
           display: "flex",
           flexDirection: "column",
-          background: "#111118",
-          borderRight: "1px solid rgba(255,255,255,0.06)",
+          background: "var(--et-surface)",
+          borderRight: "1px solid rgba(var(--et-ink-rgb),0.06)",
           height: isMobile ? "100%" : "100dvh",
           overflow: leftPanelCollapsed ? "hidden" : "visible",
           transition: "width 0.22s ease",
@@ -3908,7 +3908,7 @@ export default function InspirationPage() {
         <div
           style={{
             padding: "9px 14px",
-            borderBottom: "1px solid rgba(255,255,255,0.06)",
+            borderBottom: "1px solid rgba(var(--et-ink-rgb),0.06)",
             display: "flex",
             alignItems: "center",
             gap: 8,
@@ -3922,8 +3922,8 @@ export default function InspirationPage() {
             style={{
               height: 30, padding: "0 12px",
               display: "flex", alignItems: "center", gap: 6,
-              background: "rgba(107,78,255,0.14)",
-              border: "1px solid rgba(107,78,255,0.4)",
+              background: "rgba(var(--et-accent-rgb),0.14)",
+              border: "1px solid rgba(var(--et-accent-rgb),0.4)",
               borderRadius: 999,
               color: "#c4b5ff",
               fontSize: 12, fontWeight: 600, cursor: "pointer",
@@ -3942,10 +3942,10 @@ export default function InspirationPage() {
               style={{
                 height: 30, padding: "0 11px",
                 display: "flex", alignItems: "center", gap: 5,
-                background: showHistory ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.04)",
-                border: "1px solid rgba(255,255,255,0.09)",
+                background: showHistory ? "rgba(var(--et-ink-rgb),0.08)" : "rgba(var(--et-ink-rgb),0.04)",
+                border: "1px solid rgba(var(--et-ink-rgb),0.09)",
                 borderRadius: 999,
-                color: "rgba(255,255,255,0.7)",
+                color: "rgba(var(--et-ink-rgb),0.7)",
                 fontSize: 12, cursor: "pointer",
                 fontFamily: "'Noto Sans SC', sans-serif",
                 whiteSpace: "nowrap",
@@ -3957,29 +3957,29 @@ export default function InspirationPage() {
             {showHistory && (
               <>
                 <div onClick={() => setShowHistory(false)} style={{ position: "fixed", inset: 0, zIndex: 130 }} />
-                <div style={{ position: "absolute", top: 38, left: 0, width: 300, maxHeight: 420, overflowY: "auto", zIndex: 131, background: "rgba(16,16,26,0.98)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(16px)", boxShadow: "0 16px 50px rgba(0,0,0,0.6)", padding: 6 }}>
+                <div style={{ position: "absolute", top: 38, left: 0, width: 300, maxHeight: 420, overflowY: "auto", zIndex: 131, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 12, backdropFilter: "blur(16px)", boxShadow: "0 16px 50px rgba(0,0,0,0.6)", padding: 6 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 8px 8px" }}>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.8)", fontFamily: "'Noto Sans SC', sans-serif" }}>历史对话</span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.8)", fontFamily: "'Noto Sans SC', sans-serif" }}>历史对话</span>
                     <Link href="/agent/asset" style={{ textDecoration: "none" }}>
-                      <span style={{ fontSize: 10, color: "#9B6BFF", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>我的项目 ›</span>
+                      <span style={{ fontSize: 10, color: "var(--et-accent-soft)", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>我的项目 ›</span>
                     </Link>
                   </div>
                   {projectList.length === 0 && (
-                    <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 11, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>暂无历史对话</div>
+                    <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>暂无历史对话</div>
                   )}
                   {projectList.map((p) => (
                     <button key={p.id} onClick={() => openProject(p.id)}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(107,78,255,0.12)"; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.background = p.id === currentProjectId ? "rgba(107,78,255,0.08)" : "transparent"; }}
-                      style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "8px", background: p.id === currentProjectId ? "rgba(107,78,255,0.08)" : "transparent", border: "none", borderRadius: 9, cursor: "pointer", textAlign: "left", transition: "background 0.12s" }}>
-                      <div style={{ width: 40, height: 40, borderRadius: 7, flexShrink: 0, overflow: "hidden", background: "rgba(255,255,255,0.05)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        {p.thumbnail ? <img src={p.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <svg width="16" height="16" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="1.6" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-accent-rgb),0.12)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = p.id === currentProjectId ? "rgba(var(--et-accent-rgb),0.08)" : "transparent"; }}
+                      style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "8px", background: p.id === currentProjectId ? "rgba(var(--et-accent-rgb),0.08)" : "transparent", border: "none", borderRadius: 9, cursor: "pointer", textAlign: "left", transition: "background 0.12s" }}>
+                      <div style={{ width: 40, height: 40, borderRadius: 7, flexShrink: 0, overflow: "hidden", background: "rgba(var(--et-ink-rgb),0.05)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        {p.thumbnail ? <img src={p.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <svg width="16" height="16" fill="none" stroke="rgba(var(--et-ink-rgb),0.25)" strokeWidth="1.6" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>}
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 12, color: "rgba(255,255,255,0.85)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
-                        <div style={{ fontSize: 9, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{relativeTime(p.updatedAt)}</div>
+                        <div style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.85)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
+                        <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{relativeTime(p.updatedAt)}</div>
                       </div>
-                      {p.id === currentProjectId && <span style={{ fontSize: 9, color: "#9B6BFF", flexShrink: 0 }}>当前</span>}
+                      {p.id === currentProjectId && <span style={{ fontSize: 9, color: "var(--et-accent-soft)", flexShrink: 0 }}>当前</span>}
                     </button>
                   ))}
                 </div>
@@ -3998,10 +3998,10 @@ export default function InspirationPage() {
             style={{
               height: 28, padding: "0 10px",
               display: "flex", alignItems: "center", gap: 5,
-              background: "rgba(107,78,255,0.12)",
-              border: "1px solid rgba(107,78,255,0.35)",
+              background: "rgba(var(--et-accent-rgb),0.12)",
+              border: "1px solid rgba(var(--et-accent-rgb),0.35)",
               borderRadius: 999,
-              color: "#9B6BFF",
+              color: "var(--et-accent-soft)",
               fontSize: 11, cursor: "pointer",
               fontFamily: "'Noto Sans SC', sans-serif",
               whiteSpace: "nowrap", flexShrink: 0,
@@ -4016,8 +4016,8 @@ export default function InspirationPage() {
             style={{
               marginLeft: 6, width: 28, height: 28, flexShrink: 0,
               display: "flex", alignItems: "center", justifyContent: "center",
-              background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)",
-              borderRadius: 999, color: "rgba(255,255,255,0.5)", cursor: "pointer",
+              background: "rgba(var(--et-ink-rgb),0.04)", border: "1px solid rgba(var(--et-ink-rgb),0.09)",
+              borderRadius: 999, color: "rgba(var(--et-ink-rgb),0.5)", cursor: "pointer",
             }}
           >
             <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /><line x1="3" y1="4" x2="3" y2="20" /></svg>
@@ -4037,10 +4037,10 @@ export default function InspirationPage() {
         >
           {messages.length === 0 && (
             <div style={{ paddingTop: 20 }}>
-              <p style={{ color: "rgba(255,255,255,0.85)", fontSize: 17, fontWeight: 700, marginBottom: 4, fontFamily: "'Noto Sans SC', sans-serif" }}>
+              <p style={{ color: "rgba(var(--et-ink-rgb),0.85)", fontSize: 17, fontWeight: 700, marginBottom: 4, fontFamily: "'Noto Sans SC', sans-serif" }}>
                 Hi~
               </p>
-              <p style={{ color: "#6B4EFF", fontSize: 17, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 12 }}>
+              <p style={{ color: "var(--et-accent)", fontSize: 17, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 12 }}>
                 {t("描述你的产品，AI来创作", "Describe your product, let AI create")}
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: 5, marginTop: 12 }}>
@@ -4056,10 +4056,10 @@ export default function InspirationPage() {
                     style={{
                       textAlign: "left",
                       padding: "7px 11px",
-                      background: "rgba(255,255,255,0.03)",
-                      border: "1px solid rgba(255,255,255,0.07)",
+                      background: "rgba(var(--et-ink-rgb),0.03)",
+                      border: "1px solid rgba(var(--et-ink-rgb),0.07)",
                       borderRadius: 8,
-                      color: "rgba(255,255,255,0.38)",
+                      color: "rgba(var(--et-ink-rgb),0.38)",
                       fontSize: 12,
                       cursor: "pointer",
                       fontFamily: "'Noto Sans SC', sans-serif",
@@ -4077,7 +4077,7 @@ export default function InspirationPage() {
               return (
                 <div key={i} style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
                   <div>
-                    <div style={{ textAlign: "right", fontSize: 9, color: "rgba(255,255,255,0.18)", marginBottom: 3, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    <div style={{ textAlign: "right", fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)", marginBottom: 3, fontFamily: "'Noto Sans SC', sans-serif" }}>
                       {msg.context} · {msg.ratio}
                     </div>
                     {/* reference image(s) attached to this turn (Bug 5) — thumbnails
@@ -4090,14 +4090,14 @@ export default function InspirationPage() {
                             src={src}
                             alt=""
                             onClick={() => { if (isMobile) setMobileModalImage(src); else { setSelectedImage(src); setSelectedVideo(null); } }}
-                            style={{ width: msg.images!.length > 1 ? 56 : 84, height: msg.images!.length > 1 ? 56 : 84, objectFit: "cover", borderRadius: 10, border: "1px solid rgba(255,255,255,0.18)", cursor: "pointer" }}
+                            style={{ width: msg.images!.length > 1 ? 56 : 84, height: msg.images!.length > 1 ? 56 : 84, objectFit: "cover", borderRadius: 10, border: "1px solid rgba(var(--et-ink-rgb),0.18)", cursor: "pointer" }}
                           />
                         ))}
                       </div>
                     )}
                     <div
                       style={{
-                        background: "rgba(107,78,255,0.8)",
+                        background: "rgba(var(--et-accent-rgb),0.8)",
                         color: "#fff",
                         padding: "8px 12px",
                         borderRadius: "16px 2px 16px 16px",
@@ -4158,33 +4158,33 @@ export default function InspirationPage() {
                 <div key={i} style={{ marginBottom: 12 }}>
                   <div
                     style={{
-                      background: "linear-gradient(145deg, rgba(55,50,75,0.55) 0%, rgba(18,18,28,0.8) 100%)",
+                      background: "var(--et-surface)",
                       borderRadius: 12,
                       padding: "12px 14px",
                       maxWidth: 290,
-                      border: "1px solid rgba(107,78,255,0.15)",
+                      border: "1px solid rgba(var(--et-accent-rgb),0.15)",
                     }}
                   >
                     {/* Top row */}
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                      <div style={{ width: 13, height: 13, border: "2px solid rgba(107,78,255,0.25)", borderTopColor: "#9B6BFF", borderRadius: "50%", animation: "spin 0.8s linear infinite", flexShrink: 0 }} />
+                      <div style={{ width: 13, height: 13, border: "2px solid rgba(var(--et-accent-rgb),0.25)", borderTopColor: "var(--et-accent-soft)", borderRadius: "50%", animation: "spin 0.8s linear infinite", flexShrink: 0 }} />
                       <span style={{ flex: 1, fontSize: 12, fontWeight: 600, background: "linear-gradient(90deg, #c971ff, #d9d2ea)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", fontFamily: "'Noto Sans SC', sans-serif" }}>
                         {phaseLabel}
                       </span>
                       {!isOverlay && (
-                        <span style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        <span style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                           {msg.elapsed}s
                         </span>
                       )}
                     </div>
                     {/* Progress bar */}
-                    <div style={{ height: 3, background: "rgba(255,255,255,0.07)", borderRadius: 99, overflow: "hidden", marginBottom: 6 }}>
+                    <div style={{ height: 3, background: "rgba(var(--et-ink-rgb),0.07)", borderRadius: 99, overflow: "hidden", marginBottom: 6 }}>
                       {isVideoRender ? (
                         // Indeterminate: a 40%-wide segment sweeps across — no fake fill width.
                         <div style={{
                           height: "100%",
                           width: "40%",
-                          background: "linear-gradient(90deg, rgba(107,78,255,0) 0%, #6B4EFF 50%, #9B6BFF 100%)",
+                          background: "linear-gradient(90deg, rgba(var(--et-accent-rgb),0) 0%, var(--et-accent) 50%, var(--et-accent-soft) 100%)",
                           borderRadius: 99,
                           animation: "indeterminate-slide 1.4s ease-in-out infinite",
                         }} />
@@ -4192,7 +4192,7 @@ export default function InspirationPage() {
                         <div style={{
                           height: "100%",
                           width: isOverlay ? "70%" : isThinking ? "15%" : `${pct}%`,
-                          background: "linear-gradient(90deg, #6B4EFF, #9B6BFF)",
+                          background: "linear-gradient(90deg, var(--et-accent), var(--et-accent-soft))",
                           borderRadius: 99,
                           transition: isOverlay ? "none" : "width 1s linear",
                           animation: isOverlay ? "pulse-bar 1.5s ease-in-out infinite" : "none",
@@ -4202,11 +4202,11 @@ export default function InspirationPage() {
                     {/* Bottom row */}
                     {isVideoRender ? (
                       // Honest video footer: phase hint only, never a percentage.
-                      <div style={{ fontSize: 10, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif", minHeight: 13 }}>
+                      <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif", minHeight: 13 }}>
                         {slowHint || (msg.videoStatus === "COMPLETED" ? t("正在收尾...", "Finishing up...") : t("视频生成可能需要几分钟", "Video can take a few minutes"))}
                       </div>
                     ) : (
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                         <span>{isOverlay ? "" : isThinking ? t("准备中", "Preparing") : etaLabel}</span>
                         <span>{isThinking || isOverlay ? "" : `${pct}%`}</span>
                       </div>
@@ -4235,8 +4235,8 @@ export default function InspirationPage() {
                     <div
                       onClick={() => setExpandedPromptCards((prev) => { const n = new Set(prev); n.add(i); return n; })}
                       style={{
-                        background: "rgba(20,20,42,0.7)",
-                        border: "1px solid rgba(107,78,255,0.12)",
+                        background: "var(--et-surface)",
+                        border: "1px solid rgba(var(--et-accent-rgb),0.12)",
                         borderRadius: 10,
                         padding: "7px 12px",
                         display: "flex",
@@ -4245,12 +4245,12 @@ export default function InspirationPage() {
                         cursor: "pointer",
                         transition: "all 0.15s",
                       }}
-                      onMouseEnter={(e) => { e.currentTarget.style.borderColor = "rgba(107,78,255,0.35)"; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(107,78,255,0.12)"; }}
+                      onMouseEnter={(e) => { e.currentTarget.style.borderColor = "rgba(var(--et-accent-rgb),0.35)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(var(--et-accent-rgb),0.12)"; }}
                     >
-                      <span style={{ fontSize: 10, color: "rgba(255,255,255,0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>已选</span>
-                      <span style={{ flex: 1, fontSize: 11, fontWeight: 600, color: "rgba(255,255,255,0.55)", fontFamily: "'Noto Sans SC', sans-serif" }}>{chosenLabel}</span>
-                      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.18)" }}>▸</span>
+                      <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>已选</span>
+                      <span style={{ flex: 1, fontSize: 11, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.55)", fontFamily: "'Noto Sans SC', sans-serif" }}>{chosenLabel}</span>
+                      <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)" }}>▸</span>
                     </div>
                   </div>
                 );
@@ -4280,24 +4280,24 @@ export default function InspirationPage() {
               return (
                 <div key={i} style={{ marginBottom: 12, maxWidth: 300 }}>
                   <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
-                    <span style={{ flex: 1, fontSize: 9, color: "rgba(255,255,255,0.22)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
+                    <span style={{ flex: 1, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.22)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
                       AI 准备了 2 种创作风格，选一个或自定义
                     </span>
                     <button
                         onClick={() => setExpandedPromptCards((prev) => { const n = new Set(prev); n.delete(i); return n; })}
                         style={{
-                          background: "none", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 5,
-                          color: "rgba(255,255,255,0.3)", fontSize: 9, cursor: "pointer",
+                          background: "none", border: "1px solid rgba(var(--et-ink-rgb),0.08)", borderRadius: 5,
+                          color: "rgba(var(--et-ink-rgb),0.3)", fontSize: 9, cursor: "pointer",
                           padding: "2px 8px", fontFamily: "'Noto Sans SC', sans-serif",
                         }}
                       >
                         收起 ▲
                       </button>
                   </div>
-                  <div style={{ background: "#14142a", border: "1px solid rgba(107,78,255,0.18)", borderRadius: 14, overflow: "hidden" }}>
+                  <div style={{ background: "var(--et-surface-2)", border: "1px solid rgba(var(--et-accent-rgb),0.18)", borderRadius: 14, overflow: "hidden" }}>
 
                     {/* Tab strip */}
-                    <div style={{ display: "flex", background: "rgba(255,255,255,0.03)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                    <div style={{ display: "flex", background: "rgba(var(--et-ink-rgb),0.03)", borderBottom: "1px solid rgba(var(--et-ink-rgb),0.05)" }}>
                       {tabLabels.map((tab, t) => (
                         <button
                           key={t}
@@ -4305,8 +4305,8 @@ export default function InspirationPage() {
                           style={{
                             flex: 1, padding: "9px 0",
                             background: "transparent", border: "none",
-                            borderBottom: promptTab === t ? "2px solid #6B4EFF" : "2px solid transparent",
-                            color: promptTab === t ? "#c4b5ff" : "rgba(255,255,255,0.28)",
+                            borderBottom: promptTab === t ? "2px solid var(--et-accent)" : "2px solid transparent",
+                            color: promptTab === t ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.28)",
                             fontSize: 11, fontWeight: promptTab === t ? 700 : 400,
                             cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
                             transition: "all 0.12s ease",
@@ -4324,16 +4324,16 @@ export default function InspirationPage() {
                         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                           {/* Style chips */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>画面风格</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>画面风格</div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
                               {STYLE_CHIPS.map(s => (
                                 <button key={s} onClick={() => setCustomStyle(customStyle === s ? "" : s)}
                                   style={{
                                     padding: "4px 10px", borderRadius: 999, fontSize: 11,
                                     cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
-                                    background: customStyle === s ? "rgba(107,78,255,0.28)" : "rgba(255,255,255,0.05)",
-                                    border: customStyle === s ? "1px solid rgba(107,78,255,0.6)" : "1px solid rgba(255,255,255,0.1)",
-                                    color: customStyle === s ? "#c4b5ff" : "rgba(255,255,255,0.55)",
+                                    background: customStyle === s ? "rgba(var(--et-accent-rgb),0.28)" : "rgba(var(--et-ink-rgb),0.05)",
+                                    border: customStyle === s ? "1px solid rgba(var(--et-accent-rgb),0.6)" : "1px solid rgba(var(--et-ink-rgb),0.1)",
+                                    color: customStyle === s ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.55)",
                                     transition: "all 0.12s",
                                   }}>{s}</button>
                               ))}
@@ -4342,16 +4342,16 @@ export default function InspirationPage() {
 
                           {/* Background chips */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>背景环境</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>背景环境</div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
                               {BG_CHIPS.map(b => (
                                 <button key={b} onClick={() => setCustomBg(customBg === b ? "" : b)}
                                   style={{
                                     padding: "4px 10px", borderRadius: 999, fontSize: 11,
                                     cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
-                                    background: customBg === b ? "rgba(107,78,255,0.28)" : "rgba(255,255,255,0.05)",
-                                    border: customBg === b ? "1px solid rgba(107,78,255,0.6)" : "1px solid rgba(255,255,255,0.1)",
-                                    color: customBg === b ? "#c4b5ff" : "rgba(255,255,255,0.55)",
+                                    background: customBg === b ? "rgba(var(--et-accent-rgb),0.28)" : "rgba(var(--et-ink-rgb),0.05)",
+                                    border: customBg === b ? "1px solid rgba(var(--et-accent-rgb),0.6)" : "1px solid rgba(var(--et-ink-rgb),0.1)",
+                                    color: customBg === b ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.55)",
                                     transition: "all 0.12s",
                                   }}>{b}</button>
                               ))}
@@ -4360,15 +4360,15 @@ export default function InspirationPage() {
 
                           {/* Product highlight */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>重点展示什么？</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>重点展示什么？</div>
                             <input
                               value={customHighlight}
                               onChange={e => setCustomHighlight(e.target.value)}
                               placeholder="例：产品细节、颜色、使用场景"
                               style={{
-                                width: "100%", background: "rgba(255,255,255,0.05)",
-                                border: "1px solid rgba(107,78,255,0.2)", borderRadius: 7,
-                                color: "rgba(255,255,255,0.85)", fontSize: 11,
+                                width: "100%", background: "rgba(var(--et-ink-rgb),0.05)",
+                                border: "1px solid rgba(var(--et-accent-rgb),0.2)", borderRadius: 7,
+                                color: "rgba(var(--et-ink-rgb),0.85)", fontSize: 11,
                                 padding: "7px 10px", fontFamily: "'Noto Sans SC', sans-serif",
                                 outline: "none", boxSizing: "border-box",
                               }}
@@ -4377,15 +4377,15 @@ export default function InspirationPage() {
 
                           {/* Optional extra */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>其他要求（可选）</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>其他要求（可选）</div>
                             <input
                               value={customExtra}
                               onChange={e => setCustomExtra(e.target.value)}
                               placeholder="例：加上价格标签、适合618大促"
                               style={{
-                                width: "100%", background: "rgba(255,255,255,0.05)",
-                                border: "1px solid rgba(107,78,255,0.2)", borderRadius: 7,
-                                color: "rgba(255,255,255,0.85)", fontSize: 11,
+                                width: "100%", background: "rgba(var(--et-ink-rgb),0.05)",
+                                border: "1px solid rgba(var(--et-accent-rgb),0.2)", borderRadius: 7,
+                                color: "rgba(var(--et-ink-rgb),0.85)", fontSize: 11,
                                 padding: "7px 10px", fontFamily: "'Noto Sans SC', sans-serif",
                                 outline: "none", boxSizing: "border-box",
                               }}
@@ -4394,9 +4394,9 @@ export default function InspirationPage() {
 
                           {/* Preview assembled prompt */}
                           {builtCustomPrompt && (
-                            <div style={{ padding: "6px 9px", background: "rgba(107,78,255,0.08)", borderRadius: 6, border: "1px solid rgba(107,78,255,0.15)" }}>
-                              <div style={{ fontSize: 9, color: "rgba(255,255,255,0.25)", marginBottom: 2, fontFamily: "'Noto Sans SC', sans-serif" }}>生成描述预览</div>
-                              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.55)", lineHeight: 1.5, fontFamily: "'Noto Sans SC', sans-serif" }}>{builtCustomPrompt}</div>
+                            <div style={{ padding: "6px 9px", background: "rgba(var(--et-accent-rgb),0.08)", borderRadius: 6, border: "1px solid rgba(var(--et-accent-rgb),0.15)" }}>
+                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", marginBottom: 2, fontFamily: "'Noto Sans SC', sans-serif" }}>生成描述预览</div>
+                              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.55)", lineHeight: 1.5, fontFamily: "'Noto Sans SC', sans-serif" }}>{builtCustomPrompt}</div>
                             </div>
                           )}
                         </div>
@@ -4404,12 +4404,12 @@ export default function InspirationPage() {
                         /* Style tabs — editable raw prompt */
                         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                           {/* Tip */}
-                          <div style={{ padding: "7px 10px", background: "rgba(107,78,255,0.07)", borderRadius: 7, border: "1px solid rgba(107,78,255,0.15)" }}>
+                          <div style={{ padding: "7px 10px", background: "rgba(var(--et-accent-rgb),0.07)", borderRadius: 7, border: "1px solid rgba(var(--et-accent-rgb),0.15)" }}>
                             <div style={{ fontSize: 9, color: "#9b7eff", marginBottom: 3, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>提示词小贴士</div>
-                            <div style={{ fontSize: 9, color: "rgba(255,255,255,0.38)", lineHeight: 1.6, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                            <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.38)", lineHeight: 1.6, fontFamily: "'Noto Sans SC', sans-serif" }}>
                               {msg.isVideo
-                                ? <>AI 已生成专业视频提示词，包含<span style={{ color: "rgba(255,255,255,0.55)" }}>时间戳分镜</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>镜头运动</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>声音设计</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>禁止项</span>。检查参考图约束后可直接用于生成。</>
-                                : <>好的电商提示词包含：<span style={{ color: "rgba(255,255,255,0.55)" }}>产品材质/颜色</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>背景环境</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>拍摄角度</span> + <span style={{ color: "rgba(255,255,255,0.55)" }}>光线氛围</span></>
+                                ? <>AI 已生成专业视频提示词，包含<span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>时间戳分镜</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>镜头运动</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>声音设计</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>禁止项</span>。检查参考图约束后可直接用于生成。</>
+                                : <>好的电商提示词包含：<span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>产品材质/颜色</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>背景环境</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>拍摄角度</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>光线氛围</span></>
                               }
                             </div>
                           </div>
@@ -4428,8 +4428,8 @@ export default function InspirationPage() {
                             rows={6}
                             style={{
                               width: "100%", boxSizing: "border-box",
-                              background: "rgba(0,0,0,0.25)", border: "1px solid rgba(107,78,255,0.2)",
-                              borderRadius: 8, color: "rgba(255,255,255,0.8)", fontSize: 11,
+                              background: "rgba(0,0,0,0.25)", border: "1px solid rgba(var(--et-accent-rgb),0.2)",
+                              borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.8)", fontSize: 11,
                               padding: "9px 10px", fontFamily: "'Noto Sans SC', sans-serif",
                               lineHeight: 1.7, resize: "vertical", outline: "none",
                             }}
@@ -4459,9 +4459,9 @@ export default function InspirationPage() {
                             }}
                             style={{
                               width: "100%", padding: "7px 0",
-                              background: "rgba(255,255,255,0.04)",
-                              border: "1px solid rgba(255,255,255,0.1)",
-                              borderRadius: 9, color: "rgba(255,255,255,0.55)",
+                              background: "rgba(var(--et-ink-rgb),0.04)",
+                              border: "1px solid rgba(var(--et-ink-rgb),0.1)",
+                              borderRadius: 9, color: "rgba(var(--et-ink-rgb),0.55)",
                               fontSize: 12, cursor: "pointer",
                               fontFamily: "'Noto Sans SC', sans-serif",
                             }}
@@ -4482,12 +4482,12 @@ export default function InspirationPage() {
                           disabled={isGenerating || !customIsReady}
                           style={{
                             width: "100%", padding: "10px 0",
-                            background: isGenerating ? "rgba(107,78,255,0.2)" : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                            background: isGenerating ? "rgba(var(--et-accent-rgb),0.2)" : "linear-gradient(135deg, var(--et-accent), var(--et-accent-soft))",
                             border: "none", borderRadius: 9,
                             color: "#fff", fontSize: 13, fontWeight: 700,
                             cursor: isGenerating || !customIsReady ? "not-allowed" : "pointer",
                             fontFamily: "'Noto Sans SC', sans-serif",
-                            boxShadow: isGenerating || !customIsReady ? "none" : "0 2px 16px rgba(107,78,255,0.35)",
+                            boxShadow: isGenerating || !customIsReady ? "none" : "0 2px 16px rgba(var(--et-accent-rgb),0.35)",
                             transition: "all 0.15s ease",
                             opacity: !customIsReady ? 0.5 : 1,
                           }}
@@ -4505,16 +4505,16 @@ export default function InspirationPage() {
               const batchSelectedUrl = msg.images.find((u) => u === selectedImage) ?? msg.images[0];
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 9, color: "rgba(255,255,255,0.18)", marginBottom: 4, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)", marginBottom: 4, fontFamily: "'Noto Sans SC', sans-serif" }}>
                     {msg.context}
                   </div>
                   <div
                     style={{
-                      background: "rgba(255,255,255,0.03)",
+                      background: "rgba(var(--et-ink-rgb),0.03)",
                       borderRadius: "2px 12px 12px 12px",
                       overflow: "hidden",
                       maxWidth: 290,
-                      border: "1px solid rgba(255,255,255,0.06)",
+                      border: "1px solid rgba(var(--et-ink-rgb),0.06)",
                     }}
                   >
                     {msg.images.length === 1 ? (
@@ -4538,7 +4538,7 @@ export default function InspirationPage() {
                               display: "block",
                               cursor: "pointer",
                               borderRadius: 3,
-                              border: selectedImage === url ? "2px solid #6B4EFF" : "2px solid transparent",
+                              border: selectedImage === url ? "2px solid var(--et-accent)" : "2px solid transparent",
                             }}
                             onClick={() => { if (isMobile) { setMobileModalImage(url); } else { setSelectedImage(url); setSelectedVideo(null); addImageToCanvas(url, msg.prompt); } }}
                           />
@@ -4548,16 +4548,16 @@ export default function InspirationPage() {
                     {/* Result actions: 继续编辑 (Phase 0 image-to-image iterate) + 直接生成视频.
                         继续编辑 parks batchSelectedUrl as the edit source for the next
                         prompt — works on desktop AND mobile (no canvas needed). */}
-                    <div style={{ display: "flex", borderTop: "1px solid rgba(107,78,255,0.2)" }}>
+                    <div style={{ display: "flex", borderTop: "1px solid rgba(var(--et-accent-rgb),0.2)" }}>
                       <button
                         onClick={() => startEditFromResult(batchSelectedUrl)}
                         disabled={isGenerating}
                         style={{
                           flex: 1,
                           padding: "7px 0",
-                          background: editSourceUrl === batchSelectedUrl ? "rgba(107,78,255,0.28)" : "rgba(107,78,255,0.08)",
+                          background: editSourceUrl === batchSelectedUrl ? "rgba(var(--et-accent-rgb),0.28)" : "rgba(var(--et-accent-rgb),0.08)",
                           border: "none",
-                          borderRight: "1px solid rgba(107,78,255,0.18)",
+                          borderRight: "1px solid rgba(var(--et-accent-rgb),0.18)",
                           color: isGenerating ? "rgba(196,181,255,0.4)" : "#c4b5ff",
                           fontSize: 11,
                           fontWeight: 600,
@@ -4580,7 +4580,7 @@ export default function InspirationPage() {
                         style={{
                           flex: 1,
                           padding: "7px 0",
-                          background: isGenerating ? "rgba(107,78,255,0.1)" : "rgba(107,78,255,0.15)",
+                          background: isGenerating ? "rgba(var(--et-accent-rgb),0.1)" : "rgba(var(--et-accent-rgb),0.15)",
                           border: "none",
                           color: isGenerating ? "rgba(196,181,255,0.4)" : "#c4b5ff",
                           fontSize: 11,
@@ -4607,7 +4607,7 @@ export default function InspirationPage() {
             if (msg.type === "video") {
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 9, color: "rgba(255,255,255,0.18)", marginBottom: 4, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)", marginBottom: 4, fontFamily: "'Noto Sans SC', sans-serif" }}>
                     {msg.context}
                   </div>
                   <div
@@ -4617,7 +4617,7 @@ export default function InspirationPage() {
                       overflow: "hidden",
                       maxWidth: 290,
                       minHeight: 180,
-                      border: "1px solid rgba(255,255,255,0.06)",
+                      border: "1px solid rgba(var(--et-ink-rgb),0.06)",
                       cursor: msg.videoUrl ? "pointer" : "default",
                       position: "relative",
                     }}
@@ -4656,7 +4656,7 @@ export default function InspirationPage() {
                         }}
                       />
                     ) : (
-                      <div style={{ padding: 16, color: "rgba(255,255,255,0.5)", fontSize: 12, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      <div style={{ padding: 16, color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 12, fontFamily: "'Noto Sans SC', sans-serif" }}>
                         视频生成完成，但未返回 URL
                       </div>
                     )}
@@ -4670,7 +4670,7 @@ export default function InspirationPage() {
                         display: "inline-block",
                         marginTop: 4,
                         fontSize: 9,
-                        color: "rgba(155,107,255,0.6)",
+                        color: "rgba(var(--et-accent-rgb),0.6)",
                         textDecoration: "none",
                         fontFamily: "'Noto Sans SC', sans-serif",
                       }}
@@ -4686,14 +4686,14 @@ export default function InspirationPage() {
             if (msg.type === "detail-sections") {
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 9, color: "rgba(255,255,255,0.18)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
                     详情图 · {msg.sections.length} 张
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, maxWidth: 290 }}>
                     {msg.sections.map((s, si) => (
                       <div
                         key={si}
-                        style={{ cursor: "pointer", borderRadius: 4, overflow: "hidden", border: "1px solid rgba(255,255,255,0.06)" }}
+                        style={{ cursor: "pointer", borderRadius: 4, overflow: "hidden", border: "1px solid rgba(var(--et-ink-rgb),0.06)" }}
                         onClick={() => {
                           setDetailSections(msg.sections);
                           setDetailProductName(msg.productName);
@@ -4702,7 +4702,7 @@ export default function InspirationPage() {
                         }}
                       >
                         <img src={s.url} alt={s.title} style={{ width: "100%", display: "block", aspectRatio: "2/3", objectFit: "cover" }} />
-                        <div style={{ fontSize: 9, color: "rgba(255,255,255,0.4)", textAlign: "center", padding: "2px 0", background: "rgba(0,0,0,0.4)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.4)", textAlign: "center", padding: "2px 0", background: "rgba(0,0,0,0.4)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                           {s.title}
                         </div>
                       </div>
@@ -4738,9 +4738,9 @@ export default function InspirationPage() {
                 <div key={i} style={{ display: "flex", justifyContent: "flex-start", marginBottom: 12 }}>
                   <div
                     style={{
-                      background: "#1a1a2e",
-                      border: "1px solid rgba(255,255,255,0.06)",
-                      color: "rgba(255,255,255,0.92)",
+                      background: "var(--et-surface)",
+                      border: "1px solid rgba(var(--et-ink-rgb),0.06)",
+                      color: "rgba(var(--et-ink-rgb),0.92)",
                       padding: "10px 13px",
                       borderRadius: "2px 16px 16px 16px",
                       fontSize: 13,
@@ -4765,7 +4765,7 @@ export default function InspirationPage() {
         {/* ════════ CREATIVE CONSOLE ════════ */}
         <div
           style={{
-            borderTop: "1px solid rgba(255,255,255,0.06)",
+            borderTop: "1px solid rgba(var(--et-ink-rgb),0.06)",
             flexShrink: 0,
             position: "relative",
           }}
@@ -4779,7 +4779,7 @@ export default function InspirationPage() {
                 left: 0,
                 right: 0,
                 background: "#111120",
-                borderTop: "1px solid rgba(255,255,255,0.07)",
+                borderTop: "1px solid rgba(var(--et-ink-rgb),0.07)",
                 padding: "14px 16px",
                 zIndex: 200,
                 boxShadow: "0 -12px 40px rgba(0,0,0,0.6)",
@@ -4790,7 +4790,7 @@ export default function InspirationPage() {
               {/* IMAGE MODE: 受众 / 情绪 / 风格 — moved here from the pill row */}
               {!orchestration.isVideoMode && settingsTagGroups.map((grp) => (
                 <div key={grp.label} style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                  <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                     {grp.label}
                   </div>
                   <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
@@ -4802,10 +4802,10 @@ export default function InspirationPage() {
                           onClick={() => grp.set(sel ? null : o.value)}
                           style={{
                             padding: "5px 10px",
-                            background: sel ? "rgba(107,78,255,0.22)" : "rgba(255,255,255,0.04)",
-                            border: `1px solid ${sel ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
+                            background: sel ? "rgba(var(--et-accent-rgb),0.22)" : "rgba(var(--et-ink-rgb),0.04)",
+                            border: `1px solid ${sel ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
                             borderRadius: 8,
-                            color: sel ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                            color: sel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)",
                             cursor: "pointer",
                             fontSize: 12,
                             fontFamily: "'Noto Sans SC', sans-serif",
@@ -4829,7 +4829,7 @@ export default function InspirationPage() {
                   no-op there. Also hidden for 产品单图 (always 1). */}
               {!orchestration.isVideoMode && wf.deliverable !== "产品单图" && wf.deliverable !== "详情图" && (
                 <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                  <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                     生成张数
                   </div>
                   <div style={{ display: "flex", gap: 6 }}>
@@ -4840,10 +4840,10 @@ export default function InspirationPage() {
                         style={{
                           width: 38,
                           height: 38,
-                          background: wf.numImages === n ? "rgba(107,78,255,0.22)" : "rgba(255,255,255,0.04)",
-                          border: `1px solid ${wf.numImages === n ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
+                          background: wf.numImages === n ? "rgba(var(--et-accent-rgb),0.22)" : "rgba(var(--et-ink-rgb),0.04)",
+                          border: `1px solid ${wf.numImages === n ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
                           borderRadius: 8,
-                          color: wf.numImages === n ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                          color: wf.numImages === n ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)",
                           fontSize: 14,
                           fontWeight: 600,
                           cursor: "pointer",
@@ -4864,14 +4864,14 @@ export default function InspirationPage() {
                 <>
                   {/* 视频类型 */}
                   <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>视频类型</div>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>视频类型</div>
                     <div style={{ display: "flex", gap: 6 }}>
                       {([
                         { value: "main",  label: "主图视频" },
                         { value: "grass", label: "种草视频" },
                         { value: "brand", label: "品牌宣传" },
                       ] as const).map((opt) => (
-                        <button key={opt.value} onClick={() => { const m = { main: "主图视频", grass: "种草视频", brand: "品牌宣传" } as const; wf.setDeliverable(m[opt.value]); }} style={{ padding: "5px 12px", background: videoType === opt.value ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)", border: `1px solid ${videoType === opt.value ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`, borderRadius: 8, color: videoType === opt.value ? "#c4b5ff" : "rgba(255,255,255,0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        <button key={opt.value} onClick={() => { const m = { main: "主图视频", grass: "种草视频", brand: "品牌宣传" } as const; wf.setDeliverable(m[opt.value]); }} style={{ padding: "5px 12px", background: videoType === opt.value ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)", border: `1px solid ${videoType === opt.value ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`, borderRadius: 8, color: videoType === opt.value ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
                           {opt.label}
                         </button>
                       ))}
@@ -4880,13 +4880,13 @@ export default function InspirationPage() {
 
                   {/* 模型 */}
                   <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>模型</div>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>模型</div>
                     <div style={{ display: "flex", gap: 6 }}>
                       {([
                         { value: "seeddance", label: "Flyelep Video 2.0 Pro" },
                         { value: "veo3",      label: "Google Veo 3.1 ✦" },
                       ] as const).map((v) => (
-                        <button key={v.value} onClick={() => wf.setVideoModel(v.value)} style={{ padding: "5px 14px", background: wf.videoModel === v.value ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)", border: `1px solid ${wf.videoModel === v.value ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`, borderRadius: 8, color: wf.videoModel === v.value ? "#c4b5ff" : "rgba(255,255,255,0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        <button key={v.value} onClick={() => wf.setVideoModel(v.value)} style={{ padding: "5px 14px", background: wf.videoModel === v.value ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)", border: `1px solid ${wf.videoModel === v.value ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`, borderRadius: 8, color: wf.videoModel === v.value ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
                           {v.label}
                         </button>
                       ))}
@@ -4895,7 +4895,7 @@ export default function InspirationPage() {
                     {uploadedImageUrl && wf.videoModel === "seeddance" && (
                       <div
                         onClick={() => wf.setVideoModel("veo3")}
-                        style={{ marginTop: 8, padding: "7px 10px", background: "rgba(107,78,255,0.12)", border: "1px solid rgba(107,78,255,0.35)", borderRadius: 8, cursor: "pointer", display: "flex", alignItems: "center", gap: 7 }}
+                        style={{ marginTop: 8, padding: "7px 10px", background: "rgba(var(--et-accent-rgb),0.12)", border: "1px solid rgba(var(--et-accent-rgb),0.35)", borderRadius: 8, cursor: "pointer", display: "flex", alignItems: "center", gap: 7 }}
                       >
                         <span style={{ fontSize: 14 }}>✦</span>
                         <span style={{ fontSize: 11, color: "#c4b5ff", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.4 }}>
@@ -4915,7 +4915,7 @@ export default function InspirationPage() {
                   {/* Seedance 风格技能 — only for SeedDance */}
                   {wf.videoModel === "seeddance" && (
                     <div style={{ marginBottom: 14 }}>
-                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                         风格技能
                       </div>
                       <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
@@ -4925,9 +4925,9 @@ export default function InspirationPage() {
                           style={{
                             padding: "5px 11px", borderRadius: 7, fontSize: 11, cursor: "pointer",
                             fontFamily: "'Noto Sans SC', sans-serif",
-                            background: !wf.seedanceSkill ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)",
-                            border: `1px solid ${!wf.seedanceSkill ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
-                            color: !wf.seedanceSkill ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                            background: !wf.seedanceSkill ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+                            border: `1px solid ${!wf.seedanceSkill ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
+                            color: !wf.seedanceSkill ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)",
                             transition: "all 0.12s",
                           }}
                         >
@@ -4943,9 +4943,9 @@ export default function InspirationPage() {
                               style={{
                                 padding: "5px 11px", borderRadius: 7, fontSize: 11, cursor: "pointer",
                                 fontFamily: "'Noto Sans SC', sans-serif",
-                                background: isSelected ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)",
-                                border: `1px solid ${isSelected ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
-                                color: isSelected ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                                background: isSelected ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+                                border: `1px solid ${isSelected ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
+                                color: isSelected ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)",
                                 transition: "all 0.12s",
                               }}
                             >
@@ -4955,7 +4955,7 @@ export default function InspirationPage() {
                         })}
                       </div>
                       {wf.seedanceSkill && (
-                        <div style={{ fontSize: 10, color: "rgba(255,255,255,0.25)", marginTop: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                        <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.25)", marginTop: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
                           已选：{getSkillById(wf.seedanceSkill)?.label} · 将注入专业的镜头、光影、节奏方案
                         </div>
                       )}
@@ -4964,14 +4964,14 @@ export default function InspirationPage() {
 
                   {/* 生成方式 */}
                   <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>生成方式</div>
-                    <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: 9, padding: 3, gap: 2 }}>
-                      <button onClick={() => setGenerationMethod("full")} style={{ flex: 1, padding: "6px 0", border: generationMethod === "full" ? "1px solid rgba(107,78,255,0.35)" : "1px solid transparent", borderRadius: 7, background: generationMethod === "full" ? "#1c1830" : "transparent", color: generationMethod === "full" ? "#c4b5ff" : "rgba(255,255,255,0.32)", fontSize: 12, fontWeight: generationMethod === "full" ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>生成方式</div>
+                    <div style={{ display: "flex", background: "rgba(var(--et-ink-rgb),0.04)", borderRadius: 9, padding: 3, gap: 2 }}>
+                      <button onClick={() => setGenerationMethod("full")} style={{ flex: 1, padding: "6px 0", border: generationMethod === "full" ? "1px solid rgba(var(--et-accent-rgb),0.35)" : "1px solid transparent", borderRadius: 7, background: generationMethod === "full" ? "#1c1830" : "transparent", color: generationMethod === "full" ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.32)", fontSize: 12, fontWeight: generationMethod === "full" ? 600 : 400, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
                         全能参考
                       </button>
-                      <button disabled style={{ flex: 1, padding: "6px 0", border: "1px solid transparent", borderRadius: 7, background: "transparent", color: "rgba(255,255,255,0.18)", fontSize: 11, cursor: "not-allowed", fontFamily: "'Noto Sans SC', sans-serif", display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
+                      <button disabled style={{ flex: 1, padding: "6px 0", border: "1px solid transparent", borderRadius: 7, background: "transparent", color: "rgba(var(--et-ink-rgb),0.18)", fontSize: 11, cursor: "not-allowed", fontFamily: "'Noto Sans SC', sans-serif", display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
                         <span>首尾帧</span>
-                        <span style={{ fontSize: 9, color: "rgba(255,255,255,0.22)" }}>即将上线</span>
+                        <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.22)" }}>即将上线</span>
                       </button>
                     </div>
                   </div>
@@ -4980,16 +4980,16 @@ export default function InspirationPage() {
 
                   {/* CTA文字 overlay */}
                   <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                       CTA文字
-                      {wf.videoModel === "veo3" && <span style={{ color: "rgba(255,255,255,0.25)", fontWeight: 400, marginLeft: 6 }}>· Veo 3自动生成字幕</span>}
+                      {wf.videoModel === "veo3" && <span style={{ color: "rgba(var(--et-ink-rgb),0.25)", fontWeight: 400, marginLeft: 6 }}>· Veo 3自动生成字幕</span>}
                     </div>
                     <input
                       type="text"
                       value={ctaText}
                       onChange={(e) => setCtaText(e.target.value)}
                       placeholder={wf.videoModel === "veo3" ? "可选：追加CTA叠加文字" : "AI将自动生成，可编辑（如：立即购买）"}
-                      style={{ width: "100%", padding: "8px 12px", background: "#1a1a2e", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.8)", fontSize: 12, fontFamily: "'Noto Sans SC', sans-serif", boxSizing: "border-box", outline: "none" }}
+                      style={{ width: "100%", padding: "8px 12px", background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.8)", fontSize: 12, fontFamily: "'Noto Sans SC', sans-serif", boxSizing: "border-box", outline: "none" }}
                     />
                   </div>
                 </>
@@ -4997,10 +4997,10 @@ export default function InspirationPage() {
 
               {/* Ratio (both modes) */}
               <div>
-                <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                   画面比例
                   {wf.ratio === "智能比例" && (
-                    <span style={{ color: "#9B6BFF", marginLeft: 6, fontWeight: 400 }}>
+                    <span style={{ color: "var(--et-accent-soft)", marginLeft: 6, fontWeight: 400 }}>
                       智能 → {orchestration.effectiveRatio}
                     </span>
                   )}
@@ -5020,10 +5020,10 @@ export default function InspirationPage() {
                         onClick={() => wf.setRatio(r.key)}
                         style={{
                           padding: "5px 10px",
-                          background: active ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)",
-                          border: `1px solid ${active ? "rgba(107,78,255,0.6)" : "rgba(255,255,255,0.08)"}`,
+                          background: active ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+                          border: `1px solid ${active ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
                           borderRadius: 7,
-                          color: active ? "#c4b5ff" : "rgba(255,255,255,0.38)",
+                          color: active ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)",
                           fontSize: 11,
                           cursor: "pointer",
                           fontFamily: "'Noto Sans SC', sans-serif",
@@ -5032,7 +5032,7 @@ export default function InspirationPage() {
                       >
                         <div style={{
                           width: sw, height: sh,
-                          border: `1.5px solid ${active ? "#9B6BFF" : "rgba(255,255,255,0.3)"}`,
+                          border: `1.5px solid ${active ? "var(--et-accent-soft)" : "rgba(var(--et-ink-rgb),0.3)"}`,
                           borderRadius: 1,
                           display: r.key === "智能比例" ? "none" : "block",
                         }} />
@@ -5051,7 +5051,7 @@ export default function InspirationPage() {
               style={{
                 background: "rgb(17,17,27)",
                 borderRadius: 14,
-                border: "1px solid rgba(255,255,255,0.07)",
+                border: "1px solid rgba(var(--et-ink-rgb),0.07)",
                 overflow: "visible",
               }}
               onClick={(e) => e.stopPropagation()}
@@ -5061,7 +5061,7 @@ export default function InspirationPage() {
                 <div
                   style={{
                     display: "flex",
-                    background: "rgba(255,255,255,0.04)",
+                    background: "rgba(var(--et-ink-rgb),0.04)",
                     borderRadius: 9,
                     padding: 3,
                     gap: 2,
@@ -5086,11 +5086,11 @@ export default function InspirationPage() {
                           gap: 6,
                           padding: "7px 0",
                           border: active
-                            ? "1px solid rgba(107,78,255,0.35)"
+                            ? "1px solid rgba(var(--et-accent-rgb),0.35)"
                             : "1px solid transparent",
                           borderRadius: 7,
                           background: active ? "#1c1830" : "transparent",
-                          color: active ? "#c4b5ff" : "rgba(255,255,255,0.32)",
+                          color: active ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.32)",
                           fontSize: 12,
                           fontWeight: active ? 600 : 400,
                           cursor: "pointer",
@@ -5122,7 +5122,7 @@ export default function InspirationPage() {
                           </span>
                         )}
                         {isAgentTab && (
-                          <span style={{ fontSize: 9, background: "#6B4EFF", color: "#fff", padding: "1px 5px", borderRadius: 4, fontWeight: 700, marginLeft: 2 }}>
+                          <span style={{ fontSize: 9, background: "var(--et-accent)", color: "#fff", padding: "1px 5px", borderRadius: 4, fontWeight: 700, marginLeft: 2 }}>
                             beta
                           </span>
                         )}
@@ -5137,15 +5137,15 @@ export default function InspirationPage() {
                   (the upload wins as the edit source). ✕ clears the parked source. */}
               {editSourceUrl && !uploadedImageUrl && (
                 <div style={{ padding: "6px 12px 0", display: "flex", alignItems: "center" }}>
-                  <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "4px 6px 4px 4px", background: "rgba(107,78,255,0.12)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, maxWidth: "100%" }}>
-                    <img src={editSourceUrl} alt="编辑源" style={{ width: 24, height: 24, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "1px solid rgba(255,255,255,0.15)" }} />
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "4px 6px 4px 4px", background: "rgba(var(--et-accent-rgb),0.12)", border: "1px solid rgba(var(--et-accent-rgb),0.4)", borderRadius: 999, maxWidth: "100%" }}>
+                    <img src={editSourceUrl} alt="编辑源" style={{ width: 24, height: 24, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "1px solid rgba(var(--et-ink-rgb),0.15)" }} />
                     <span style={{ fontSize: 11, color: "#c4b5ff", fontWeight: 600, fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap" }}>
                       正在编辑这张图
                     </span>
                     <button
                       onClick={() => setEditSourceUrl(null)}
                       title="取消编辑这张图"
-                      style={{ width: 18, height: 18, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,0.08)", border: "none", borderRadius: "50%", color: "rgba(255,255,255,0.6)", cursor: "pointer", padding: 0 }}
+                      style={{ width: 18, height: 18, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(var(--et-ink-rgb),0.08)", border: "none", borderRadius: "50%", color: "rgba(var(--et-ink-rgb),0.6)", cursor: "pointer", padding: 0 }}
                     >
                       <svg width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
                         <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -5160,10 +5160,10 @@ export default function InspirationPage() {
                 <div style={{ padding: "4px 12px 0", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   {orchestration.isVideoMode ? (
                     <>
-                      <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(107,78,255,0.2)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
+                      <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(var(--et-accent-rgb),0.2)", border: "1px solid rgba(var(--et-accent-rgb),0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
                         {videoRoute.label}
                       </span>
-                      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                         {videoRoute.kind === "lipsync" ? "视频 + 音频，自动对口型"
                           : videoRoute.kind === "talkingAvatar" ? "图片 + 音频，生成口播数字人"
                           : videoRoute.kind === "firstLastFrame" ? "多张图片，首尾帧运镜成片"
@@ -5172,10 +5172,10 @@ export default function InspirationPage() {
                     </>
                   ) : uploadedImageUrl && !isUploading ? (
                     <>
-                      <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(107,78,255,0.2)", border: "1px solid rgba(107,78,255,0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
+                      <span style={{ fontSize: 9, padding: "2px 7px", background: "rgba(var(--et-accent-rgb),0.2)", border: "1px solid rgba(var(--et-accent-rgb),0.4)", borderRadius: 999, color: "#b8a8ff", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
                         图生图模式
                       </span>
-                      <span style={{ fontSize: 9, color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                         已上传参考图，将基于原图生成新效果
                       </span>
                     </>
@@ -5193,7 +5193,7 @@ export default function InspirationPage() {
                   display: "flex",
                   gap: 8,
                   alignItems: "flex-start",
-                  borderTop: uploadedFiles.length ? "none" : "1px solid rgba(255,255,255,0.04)",
+                  borderTop: uploadedFiles.length ? "none" : "1px solid rgba(var(--et-ink-rgb),0.04)",
                 }}
               >
                 {/* Upload entry — opens the multi-file picker */}
@@ -5204,8 +5204,8 @@ export default function InspirationPage() {
                     width: 36,
                     height: 50,
                     flexShrink: 0,
-                    background: "rgba(255,255,255,0.05)",
-                    border: "1px dashed rgba(255,255,255,0.13)",
+                    background: "rgba(var(--et-ink-rgb),0.05)",
+                    border: "1px dashed rgba(var(--et-ink-rgb),0.13)",
                     borderRadius: 8,
                     cursor: "pointer",
                     display: "flex",
@@ -5213,7 +5213,7 @@ export default function InspirationPage() {
                     alignItems: "center",
                     justifyContent: "center",
                     gap: 2,
-                    color: "rgba(255,255,255,0.25)",
+                    color: "rgba(var(--et-ink-rgb),0.25)",
                     position: "relative",
                   }}
                 >
@@ -5299,20 +5299,20 @@ export default function InspirationPage() {
                     display: "flex",
                     alignItems: "center",
                     gap: 5,
-                    background: useAIOptimization ? "rgba(107,78,255,0.15)" : "rgba(255,255,255,0.04)",
-                    border: `1px solid ${useAIOptimization ? "rgba(107,78,255,0.35)" : "rgba(255,255,255,0.1)"}`,
+                    background: useAIOptimization ? "rgba(var(--et-accent-rgb),0.15)" : "rgba(var(--et-ink-rgb),0.04)",
+                    border: `1px solid ${useAIOptimization ? "rgba(var(--et-accent-rgb),0.35)" : "rgba(var(--et-ink-rgb),0.1)"}`,
                     borderRadius: 7,
                     padding: "4px 9px",
                     cursor: "pointer",
                     fontSize: 10,
                     fontFamily: "'Noto Sans SC', sans-serif",
-                    color: useAIOptimization ? "#c4b5ff" : "rgba(255,255,255,0.35)",
+                    color: useAIOptimization ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.35)",
                     transition: "all 0.12s",
                   }}
                 >
                   <span style={{
                     width: 7, height: 7, borderRadius: "50%",
-                    background: useAIOptimization ? "#6B4EFF" : "rgba(255,255,255,0.2)",
+                    background: useAIOptimization ? "var(--et-accent)" : "rgba(var(--et-ink-rgb),0.2)",
                     transition: "all 0.12s",
                   }} />
                   AI 优化
@@ -5328,20 +5328,20 @@ export default function InspirationPage() {
                       display: "flex",
                       alignItems: "center",
                       gap: 5,
-                      background: deepThink ? "rgba(107,78,255,0.15)" : "rgba(255,255,255,0.04)",
-                      border: `1px solid ${deepThink ? "rgba(107,78,255,0.35)" : "rgba(255,255,255,0.1)"}`,
+                      background: deepThink ? "rgba(var(--et-accent-rgb),0.15)" : "rgba(var(--et-ink-rgb),0.04)",
+                      border: `1px solid ${deepThink ? "rgba(var(--et-accent-rgb),0.35)" : "rgba(var(--et-ink-rgb),0.1)"}`,
                       borderRadius: 7,
                       padding: "4px 9px",
                       cursor: "pointer",
                       fontSize: 10,
                       fontFamily: "'Noto Sans SC', sans-serif",
-                      color: deepThink ? "#c4b5ff" : "rgba(255,255,255,0.35)",
+                      color: deepThink ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.35)",
                       transition: "all 0.12s",
                     }}
                   >
                     <span style={{
                       width: 7, height: 7, borderRadius: "50%",
-                      background: deepThink ? "#6B4EFF" : "rgba(255,255,255,0.2)",
+                      background: deepThink ? "var(--et-accent)" : "rgba(var(--et-ink-rgb),0.2)",
                       transition: "all 0.12s",
                     }} />
                     深入思考
@@ -5349,7 +5349,7 @@ export default function InspirationPage() {
                 )}
 
                 {!useAIOptimization && hasInputText && !agentMode && (
-                  <span style={{ fontSize: 9, color: "rgba(255,255,255,0.22)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                  <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.22)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                     跳过AI优化，直接用原始提示词生成
                   </span>
                 )}
@@ -5391,8 +5391,8 @@ export default function InspirationPage() {
                     }}
                     disabled={aiRewriteLoading}
                     style={{
-                      background: "rgba(107,78,255,0.12)",
-                      border: "1px solid rgba(107,78,255,0.25)",
+                      background: "rgba(var(--et-accent-rgb),0.12)",
+                      border: "1px solid rgba(var(--et-accent-rgb),0.25)",
                       borderRadius: 7,
                       padding: "4px 9px",
                       cursor: aiRewriteLoading ? "not-allowed" : "pointer",
@@ -5414,7 +5414,7 @@ export default function InspirationPage() {
                 data-tour="pills"
                 style={{
                   padding: "6px 12px 8px",
-                  borderTop: "1px solid rgba(255,255,255,0.04)",
+                  borderTop: "1px solid rgba(var(--et-ink-rgb),0.04)",
                   display: "flex",
                   gap: 5,
                   alignItems: "center",
@@ -5514,7 +5514,7 @@ export default function InspirationPage() {
                   display: "flex",
                   alignItems: "center",
                   gap: 8,
-                  borderTop: "1px solid rgba(255,255,255,0.05)",
+                  borderTop: "1px solid rgba(var(--et-ink-rgb),0.05)",
                 }}
               >
                 {/* Settings toggle */}
@@ -5526,10 +5526,10 @@ export default function InspirationPage() {
                     alignItems: "center",
                     gap: 4,
                     padding: "4px 9px",
-                    background: showParams ? "rgba(107,78,255,0.14)" : "transparent",
-                    border: `1px solid ${showParams ? "rgba(107,78,255,0.4)" : "rgba(255,255,255,0.08)"}`,
+                    background: showParams ? "rgba(var(--et-accent-rgb),0.14)" : "transparent",
+                    border: `1px solid ${showParams ? "rgba(var(--et-accent-rgb),0.4)" : "rgba(var(--et-ink-rgb),0.08)"}`,
                     borderRadius: 999,
-                    color: showParams ? "#b49fff" : "rgba(255,255,255,0.3)",
+                    color: showParams ? "#b49fff" : "rgba(var(--et-ink-rgb),0.3)",
                     fontSize: 11,
                     cursor: isGenerating ? "not-allowed" : "pointer",
                     opacity: isGenerating ? 0.4 : 1,
@@ -5548,7 +5548,7 @@ export default function InspirationPage() {
                   <span
                     style={{
                       fontSize: 9,
-                      color: "rgba(107,78,255,0.5)",
+                      color: "rgba(var(--et-accent-rgb),0.5)",
                       fontFamily: "'Noto Sans SC', sans-serif",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -5575,11 +5575,11 @@ export default function InspirationPage() {
                     height: 34,
                     padding: "0 16px",
                     background: busy
-                      ? "rgba(107,78,255,0.35)"
+                      ? "rgba(var(--et-accent-rgb),0.35)"
                       : orchestration.isVideoMode
                       ? "linear-gradient(135deg, #4B3EC8, #7B4EFF)"
-                      : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
-                    border: busy ? "1px solid rgba(107,78,255,0.4)" : "none",
+                      : "linear-gradient(135deg, var(--et-accent), var(--et-accent-soft))",
+                    border: busy ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "none",
                     borderRadius: 100,
                     color: "#fff",
                     fontSize: 12,
@@ -5588,13 +5588,13 @@ export default function InspirationPage() {
                     display: "flex",
                     alignItems: "center",
                     gap: 5,
-                    boxShadow: busy ? "0 0 12px rgba(107,78,255,0.2)" : "0 2px 16px rgba(107,78,255,0.35)",
+                    boxShadow: busy ? "0 0 12px rgba(var(--et-accent-rgb),0.2)" : "0 2px 16px rgba(var(--et-accent-rgb),0.35)",
                     fontFamily: "'Noto Sans SC', sans-serif",
                     whiteSpace: "nowrap",
                     transition: "all 0.15s ease",
                   }}
                 >
-                  <div style={{ width: 11, height: 11, border: "1.5px solid rgba(255,255,255,0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite", display: busy ? "block" : "none" }} />
+                  <div style={{ width: 11, height: 11, border: "1.5px solid rgba(var(--et-ink-rgb),0.3)", borderTopColor: "#fff", borderRadius: "50%", animation: "spin 0.7s linear infinite", display: busy ? "block" : "none" }} />
                   {!busy && (agentMode ? (
                     <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                       <circle cx="12" cy="12" r="9" />
@@ -5623,7 +5623,7 @@ export default function InspirationPage() {
                       : `约 ${15 + (effectiveNumImages - 1) * 8}s`;
                     return (
                       <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                        <span style={{ fontSize: 10, opacity: 0.85, background: "rgba(255,255,255,0.12)", padding: "1px 5px", borderRadius: 999 }}>
+                        <span style={{ fontSize: 10, opacity: 0.85, background: "rgba(var(--et-ink-rgb),0.12)", padding: "1px 5px", borderRadius: 999 }}>
                           {cost}算力
                         </span>
                         <span style={{ fontSize: 9, opacity: 0.6 }}>{eta}</span>
@@ -5647,7 +5647,7 @@ export default function InspirationPage() {
           position: "relative",
           overflow: "hidden",
           background: "rgb(10,10,17)",
-          backgroundImage: "radial-gradient(rgba(255,255,255,0.055) 1px, transparent 1px)",
+          backgroundImage: "radial-gradient(rgba(var(--et-ink-rgb),0.055) 1px, transparent 1px)",
           backgroundSize: `${22 * canvasZoom}px ${22 * canvasZoom}px`,
           backgroundPosition: `${canvasOffset.x}px ${canvasOffset.y}px`,
           cursor: canvasDragRef.current?.type === "pan" ? "grabbing" : (canvasTool === "hand" || spaceHeld) ? "grab" : canvasTool === "text" ? "text" : "default",
@@ -5821,8 +5821,8 @@ export default function InspirationPage() {
         {toast && (
           <div style={{
             position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)",
-            background: "rgba(20,20,34,0.92)", border: "1px solid rgba(255,255,255,0.1)",
-            color: "rgba(255,255,255,0.8)", padding: "6px 16px", borderRadius: 999,
+            background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)",
+            color: "rgba(var(--et-ink-rgb),0.8)", padding: "6px 16px", borderRadius: 999,
             fontSize: 12, zIndex: 400, fontFamily: "'Noto Sans SC', sans-serif",
             pointerEvents: "none", whiteSpace: "nowrap",
           }}>{toast}</div>
@@ -5834,17 +5834,17 @@ export default function InspirationPage() {
             <div style={{ position: "absolute", inset: 0, zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)" }}
               onClick={(e) => e.stopPropagation()}>
               <div style={{ position: "relative", maxWidth: "58%", maxHeight: "72vh" }}>
-                <video src={selectedVideo} style={{ maxWidth: "100%", maxHeight: "72vh", display: "block", borderRadius: 10, boxShadow: "0 8px 56px rgba(0,0,0,0.7)", border: "1.5px solid rgba(107,78,255,0.4)" }} controls autoPlay playsInline />
+                <video src={selectedVideo} style={{ maxWidth: "100%", maxHeight: "72vh", display: "block", borderRadius: 10, boxShadow: "0 8px 56px rgba(0,0,0,0.7)", border: "1.5px solid rgba(var(--et-accent-rgb),0.4)" }} controls autoPlay playsInline />
               </div>
             </div>
             <div style={{ position: "absolute", top: 16, right: 16, zIndex: 210, display: "flex", gap: 8 }}>
               <button onClick={(e) => { e.stopPropagation(); downloadVideo(selectedVideo); }}
-                style={{ background: "rgba(107,78,255,0.9)", border: "1px solid rgba(107,78,255,0.6)", borderRadius: 8, color: "#fff", fontSize: 11, padding: "4px 12px", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", display: "flex", alignItems: "center", gap: 5 }}>
+                style={{ background: "rgba(var(--et-accent-rgb),0.9)", border: "1px solid rgba(var(--et-accent-rgb),0.6)", borderRadius: 8, color: "#fff", fontSize: 11, padding: "4px 12px", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", display: "flex", alignItems: "center", gap: 5 }}>
                 <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden><path d="M8 2v8m0 0L5 7m3 3l3-3M3 13h10" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>
                 导出
               </button>
               <button onClick={(e) => { e.stopPropagation(); setSelectedVideo(null); }}
-                style={{ background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 11, padding: "4px 10px", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>关闭</button>
+                style={{ background: "rgba(0,0,0,0.5)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.6)", fontSize: 11, padding: "4px 10px", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>关闭</button>
             </div>
           </>
         )}
@@ -5862,16 +5862,16 @@ export default function InspirationPage() {
             </div>
             <div style={{ position: "absolute", top: 12, right: 12, display: "flex", gap: 8, zIndex: 210 }} onClick={(e) => e.stopPropagation()}>
               {!isDetailGenerating && (
-                <button onClick={handleDownloadDetailPage} style={{ height: 32, padding: "0 12px", background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, color: "rgba(255,255,255,0.7)", fontSize: 12, cursor: "pointer", display: "flex", alignItems: "center", gap: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                <button onClick={handleDownloadDetailPage} style={{ height: 32, padding: "0 12px", background: "rgba(var(--et-ink-rgb),0.07)", border: "1px solid rgba(var(--et-ink-rgb),0.12)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.7)", fontSize: 12, cursor: "pointer", display: "flex", alignItems: "center", gap: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>
                   <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
                   下载全部
                 </button>
               )}
               <button onClick={(e) => { e.stopPropagation(); setDetailSections([]); setDetailProductName(""); }}
-                style={{ height: 32, padding: "0 12px", background: "rgba(0,0,0,0.4)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, color: "rgba(255,255,255,0.5)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>关闭</button>
+                style={{ height: 32, padding: "0 12px", background: "rgba(0,0,0,0.4)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>关闭</button>
             </div>
             {detailProductName && (
-              <div style={{ position: "absolute", top: 16, left: 16, fontSize: 11, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif", pointerEvents: "none", zIndex: 210 }}>{detailProductName} · 详情图</div>
+              <div style={{ position: "absolute", top: 16, left: 16, fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif", pointerEvents: "none", zIndex: 210 }}>{detailProductName} · 详情图</div>
             )}
           </>
         )}
@@ -5920,7 +5920,7 @@ export default function InspirationPage() {
                   style={{ position: "absolute", left: `${lx * 100}%`, top: `${ly * 100}%`, width: 12 * iz, height: 12 * iz, transform: "translate(-50%,-50%)", background: "#fff", border: `${1.5 * iz}px solid rgba(0,0,0,0.2)`, borderRadius: "50%", boxShadow: "0 1px 4px rgba(0,0,0,0.35)", cursor, pointerEvents: "auto", zIndex: 20 }} />
               );
               return (
-                <div style={{ position: "absolute", left: minX, top: minY, width: maxX - minX, height: maxY - minY, border: `${1.5 * iz}px solid #6B4EFF`, pointerEvents: "none", zIndex: 11 }}>
+                <div style={{ position: "absolute", left: minX, top: minY, width: maxX - minX, height: maxY - minY, border: `${1.5 * iz}px solid var(--et-accent)`, pointerEvents: "none", zIndex: 11 }}>
                   {corner("nw", 0, 0, "nwse-resize")}
                   {corner("ne", 1, 0, "nesw-resize")}
                   {corner("se", 1, 1, "nwse-resize")}
@@ -5946,8 +5946,8 @@ export default function InspirationPage() {
             top: canvasOffset.y + Math.min(rubberBand.startY, rubberBand.curY) * canvasZoom,
             width: Math.abs(rubberBand.curX - rubberBand.startX) * canvasZoom,
             height: Math.abs(rubberBand.curY - rubberBand.startY) * canvasZoom,
-            background: "rgba(107,78,255,0.12)",
-            border: "1.5px solid rgba(107,78,255,0.5)",
+            background: "rgba(var(--et-accent-rgb),0.12)",
+            border: "1.5px solid rgba(var(--et-accent-rgb),0.5)",
             borderRadius: 4,
           }} />
         )}
@@ -5990,16 +5990,16 @@ export default function InspirationPage() {
             const dis = !alwaysEnabled && busy;
             return (
               <button key={key} onClick={onClick} disabled={dis}
-                onMouseEnter={(e) => { if (!dis) e.currentTarget.style.background = accent ? "rgba(107,78,255,0.28)" : "rgba(255,255,255,0.07)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = accent ? "rgba(107,78,255,0.15)" : "transparent"; }}
-                style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 5, padding: "8px 14px", minWidth: 62, flexShrink: 0, background: accent ? "rgba(107,78,255,0.15)" : "transparent", border: accent ? "1px solid rgba(107,78,255,0.35)" : "none", borderRadius: 10, color: accent ? "#c4b5ff" : "rgba(255,255,255,0.78)", fontSize: 11, cursor: dis ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", opacity: dis ? 0.5 : 1, transition: "background 0.15s" }}>
+                onMouseEnter={(e) => { if (!dis) e.currentTarget.style.background = accent ? "rgba(var(--et-accent-rgb),0.28)" : "rgba(var(--et-ink-rgb),0.07)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = accent ? "rgba(var(--et-accent-rgb),0.15)" : "transparent"; }}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 5, padding: "8px 14px", minWidth: 62, flexShrink: 0, background: accent ? "rgba(var(--et-accent-rgb),0.15)" : "transparent", border: accent ? "1px solid rgba(var(--et-accent-rgb),0.35)" : "none", borderRadius: 10, color: accent ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.78)", fontSize: 11, cursor: dis ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", opacity: dis ? 0.5 : 1, transition: "background 0.15s" }}>
                 {icon}<span style={{ fontSize: 11, lineHeight: 1 }}>{label}</span>
               </button>
             );
           };
-          const sep = (k: string) => <div key={k} style={{ width: 1, height: 38, background: "rgba(255,255,255,0.1)", margin: "0 4px", flexShrink: 0 }} />;
+          const sep = (k: string) => <div key={k} style={{ width: 1, height: 38, background: "rgba(var(--et-ink-rgb),0.1)", margin: "0 4px", flexShrink: 0 }} />;
           return (
-            <div style={{ position: "absolute", top: toolbarTop, left: screenMidX, transform: "translateX(-50%)", zIndex: 150, display: "flex", alignItems: "center", gap: 0, background: "rgba(13,13,22,0.96)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 14, padding: "6px 10px", backdropFilter: "blur(20px)", boxShadow: "0 8px 40px rgba(0,0,0,0.6)" }}
+            <div style={{ position: "absolute", top: toolbarTop, left: screenMidX, transform: "translateX(-50%)", zIndex: 150, display: "flex", alignItems: "center", gap: 0, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 14, padding: "6px 10px", backdropFilter: "blur(20px)", boxShadow: "0 8px 40px rgba(0,0,0,0.6)" }}
               onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
               {ibtn("cutout",
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>,
@@ -6040,9 +6040,9 @@ export default function InspirationPage() {
                 "垂直居中", () => alignSelection("vcenter"), undefined, true)}
               {sep("s3")}
               <button onClick={() => setCanvasSelectedIds(new Set())}
-                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
-                style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.3)", fontSize: 14, cursor: "pointer", flexShrink: 0, alignSelf: "center", transition: "background 0.15s" }}>✕</button>
+                style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.3)", fontSize: 14, cursor: "pointer", flexShrink: 0, alignSelf: "center", transition: "background 0.15s" }}>✕</button>
             </div>
           );
         })()}
@@ -6083,21 +6083,21 @@ export default function InspirationPage() {
           ];
           return (
             <div onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
-              style={{ position: "absolute", left: menuX, top: menuY, width: MENU_W, zIndex: 155, padding: 6, background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)" }}>
+              style={{ position: "absolute", left: menuX, top: menuY, width: MENU_W, zIndex: 155, padding: 6, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)" }}>
               {rows.map((r) => {
                 const disabled = !!r.soon || busy || !!r.reason;
                 const dim = !!r.soon || !!r.reason;
                 return (
                   <Fragment key={r.label}>
-                    {r.divider && <div style={{ height: 1, background: "rgba(255,255,255,0.07)", margin: "5px 8px" }} />}
+                    {r.divider && <div style={{ height: 1, background: "rgba(var(--et-ink-rgb),0.07)", margin: "5px 8px" }} />}
                     <button disabled={disabled} title={r.soon ? "即将上线" : r.reason || ""}
                       onClick={() => { if (!disabled && r.on) r.on(); }}
-                      onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "rgba(107,78,255,0.14)"; }}
+                      onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "rgba(var(--et-accent-rgb),0.14)"; }}
                       onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                      style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", padding: "7px 9px", background: "transparent", border: "none", borderRadius: 8, color: dim ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.85)", fontSize: 12.5, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left", transition: "background 0.12s" }}>
-                      <span style={{ display: "flex", color: dim ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.55)" }}>{r.icon}</span>
+                      style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", padding: "7px 9px", background: "transparent", border: "none", borderRadius: 8, color: dim ? "rgba(var(--et-ink-rgb),0.3)" : "rgba(var(--et-ink-rgb),0.85)", fontSize: 12.5, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left", transition: "background 0.12s" }}>
+                      <span style={{ display: "flex", color: dim ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.55)" }}>{r.icon}</span>
                       <span style={{ flex: 1 }}>{r.label}</span>
-                      <span style={{ fontSize: 10, color: "rgba(255,255,255,0.28)" }}>{r.soon ? "即将上线" : r.cost ? `${r.cost}算力` : ""}</span>
+                      <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)" }}>{r.soon ? "即将上线" : r.cost ? `${r.cost}算力` : ""}</span>
                     </button>
                   </Fragment>
                 );
@@ -6116,9 +6116,9 @@ export default function InspirationPage() {
             <input value={scenePrompt} onChange={(e) => setScenePrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); } }}
               placeholder="描述新背景，如：海边沙滩、城市夜景..."
-              style={{ width: 240, padding: "6px 10px", background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
+              style={{ width: 240, padding: "6px 10px", background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 7, color: "var(--et-text)", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); }}
-              style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
+              style={{ padding: "5px 12px", height: 31, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
           );
         })()}
@@ -6133,9 +6133,9 @@ export default function InspirationPage() {
             <input value={recolorPrompt} onChange={(e) => setRecolorPrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); } }}
               placeholder="描述新颜色，如：红色、深蓝色金属..."
-              style={{ width: 240, padding: "6px 10px", background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
+              style={{ width: 240, padding: "6px 10px", background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 7, color: "var(--et-text)", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); }}
-              style={{ padding: "5px 12px", height: 31, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
+              style={{ padding: "5px 12px", height: 31, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
           </div>
           );
         })()}
@@ -6147,11 +6147,11 @@ export default function InspirationPage() {
           if (!img) return null;
           const LANGS = ["英文", "日文", "中文", "西班牙文", "法文", "德文", "韩文", "阿拉伯文"];
           return (
-            <div style={{ ...panelAnchorStyle(img, 320), width: 320, display: "flex", flexWrap: "wrap", gap: 6, padding: 10, background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 10, backdropFilter: "blur(12px)" }} onClick={(e) => e.stopPropagation()}>
-              <span style={{ width: "100%", fontSize: 10, color: "rgba(255,255,255,0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>把图中文字翻译为：</span>
+            <div style={{ ...panelAnchorStyle(img, 320), width: 320, display: "flex", flexWrap: "wrap", gap: 6, padding: 10, background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 10, backdropFilter: "blur(12px)" }} onClick={(e) => e.stopPropagation()}>
+              <span style={{ width: "100%", fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>把图中文字翻译为：</span>
               {LANGS.map((l) => (
                 <button key={l} onClick={() => { applyAITool("/api/ai-tool/translate", { imageUrl: img.url, targetLang: l }, img, "图片翻译"); setShowTranslateInput(false); }}
-                  style={{ padding: "5px 12px", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{l}</button>
+                  style={{ padding: "5px 12px", background: "rgba(var(--et-ink-rgb),0.06)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 7, color: "var(--et-text)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{l}</button>
               ))}
             </div>
           );
@@ -6164,17 +6164,17 @@ export default function InspirationPage() {
           if (!img) return null;
           const dirs: [string, typeof outpaintDir][] = [["四周", "all"], ["上", "up"], ["下", "down"], ["左", "left"], ["右", "right"]];
           return (
-            <div style={{ ...panelAnchorStyle(img, 290), padding: 12, background: "rgba(14,14,22,0.96)", border: "1px solid rgba(107,78,255,0.3)", borderRadius: 10, backdropFilter: "blur(12px)", width: 290, fontFamily: "'Noto Sans SC', sans-serif" }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", marginBottom: 6 }}>延展方向</div>
+            <div style={{ ...panelAnchorStyle(img, 290), padding: 12, background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 10, backdropFilter: "blur(12px)", width: 290, fontFamily: "'Noto Sans SC', sans-serif" }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", marginBottom: 6 }}>延展方向</div>
               <div style={{ display: "flex", gap: 5, marginBottom: 12 }}>
                 {dirs.map(([lbl, d]) => (
-                  <button key={d} onClick={() => setOutpaintDir(d)} style={{ flex: 1, height: 30, borderRadius: 7, border: outpaintDir === d ? "1px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)", background: outpaintDir === d ? "rgba(107,78,255,0.22)" : "rgba(255,255,255,0.05)", color: outpaintDir === d ? "#c4b5ff" : "rgba(255,255,255,0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{lbl}</button>
+                  <button key={d} onClick={() => setOutpaintDir(d)} style={{ flex: 1, height: 30, borderRadius: 7, border: outpaintDir === d ? "1px solid var(--et-accent)" : "1px solid rgba(var(--et-ink-rgb),0.1)", background: outpaintDir === d ? "rgba(var(--et-accent-rgb),0.22)" : "rgba(var(--et-ink-rgb),0.05)", color: outpaintDir === d ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{lbl}</button>
                 ))}
               </div>
-              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", marginBottom: 6 }}>延展幅度 {outpaintAmount}px</div>
-              <input type="range" min={64} max={700} value={outpaintAmount} onChange={(e) => setOutpaintAmount(Number(e.target.value))} style={{ width: "100%", marginBottom: 12, accentColor: "#6B4EFF" }} />
+              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", marginBottom: 6 }}>延展幅度 {outpaintAmount}px</div>
+              <input type="range" min={64} max={700} value={outpaintAmount} onChange={(e) => setOutpaintAmount(Number(e.target.value))} style={{ width: "100%", marginBottom: 12, accentColor: "var(--et-accent)" }} />
               <button onClick={() => { applyAITool("/api/ai-tool/outpaint", { imageUrl: img.url, direction: outpaintDir, amount: outpaintAmount }, img, "智能延展"); setShowOutpaintPanel(false); }}
-                style={{ width: "100%", height: 32, background: "#6B4EFF", border: "none", borderRadius: 7, color: "#fff", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>开始延展</button>
+                style={{ width: "100%", height: 32, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>开始延展</button>
             </div>
           );
         })()}
@@ -6194,7 +6194,7 @@ export default function InspirationPage() {
             <div style={{ position: "fixed", top: 22, left: "50%", transform: "translateX(-50%)", zIndex: 320 }} onMouseDown={(e) => e.stopPropagation()}>
               <input value={inpaintPrompt} onChange={(e) => setInpaintPrompt(e.target.value)} autoFocus
                 placeholder="涂抹要重绘的区域，并描述新内容（如：换成红色 / 加个logo）"
-                style={{ width: 360, padding: "9px 14px", background: "rgba(14,14,22,0.97)", border: "1px solid rgba(107,78,255,0.45)", borderRadius: 9, color: "#fff", fontSize: 12, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }} />
+                style={{ width: 360, padding: "9px 14px", background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.45)", borderRadius: 9, color: "var(--et-text)", fontSize: 12, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }} />
             </div>
             <MaskBrush
               rect={screenRectOf(inpaintTarget)}
@@ -6209,12 +6209,12 @@ export default function InspirationPage() {
         {/* ── Empty state ── */}
         {!selectedVideo && detailSections.length === 0 && canvasItems.length === 0 && (
           <div style={{ textAlign: "center", width: 440, maxWidth: "calc(100% - 32px)", padding: "0 16px", position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)" }} onClick={(e) => e.stopPropagation()}>
-            <p style={{ color: "rgba(255,255,255,0.18)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 24 }}>
+            <p style={{ color: "rgba(var(--et-ink-rgb),0.18)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 24 }}>
               {orchestration.isVideoMode ? "输入场景描述，生成商业视频" : "选择一种创作模式开始"}
             </p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               {[
-                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>, title: "爆款图片", sub: "一键生成爆款主图", color: "#6B4EFF", onClick: () => { wf.setDeliverable("产品主图"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>, title: "爆款图片", sub: "一键生成爆款主图", color: "var(--et-accent)", onClick: () => { wf.setDeliverable("产品主图"); } },
                 { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" /></svg>, title: "视频生成", sub: "商业产品视频", color: "#EE1D52", onClick: () => { wf.setEngine("视频生成"); wf.setDeliverable("主图视频"); } },
                 { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>, title: "详情图", sub: "电商详情页设计", color: "#3B82F6", onClick: () => { wf.setDeliverable("详情图"); } },
                 { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>, title: "换背景", sub: "产品一键换背景", color: "#10B981", onClick: () => { wf.setDeliverable("白底主图"); } },
@@ -6223,8 +6223,8 @@ export default function InspirationPage() {
                   style={{
                     position: "relative", overflow: "hidden",
                     padding: "18px 14px",
-                    background: "linear-gradient(145deg, rgba(255,255,255,0.045) 0%, rgba(255,255,255,0.015) 100%)",
-                    border: "1px solid rgba(255,255,255,0.07)", borderRadius: 16,
+                    background: "linear-gradient(145deg, rgba(var(--et-ink-rgb),0.045) 0%, rgba(var(--et-ink-rgb),0.015) 100%)",
+                    border: "1px solid rgba(var(--et-ink-rgb),0.07)", borderRadius: 16,
                     cursor: "pointer", textAlign: "left",
                     transition: "transform 0.22s cubic-bezier(0.2,0.8,0.3,1), box-shadow 0.22s, border-color 0.22s, background 0.22s",
                     display: "flex", flexDirection: "column", gap: 10,
@@ -6233,7 +6233,7 @@ export default function InspirationPage() {
                   onMouseEnter={(e) => {
                     const el = e.currentTarget as HTMLButtonElement;
                     el.style.transform = "translateY(-3px)";
-                    el.style.background = `linear-gradient(145deg, ${card.color}14 0%, rgba(255,255,255,0.02) 60%)`;
+                    el.style.background = `linear-gradient(145deg, ${card.color}14 0%, rgba(var(--et-ink-rgb),0.02) 60%)`;
                     el.style.borderColor = `${card.color}55`;
                     el.style.boxShadow = `0 12px 32px rgba(0,0,0,0.45), 0 0 24px ${card.color}26`;
                     const chip = el.querySelector("[data-chip]") as HTMLElement | null;
@@ -6244,8 +6244,8 @@ export default function InspirationPage() {
                   onMouseLeave={(e) => {
                     const el = e.currentTarget as HTMLButtonElement;
                     el.style.transform = "translateY(0)";
-                    el.style.background = "linear-gradient(145deg, rgba(255,255,255,0.045) 0%, rgba(255,255,255,0.015) 100%)";
-                    el.style.borderColor = "rgba(255,255,255,0.07)";
+                    el.style.background = "linear-gradient(145deg, rgba(var(--et-ink-rgb),0.045) 0%, rgba(var(--et-ink-rgb),0.015) 100%)";
+                    el.style.borderColor = "rgba(var(--et-ink-rgb),0.07)";
                     el.style.boxShadow = "0 2px 10px rgba(0,0,0,0.25)";
                     const chip = el.querySelector("[data-chip]") as HTMLElement | null;
                     if (chip) { chip.style.boxShadow = "none"; chip.style.background = `${card.color}18`; }
@@ -6256,7 +6256,7 @@ export default function InspirationPage() {
                   <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: 13, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>{card.title}</div>
-                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>{card.sub}</div>
+                      <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>{card.sub}</div>
                     </div>
                     <span data-arrow style={{ color: card.color, fontSize: 14, opacity: 0, transform: "translateX(-4px)", transition: "opacity 0.22s, transform 0.22s", flexShrink: 0 }}>›</span>
                   </div>
@@ -6264,7 +6264,7 @@ export default function InspirationPage() {
               ))}
             </div>
             {contextTrail && (
-              <div style={{ marginTop: 16, padding: "8px 12px", background: "rgba(107,78,255,0.06)", border: "1px solid rgba(107,78,255,0.11)", borderRadius: 9, fontSize: 10, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left", lineHeight: 1.6 }}>
+              <div style={{ marginTop: 16, padding: "8px 12px", background: "rgba(var(--et-accent-rgb),0.06)", border: "1px solid rgba(var(--et-accent-rgb),0.11)", borderRadius: 9, fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left", lineHeight: 1.6 }}>
                 <div style={{ fontWeight: 600, marginBottom: 3 }}>创作方向已配置</div><div>{contextTrail}</div>
               </div>
             )}
@@ -6281,7 +6281,7 @@ export default function InspirationPage() {
               left: Math.min(contextMenu.x, (canvasRef.current?.clientWidth ?? 9999) - 168),
               top: Math.min(contextMenu.y, (canvasRef.current?.clientHeight ?? 9999) - 184),
               zIndex: 170, minWidth: 152, padding: 6,
-              background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.1)",
+              background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)",
               borderRadius: 10, backdropFilter: "blur(12px)", boxShadow: "0 12px 40px rgba(0,0,0,0.5)",
             }}
           >
@@ -6293,9 +6293,9 @@ export default function InspirationPage() {
             ].map((a) => (
               <button key={a.label}
                 onClick={() => { a.onClick(); setContextMenu(null); }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.06)")}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.06)")}
                 onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                style={{ display: "flex", alignItems: "center", width: "100%", padding: "9px 12px", background: "transparent", border: "none", borderRadius: 7, color: a.danger ? "#ff6b6b" : "rgba(255,255,255,0.85)", fontSize: 13, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left" }}>
+                style={{ display: "flex", alignItems: "center", width: "100%", padding: "9px 12px", background: "transparent", border: "none", borderRadius: 7, color: a.danger ? "#ff6b6b" : "rgba(var(--et-ink-rgb),0.85)", fontSize: 13, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left" }}>
                 {a.label}
               </button>
             ))}
@@ -6312,7 +6312,7 @@ export default function InspirationPage() {
             <div style={{ position: "absolute", top: 16, right: 16, display: "flex", gap: 8, zIndex: 120 }} onClick={(e) => e.stopPropagation()}>
               <div style={{ position: "relative" }}>
                 <button onClick={() => setShowQueuePanel(!showQueuePanel)} title="队列任务"
-                  style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: showQueuePanel ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.92)", border: showQueuePanel ? "1px solid rgba(107,78,255,0.4)" : "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: showQueuePanel ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                  style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: showQueuePanel ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: showQueuePanel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: showQueuePanel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                   <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
                   队列任务
                 </button>
@@ -6323,11 +6323,11 @@ export default function InspirationPage() {
               {(agentMode || agentSteps.length > 0 || agentStatus !== "idle") && (
                 <div style={{ position: "relative" }}>
                   <button onClick={() => setAgentOpen((v) => !v)} title={t("智能体步骤", "Agent steps")}
-                    style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: agentOpen ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.92)", border: agentOpen ? "1px solid rgba(107,78,255,0.4)" : "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: agentOpen ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                    style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: agentOpen ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: agentOpen ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: agentOpen ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                     <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                     智能体
                     {(agentStatus === "planning" || agentStatus === "running") && (
-                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#6B4EFF", boxShadow: "0 0 6px #6B4EFF" }} />
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--et-accent)", boxShadow: "0 0 6px var(--et-accent)" }} />
                     )}
                   </button>
                   <AgentTimeline
@@ -6352,13 +6352,13 @@ export default function InspirationPage() {
 
               <Link href="/agent/invite" style={{ textDecoration: "none" }}>
                 <button title="邀请好友"
-                  style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                  style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                   <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM19 8v6M22 11h-6" /></svg>
                   邀请好友
                 </button>
               </Link>
               <button onClick={() => setShowLayerPanel((v) => !v)}
-                style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: showLayerPanel ? "rgba(107,78,255,0.2)" : "rgba(16,16,26,0.92)", border: showLayerPanel ? "1px solid rgba(107,78,255,0.4)" : "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: showLayerPanel ? "#c4b5ff" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: showLayerPanel ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: showLayerPanel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: showLayerPanel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
                 图层
               </button>
@@ -6366,7 +6366,7 @@ export default function InspirationPage() {
                 const noExportable = canvasItems.filter((it) => (it.kind === "image" || it.kind === "video") && !it.hidden).length === 0;
                 return (
                   <button onClick={openCanvasExport} disabled={noExportable}
-                    style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "rgba(16,16,26,0.92)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, color: noExportable ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)", fontSize: 12, cursor: noExportable ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                    style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: noExportable ? "rgba(var(--et-ink-rgb),0.28)" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: noExportable ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                     导出图片
                   </button>
@@ -6377,14 +6377,14 @@ export default function InspirationPage() {
             {/* ── Layer panel (front → back) ── */}
             {showLayerPanel && (
               <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}
-                style={{ position: "absolute", top: 60, right: 16, width: 248, maxHeight: "calc(100% - 140px)", display: "flex", flexDirection: "column", zIndex: 118, background: "rgba(16,16,26,0.97)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)", overflow: "hidden" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.82)", fontFamily: "'Noto Sans SC', sans-serif" }}>图层 ({canvasItems.length})</span>
-                  <button onClick={() => setShowLayerPanel(false)} style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.4)", fontSize: 13, cursor: "pointer" }}>✕</button>
+                style={{ position: "absolute", top: 60, right: 16, width: 248, maxHeight: "calc(100% - 140px)", display: "flex", flexDirection: "column", zIndex: 118, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)", overflow: "hidden" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", borderBottom: "1px solid rgba(var(--et-ink-rgb),0.07)" }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif" }}>图层 ({canvasItems.length})</span>
+                  <button onClick={() => setShowLayerPanel(false)} style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(var(--et-ink-rgb),0.4)", fontSize: 13, cursor: "pointer" }}>✕</button>
                 </div>
                 <div style={{ overflowY: "auto", padding: 6 }}>
                   {canvasItems.length === 0 && (
-                    <div style={{ padding: "20px 12px", textAlign: "center", fontSize: 11, color: "rgba(255,255,255,0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>画布为空</div>
+                    <div style={{ padding: "20px 12px", textAlign: "center", fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>画布为空</div>
                   )}
                   {canvasItems.map((_unused, ri) => {
                     // Display front → back: front-most (last in array) at the top.
@@ -6401,22 +6401,22 @@ export default function InspirationPage() {
                     return (
                       <div key={it.id}
                         onClick={() => setCanvasSelectedIds(new Set([it.id]))}
-                        style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 7px", marginBottom: 3, borderRadius: 8, cursor: "pointer", background: sel ? "rgba(107,78,255,0.2)" : "transparent", border: sel ? "1px solid rgba(107,78,255,0.4)" : "1px solid transparent" }}
-                        onMouseEnter={(e) => { if (!sel) e.currentTarget.style.background = "rgba(255,255,255,0.05)"; }}
+                        style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 7px", marginBottom: 3, borderRadius: 8, cursor: "pointer", background: sel ? "rgba(var(--et-accent-rgb),0.2)" : "transparent", border: sel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid transparent" }}
+                        onMouseEnter={(e) => { if (!sel) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.05)"; }}
                         onMouseLeave={(e) => { if (!sel) e.currentTarget.style.background = "transparent"; }}>
                         {/* thumbnail */}
-                        <div style={{ width: 30, height: 30, borderRadius: 5, flexShrink: 0, overflow: "hidden", background: "rgba(255,255,255,0.06)", display: "flex", alignItems: "center", justifyContent: "center", opacity: it.hidden ? 0.35 : 1 }}>
+                        <div style={{ width: 30, height: 30, borderRadius: 5, flexShrink: 0, overflow: "hidden", background: "rgba(var(--et-ink-rgb),0.06)", display: "flex", alignItems: "center", justifyContent: "center", opacity: it.hidden ? 0.35 : 1 }}>
                           {it.kind === "image"
                             ? <img src={it.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                             : it.kind === "video"
-                              ? <svg width="14" height="14" viewBox="0 0 24 24" fill="rgba(255,255,255,0.6)" aria-hidden><path d="M8 5v14l11-7z" /></svg>
-                              : <span style={{ fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,0.6)" }}>T</span>}
+                              ? <svg width="14" height="14" viewBox="0 0 24 24" fill="rgba(var(--et-ink-rgb),0.6)" aria-hidden><path d="M8 5v14l11-7z" /></svg>
+                              : <span style={{ fontSize: 14, fontWeight: 700, color: "rgba(var(--et-ink-rgb),0.6)" }}>T</span>}
                         </div>
-                        <span style={{ flex: 1, fontSize: 11, color: it.hidden ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.78)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
+                        <span style={{ flex: 1, fontSize: 11, color: it.hidden ? "rgba(var(--et-ink-rgb),0.35)" : "rgba(var(--et-ink-rgb),0.78)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
                         {/* visibility */}
                         <button title={it.hidden ? "显示" : "隐藏"}
                           onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.map((ci) => ci.id === it.id ? { ...ci, hidden: !ci.hidden } : ci)); }}
-                          style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 5, color: "rgba(255,255,255,0.5)", cursor: "pointer", flexShrink: 0 }}>
+                          style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 5, color: "rgba(var(--et-ink-rgb),0.5)", cursor: "pointer", flexShrink: 0 }}>
                           {it.hidden
                             ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                             : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>}
@@ -6424,11 +6424,11 @@ export default function InspirationPage() {
                         {/* bring forward (↑) */}
                         <button title="上移一层" disabled={isFront}
                           onClick={(e) => { e.stopPropagation(); if (isFront) return; commitHistory(); setCanvasItems((prev) => { const n = [...prev]; [n[arrIdx], n[arrIdx + 1]] = [n[arrIdx + 1], n[arrIdx]]; return n; }); }}
-                          style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isFront ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.5)", cursor: isFront ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↑</button>
+                          style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isFront ? "rgba(var(--et-ink-rgb),0.18)" : "rgba(var(--et-ink-rgb),0.5)", cursor: isFront ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↑</button>
                         {/* send backward (↓) */}
                         <button title="下移一层" disabled={isBack}
                           onClick={(e) => { e.stopPropagation(); if (isBack) return; commitHistory(); setCanvasItems((prev) => { const n = [...prev]; [n[arrIdx], n[arrIdx - 1]] = [n[arrIdx - 1], n[arrIdx]]; return n; }); }}
-                          style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isBack ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.5)", cursor: isBack ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↓</button>
+                          style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isBack ? "rgba(var(--et-ink-rgb),0.18)" : "rgba(var(--et-ink-rgb),0.5)", cursor: isBack ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↓</button>
                         {/* delete */}
                         <button title="删除"
                           onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== it.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(it.id); return n; }); }}
@@ -6441,7 +6441,7 @@ export default function InspirationPage() {
             )}
 
             {/* center: design-tool pill — icon-based (Figma/Canva style) */}
-            <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}
+            <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}
               onClick={(e) => e.stopPropagation()}>
               {[
                 { key: "select", title: "选择 (V)", active: canvasTool === "select" && !spaceHeld, onClick: () => setCanvasTool("select"),
@@ -6454,43 +6454,43 @@ export default function InspirationPage() {
                   icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg> },
               ].map((t) => (
                 <button key={t.key} onClick={t.onClick} title={t.title}
-                  onMouseEnter={(e) => { if (!t.active) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = t.active ? "rgba(107,78,255,0.25)" : "transparent"; }}
-                  style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: t.active ? "rgba(107,78,255,0.25)" : "transparent", border: "none", borderRadius: 8, color: t.active ? "#c4b5ff" : "rgba(255,255,255,0.72)", cursor: "pointer", transition: "background 0.15s" }}>{t.icon}</button>
+                  onMouseEnter={(e) => { if (!t.active) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = t.active ? "rgba(var(--et-accent-rgb),0.25)" : "transparent"; }}
+                  style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: t.active ? "rgba(var(--et-accent-rgb),0.25)" : "transparent", border: "none", borderRadius: 8, color: t.active ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", cursor: "pointer", transition: "background 0.15s" }}>{t.icon}</button>
               ))}
-              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 4px" }} />
+              <div style={{ width: 1, height: 18, background: "rgba(var(--et-ink-rgb),0.1)", margin: "0 4px" }} />
               <button disabled={past.length === 0} onClick={undo} title="撤销 (⌘Z)"
-                onMouseEnter={(e) => { if (past.length > 0) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseEnter={(e) => { if (past.length > 0) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
-                style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: past.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.72)", cursor: past.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
+                style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: past.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.72)", cursor: past.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 00-15-6.7L3 13"/></svg>
               </button>
               <button disabled={future.length === 0} onClick={redo} title="重做 (⇧⌘Z)"
-                onMouseEnter={(e) => { if (future.length > 0) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseEnter={(e) => { if (future.length > 0) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
-                style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: future.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.72)", cursor: future.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
+                style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: future.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.72)", cursor: future.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0115-6.7L21 13"/></svg>
               </button>
             </div>
 
             {/* bottom-left: unified zoom capsule */}
-            <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }} onClick={(e) => e.stopPropagation()}>
               <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title="缩小"
-                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
-                style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>−</button>
+                style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>−</button>
               <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }} title="重置视图"
-                style={{ minWidth: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.5)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{Math.round(canvasZoom * 100)}%</button>
+                style={{ minWidth: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{Math.round(canvasZoom * 100)}%</button>
               <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title="放大"
-                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
-                style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(255,255,255,0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>+</button>
-              <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 4px" }} />
+                style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>+</button>
+              <div style={{ width: 1, height: 18, background: "rgba(var(--et-ink-rgb),0.1)", margin: "0 4px" }} />
               <button disabled={canvasItems.length === 0} title="清空画布"
                 onClick={() => { if (window.confirm("确定清空画布上的所有内容？(可撤销)")) { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); } }}
-                onMouseEnter={(e) => { if (canvasItems.length > 0) e.currentTarget.style.background = "rgba(255,255,255,0.07)"; }}
+                onMouseEnter={(e) => { if (canvasItems.length > 0) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
-                style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.5)", cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
+                style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(var(--et-ink-rgb),0.22)" : "rgba(var(--et-ink-rgb),0.5)", cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/></svg>
               </button>
             </div>
@@ -6499,7 +6499,7 @@ export default function InspirationPage() {
             <button
               disabled={canvasItems.length === 0}
               onClick={(e) => { e.stopPropagation(); const all = canvasItems.filter((it) => !it.hidden); if (all.length > 0 && canvasSelectedIds.size === all.length) setCanvasSelectedIds(new Set()); else setCanvasSelectedIds(new Set(all.map((it) => it.id))); }}
-              style={{ position: "absolute", bottom: 16, right: 70, height: 36, padding: "0 16px", zIndex: 100, background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12, color: canvasItems.length === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}>
+              style={{ position: "absolute", bottom: 16, right: 70, height: 36, padding: "0 16px", zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, color: canvasItems.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}>
               {canvasItems.length > 0 && canvasSelectedIds.size === canvasItems.filter((it) => !it.hidden).length ? "取消全选" : "全选"}
             </button>
           </>
@@ -6547,7 +6547,7 @@ export default function InspirationPage() {
               style={{
                 marginTop: 22,
                 padding: "10px 28px",
-                background: "#6B4EFF",
+                background: "var(--et-accent)",
                 border: "none",
                 borderRadius: 999,
                 color: "#fff",
@@ -6571,10 +6571,10 @@ export default function InspirationPage() {
             style={{
               marginTop: 12,
               padding: "8px 24px",
-              background: "rgba(255,255,255,0.1)",
-              border: "1px solid rgba(255,255,255,0.15)",
+              background: "rgba(var(--et-ink-rgb),0.1)",
+              border: "1px solid rgba(var(--et-ink-rgb),0.15)",
               borderRadius: 999,
-              color: "rgba(255,255,255,0.7)",
+              color: "rgba(var(--et-ink-rgb),0.7)",
               fontSize: 14,
               cursor: "pointer",
               fontFamily: "'Noto Sans SC', sans-serif",
@@ -6610,28 +6610,28 @@ export default function InspirationPage() {
               const seg = (val: string, cur: string, set: () => void, label: string) => (
                 <button key={val} onClick={set} style={{
                   flex: 1, height: 36, borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 500,
-                  border: cur === val ? "1.5px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)",
-                  background: cur === val ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.04)",
-                  color: cur === val ? "#c4b5ff" : "rgba(255,255,255,0.55)", fontFamily: "'Noto Sans SC', sans-serif",
+                  border: cur === val ? "1.5px solid var(--et-accent)" : "1px solid rgba(var(--et-ink-rgb),0.1)",
+                  background: cur === val ? "rgba(var(--et-accent-rgb),0.18)" : "rgba(var(--et-ink-rgb),0.04)",
+                  color: cur === val ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.55)", fontFamily: "'Noto Sans SC', sans-serif",
                 }}>{label}</button>
               );
               return (
                 <>
                   <div style={{ marginBottom: 16 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>导出范围</div>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.4)", marginBottom: 8 }}>导出范围</div>
                     <div style={{ display: "flex", gap: 8 }}>
                       {seg("all", exportScope, () => setExportScope("all"), "整个画布")}
                       {seg("selected", exportScope, () => setExportScope("selected"), `仅选中 (${canvasSelectedIds.size})`)}
                     </div>
                   </div>
                   <div style={{ marginBottom: 16 }}>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>导出方式</div>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.4)", marginBottom: 8 }}>导出方式</div>
                     <div style={{ display: "flex", gap: 8 }}>
                       {canvasHasVideo ? (
                         <button key="flatten" disabled title="画布含视频，只能打包每张" style={{
                           flex: 1, height: 36, borderRadius: 8, cursor: "not-allowed", fontSize: 12, fontWeight: 500,
-                          border: "1px solid rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.03)",
-                          color: "rgba(255,255,255,0.28)", fontFamily: "'Noto Sans SC', sans-serif",
+                          border: "1px solid rgba(var(--et-ink-rgb),0.08)", background: "rgba(var(--et-ink-rgb),0.03)",
+                          color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif",
                         }}>合并为一张</button>
                       ) : (
                         seg("flatten", exportMode, () => setExportMode("flatten"), "合并为一张")
@@ -6639,12 +6639,12 @@ export default function InspirationPage() {
                       {seg("zip", exportMode, () => setExportMode("zip"), "打包每张")}
                     </div>
                     {canvasHasVideo && (
-                      <div style={{ fontSize: 10, color: "rgba(255,255,255,0.35)", marginTop: 6 }}>画布含视频，只能打包每张</div>
+                      <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginTop: 6 }}>画布含视频，只能打包每张</div>
                     )}
                   </div>
                   {exportMode === "flatten" && downloadFormat !== "jpg" && (
                     <div style={{ marginBottom: 16 }}>
-                      <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginBottom: 8 }}>背景</div>
+                      <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.4)", marginBottom: 8 }}>背景</div>
                       <div style={{ display: "flex", gap: 8 }}>
                         {seg("white", exportBg, () => setExportBg("white"), "白色")}
                         {seg("transparent", exportBg, () => setExportBg("transparent"), "透明")}
@@ -6655,11 +6655,11 @@ export default function InspirationPage() {
                     <button onClick={() => setExportWatermark(!exportWatermark)} style={{
                       display: "flex", alignItems: "center", gap: 8, width: "100%", marginBottom: 20, padding: "9px 12px",
                       borderRadius: 8, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
-                      border: exportWatermark ? "1.5px solid #6B4EFF" : "1px solid rgba(255,255,255,0.1)",
-                      background: exportWatermark ? "rgba(107,78,255,0.12)" : "rgba(255,255,255,0.04)",
+                      border: exportWatermark ? "1.5px solid var(--et-accent)" : "1px solid rgba(var(--et-ink-rgb),0.1)",
+                      background: exportWatermark ? "rgba(var(--et-accent-rgb),0.12)" : "rgba(var(--et-ink-rgb),0.04)",
                     }}>
-                      <span style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#fff", background: exportWatermark ? "#6B4EFF" : "transparent", border: exportWatermark ? "none" : "1px solid rgba(255,255,255,0.25)" }}>{exportWatermark ? "✓" : ""}</span>
-                      <span style={{ fontSize: 12, color: "rgba(255,255,255,0.7)" }}>添加 ENGINTEL 水印</span>
+                      <span style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#fff", background: exportWatermark ? "var(--et-accent)" : "transparent", border: exportWatermark ? "none" : "1px solid rgba(var(--et-ink-rgb),0.25)" }}>{exportWatermark ? "✓" : ""}</span>
+                      <span style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.7)" }}>添加 ENGINTEL 水印</span>
                     </button>
                   )}
                 </>
@@ -6676,8 +6676,8 @@ export default function InspirationPage() {
                     style={{
                       flex: 1, height: 36, borderRadius: 8, cursor: "pointer",
                       fontSize: 12, fontWeight: 500,
-                      border: downloadFormat === fmt ? "1.5px solid #6B4EFF" : `1px solid ${tokens.borderAlpha(0.1)}`,
-                      background: downloadFormat === fmt ? "rgba(107,78,255,0.18)" : tokens.textAlpha(0.04),
+                      border: downloadFormat === fmt ? "1.5px solid var(--et-accent)" : `1px solid ${tokens.borderAlpha(0.1)}`,
+                      background: downloadFormat === fmt ? "rgba(var(--et-accent-rgb),0.18)" : tokens.textAlpha(0.04),
                       color: downloadFormat === fmt ? tokens.accentSoft : tokens.textAlpha(0.55),
                       fontFamily: "'Noto Sans SC', sans-serif",
                       textTransform: "uppercase",
@@ -6699,8 +6699,8 @@ export default function InspirationPage() {
                     style={{
                       flex: 1, height: 36, borderRadius: 8, cursor: "pointer",
                       fontSize: 12, fontWeight: 500,
-                      border: downloadQuality === q ? "1.5px solid #6B4EFF" : `1px solid ${tokens.borderAlpha(0.1)}`,
-                      background: downloadQuality === q ? "rgba(107,78,255,0.18)" : tokens.textAlpha(0.04),
+                      border: downloadQuality === q ? "1.5px solid var(--et-accent)" : `1px solid ${tokens.borderAlpha(0.1)}`,
+                      background: downloadQuality === q ? "rgba(var(--et-accent-rgb),0.18)" : tokens.textAlpha(0.04),
                       color: downloadQuality === q ? tokens.accentSoft : tokens.textAlpha(0.55),
                       fontFamily: "'Noto Sans SC', sans-serif",
                     }}
@@ -6729,7 +6729,7 @@ export default function InspirationPage() {
                 style={{
                   flex: 2, height: 38, borderRadius: 8, cursor: "pointer",
                   border: "none",
-                  background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                  background: "linear-gradient(135deg, var(--et-accent), var(--et-accent-soft))",
                   color: "#fff", fontSize: 13, fontWeight: 600,
                   fontFamily: "'Noto Sans SC', sans-serif",
                 }}
@@ -6764,7 +6764,7 @@ export default function InspirationPage() {
         }
         [data-placeholder]:empty::before {
           content: attr(data-placeholder);
-          color: rgba(255,255,255,0.18);
+          color: rgba(var(--et-ink-rgb),0.18);
           font-size: 13px;
           pointer-events: none;
           line-height: 1.55;

@@ -4,16 +4,16 @@ import React, { useState } from "react";
 import { Card, MUTED, MUTED_2, PURPLE, PURPLE_LITE, FONT } from "@/components/Admin/ui";
 
 // ── 后台仪表盘图表 ──────────────────────────────────────────────────────────
-// 全部为零依赖手绘 SVG，锁定品牌色（#6B4EFF + 同色系明度梯度）。
+// 全部为零依赖手绘 SVG，锁定品牌色（var(--et-accent) + 同色系明度梯度）。
 // 统一处理：标题 / 加载骨架 / 空态 / hover tooltip。深色背景下显高级。
 
-const GRID = "rgba(255,255,255,0.06)";
-const AXIS = "rgba(255,255,255,0.30)";
+const GRID = "rgba(var(--et-ink-rgb),0.06)";
+const AXIS = "rgba(var(--et-ink-rgb),0.30)";
 
-// 同色系调色板（用于分布类图表的多扇区/多柱）。
+// 分布类图表调色板：蓝紫（琉璃）梯度，各扇区/各柱保持可区分。
 const PALETTE = [
-  "#6B4EFF", "#9B6BFF", "#7C5CFF", "#B48BFF",
-  "#5840D6", "#C9AEFF", "#8A6BF0", "#4A35B0",
+  "#6366f1", "#8f7cff", "#60a5fa", "#a78bfa",
+  "#818cf8", "#4f46e5", "#c4b5fd", "#38bdf8",
 ];
 
 function yuan(fen: number): string {
@@ -35,7 +35,7 @@ export function ChartCard({
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div>
-        <h3 style={{ fontSize: 15, fontWeight: 700, color: "#fff", margin: 0 }}>{title}</h3>
+        <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--et-text)", margin: 0 }}>{title}</h3>
         {subtitle && <p style={{ fontSize: 12, color: MUTED, margin: "5px 0 0" }}>{subtitle}</p>}
       </div>
       {loading ? (
@@ -57,7 +57,7 @@ export function Skeleton({ height }: { height: number }) {
       style={{
         height,
         borderRadius: 12,
-        background: "linear-gradient(100deg, rgba(255,255,255,0.04) 30%, rgba(107,78,255,0.10) 50%, rgba(255,255,255,0.04) 70%)",
+        background: "linear-gradient(100deg, rgba(var(--et-ink-rgb),0.03) 30%, rgba(var(--et-ink-rgb),0.09) 50%, rgba(var(--et-ink-rgb),0.03) 70%)",
         backgroundSize: "200% 100%",
         animation: "adminShimmer 1.4s ease-in-out infinite",
       }}
@@ -77,10 +77,10 @@ function Tip({ x, y, lines, w }: { x: number; y: number; lines: string[]; w: num
   return (
     <g style={{ pointerEvents: "none" }}>
       <rect x={left} y={top} width={tw} height={th} rx={8}
-        fill="#0d0d1a" stroke="rgba(107,78,255,0.5)" strokeWidth={1} />
+        fill="#1a1a1e" stroke="rgba(var(--et-ink-rgb),0.14)" strokeWidth={1} />
       {lines.map((l, i) => (
         <text key={i} x={left + 9} y={top + 18 + i * 16} fontSize={11.5}
-          fill={i === 0 ? "#fff" : PURPLE_LITE} fontWeight={i === 0 ? 700 : 600} fontFamily={FONT}>
+          fill={i === 0 ? "var(--et-text)" : PURPLE_LITE} fontWeight={i === 0 ? 700 : 600} fontFamily={FONT}>
           {l}
         </text>
       ))}
@@ -137,8 +137,8 @@ export function LineChart({
       {/* hover 命中区 + 点 */}
       {hover != null && (
         <>
-          <line x1={x(hover)} y1={padT} x2={x(hover)} y2={padT + ih} stroke="rgba(155,107,255,0.4)" strokeWidth={1} />
-          <circle cx={x(hover)} cy={y(data[hover].value)} r={4} fill={PURPLE_LITE} stroke="#0d0d1a" strokeWidth={2} />
+          <line x1={x(hover)} y1={padT} x2={x(hover)} y2={padT + ih} stroke="rgba(99,102,241,0.4)" strokeWidth={1} />
+          <circle cx={x(hover)} cy={y(data[hover].value)} r={4} fill={PURPLE_LITE} stroke="#0a0a0c" strokeWidth={2} />
           <Tip x={x(hover)} y={y(data[hover].value)} w={W}
             lines={[data[hover].label ?? data[hover].d, format(data[hover].value)]} />
         </>
@@ -173,7 +173,7 @@ export function DualBarChart({
   const y = (v: number) => padT + ih - (v / max) * ih;
   const ticks = niceTicks(max, 4);
   const step = Math.ceil(n / 8);
-  const cA = PURPLE_LITE, cB = "#5840D6";
+  const cA = PURPLE_LITE, cB = "#8a8a92";
 
   return (
     <div>
@@ -242,7 +242,7 @@ export function DonutChart({ data, unit = "" }: { data: Slice[]; unit?: string }
               style={{ cursor: "default", transition: "opacity .15s" }} />
           );
         })}
-        <text x={cx} y={cy - 4} textAnchor="middle" fontSize={22} fontWeight={800} fill="#fff" fontFamily={FONT}>
+        <text x={cx} y={cy - 4} textAnchor="middle" fontSize={22} fontWeight={800} fill="#f4f4f5" fontFamily={FONT}>
           {hover != null ? `${Math.round((data[hover].value / total) * 100)}%` : compact(total)}
         </text>
         <text x={cx} y={cy + 15} textAnchor="middle" fontSize={11} fill={MUTED} fontFamily={FONT}>
@@ -256,8 +256,8 @@ export function DonutChart({ data, unit = "" }: { data: Slice[]; unit?: string }
             style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 12.5,
               opacity: hover == null || hover === s.i ? 1 : 0.5, cursor: "default" }}>
             <span style={{ width: 10, height: 10, borderRadius: 3, background: s.color, flexShrink: 0 }} />
-            <span style={{ color: "rgba(255,255,255,0.82)", flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.label}</span>
-            <span style={{ color: "#fff", fontWeight: 700 }}>{s.value.toLocaleString()}{unit}</span>
+            <span style={{ color: "var(--et-text-muted)", flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.label}</span>
+            <span style={{ color: "var(--et-text)", fontWeight: 700 }}>{s.value.toLocaleString()}{unit}</span>
           </div>
         ))}
       </div>
@@ -272,12 +272,12 @@ export function HBarChart({ data }: { data: { label: string; value: number; colo
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {data.map((d, i) => (
         <div key={i} style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <span style={{ width: 64, fontSize: 12.5, color: "rgba(255,255,255,0.78)", textAlign: "right", flexShrink: 0 }}>{d.label}</span>
-          <div style={{ flex: 1, height: 22, background: "rgba(255,255,255,0.05)", borderRadius: 6, overflow: "hidden" }}>
+          <span style={{ width: 64, fontSize: 12.5, color: "var(--et-text-muted)", textAlign: "right", flexShrink: 0 }}>{d.label}</span>
+          <div style={{ flex: 1, height: 22, background: "var(--et-surface-3)", borderRadius: 6, overflow: "hidden" }}>
             <div style={{ width: `${(d.value / max) * 100}%`, height: "100%", minWidth: d.value > 0 ? 4 : 0,
-              background: d.color ?? `linear-gradient(90deg, ${PURPLE}, ${PURPLE_LITE})`, borderRadius: 6, transition: "width .4s" }} />
+              background: d.color ?? PURPLE, borderRadius: 6, transition: "width .4s" }} />
           </div>
-          <span style={{ width: 44, fontSize: 12.5, fontWeight: 700, color: "#fff", textAlign: "right", flexShrink: 0 }}>{d.value.toLocaleString()}</span>
+          <span style={{ width: 44, fontSize: 12.5, fontWeight: 700, color: "var(--et-text)", textAlign: "right", flexShrink: 0 }}>{d.value.toLocaleString()}</span>
         </div>
       ))}
     </div>

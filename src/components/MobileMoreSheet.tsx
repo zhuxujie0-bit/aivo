@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n, useTheme, type ThemeTokens } from "@/components/uiPrefs";
-import { logout } from "@/lib/logout";
 
 interface MobileMoreSheetProps {
   onClose: () => void;
@@ -22,15 +21,12 @@ function SheetRow({
   label,
   right,
   onClick,
-  danger,
 }: {
   tokens: ThemeTokens;
   icon: React.ReactNode;
   label: string;
   right?: React.ReactNode;
   onClick: () => void;
-  /** Render in the danger color (used by 退出登录), matching the desktop logout. */
-  danger?: boolean;
 }) {
   return (
     <div
@@ -42,11 +38,11 @@ function SheetRow({
         gap: 14,
         padding: "15px 20px",
         fontSize: 15,
-        color: danger ? tokens.danger : tokens.textAlpha(0.85),
+        color: tokens.textAlpha(0.85),
         cursor: "pointer",
       }}
     >
-      <span style={{ display: "flex", alignItems: "center", color: danger ? tokens.danger : tokens.textAlpha(0.55) }}>
+      <span style={{ display: "flex", alignItems: "center", color: tokens.textAlpha(0.55) }}>
         {icon}
       </span>
       <span style={{ flex: 1 }}>{label}</span>
@@ -136,12 +132,6 @@ export default function MobileMoreSheet({ onClose, onAccount, onFeedback }: Mobi
     <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
       <circle cx="12" cy="12" r="10" />
       <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-    </svg>
-  );
-  // 退出登录 — same door/arrow icon as the desktop Sidebar/AccountModal logout.
-  const logoutIcon = (
-    <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
-      <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />
     </svg>
   );
 
@@ -337,21 +327,6 @@ export default function MobileMoreSheet({ onClose, onAccount, onFeedback }: Mobi
           icon={policyIcon}
           label={t("内容政策", "Content Policy")}
           onClick={() => goto("/agent/aup")}
-        />
-
-        {divider}
-
-        {/* 退出登录 — wired to the shared logout() helper（与桌面侧栏/账户弹窗一致）：
-            POST /api/auth/logout → 跳回首页并刷新，清掉已登录的客户端缓存。 */}
-        <SheetRow
-          tokens={tokens}
-          danger
-          icon={logoutIcon}
-          label={t("退出登录", "Log Out")}
-          onClick={() => {
-            onClose();
-            logout(router);
-          }}
         />
 
         {/* ICP filing — must be publicly visible on a China-facing site */}

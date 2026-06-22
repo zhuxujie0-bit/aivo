@@ -118,8 +118,8 @@ export default function RecolorPage() {
               <img src={preview} alt="upload preview" style={{ width: "100%", height: 200, objectFit: "contain", display: "block" }} />
             ) : (
               <>
-                <div style={{ width: 48, height: 48, borderRadius: "50%", background: "rgba(107,78,255,0.12)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
-                  <svg width="22" height="22" fill="none" stroke="#6B4EFF" strokeWidth="2" viewBox="0 0 24 24">
+                <div style={{ width: 48, height: 48, borderRadius: "50%", background: "var(--et-accent-soft)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
+                  <svg width="22" height="22" fill="none" stroke="#6366f1" strokeWidth="2" viewBox="0 0 24 24">
                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
                   </svg>
                 </div>
@@ -153,7 +153,7 @@ export default function RecolorPage() {
                 <button
                   key={c.label}
                   onClick={() => setPrompt(c.prompt)}
-                  style={{ padding: isMobile ? "9px 14px" : "5px 12px", background: prompt === c.prompt ? "rgba(107,78,255,0.2)" : tokens.textAlpha(0.05), border: `1px solid ${prompt === c.prompt ? "rgba(107,78,255,0.5)" : tokens.borderAlpha(0.08)}`, borderRadius: 6, color: prompt === c.prompt ? tokens.accentSoft : tokens.textAlpha(0.5), fontSize: 12, cursor: "pointer", ...FONT }}
+                  style={{ padding: isMobile ? "9px 14px" : "5px 12px", background: prompt === c.prompt ? "var(--et-accent-soft)" : tokens.textAlpha(0.05), border: `1px solid ${prompt === c.prompt ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, borderRadius: 6, color: prompt === c.prompt ? tokens.accentSoft : tokens.textAlpha(0.5), fontSize: 12, cursor: "pointer", ...FONT }}
                 >
                   {t(c.label, c.labelEn)}
                 </button>
@@ -161,13 +161,13 @@ export default function RecolorPage() {
             </div>
           </div>
 
-          {uploading && <div style={{ fontSize: 12, color: "rgba(107,78,255,0.8)", textAlign: "center" }}>{t("上传中...", "Uploading...")}</div>}
+          {uploading && <div style={{ fontSize: 12, color: "var(--et-accent)", textAlign: "center" }}>{t("上传中...", "Uploading...")}</div>}
           {error && <div style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", borderRadius: 8, padding: "8px 12px" }}>{error}</div>}
 
           <button
             onClick={handleGenerate}
             disabled={!imageUrl || !prompt.trim() || loading || uploading}
-            style={{ padding: "12px 0", background: (!imageUrl || !prompt.trim() || loading || uploading) ? "rgba(107,78,255,0.2)" : "#6B4EFF", border: "none", borderRadius: 10, color: (!imageUrl || !prompt.trim() || loading || uploading) ? tokens.textAlpha(0.35) : "#fff", fontSize: 14, fontWeight: 700, cursor: (!imageUrl || !prompt.trim() || loading || uploading) ? "not-allowed" : "pointer", ...FONT }}
+            style={{ padding: "12px 0", background: (!imageUrl || !prompt.trim() || loading || uploading) ? "var(--et-accent-soft)" : "var(--et-accent)", border: "none", borderRadius: 10, color: (!imageUrl || !prompt.trim() || loading || uploading) ? tokens.textAlpha(0.35) : "var(--et-text)", fontSize: 14, fontWeight: 700, cursor: (!imageUrl || !prompt.trim() || loading || uploading) ? "not-allowed" : "pointer", ...FONT }}
           >
             {loading ? t("换色中...", "Recoloring...") : t("开始换色", "Start Recolor")}
           </button>
@@ -176,7 +176,7 @@ export default function RecolorPage() {
         <div style={{ ...CARD, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", height: isMobile ? 380 : undefined }}>
           {loading ? (
             <div style={{ textAlign: "center" }}>
-              <div style={{ width: 48, height: 48, border: "3px solid rgba(107,78,255,0.2)", borderTopColor: "#6B4EFF", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 16px" }} />
+              <div style={{ width: 48, height: 48, border: "3px solid var(--et-accent-soft)", borderTopColor: "var(--et-accent)", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 16px" }} />
               <p style={{ color: tokens.textAlpha(0.5), fontSize: 13 }}>{t("AI 正在改变颜色...", "AI is changing the color...")}</p>
               <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
             </div>
@@ -190,15 +190,15 @@ export default function RecolorPage() {
                   </div>
                 )}
                 <div style={{ textAlign: "center", flex: "0 0 auto" }}>
-                  <p style={{ fontSize: 12, color: "rgba(107,78,255,0.8)", marginBottom: 6 }}>{t("换色后", "Recolored")}</p>
-                  <img src={result} alt="recolored result" style={{ maxWidth: isMobile ? 180 : 280, maxHeight: isMobile ? 170 : 320, objectFit: "contain", borderRadius: 8, border: "1px solid rgba(107,78,255,0.2)" }} />
+                  <p style={{ fontSize: 12, color: "var(--et-accent)", marginBottom: 6 }}>{t("换色后", "Recolored")}</p>
+                  <img src={result} alt="recolored result" style={{ maxWidth: isMobile ? 180 : 280, maxHeight: isMobile ? 170 : 320, objectFit: "contain", borderRadius: 8, border: "1px solid var(--et-accent-soft)" }} />
                 </div>
               </div>
               <div style={{ height: 60, display: "flex", alignItems: "center", justifyContent: "center", gap: 12, borderTop: `1px solid ${tokens.borderAlpha(0.06)}`, width: "100%" }}>
                 <button onClick={() => setResult(null)} style={{ padding: "8px 16px", background: tokens.textAlpha(0.05), border: `1px solid ${tokens.borderAlpha(0.1)}`, borderRadius: 8, color: tokens.textAlpha(0.6), fontSize: 13, cursor: "pointer", ...FONT }}>
                   {t("重新生成", "Regenerate")}
                 </button>
-                <button onClick={handleDownload} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "#6B4EFF", border: "none", borderRadius: 8, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}>
+                <button onClick={handleDownload} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "var(--et-accent)", border: "none", borderRadius: 8, color: "var(--et-text)", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}>
                   <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
                   {t("下载图片", "Download Image")}
                 </button>
@@ -206,9 +206,9 @@ export default function RecolorPage() {
             </>
           ) : (
             <div style={{ textAlign: "center" }}>
-              <div style={{ width: 80, height: 80, borderRadius: "50%", background: "rgba(107,78,255,0.08)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
-                <svg width="36" height="36" fill="none" stroke="rgba(107,78,255,0.5)" strokeWidth="1.5" viewBox="0 0 24 24">
-                  <circle cx="12" cy="12" r="10" /><path d="M12 2a10 10 0 010 20" fill="rgba(107,78,255,0.15)" />
+              <div style={{ width: 80, height: 80, borderRadius: "50%", background: "var(--et-accent-soft)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
+                <svg width="36" height="36" fill="none" stroke="#6366f1" strokeWidth="1.5" viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="10" /><path d="M12 2a10 10 0 010 20" fill="#8f7cff" />
                   <path d="M12 6v12M6 12h12" />
                 </svg>
               </div>

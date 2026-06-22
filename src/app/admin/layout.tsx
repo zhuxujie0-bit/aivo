@@ -33,7 +33,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   return (
-    <div style={{ display: "flex", minHeight: "100dvh", background: BG, fontFamily: FONT, color: "#fff" }}>
+    <div style={{ display: "flex", minHeight: "100dvh", background: BG, fontFamily: FONT, color: "var(--et-text)" }}>
       {/* Sidebar */}
       <aside
         style={{
@@ -55,7 +55,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               width: 32,
               height: 32,
               borderRadius: 9,
-              background: "linear-gradient(135deg,#6B4EFF,#9B6BFF)",
+              background: "var(--et-accent-gradient)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -87,9 +87,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   fontSize: 14,
                   fontWeight: 600,
                   textDecoration: "none",
-                  color: active ? "#fff" : MUTED,
-                  background: active ? "rgba(107,78,255,0.16)" : "transparent",
-                  border: active ? "1px solid rgba(107,78,255,0.3)" : "1px solid transparent",
+                  color: active ? "var(--et-text)" : MUTED,
+                  background: active ? "var(--et-surface-2)" : "transparent",
+                  border: active ? "1px solid var(--et-border-strong)" : "1px solid transparent",
                 }}
               >
                 <span style={{ color: active ? PURPLE_LITE : MUTED, fontSize: 13, width: 16, textAlign: "center" }}>

@@ -15,8 +15,8 @@ export default function Page() {
         <span style={{ fontSize: 14, fontWeight: 700, color: tokens.text }}>{t("商品替换", "Product Swap")}</span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "calc(100vh - 57px)", textAlign: "center" }}>
-        <div style={{ width: 72, height: 72, borderRadius: "50%", background: "rgba(107,78,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 20 }}>
-          <svg width="32" height="32" fill="none" stroke="rgba(107,78,255,0.6)" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" /></svg>
+        <div style={{ width: 72, height: 72, borderRadius: "50%", background: "var(--et-accent-soft)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 20 }}>
+          <svg width="32" height="32" fill="none" stroke="#6366f1" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" /></svg>
         </div>
         <p style={{ fontSize: 18, fontWeight: 700, color: tokens.text, marginBottom: 8 }}>{t("即将上线", "Coming Soon")}</p>
         <p style={{ fontSize: 13, color: tokens.textAlpha(0.35), maxWidth: 280 }}>{t("商品替换功能正在开发中，敬请期待", "Product Swap is under development — stay tuned")}</p>

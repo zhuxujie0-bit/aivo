@@ -114,7 +114,7 @@ export default function InvitePage() {
         style={{
           textAlign: "center",
           padding: `${isMobile ? 36 : 48}px ${padX}px 32px`,
-          background: "radial-gradient(ellipse at 50% 0%, rgba(107,78,255,0.15) 0%, transparent 60%)",
+          background: "radial-gradient(ellipse at 50% 0%, var(--et-accent-glow) 0%, transparent 60%)",
         }}
       >
         <div
@@ -122,12 +122,12 @@ export default function InvitePage() {
             width: 80,
             height: 80,
             borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(255,255,255,0.9) 20%, rgba(107,78,255,0.4) 100%)",
+            background: "radial-gradient(circle, var(--et-text) 20%, var(--et-accent-soft) 100%)",
             margin: "0 auto 20px",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            boxShadow: "0 0 40px rgba(107,78,255,0.4), 0 0 80px rgba(107,78,255,0.2)",
+            boxShadow: "0 0 40px var(--et-accent-glow), 0 0 80px var(--et-accent-glow)",
           }}
         >
           <span style={{ fontSize: 36 }}>✦</span>
@@ -151,14 +151,14 @@ export default function InvitePage() {
             flex: 1,
             maxWidth: 580,
             borderRadius: 16,
-            background: "linear-gradient(135deg, #2d1a7a, #1a0a50)",
-            border: "1px solid rgba(107,78,255,0.2)",
+            background: "var(--et-surface-2)",
+            border: "1px solid var(--et-border)",
             padding: "24px 28px",
           }}
         >
-          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginBottom: 8 }}>{t("邀请的好友成为个人版会员", "When your invited friend becomes a personal member")}</p>
-          <p style={{ fontSize: 22, fontWeight: "700", color: "#fff" }}>
-            {t("可获套餐", "Get a")} <span style={{ color: "#9B6BFF" }}>15%</span> {t("算力赠送", "compute bonus")}
+          <p style={{ fontSize: 12, color: "var(--et-text-muted)", marginBottom: 8 }}>{t("邀请的好友成为个人版会员", "When your invited friend becomes a personal member")}</p>
+          <p style={{ fontSize: 22, fontWeight: "700", color: "var(--et-text)" }}>
+            {t("可获套餐", "Get a")} <span style={{ color: "var(--et-accent)" }}>15%</span> {t("算力赠送", "compute bonus")}
           </p>
         </div>
         <div
@@ -171,8 +171,8 @@ export default function InvitePage() {
             padding: "24px 28px",
           }}
         >
-          <p style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginBottom: 8 }}>{t("好友获得套餐", "Your friend gets")}</p>
-          <p style={{ fontSize: 22, fontWeight: "700", color: "#fff" }}>
+          <p style={{ fontSize: 12, color: "var(--et-text-muted)", marginBottom: 8 }}>{t("好友获得套餐", "Your friend gets")}</p>
+          <p style={{ fontSize: 22, fontWeight: "700", color: "var(--et-text)" }}>
             <span style={{ color: "#5FDFDF" }}>10%</span> {t("额外算力", "extra compute")}
           </p>
         </div>
@@ -219,7 +219,7 @@ export default function InvitePage() {
                   borderRadius: 999,
                   background: copied === "link" ? tokens.accent : tokens.border,
                   border: `1px solid ${tokens.borderAlpha(0.1)}`,
-                  color: copied === "link" ? "#fff" : tokens.text,
+                  color: copied === "link" ? "var(--et-text)" : tokens.text,
                   fontSize: 12,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
@@ -259,7 +259,7 @@ export default function InvitePage() {
                   borderRadius: 999,
                   background: copied === "code" ? tokens.accent : tokens.border,
                   border: `1px solid ${tokens.borderAlpha(0.1)}`,
-                  color: copied === "code" ? "#fff" : tokens.text,
+                  color: copied === "code" ? "var(--et-text)" : tokens.text,
                   fontSize: 12,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
@@ -404,7 +404,7 @@ export default function InvitePage() {
                     width: 44,
                     height: 44,
                     borderRadius: "50%",
-                    background: "rgba(107,78,255,0.15)",
+                    background: "var(--et-accent-soft)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",

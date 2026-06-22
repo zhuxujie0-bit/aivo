@@ -20,7 +20,7 @@ export function ServicesGrid() {
             <br />
             <span
               style={{
-                background: "linear-gradient(120deg, #0a0a14, #6B4EFF)",
+                background: "linear-gradient(120deg, #0a0a14, var(--et-accent))",
                 WebkitBackgroundClip: "text",
                 WebkitTextFillColor: "transparent",
                 backgroundClip: "text",
@@ -37,7 +37,7 @@ export function ServicesGrid() {
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-          gap: 18,
+          gap: 24,
         }}
       >
         {SERVICES.map((s, i) => (
@@ -80,10 +80,10 @@ function ServiceCard({
 }) {
   return (
     <motion.div
-      whileHover={{ y: -4, borderColor: "rgba(107,78,255,0.36)" }}
+      whileHover={{ y: -4, borderColor: "rgba(var(--et-accent-rgb),0.36)" }}
       transition={{ duration: 0.25, ease: tokens.easeOut }}
       style={{
-        padding: 28,
+        padding: 32,
         borderRadius: 18,
         background: "#ffffff",
         border: `1px solid ${border}`,
@@ -102,7 +102,7 @@ function ServiceCard({
           width: 160,
           height: 160,
           borderRadius: "50%",
-          background: "radial-gradient(circle, rgba(107,78,255,0.12) 0%, transparent 70%)",
+          background: "radial-gradient(circle, rgba(var(--et-accent-rgb),0.12) 0%, transparent 70%)",
           pointerEvents: "none",
         }}
       />
@@ -122,10 +122,10 @@ function ServiceCard({
       <h3
         style={{
           fontSize: 22,
-          fontWeight: 800,
+          fontWeight: 600,
           color: fg,
           margin: 0,
-          letterSpacing: "-0.01em",
+          letterSpacing: "-0.03em",
         }}
       >
         {title}

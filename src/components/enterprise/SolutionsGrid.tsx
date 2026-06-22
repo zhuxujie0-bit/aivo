@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { GlowCard, GLOW_GRADIENTS } from "./shared/GlowCard";
 import { SectionContainer, FadeUp } from "./shared/SectionContainer";
 import { SOLUTIONS, SolutionCard } from "./shared/data";
@@ -16,17 +17,20 @@ const ICONS = {
 };
 
 export function SolutionsGrid() {
+  // First card active by default so the selectable-stripe affordance is discoverable.
+  const [active, setActive] = useState<number | null>(0);
   return (
     <SectionContainer id="solutions" theme="dark" style={{ background: tokens.bgDeeper }}>
       <FadeUp>
-        <div style={{ textAlign: "center", marginBottom: 72 }}>
+        <div style={{ textAlign: "center", marginBottom: 88 }}>
           <div
             style={{
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: 600,
               letterSpacing: 3,
-              color: tokens.purpleSoft,
-              marginBottom: 14,
+              textTransform: "uppercase",
+              color: tokens.textSubtle,
+              marginBottom: 18,
             }}
           >
             适合每一种规模
@@ -34,9 +38,9 @@ export function SolutionsGrid() {
           <h2
             style={{
               fontSize: "clamp(38px, 5.4vw, 60px)",
-              fontWeight: 900,
-              lineHeight: 1.12,
-              letterSpacing: "-0.02em",
+              fontWeight: 600,
+              lineHeight: 1.1,
+              letterSpacing: "-0.035em",
               margin: "0 0 18px",
               color: tokens.text,
             }}
@@ -52,7 +56,7 @@ export function SolutionsGrid() {
               lineHeight: 1.7,
             }}
           >
-            根据你的销售场景、平台与团队规模，SZYQ AI 自动给出适配你的工具组合。
+            根据你的销售场景、平台与团队规模，AIVO 自动给出适配你的工具组合。
           </p>
         </div>
       </FadeUp>
@@ -62,12 +66,17 @@ export function SolutionsGrid() {
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(3, 1fr)",
-          gap: 22,
+          gap: 28,
         }}
       >
         {SOLUTIONS.map((card, i) => (
           <FadeUp key={card.number} delay={i * 0.06}>
-            <SolutionTile card={card} gradient={GLOW_GRADIENTS[i % GLOW_GRADIENTS.length]} />
+            <SolutionTile
+              card={card}
+              gradient={GLOW_GRADIENTS[i % GLOW_GRADIENTS.length]}
+              active={active === i}
+              onSelect={() => setActive(i)}
+            />
           </FadeUp>
         ))}
       </div>
@@ -84,20 +93,37 @@ export function SolutionsGrid() {
   );
 }
 
-function SolutionTile({ card, gradient }: { card: SolutionCard; gradient: string }) {
+function SolutionTile({
+  card,
+  gradient,
+  active,
+  onSelect,
+}: {
+  card: SolutionCard;
+  gradient: string;
+  active: boolean;
+  onSelect: () => void;
+}) {
   const Icon = ICONS[card.iconKey as keyof typeof ICONS];
   return (
     <GlowCard
       gradient={gradient}
       radius={22}
-      glowOpacity={0.4}
+      glowOpacity={active ? 0.6 : 0.4}
       glowBlur={48}
       hoverLift={-6}
-      cardBg="linear-gradient(180deg, #16161f, #0f0f18)"
+      cardBg={tokens.card}
       style={{
         display: "flex",
         flexDirection: "column",
+        cursor: "pointer",
+        boxShadow: active
+          ? "0 18px 40px rgba(var(--et-accent-rgb),0.28), 0 16px 40px -24px rgba(38,49,107,0.28)"
+          : "0 16px 40px -24px rgba(38,49,107,0.28)",
+        border: active ? "1.5px solid rgba(var(--et-accent-rgb),0.55)" : undefined,
+        transition: "box-shadow 0.32s cubic-bezier(0.22,1,0.36,1), border-color 0.32s cubic-bezier(0.22,1,0.36,1)",
       }}
+      onClick={onSelect}
     >
       {card.image && (
         <div
@@ -106,7 +132,7 @@ function SolutionTile({ card, gradient }: { card: SolutionCard; gradient: string
             width: "100%",
             aspectRatio: "16 / 9",
             overflow: "hidden",
-            background: "#0d0d1a",
+            background: tokens.bg,
           }}
         >
           <img
@@ -128,7 +154,7 @@ function SolutionTile({ card, gradient }: { card: SolutionCard; gradient: string
               position: "absolute",
               inset: 0,
               background:
-                "linear-gradient(180deg, rgba(13,13,26,0) 40%, rgba(13,13,26,0.6) 80%, rgba(13,13,26,0.95) 100%)",
+                "linear-gradient(180deg, rgba(20,21,26,0) 45%, rgba(20,21,26,0.2) 80%, rgba(20,21,26,0.35) 100%)",
               pointerEvents: "none",
             }}
           />
@@ -136,7 +162,7 @@ function SolutionTile({ card, gradient }: { card: SolutionCard; gradient: string
       )}
       <div
         style={{
-          padding: 32,
+          padding: 36,
           flex: 1,
           display: "flex",
           flexDirection: "column",
@@ -161,11 +187,11 @@ function SolutionTile({ card, gradient }: { card: SolutionCard; gradient: string
         aria-hidden
         style={{
           position: "absolute",
-          top: 24,
-          right: 32,
+          top: 28,
+          right: 36,
           fontSize: 13,
           fontWeight: 600,
-          color: "rgba(255,255,255,0.32)",
+          color: tokens.textSubtle,
           letterSpacing: 1,
         }}
       >
@@ -192,10 +218,11 @@ function SolutionTile({ card, gradient }: { card: SolutionCard; gradient: string
       <h3
         style={{
           fontSize: 22,
-          fontWeight: 800,
-          color: tokens.text,
+          fontWeight: 600,
+          color: active ? tokens.purple : tokens.text,
           margin: "0 0 14px",
-          letterSpacing: "-0.01em",
+          letterSpacing: "-0.03em",
+          transition: "color 0.32s cubic-bezier(0.22,1,0.36,1)",
         }}
       >
         {card.title}
@@ -215,7 +242,7 @@ function SolutionTile({ card, gradient }: { card: SolutionCard; gradient: string
 
       <div
         style={{
-          borderTop: "1px solid rgba(255,255,255,0.06)",
+          borderTop: `1px solid ${tokens.border}`,
           paddingTop: 18,
         }}
       >
@@ -237,8 +264,8 @@ function SolutionTile({ card, gradient }: { card: SolutionCard; gradient: string
               style={{
                 padding: "6px 12px",
                 borderRadius: 999,
-                background: "rgba(107,78,255,0.10)",
-                border: "1px solid rgba(107,78,255,0.22)",
+                background: "rgba(var(--et-accent-rgb),0.10)",
+                border: "1px solid rgba(var(--et-accent-rgb),0.22)",
                 fontSize: 12.5,
                 fontWeight: 500,
                 color: tokens.purpleSoft,
@@ -250,6 +277,27 @@ function SolutionTile({ card, gradient }: { card: SolutionCard; gradient: string
         </div>
       </div>
       </div>
+
+      {/* Active selection stripe — glowing blue-purple bar across the card's bottom edge */}
+      <div
+        aria-hidden
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 4,
+          background: tokens.purpleGradient,
+          boxShadow: "0 0 16px rgba(var(--et-accent-rgb),0.6)",
+          borderRadius: "4px 4px 0 0",
+          transformOrigin: "center",
+          transform: active ? "scaleX(1)" : "scaleX(0)",
+          opacity: active ? 1 : 0,
+          transition: "transform 0.4s cubic-bezier(0.22,1,0.36,1), opacity 0.3s ease",
+          pointerEvents: "none",
+          zIndex: 2,
+        }}
+      />
     </GlowCard>
   );
 }

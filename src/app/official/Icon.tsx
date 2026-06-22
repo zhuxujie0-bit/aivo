@@ -91,7 +91,7 @@ const ICONS: Record<string, IconPaths> = {
     </>
   ),
 
-  // 🤖 SZYQ AI → 芯片 / AI 处理器
+  // 🤖 AIVO → 芯片 / AI 处理器
   "🤖": (
     <>
       <rect x="7" y="7" width="10" height="10" rx="2" />

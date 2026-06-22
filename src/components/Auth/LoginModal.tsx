@@ -32,10 +32,12 @@ interface LoginModalProps {
 }
 
 // ── Brand lock ────────────────────────────────────────────────────────────────
-const BG = "#0d0d1a";
-const CARD = "#1a1a2e";
-const PURPLE = "#6B4EFF";
-const PURPLE_LITE = "#9B6BFF";
+// Vectr-neutral: structural surfaces point at the global --et-* token layer
+// (graphite-neutral); purple is retained only for CTAs / active states / accents.
+const BG = "var(--et-surface-3)";
+const CARD = "var(--et-surface)";
+const PURPLE = "var(--et-accent)";
+const PURPLE_LITE = "var(--et-accent-soft)";
 const FONT = "'Noto Sans SC', 'PingFang SC', sans-serif";
 
 // ── Carousel images ───────────────────────────────────────────────────────────
@@ -52,9 +54,13 @@ const inputBase: React.CSSProperties = {
   width: "100%",
   padding: "15px 16px",
   borderRadius: 12,
-  border: "1px solid rgba(255,255,255,0.1)",
+  // Longhand (not the `border` shorthand) so the focus state can override just
+  // borderColor without React's shorthand/longhand-conflict warning on blur.
+  borderWidth: 1,
+  borderStyle: "solid",
+  borderColor: "rgba(var(--et-ink-rgb),0.1)",
   background: BG,
-  color: "#fff",
+  color: "var(--et-text)",
   fontSize: 15,
   outline: "none",
   boxSizing: "border-box",
@@ -64,7 +70,7 @@ const inputBase: React.CSSProperties = {
 
 const FOCUS_STYLE: React.CSSProperties = {
   borderColor: PURPLE,
-  boxShadow: "0 0 0 3px rgba(107,78,255,0.15)",
+  boxShadow: "0 0 0 3px rgba(var(--et-accent-rgb),0.15)",
 };
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -446,7 +452,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
         inset: asPage ? undefined : 0,
         minHeight: asPage ? "100dvh" : undefined,
         zIndex: asPage ? undefined : 999,
-        background: asPage ? BG : "rgba(0,0,0,0.65)",
+        background: asPage ? "var(--et-bg)" : "rgba(0,0,0,0.65)",
         display: "flex", alignItems: "center", justifyContent: "center",
         fontFamily: FONT,
         padding: 16,
@@ -477,13 +483,13 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
           style={{ position: "absolute", inset: 0, display: "block", pointerEvents: "none" }}
         >
           <g className="login-lines-a">
-            <path d="M -40 180 C 160 80, 360 280, 560 170 S 900 120, 880 200" stroke={PURPLE} strokeOpacity="0.32" strokeWidth="1.5" fill="none" strokeLinecap="round" />
-            <path d="M -40 320 C 200 240, 380 420, 600 320 S 880 280, 880 350" stroke={PURPLE} strokeOpacity="0.32" strokeWidth="1.5" fill="none" strokeLinecap="round" />
-            <path d="M -40 460 C 180 400, 420 540, 620 460 S 880 430, 880 500" stroke={PURPLE} strokeOpacity="0.32" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+            <path d="M -40 180 C 160 80, 360 280, 560 170 S 900 120, 880 200" stroke={PURPLE} strokeOpacity="0.16" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+            <path d="M -40 320 C 200 240, 380 420, 600 320 S 880 280, 880 350" stroke={PURPLE} strokeOpacity="0.16" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+            <path d="M -40 460 C 180 400, 420 540, 620 460 S 880 430, 880 500" stroke={PURPLE} strokeOpacity="0.16" strokeWidth="1.5" fill="none" strokeLinecap="round" />
           </g>
           <g className="login-lines-b">
-            <path d="M -40 120 C 240 60, 520 200, 880 90" stroke={PURPLE_LITE} strokeOpacity="0.22" strokeWidth="1" fill="none" strokeLinecap="round" />
-            <path d="M -40 540 C 260 600, 560 460, 880 560" stroke={PURPLE_LITE} strokeOpacity="0.22" strokeWidth="1" fill="none" strokeLinecap="round" />
+            <path d="M -40 120 C 240 60, 520 200, 880 90" stroke={PURPLE_LITE} strokeOpacity="0.12" strokeWidth="1" fill="none" strokeLinecap="round" />
+            <path d="M -40 540 C 260 600, 560 460, 880 560" stroke={PURPLE_LITE} strokeOpacity="0.12" strokeWidth="1" fill="none" strokeLinecap="round" />
           </g>
         </svg>
         {/* Layer 3 — specular sheen sweep (the liquid-glass gloss) */}
@@ -498,9 +504,9 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
           width: showCarousel ? "min(790px, 94vw)" : "min(440px, 94vw)",
           maxHeight: "92dvh",
           background: CARD,
-          border: "1px solid rgba(107,78,255,0.18)",
+          border: "1px solid var(--et-border)",
           borderRadius: showCarousel ? 30 : 24,
-          boxShadow: "0 30px 80px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.06)",
+          boxShadow: "0 30px 80px rgba(20,21,26,0.16), inset 0 1px 0 rgba(var(--et-ink-rgb),0.06)",
           overflow: "hidden",
           display: "flex",
         }}
@@ -532,7 +538,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
               <div style={{ fontSize: 26, fontWeight: 800, color: "#fff", lineHeight: 1.25, letterSpacing: "0.5px" }}>
                 AI 电商视觉 一键生成
               </div>
-              <div style={{ fontSize: 14, color: "rgba(255,255,255,0.7)", marginTop: 10 }}>
+              <div style={{ fontSize: 14, color: "rgba(var(--et-ink-rgb),0.7)", marginTop: 10 }}>
                 商品图 · 详情页 · 营销视频，分钟级交付
               </div>
             </div>
@@ -546,7 +552,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                   style={{
                     width: i === carouselIdx ? 22 : 6, height: 6,
                     borderRadius: 3, border: "none", padding: 0,
-                    background: i === carouselIdx ? PURPLE : "rgba(255,255,255,0.35)",
+                    background: i === carouselIdx ? PURPLE : "rgba(var(--et-ink-rgb),0.35)",
                     cursor: "pointer", transition: "all 0.3s",
                   }}
                 />
@@ -570,8 +576,8 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
               style={{
                 position: "absolute", top: 18, right: 18,
                 width: 30, height: 30, borderRadius: "50%",
-                background: BG, border: "1px solid rgba(255,255,255,0.1)",
-                color: "rgba(255,255,255,0.6)", fontSize: 16, lineHeight: 1,
+                background: BG, border: "1px solid rgba(var(--et-ink-rgb),0.1)",
+                color: "rgba(var(--et-ink-rgb),0.6)", fontSize: 16, lineHeight: 1,
                 cursor: "pointer", padding: 0,
               }}
             >
@@ -583,48 +589,64 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
           <div style={{
             display: "inline-flex", alignItems: "center", gap: 8, alignSelf: "flex-start",
             padding: "7px 14px", borderRadius: 999,
-            background: "rgba(107,78,255,0.12)", border: "1px solid rgba(107,78,255,0.28)",
+            background: "rgba(var(--et-accent-rgb),0.12)", border: "1px solid rgba(var(--et-accent-rgb),0.28)",
             marginBottom: 22,
           }}>
             <span style={{ color: PURPLE, fontSize: 13 }}>✦</span>
-            <span style={{ fontSize: 12.5, color: "rgba(255,255,255,0.82)" }}>
+            <span style={{ fontSize: 12.5, color: "rgba(var(--et-ink-rgb),0.82)" }}>
               新用户登录即领 <span style={{ color: PURPLE, fontWeight: 700 }}>100 算力</span>
             </span>
           </div>
 
           {/* Welcome title */}
           <div style={{ marginBottom: 28 }}>
-            <h2 style={{ fontSize: 26, fontWeight: 800, color: "#fff", margin: 0, letterSpacing: "0.5px" }}>
+            <h2 style={{ fontSize: 26, fontWeight: 800, color: "var(--et-text)", margin: 0, letterSpacing: "0.5px" }}>
               欢迎登录
             </h2>
-            <p style={{ fontSize: 14, color: "rgba(255,255,255,0.55)", margin: "8px 0 0" }}>
+            <p style={{ fontSize: 14, color: "rgba(var(--et-ink-rgb),0.55)", margin: "8px 0 0" }}>
               开启您的 AI 创作之旅
             </p>
           </div>
 
-          {/* Segmented tabs */}
-          <div style={{
-            display: "flex", padding: 4, borderRadius: 12,
-            background: BG, border: "1px solid rgba(255,255,255,0.07)", marginBottom: 24,
-          }}>
-            {([
+          {/* Segmented tabs — equal-size method cards (grid 1fr columns so every
+              option is byte-identical in width/height regardless of label length;
+              metallic/Apple-light: --et-surface resting, --et-accent active). */}
+          {(() => {
+            const tabs = [
               ["wechat", "微信扫码"],
               ["phone", "验证码登录"],
               // Admin password entry — only exposed on the full-page /login surface.
               ...(asPage ? ([["password", "密码登录"]] as const) : []),
-            ] as const).map(([key, label]) => {
+            ] as const;
+            return (
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: `repeat(${tabs.length}, 1fr)`,
+            gap: 6, padding: 5, borderRadius: 14,
+            background: BG, border: "1px solid var(--et-border)", marginBottom: 24,
+          }}>
+            {tabs.map(([key, label]) => {
               const active = activeTab === key;
               return (
                 <button
                   key={key}
                   onClick={() => setActiveTab(key)}
                   style={{
-                    flex: 1, padding: "10px 0", borderRadius: 9,
-                    fontSize: 14, fontWeight: 600, cursor: "pointer", border: "none",
+                    // Identical box for every option: full cell + fixed height,
+                    // minWidth:0 so a longer label can never force unequal widths.
+                    width: "100%", minWidth: 0, height: 40,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    borderRadius: 10, padding: 0,
+                    fontSize: 14, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
                     transition: "all 0.2s", fontFamily: FONT,
-                    background: active ? PURPLE : "transparent",
-                    color: active ? "#fff" : "rgba(255,255,255,0.5)",
-                    boxShadow: active ? "0 2px 10px rgba(107,78,255,0.35)" : "none",
+                    background: active ? "var(--et-surface)" : "transparent",
+                    color: active ? "var(--et-text)" : "var(--et-text-muted)",
+                    border: active
+                      ? "1px solid var(--et-accent)"
+                      : "1px solid transparent",
+                    boxShadow: active
+                      ? "0 1px 4px rgba(var(--et-ink-rgb),0.10), inset 0 0 0 2px rgba(var(--et-accent-rgb),0.10)"
+                      : "none",
                   }}
                 >
                   {label}
@@ -632,20 +654,22 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
               );
             })}
           </div>
+            );
+          })()}
 
           {/* Tab content */}
           {activeTab === "wechat" ? (
             bindStep ? (
               /* 首次微信登录 → 绑定手机号 */
               <div style={{ display: "flex", flexDirection: "column" }}>
-                <p style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", margin: "0 0 16px", textAlign: "center" }}>
+                <p style={{ fontSize: 13, color: "rgba(var(--et-ink-rgb),0.6)", margin: "0 0 16px", textAlign: "center" }}>
                   首次登录，请绑定手机号
                 </p>
                 <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
                   <div style={{
                     ...inputBase, width: 62, flexShrink: 0,
                     display: "flex", alignItems: "center", justifyContent: "center",
-                    fontSize: 14, color: "rgba(255,255,255,0.65)",
+                    fontSize: 14, color: "rgba(var(--et-ink-rgb),0.65)",
                   }}>
                     +86
                   </div>
@@ -680,9 +704,9 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                       borderRadius: 12, fontSize: 14, fontWeight: 600,
                       fontFamily: FONT, transition: "all 0.2s",
                       cursor: canSend ? "pointer" : "default",
-                      background: canSend ? "rgba(107,78,255,0.14)" : BG,
-                      border: canSend ? "1px solid rgba(107,78,255,0.32)" : "1px solid rgba(255,255,255,0.08)",
-                      color: canSend ? PURPLE_LITE : "rgba(255,255,255,0.3)",
+                      background: canSend ? "rgba(var(--et-accent-rgb),0.14)" : BG,
+                      border: canSend ? "1px solid rgba(var(--et-accent-rgb),0.32)" : "1px solid rgba(var(--et-ink-rgb),0.08)",
+                      color: canSend ? PURPLE_LITE : "rgba(var(--et-ink-rgb),0.3)",
                     }}
                   >
                     {loading && countdown === 0 ? "发送中…" : countdown > 0 ? `重新获取(${countdown}s)` : "获取验证码"}
@@ -706,8 +730,8 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                     transition: "opacity 0.2s, box-shadow 0.2s",
                     cursor: (bindLoading || phone.trim().length !== 11 || code.trim().length !== 6) ? "default" : "pointer",
                     background: (bindLoading || phone.trim().length !== 11 || code.trim().length !== 6)
-                      ? "rgba(107,78,255,0.25)"
-                      : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                      ? "rgba(var(--et-accent-rgb),0.25)"
+                      : "linear-gradient(135deg, var(--et-accent), var(--et-accent-soft))",
                   }}
                 >
                   {bindLoading ? "绑定中..." : "完成绑定"}
@@ -733,9 +757,9 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                     <div style={{
                       position: "absolute", inset: 0, display: "flex", flexDirection: "column",
                       alignItems: "center", justifyContent: "center", gap: 10,
-                      background: "rgba(13,13,26,0.92)",
+                      background: "var(--et-surface)",
                     }}>
-                      <p style={{ fontSize: 13, color: "rgba(255,255,255,0.7)", margin: 0 }}>
+                      <p style={{ fontSize: 13, color: "rgba(var(--et-ink-rgb),0.7)", margin: 0 }}>
                         {qrStatus === "expired" ? "二维码已过期" : (qrError || "二维码生成失败")}
                       </p>
                       <button
@@ -743,7 +767,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                         style={{
                           padding: "8px 18px", borderRadius: 10, fontSize: 13, fontWeight: 600,
                           fontFamily: FONT, cursor: "pointer", color: "#fff", border: "none",
-                          background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                          background: "linear-gradient(135deg, var(--et-accent), var(--et-accent-soft))",
                         }}
                       >
                         点击刷新
@@ -751,8 +775,8 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                     </div>
                   )}
                 </div>
-                <p style={{ fontSize: 14, color: "#fff", fontWeight: 600, margin: 0 }}>请使用微信扫码关注公众号</p>
-                <p style={{ fontSize: 12, color: "rgba(255,255,255,0.4)", margin: 0 }}>扫码关注后自动登录，首次需绑定手机号</p>
+                <p style={{ fontSize: 14, color: "var(--et-text)", fontWeight: 600, margin: 0 }}>请使用微信扫码关注公众号</p>
+                <p style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.4)", margin: 0 }}>扫码关注后自动登录，首次需绑定手机号</p>
               </div>
             )
           ) : activeTab === "password" ? (
@@ -797,18 +821,18 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                   transition: "opacity 0.2s, transform 0.1s, box-shadow 0.2s",
                   cursor: loading || !username.trim() || !password ? "default" : "pointer",
                   background: loading || !username.trim() || !password
-                    ? "rgba(107,78,255,0.25)"
-                    : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                    ? "rgba(var(--et-accent-rgb),0.25)"
+                    : "linear-gradient(135deg, var(--et-accent), var(--et-accent-soft))",
                   boxShadow: loading || !username.trim() || !password
                     ? "none"
-                    : (ctaHover ? "0 8px 26px rgba(107,78,255,0.45)" : "0 6px 20px rgba(107,78,255,0.35)"),
+                    : (ctaHover ? "0 8px 26px rgba(var(--et-accent-rgb),0.45)" : "0 6px 20px rgba(var(--et-accent-rgb),0.35)"),
                   transform: !(loading || !username.trim() || !password) && ctaHover ? "translateY(-1px)" : "none",
                 }}
               >
                 {loading ? "验证中..." : "进入平台"}
               </button>
 
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.25)", textAlign: "center", margin: "14px 0 0" }}>
+              <p style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.25)", textAlign: "center", margin: "14px 0 0" }}>
                 管理员入口
               </p>
             </div>
@@ -819,7 +843,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                 <div style={{
                   ...inputBase, width: 62, flexShrink: 0,
                   display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: 14, color: "rgba(255,255,255,0.65)",
+                  fontSize: 14, color: "rgba(var(--et-ink-rgb),0.65)",
                 }}>
                   +86
                 </div>
@@ -856,9 +880,9 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                     borderRadius: 12, fontSize: 14, fontWeight: 600,
                     fontFamily: FONT, transition: "all 0.2s",
                     cursor: canSend ? "pointer" : "default",
-                    background: canSend ? "rgba(107,78,255,0.14)" : BG,
-                    border: canSend ? "1px solid rgba(107,78,255,0.32)" : "1px solid rgba(255,255,255,0.08)",
-                    color: canSend ? PURPLE_LITE : "rgba(255,255,255,0.3)",
+                    background: canSend ? "rgba(var(--et-accent-rgb),0.14)" : BG,
+                    border: canSend ? "1px solid rgba(var(--et-accent-rgb),0.32)" : "1px solid rgba(var(--et-ink-rgb),0.08)",
+                    color: canSend ? PURPLE_LITE : "rgba(var(--et-ink-rgb),0.3)",
                   }}
                 >
                   {loading && countdown === 0 ? "发送中…" : countdown > 0 ? `重新获取(${countdown}s)` : "获取验证码"}
@@ -869,7 +893,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
               <div style={{ position: "relative", marginTop: 0 }}>
                 <span style={{
                   position: "absolute", top: -8, left: 12, zIndex: 1,
-                  fontSize: 11, color: "rgba(255,255,255,0.4)",
+                  fontSize: 11, color: "rgba(var(--et-ink-rgb),0.4)",
                   background: CARD, padding: "0 6px",
                 }}>
                   邀请码（选填）
@@ -888,7 +912,7 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
               {/* Agreement */}
               <label style={{
                 display: "flex", alignItems: "center", gap: 8,
-                fontSize: 12, color: "rgba(255,255,255,0.5)", cursor: "pointer", marginTop: 16,
+                fontSize: 12, color: "rgba(var(--et-ink-rgb),0.5)", cursor: "pointer", marginTop: 16,
               }}>
                 <input
                   type="checkbox"
@@ -926,9 +950,9 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
                   color: "#fff", fontFamily: FONT,
                   transition: "opacity 0.2s, transform 0.1s, box-shadow 0.2s",
                   cursor: canLogin ? "pointer" : "default",
-                  background: canLogin ? "linear-gradient(135deg, #6B4EFF, #9B6BFF)" : "rgba(107,78,255,0.25)",
+                  background: canLogin ? "linear-gradient(135deg, var(--et-accent), var(--et-accent-soft))" : "rgba(var(--et-accent-rgb),0.25)",
                   boxShadow: canLogin
-                    ? (ctaHover ? "0 8px 26px rgba(107,78,255,0.45)" : "0 6px 20px rgba(107,78,255,0.35)")
+                    ? (ctaHover ? "0 8px 26px rgba(var(--et-accent-rgb),0.45)" : "0 6px 20px rgba(var(--et-accent-rgb),0.35)")
                     : "none",
                   transform: canLogin && ctaHover ? "translateY(-1px)" : "none",
                 }}

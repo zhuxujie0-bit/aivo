@@ -8,7 +8,7 @@ import EnterpriseHome from "./EnterpriseHome";
 // 并连累所有路由 500（@vercel/turbopack-next/internal/font/google/font 解析失败）。
 
 export const metadata: Metadata = {
-  title: "SZYQ AI · 为电商而生的 AI 内容生产引擎",
+  title: "AIVO · 为电商而生的 AI 内容生产引擎",
   description:
     "上传产品，AI 自动产出主图、详情页、视频与多平台文案。覆盖小红书、淘宝、Shopee、TikTok Shop 等主流电商平台。",
 };
@@ -17,8 +17,8 @@ export const metadata: Metadata = {
 //  · 已登录用户            → 进入应用 /agent/inspiration（原行为不变）
 //  · 裸营销域 szyqai.com   → 重定向到母公司官网首页 /official（Veldara 改版）
 //  · 其余域（engintel.szyqai.com 等）→ 保留 SZYQ-AI 产品落地页 <EnterpriseHome />。
-//    关键：「进入 SZYQ AI →」按钮指向 https://engintel.szyqai.com，其根路由必须仍是
-//    SZYQ 产品页，绝不能跟着裸域一起跳去 /official（否则按钮会绕回官网）。
+//    关键：「进入 AIVO →」按钮指向 https://engintel.szyqai.com，其根路由必须仍是
+//    AIVO 产品页，绝不能跟着裸域一起跳去 /official（否则按钮会绕回官网）。
 export default async function Home() {
   const cookieStore = await cookies();
   const auth = cookieStore.get("szyqai_auth");
@@ -30,35 +30,51 @@ export default async function Home() {
 
   return (
     <div
+      // Light VectrFL landing. No data-theme override → the root :root tokens
+      // (globals.css light edition) apply: soft-grey canvas, near-black ink,
+      // indigo accent. Background stays transparent so the global light aurora
+      // (body::before) and the fixed 3D "AI motherboard world" canvas show
+      // through behind the hero. The final CTA opts itself into a dark island.
       style={{
-        background: "#060612",
-        color: "#ffffff",
-        fontFamily: "'Noto Sans SC', system-ui, sans-serif",
+        background: "transparent",
+        color: "var(--et-text)",
+        fontFamily: "var(--et-font)",
         minHeight: "100vh",
         overflowX: "hidden",
       }}
     >
       <style>{`
         .szyq-glow {
-          background: linear-gradient(120deg, #ffffff 0%, #ede1ff 20%, #c4a8ff 45%, #9B6BFF 70%, #6B4EFF 100%);
+          /* Saturated indigo→violet glass headline. On the light canvas the band
+             stays fully chromatic (no white stop, which would vanish on white)
+             with a brighter periwinkle highlight sweeping through the middle. */
+          background: linear-gradient(120deg, #6366f1 0%, #7c6df2 24%, #a78bfa 50%, #7c6df2 76%, #6366f1 100%);
           background-size: 220% auto;
           -webkit-background-clip: text;
           -webkit-text-fill-color: transparent;
           background-clip: text;
           color: transparent;
-          animation: szyqShimmer 5s ease-in-out infinite, szyqPulse 3.5s ease-in-out infinite;
+          animation: szyqShimmer 6s ease-in-out infinite, szyqPulse 4s ease-in-out infinite;
           will-change: background-position, filter;
+        }
+        /* Dark islands (e.g. the final CTA band) get the luminous edition back —
+           a bright sheen reads correctly on near-black. */
+        [data-theme='dark'] .szyq-glow {
+          background: linear-gradient(120deg, #8b8bff 0%, #a9b2ff 26%, #ffffff 50%, #b0a4ff 74%, #6d7cff 100%);
+          background-size: 220% auto;
+          -webkit-background-clip: text;
+          background-clip: text;
         }
         @keyframes szyqShimmer {
           0%, 100% { background-position: 0% center; }
           50%      { background-position: 100% center; }
         }
         @keyframes szyqPulse {
-          0%, 100% { filter: drop-shadow(0 0 14px rgba(107, 78, 255, 0.32)) drop-shadow(0 0 4px rgba(155, 107, 255, 0.4)); }
-          50%      { filter: drop-shadow(0 0 32px rgba(155, 107, 255, 0.65)) drop-shadow(0 0 8px rgba(184, 164, 255, 0.5)); }
+          0%, 100% { filter: drop-shadow(0 1px 1px rgba(var(--et-ink-rgb), 0.10)) drop-shadow(0 0 12px rgba(var(--et-accent-rgb), 0.18)); }
+          50%      { filter: drop-shadow(0 1px 1px rgba(var(--et-ink-rgb), 0.14)) drop-shadow(0 0 22px rgba(var(--et-accent-rgb), 0.30)); }
         }
         @media (prefers-reduced-motion: reduce) {
-          .szyq-glow { animation: none; filter: drop-shadow(0 0 20px rgba(155, 107, 255, 0.4)); }
+          .szyq-glow { animation: none; filter: drop-shadow(0 0 12px rgba(var(--et-accent-rgb), 0.2)); }
         }
       `}</style>
       <EnterpriseHome />

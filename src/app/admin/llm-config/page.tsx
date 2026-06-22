@@ -247,7 +247,7 @@ export default function LlmConfigPage() {
 
       {/* 新增服务商表单 */}
       <Card>
-        <h3 style={{ fontSize: 14, fontWeight: 700, color: "#fff", margin: "0 0 14px" }}>新增服务商</h3>
+        <h3 style={{ fontSize: 14, fontWeight: 700, color: "var(--et-text)", margin: "0 0 14px" }}>新增服务商</h3>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
           <DraftField label="名称 *">
             <Input value={draft.label} onChange={(e) => setDraft((s) => ({ ...s, label: e.target.value }))} placeholder="火山 Ark" style={{ width: 140 }} />
@@ -288,8 +288,8 @@ function ArrowBtn({ children, onClick, disabled, label }: { children: React.Reac
         fontSize: 9,
         borderRadius: 5,
         border: BORDER,
-        background: BG,
-        color: disabled ? "rgba(255,255,255,0.25)" : PURPLE_LITE,
+        background: "var(--et-surface-3)",
+        color: disabled ? "var(--et-text-faint)" : PURPLE_LITE,
         cursor: disabled ? "not-allowed" : "pointer",
         fontFamily: FONT,
         padding: 0,

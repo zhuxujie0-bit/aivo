@@ -35,8 +35,8 @@ export default function AIToolPage() {
           left: 0;
           width: 100%;
           height: 3px;
-          background: rgba(107, 78, 255, 0.6);
-          box-shadow: 0 0 8px 3px rgba(107, 78, 255, 0.5), 0 0 2px 1px rgba(255, 255, 255, 0.4);
+          background: rgba(var(--et-accent-rgb), 0.6);
+          box-shadow: 0 0 8px 3px rgba(var(--et-accent-rgb), 0.5), 0 0 2px 1px rgba(var(--et-ink-rgb), 0.4);
           pointer-events: none;
           opacity: 0;
           top: -4px;
@@ -123,8 +123,8 @@ export default function AIToolPage() {
         /* AI抠图 — sharp clean white flash */
         .tool-card-cutout:hover {
           transform: translateY(-2px);
-          border-color: rgba(255, 255, 255, 0.5) !important;
-          box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
+          border-color: rgba(var(--et-ink-rgb), 0.5) !important;
+          box-shadow: 0 0 0 1px rgba(var(--et-ink-rgb), 0.15);
         }
 
         /* 无损放大 — zoom + blue glow */
@@ -150,19 +150,19 @@ export default function AIToolPage() {
 
         /* 商品换色 — rainbow shimmer border via animated pseudo-element ring */
         @keyframes rainbowRing {
-          0%   { border-color: rgba(107, 78, 255, 0.7); }
+          0%   { border-color: rgba(var(--et-accent-rgb), 0.7); }
           16%  { border-color: rgba(59, 130, 246, 0.7);  }
           33%  { border-color: rgba(95, 223, 223, 0.7);  }
           50%  { border-color: rgba(52, 211, 153, 0.7);  }
           66%  { border-color: rgba(251, 191, 36, 0.7);  }
           83%  { border-color: rgba(239, 68, 68, 0.7);   }
-          100% { border-color: rgba(107, 78, 255, 0.7);  }
+          100% { border-color: rgba(var(--et-accent-rgb), 0.7);  }
         }
 
         .tool-card-recolor:hover {
           transform: translateY(-2px);
           animation: rainbowRing 2s linear infinite;
-          box-shadow: 0 4px 20px rgba(107, 78, 255, 0.2);
+          box-shadow: 0 4px 20px rgba(var(--et-accent-rgb), 0.2);
         }
 
         /* Accessibility: disable animations for users who prefer reduced motion */
@@ -198,7 +198,7 @@ export default function AIToolPage() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 32 }}>
         <div>
           <h1 style={{ fontSize: 28, fontWeight: "900", color: tokens.text, marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ color: "#9B6BFF" }}>✦</span> {t("AI 工具箱", "AI Toolbox")}
+            <span style={{ color: "var(--et-accent)" }}>✦</span> {t("AI 工具箱", "AI Toolbox")}
           </h1>
           <p style={{ fontSize: 13, color: tokens.textAlpha(0.45) }}>
             {t("轻松实现真实场景中、建站、翻译、切图、配色等操作", "Easily handle scene swaps, upscaling, translation, cutouts, recoloring and more")}
@@ -278,8 +278,8 @@ export default function AIToolPage() {
                     background: tool.badge === "New" ? "#EF4444" : "rgba(0,0,0,0.5)",
                     fontSize: 10,
                     fontWeight: "700",
-                    color: "#fff",
-                    border: tool.badge !== "New" ? "1px solid rgba(255,255,255,0.2)" : "none",
+                    color: "var(--et-text)",
+                    border: tool.badge !== "New" ? "1px solid var(--et-border)" : "none",
                     zIndex: 2,
                   } as React.CSSProperties}
                 >
@@ -295,13 +295,13 @@ export default function AIToolPage() {
                   width: 80,
                   height: 80,
                   borderRadius: "50%",
-                  background: "rgba(255,255,255,0.05)",
+                  background: "rgba(var(--et-ink-rgb),0.05)",
                   zIndex: 2,
                 }}
               />
               <div style={{ position: "relative", zIndex: 4 }}>
                 <p style={{ fontSize: 14, fontWeight: "700", color: "#fff", marginBottom: 3 }}>{t(tool.label, tool.labelEn)}</p>
-                <p style={{ fontSize: 11, color: "rgba(255,255,255,0.55)" }}>{t(tool.sub, tool.subEn)}</p>
+                <p style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.55)" }}>{t(tool.sub, tool.subEn)}</p>
               </div>
             </div>
           </Link>

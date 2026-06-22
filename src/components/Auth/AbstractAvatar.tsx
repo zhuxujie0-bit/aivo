@@ -14,8 +14,11 @@
  */
 
 // ── Brand-locked palette (purple/violet/indigo only) ───────────────────────
-const BASE = "#1a1a2e";
-const PALETTE = ["#6B4EFF", "#8B6BFF", "#5A3FE0", "#4A2FB8", "#7C5CFF", "#3B1F8C"];
+// Literal (not var()) — this feeds an SVG <rect fill={BASE}>, where CSS var()
+// does not resolve. Matches --et-surface.
+const BASE = "#121214";
+// Blue-purple (琉璃) identity palette — indigo/violet family.
+const PALETTE = ["#6366f1", "#818cf8", "#8f7cff", "#a78bfa", "#5b63f0", "#7c8cff"];
 
 /** djb2 string hash → unsigned 32-bit int. Deterministic, no deps. */
 function hashSeed(input: string): number {

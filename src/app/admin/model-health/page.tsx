@@ -129,7 +129,7 @@ export default function ModelHealthPage() {
           {groups.map(([kind, list]) => (
             <section key={kind}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-                <h3 style={{ fontSize: 15, fontWeight: 700, color: "#fff", margin: 0 }}>{KIND_LABEL[kind] || kind}</h3>
+                <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--et-text)", margin: 0 }}>{KIND_LABEL[kind] || kind}</h3>
                 <Badge kind="muted">{list.length}</Badge>
               </div>
               <div
@@ -154,13 +154,13 @@ export default function ModelHealthPage() {
 }
 
 function HealthCard({ item }: { item: HealthItem }) {
-  const dotColor = item.ok ? "#6B4EFF" : "#ff6b6b";
+  const dotColor = item.ok ? "var(--et-accent)" : "#ff6b6b";
   return (
     <Card
       style={{
         padding: 16,
-        borderColor: item.ok ? "rgba(107,78,255,0.22)" : "rgba(255,77,79,0.3)",
-        border: item.ok ? "1px solid rgba(107,78,255,0.22)" : "1px solid rgba(255,77,79,0.3)",
+        borderColor: item.ok ? "var(--et-border)" : "rgba(255,77,79,0.3)",
+        border: item.ok ? "1px solid var(--et-border)" : "1px solid rgba(255,77,79,0.3)",
         display: "flex",
         flexDirection: "column",
         gap: 12,
@@ -170,7 +170,7 @@ function HealthCard({ item }: { item: HealthItem }) {
         <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
           <span style={{ width: 9, height: 9, borderRadius: "50%", background: dotColor, flexShrink: 0, boxShadow: `0 0 8px ${dotColor}` }} />
           <span
-            style={{ fontSize: 13, fontWeight: 600, color: "#fff", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+            style={{ fontSize: 13, fontWeight: 600, color: "var(--et-text)", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
             title={item.id}
           >
             {item.id}

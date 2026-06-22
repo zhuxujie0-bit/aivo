@@ -11,24 +11,25 @@ export function ProductShowcase({ onCTAClick }: { onCTAClick: () => void }) {
   return (
     <SectionContainer id="services" theme="dark" style={{ background: tokens.bg }}>
       <FadeUp>
-        <div style={{ textAlign: "center", marginBottom: 96 }}>
+        <div style={{ textAlign: "center", marginBottom: 112 }}>
           <div
             style={{
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: 600,
               letterSpacing: 3,
-              color: tokens.purpleSoft,
-              marginBottom: 14,
+              textTransform: "uppercase",
+              color: tokens.textSubtle,
+              marginBottom: 18,
             }}
           >
-            SZYQ AI 能做什么
+            AIVO 能做什么
           </div>
           <h2
             style={{
               fontSize: "clamp(38px, 5.4vw, 60px)",
-              fontWeight: 900,
-              lineHeight: 1.12,
-              letterSpacing: "-0.02em",
+              fontWeight: 600,
+              lineHeight: 1.1,
+              letterSpacing: "-0.035em",
               margin: 0,
               color: tokens.text,
               maxWidth: 760,
@@ -102,10 +103,10 @@ function ShowcaseRow({ section, onCTAClick }: { section: ShowcaseSection; onCTAC
           <div
             style={{
               fontSize: 22,
-              fontWeight: 800,
+              fontWeight: 600,
               color: tokens.text,
               marginBottom: 16,
-              letterSpacing: "-0.01em",
+              letterSpacing: "-0.03em",
             }}
           >
             {section.eyebrow}
@@ -133,26 +134,28 @@ function ShowcaseRow({ section, onCTAClick }: { section: ShowcaseSection; onCTAC
                   style={{
                     padding: "10px 18px",
                     borderRadius: 999,
-                    background: active ? tokens.purpleGradient : "rgba(255,255,255,0.04)",
-                    border: `1px solid ${active ? "transparent" : "rgba(255,255,255,0.10)"}`,
+                    background: active ? tokens.purpleGradient : tokens.cardSubtle,
+                    border: `1px solid ${active ? "transparent" : tokens.border}`,
                     color: active ? "#fff" : tokens.textMuted,
                     fontSize: 13.5,
                     fontWeight: active ? 600 : 500,
                     cursor: "pointer",
                     fontFamily: "inherit",
-                    boxShadow: active ? "0 6px 18px rgba(107,78,255,0.4)" : "none",
+                    boxShadow: active ? `0 6px 18px ${tokens.purpleGlow}` : "none",
                     transition: "background 0.25s, color 0.25s, transform 0.15s, box-shadow 0.25s",
                   }}
                   onMouseEnter={(e) => {
                     if (!active) {
-                      e.currentTarget.style.background = "rgba(107,78,255,0.10)";
+                      e.currentTarget.style.background = tokens.cardSubtle;
+                      e.currentTarget.style.borderColor = tokens.borderHover;
                       e.currentTarget.style.color = tokens.text;
                     }
                     e.currentTarget.style.transform = "translateY(-1px)";
                   }}
                   onMouseLeave={(e) => {
                     if (!active) {
-                      e.currentTarget.style.background = "rgba(255,255,255,0.04)";
+                      e.currentTarget.style.background = tokens.cardSubtle;
+                      e.currentTarget.style.borderColor = tokens.border;
                       e.currentTarget.style.color = tokens.textMuted;
                     }
                     e.currentTarget.style.transform = "translateY(0)";
@@ -167,9 +170,9 @@ function ShowcaseRow({ section, onCTAClick }: { section: ShowcaseSection; onCTAC
           <h3
             style={{
               fontSize: "clamp(28px, 3.4vw, 42px)",
-              fontWeight: 800,
-              lineHeight: 1.18,
-              letterSpacing: "-0.02em",
+              fontWeight: 600,
+              lineHeight: 1.14,
+              letterSpacing: "-0.035em",
               color: tokens.text,
               margin: "0 0 20px",
             }}
@@ -236,14 +239,14 @@ function VariantBadge({ variant }: { variant: Variant }) {
           gap: 6,
           padding: "5px 10px",
           borderRadius: 999,
-          background: "rgba(20,20,38,0.86)",
-          border: `1px solid ${variant.accentColor}55`,
-          color: "#fff",
+          background: "rgba(255,255,255,0.86)",
+          border: `1px solid ${tokens.border}`,
+          color: tokens.text,
           fontSize: 10.5,
           fontWeight: 600,
           backdropFilter: "blur(8px)",
           zIndex: 4,
-          boxShadow: "0 6px 18px rgba(0,0,0,0.3)",
+          boxShadow: "0 8px 22px -12px rgba(38,49,107,0.28)",
         }}
       >
         <span
@@ -274,18 +277,18 @@ function StudioMockup({ variant }: { variant: Variant }) {
         position: "relative",
         aspectRatio: "4 / 3",
         borderRadius: 18,
-        background: "linear-gradient(180deg, #1a1a2e, #0e0e1e)",
+        background: tokens.card,
         overflow: "hidden",
-        boxShadow: "0 24px 64px rgba(10,10,20,0.18)",
-        border: "1px solid rgba(107,78,255,0.18)",
+        boxShadow: "0 24px 64px -28px rgba(38,49,107,0.28)",
+        border: `1px solid ${tokens.border}`,
       }}
     >
       {/* Browser chrome */}
       <div
         style={{
           height: 36,
-          background: "rgba(255,255,255,0.04)",
-          borderBottom: "1px solid rgba(255,255,255,0.06)",
+          background: "rgba(var(--et-ink-rgb),0.04)",
+          borderBottom: "1px solid rgba(var(--et-ink-rgb),0.06)",
           display: "flex",
           alignItems: "center",
           padding: "0 14px",
@@ -300,8 +303,8 @@ function StudioMockup({ variant }: { variant: Variant }) {
             marginLeft: 18,
             padding: "4px 16px",
             borderRadius: 6,
-            background: "rgba(255,255,255,0.06)",
-            color: "rgba(255,255,255,0.55)",
+            background: "rgba(var(--et-ink-rgb),0.06)",
+            color: "rgba(var(--et-ink-rgb),0.55)",
             fontSize: 11,
             fontFamily: "ui-monospace, monospace",
           }}
@@ -323,7 +326,7 @@ function StudioMockup({ variant }: { variant: Variant }) {
             alignItems: "center",
             padding: "16px 0",
             gap: 12,
-            borderRight: "1px solid rgba(255,255,255,0.04)",
+            borderRight: "1px solid rgba(var(--et-ink-rgb),0.04)",
           }}
         >
           {[true, false, false, false].map((active, i) => (
@@ -333,14 +336,14 @@ function StudioMockup({ variant }: { variant: Variant }) {
                 width: 36,
                 height: 36,
                 borderRadius: 8,
-                background: active ? tokens.purpleGradient : "rgba(255,255,255,0.04)",
+                background: active ? tokens.purpleGradient : "rgba(var(--et-ink-rgb),0.04)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                boxShadow: active ? "0 4px 12px rgba(107,78,255,0.4)" : "none",
+                boxShadow: active ? "0 4px 12px rgba(var(--et-accent-rgb),0.4)" : "none",
               }}
             >
-              <div style={{ width: 14, height: 14, borderRadius: 3, background: active ? "#fff" : "rgba(255,255,255,0.32)" }} />
+              <div style={{ width: 14, height: 14, borderRadius: 3, background: active ? "#fff" : "rgba(var(--et-ink-rgb),0.32)" }} />
             </div>
           ))}
         </div>
@@ -381,7 +384,7 @@ function StudioMockup({ variant }: { variant: Variant }) {
                   left: 10,
                   padding: "4px 8px",
                   borderRadius: 6,
-                  background: isMain ? "rgba(0,0,0,0.5)" : isScene ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.78)",
+                  background: isMain ? "rgba(0,0,0,0.5)" : isScene ? "rgba(0,0,0,0.4)" : "rgba(var(--et-ink-rgb),0.78)",
                   fontSize: 9.5,
                   color: isMain || isScene ? tokens.purpleSoft : "#1a1a2e",
                   fontWeight: 600,
@@ -411,7 +414,7 @@ function StudioMockup({ variant }: { variant: Variant }) {
                   right: 0,
                   textAlign: "center",
                   fontSize: 10,
-                  color: isMain ? "rgba(255,255,255,0.7)" : isScene ? "rgba(255,255,255,0.78)" : "#1a1a2e",
+                  color: isMain ? "rgba(var(--et-ink-rgb),0.7)" : isScene ? "rgba(var(--et-ink-rgb),0.78)" : "#1a1a2e",
                   fontWeight: 600,
                 }}
               >
@@ -463,7 +466,7 @@ function StudioMockup({ variant }: { variant: Variant }) {
                   right: 0,
                   textAlign: "center",
                   fontSize: 10,
-                  color: isMain ? "rgba(255,255,255,0.85)" : isScene ? "rgba(255,255,255,0.88)" : "#1a1a2e",
+                  color: isMain ? "rgba(var(--et-ink-rgb),0.85)" : isScene ? "rgba(var(--et-ink-rgb),0.88)" : "#1a1a2e",
                   fontWeight: 600,
                 }}
               >
@@ -476,7 +479,7 @@ function StudioMockup({ variant }: { variant: Variant }) {
                   right: 10,
                   padding: "3px 8px",
                   borderRadius: 6,
-                  background: "rgba(107,78,255,0.85)",
+                  background: "rgba(var(--et-accent-rgb),0.85)",
                   fontSize: 9.5,
                   color: "#fff",
                   fontWeight: 600,
@@ -504,18 +507,18 @@ function VideoMockup({ variant }: { variant: Variant }) {
         position: "relative",
         aspectRatio: "4 / 3",
         borderRadius: 18,
-        background: "linear-gradient(180deg, #1a1a2e, #0e0e1e)",
+        background: tokens.card,
         padding: 18,
-        boxShadow: "0 24px 64px rgba(10,10,20,0.18)",
-        border: "1px solid rgba(107,78,255,0.18)",
+        boxShadow: "0 24px 64px -28px rgba(38,49,107,0.28)",
+        border: `1px solid ${tokens.border}`,
         overflow: "hidden",
       }}
     >
       <VariantBadge variant={variant} />
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
-        <div style={{ fontSize: 13, fontWeight: 700, color: "#fff", letterSpacing: 0.4 }}>
-          {isVeo3 ? "Veo3 工作台" : isLive ? "直播切片" : "SZYQ Cut"}
+        <div style={{ fontSize: 13, fontWeight: 700, color: tokens.text, letterSpacing: 0.4 }}>
+          {isVeo3 ? "Veo3 工作台" : isLive ? "直播切片" : "AIVO Cut"}
         </div>
       </div>
 
@@ -596,7 +599,7 @@ function VideoMockup({ variant }: { variant: Variant }) {
               width: 36,
               height: 36,
               borderRadius: "50%",
-              background: "rgba(107,78,255,0.85)",
+              background: "rgba(var(--et-accent-rgb),0.85)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -609,7 +612,7 @@ function VideoMockup({ variant }: { variant: Variant }) {
           </div>
           <div style={{ position: "absolute", bottom: 10, left: 10, right: 10, display: "flex", gap: 3, alignItems: "flex-end" }}>
             {[6, 11, 8, 14, 18, 12, 16, 10, 6, 4].map((h, i) => (
-              <div key={i} style={{ flex: 1, height: h, background: i === 4 ? tokens.purple : "rgba(255,255,255,0.18)", borderRadius: 1 }} />
+              <div key={i} style={{ flex: 1, height: h, background: i === 4 ? tokens.purple : "rgba(var(--et-ink-rgb),0.18)", borderRadius: 1 }} />
             ))}
           </div>
         </div>
@@ -625,15 +628,15 @@ function VideoMockup({ variant }: { variant: Variant }) {
               style={{
                 position: "relative",
                 borderRadius: 8,
-                background: "rgba(255,255,255,0.04)",
-                border: "1px solid rgba(255,255,255,0.05)",
+                background: "rgba(var(--et-ink-rgb),0.04)",
+                border: "1px solid rgba(var(--et-ink-rgb),0.05)",
                 padding: "8px 10px",
                 display: "flex",
                 flexDirection: "column",
                 justifyContent: "space-between",
               }}
             >
-              <div style={{ fontSize: 11, fontWeight: 600, color: "#fff" }}>{c.label}</div>
+              <div style={{ fontSize: 11, fontWeight: 600, color: tokens.text }}>{c.label}</div>
               <div style={{ fontSize: 9.5, color: c.color, fontWeight: 600 }}>{c.state}</div>
               <div
                 style={{
@@ -642,7 +645,7 @@ function VideoMockup({ variant }: { variant: Variant }) {
                   left: 10,
                   right: 10,
                   height: 2,
-                  background: "rgba(255,255,255,0.08)",
+                  background: "rgba(var(--et-ink-rgb),0.08)",
                   borderRadius: 1,
                 }}
               >
@@ -675,10 +678,10 @@ function DetailMockup({ variant }: { variant: Variant }) {
         position: "relative",
         aspectRatio: "4 / 3",
         borderRadius: 18,
-        background: "linear-gradient(180deg, #1a1a2e, #0e0e1e)",
+        background: tokens.card,
         padding: 22,
-        boxShadow: "0 24px 64px rgba(0,0,0,0.5)",
-        border: "1px solid rgba(107,78,255,0.18)",
+        boxShadow: "0 24px 64px -28px rgba(38,49,107,0.3)",
+        border: `1px solid ${tokens.border}`,
         overflow: "hidden",
       }}
     >
@@ -689,8 +692,8 @@ function DetailMockup({ variant }: { variant: Variant }) {
           style={{
             position: "relative",
             borderRadius: 14,
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.06)",
+            background: "rgba(var(--et-ink-rgb),0.04)",
+            border: "1px solid rgba(var(--et-ink-rgb),0.06)",
             padding: 14,
             display: "flex",
             flexDirection: "column",
@@ -704,8 +707,8 @@ function DetailMockup({ variant }: { variant: Variant }) {
               gap: 6,
               padding: "5px 10px",
               borderRadius: 6,
-              background: "rgba(107,78,255,0.18)",
-              border: "1px solid rgba(107,78,255,0.32)",
+              background: "rgba(var(--et-accent-rgb),0.18)",
+              border: "1px solid rgba(var(--et-accent-rgb),0.32)",
               color: tokens.purpleSoft,
               fontSize: 10.5,
               fontWeight: 600,
@@ -778,7 +781,7 @@ function DetailMockup({ variant }: { variant: Variant }) {
                     key={i}
                     style={{
                       borderRadius: 4,
-                      background: i === 0 ? tokens.purpleGradient : "rgba(155,107,255,0.18)",
+                      background: i === 0 ? tokens.purpleGradient : "rgba(var(--et-accent-rgb),0.18)",
                       overflow: "hidden",
                       position: "relative",
                     }}
@@ -821,7 +824,7 @@ function DetailMockup({ variant }: { variant: Variant }) {
                 left: 6,
                 padding: "2px 6px",
                 borderRadius: 4,
-                background: "rgba(255,255,255,0.10)",
+                background: "rgba(var(--et-ink-rgb),0.10)",
                 color: "#fff",
                 fontSize: 9,
                 fontWeight: 600,
@@ -836,8 +839,8 @@ function DetailMockup({ variant }: { variant: Variant }) {
           style={{
             position: "relative",
             borderRadius: 14,
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.06)",
+            background: "rgba(var(--et-ink-rgb),0.04)",
+            border: "1px solid rgba(var(--et-ink-rgb),0.06)",
             padding: 14,
             display: "flex",
             flexDirection: "column",
@@ -871,12 +874,12 @@ function DetailMockup({ variant }: { variant: Variant }) {
                 />
               )}
             </div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#fff" }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: tokens.text }}>
               {isVideo ? "视频剪辑" : isSeed ? "笔记矩阵" : "详情页排版"}
             </div>
           </div>
           <div style={{ height: 5, borderRadius: 3, background: tokens.purpleGradient, width: "70%" }} />
-          <div style={{ height: 5, borderRadius: 3, background: "rgba(107,78,255,0.42)", width: "55%" }} />
+          <div style={{ height: 5, borderRadius: 3, background: "rgba(var(--et-accent-rgb),0.42)", width: "55%" }} />
           <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
             {(isVideo
               ? ["AI 剪辑", "字幕生成"]
@@ -889,11 +892,11 @@ function DetailMockup({ variant }: { variant: Variant }) {
                 style={{
                   padding: "4px 9px",
                   borderRadius: 999,
-                  background: "rgba(155,107,255,0.18)",
+                  background: "rgba(var(--et-accent-rgb),0.18)",
                   color: tokens.purpleSoft,
                   fontSize: 9,
                   fontWeight: 600,
-                  border: "1px solid rgba(155,107,255,0.32)",
+                  border: "1px solid rgba(var(--et-accent-rgb),0.32)",
                 }}
               >
                 {t}
@@ -908,13 +911,13 @@ function DetailMockup({ variant }: { variant: Variant }) {
               gap: 5,
               padding: "5px 8px",
               borderRadius: 999,
-              background: "rgba(255,255,255,0.06)",
+              background: "rgba(var(--et-ink-rgb),0.06)",
             }}
           >
-            <div style={{ fontSize: 8.5, color: "rgba(255,255,255,0.5)", fontWeight: 700, letterSpacing: 0.5 }}>
+            <div style={{ fontSize: 8.5, color: "rgba(var(--et-ink-rgb),0.5)", fontWeight: 700, letterSpacing: 0.5 }}>
               {isVideo ? "投流" : isSeed ? "种草" : "上线"}
             </div>
-            {["#6B4EFF", "#9B6BFF", "#5FDFDF"].map((c) => (
+            {["var(--et-accent)", "var(--et-accent-soft)", "#5FDFDF"].map((c) => (
               <div key={c} style={{ width: 12, height: 12, borderRadius: "50%", background: c, boxShadow: `0 0 6px ${c}66` }} />
             ))}
             <svg width="11" height="11" viewBox="0 0 24 24" fill={tokens.purpleSoft} aria-hidden>

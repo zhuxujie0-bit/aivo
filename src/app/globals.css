@@ -2,11 +2,196 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ──────────────────────────────────────────────────────────────────────────
+   ENGINTEL design system — Vectr light edition (2026-06-22).
+   LIGHT is now the default: white / light-grey surfaces, near-black ink text,
+   purple #6B4EFF as the accent (Vectr / Linear aesthetic on a light canvas).
+   Dark mode is preserved under html[data-theme='dark'] for the theme toggle.
+
+   --et-ink-rgb is the KEY to a clean theme flip: every hardcoded white-alpha in
+   the codebase (rgba(255,255,255,x)) was rewritten to rgba(var(--et-ink-rgb),x)
+   so it follows the theme — dark ink on light, white ink on dark.
+   ────────────────────────────────────────────────────────────────────────── */
+:root {
+  /* surfaces — light, white cards on a soft grey canvas */
+  --et-bg: #f5f6f8;
+  --et-bg-deep: #eceef2;
+  --et-surface: #ffffff;
+  --et-surface-2: #f3f4f7;
+  --et-surface-3: #e9ebf0;
+
+  /* ink — near-black, theme-reactive base for all white-alpha literals */
+  --et-ink-rgb: 20, 21, 26;
+
+  /* borders / hairlines */
+  --et-border: rgba(20, 21, 26, 0.10);
+  --et-border-strong: rgba(20, 21, 26, 0.16);
+
+  /* text — near-black ramp */
+  --et-text: #14151a;
+  --et-text-muted: rgba(20, 21, 26, 0.62);
+  --et-text-subtle: rgba(20, 21, 26, 0.42);
+  --et-text-faint: rgba(20, 21, 26, 0.26);
+
+  /* accent — 琉璃 blue→violet glass (indigo/violet, refined not harsh).
+     --et-accent-rgb drives all the glow rgba()s so they read as a soft
+     blue-purple frosted bloom, never the old saturated purple. */
+  --et-accent: #6366f1;
+  --et-accent-soft: #8f7cff;
+  --et-accent-rgb: 99, 102, 241;
+  --et-accent-glow: rgba(99, 102, 241, 0.18);
+  --et-accent-gradient: linear-gradient(135deg, #6366f1 0%, #818cf8 45%, #8f7cff 100%);
+
+  /* type scale — Linear/Vectr tight tracking, large display */
+  --et-font: 'Inter', 'Noto Sans SC', 'PingFang SC', -apple-system, system-ui, sans-serif;
+  --et-fs-display: clamp(48px, 7.5vw, 104px);
+  --et-fs-h1: clamp(36px, 5vw, 64px);
+  --et-fs-h2: clamp(28px, 3.4vw, 44px);
+  --et-fs-h3: clamp(20px, 2vw, 28px);
+  --et-fs-body: clamp(15px, 1.2vw, 18px);
+  --et-fs-eyebrow: 13px;
+
+  /* spacing / radii / motion */
+  --et-section-y: clamp(80px, 12vh, 160px);
+  --et-radius: 16px;
+  --et-radius-lg: 24px;
+  --et-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Dark mode — the previous graphite system, now opt-in via the theme toggle.
+   Selector is attribute-only (not html-scoped) so any element can opt a section
+   into a "dark island" with data-theme="dark" (e.g. a cinematic CTA band). */
+[data-theme='dark'] {
+  /* VectrFL premium dark — near-black with a hint of blue, glass surfaces.
+     Deeper than the old graphite so white cards/buildings and blue energy
+     traces read as a cinematic product-launch render. */
+  --et-bg: #06070b;
+  --et-bg-deep: #030307;
+  --et-surface: #0d0f16;
+  --et-surface-2: #12141d;
+  --et-surface-3: #1a1d28;
+
+  --et-ink-rgb: 255, 255, 255;
+
+  --et-border: rgba(255, 255, 255, 0.07);
+  --et-border-strong: rgba(255, 255, 255, 0.14);
+
+  --et-text: #f5f7fc;
+  --et-text-muted: rgba(245, 247, 252, 0.60);
+  --et-text-subtle: rgba(245, 247, 252, 0.40);
+  --et-text-faint: rgba(245, 247, 252, 0.24);
+
+  /* refined indigo→violet, a touch brighter so it glows on near-black */
+  --et-accent: #7c8bff;
+  --et-accent-soft: #a9b2ff;
+  --et-accent-rgb: 124, 139, 255;
+  --et-accent-glow: rgba(124, 139, 255, 0.30);
+  --et-accent-gradient: linear-gradient(135deg, #6d7cff 0%, #8b8bff 48%, #b0a4ff 100%);
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
 }
+
+/* Reusable Vectr-grade type utilities — opt-in for new/refactored sections. */
+.et-display {
+  font-size: var(--et-fs-display);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+}
+.et-h1 { font-size: var(--et-fs-h1); font-weight: 600; line-height: 1.08; letter-spacing: -0.03em; }
+.et-h2 { font-size: var(--et-fs-h2); font-weight: 600; line-height: 1.12; letter-spacing: -0.025em; }
+.et-h3 { font-size: var(--et-fs-h3); font-weight: 600; line-height: 1.25; letter-spacing: -0.015em; }
+.et-body { font-size: var(--et-fs-body); line-height: 1.7; color: var(--et-text-muted); }
+.et-eyebrow {
+  font-size: var(--et-fs-eyebrow);
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--et-text-subtle);
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Vectr premium landing helpers (additive — used by the redesigned landing).
+   ────────────────────────────────────────────────────────────────────────── */
+
+/* Always-dark landing island base: an opaque near-black backdrop with a soft
+   indigo/violet aurora, painted BEHIND the 3D canvas so the global light aurora
+   (body::before) never bleeds through the transparent WebGL canvas. */
+.et-landing-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(46% 50% at 18% 8%, rgba(109, 124, 255, 0.16), transparent 70%),
+    radial-gradient(48% 54% at 84% 6%, rgba(139, 139, 255, 0.13), transparent 72%),
+    radial-gradient(58% 60% at 50% 102%, rgba(86, 120, 240, 0.14), transparent 72%),
+    radial-gradient(40% 44% at 50% 44%, rgba(255, 255, 255, 0.02), transparent 80%),
+    #06070b;
+  background-size: 200% 200%, 220% 220%, 220% 220%, 160% 160%, auto;
+  background-repeat: no-repeat;
+  animation: etAmbientDrift 44s ease-in-out infinite alternate;
+}
+/* faint engineered dot-grid over the landing backdrop */
+.et-landing-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: radial-gradient(ellipse 110% 80% at 50% 24%, #000 36%, transparent 84%);
+  -webkit-mask-image: radial-gradient(ellipse 110% 80% at 50% 24%, #000 36%, transparent 84%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .et-landing-backdrop { animation: none; }
+}
+
+/* Frosted glass card — Linear/Vectr surface. Pairs with --et-* dark tokens. */
+.et-glass {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.012));
+  border: 1px solid var(--et-border);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  backdrop-filter: blur(14px) saturate(130%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+[data-theme='dark'] .et-glass:hover {
+  border-color: var(--et-border-strong);
+}
+
+/* Scroll-reveal: elements start translated/faded, reveal when .is-in is added
+   by an IntersectionObserver (see useReveal in shared/reveal). */
+.et-reveal {
+  opacity: 0;
+  transform: translateY(26px);
+  transition: opacity 0.9s var(--et-ease), transform 0.9s var(--et-ease);
+  will-change: opacity, transform;
+}
+.et-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .et-reveal { opacity: 1; transform: none; transition: none; }
+}
+
+/* Gradient ink for premium headline accents (theme-reactive). */
+.et-grad-text {
+  background: var(--et-accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+/* The cinematic Mux video is retired on the landing: the 3D "AI motherboard
+   world" (Scene3D) is now the single, premium background. Two competing moving
+   backdrops read as busy and off-brand for the minimal VectrFL direction, so the
+   hero video stage stays hidden in both themes. */
+.hero-bg-stage { display: none !important; }
 
 #__next,
 [data-nextjs-scroll-focus-boundary] {
@@ -17,11 +202,80 @@ html,
 body {
   width: 100%;
   height: 100%;
-  background-color: #060612;
-  color: #ffffff;
-  font-family: 'Noto Sans SC', 'PingFang SC', -apple-system, sans-serif;
+  color: var(--et-text);
+  font-family: var(--et-font);
   overflow-x: hidden;
-  transition: background-color 0.25s ease;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Solid base on <html> = anti-flash fallback before the ambient layer paints. */
+html { background-color: var(--et-bg); transition: background-color 0.25s ease; }
+/* Body is transparent so the fixed ambient canvas (::before) shows through. */
+body { background: transparent; position: relative; }
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Ambient dynamic background — Apple/Vectr-grade light-grey aurora.
+   A single fixed layer behind ALL content (z-index:-1, so page content with
+   default stacking paints above it without any per-element z-index). Three very
+   soft, slowly drifting tints over the light-grey base; opaque last layer so it
+   fully covers the html fallback. Surfaces that want to reveal it (landing root,
+   hero, sections) set background:transparent; opaque white cards sit on top.
+   ────────────────────────────────────────────────────────────────────────── */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  /* 琉璃 blue-purple glass aurora — indigo, violet and soft sky tints drifting
+     over a light base, with a bright specular wash. Frosted, premium, the way a
+     glass product-launch page glows. */
+  background:
+    radial-gradient(42% 52% at 14% 16%, rgba(99, 102, 241, 0.14), transparent 70%),
+    radial-gradient(46% 56% at 86% 12%, rgba(143, 124, 255, 0.12), transparent 72%),
+    radial-gradient(50% 60% at 76% 90%, rgba(96, 140, 240, 0.11), transparent 70%),
+    radial-gradient(40% 48% at 46% 66%, rgba(167, 139, 250, 0.09), transparent 72%),
+    radial-gradient(64% 64% at 50% 40%, rgba(255, 255, 255, 0), transparent 80%),
+    var(--et-bg);
+  background-size: 200% 200%, 220% 220%, 210% 210%, 190% 190%, 160% 160%, auto;
+  background-repeat: no-repeat;
+  animation: etAmbientDrift 36s ease-in-out infinite alternate;
+  will-change: background-position;
+}
+@keyframes etAmbientDrift {
+  0%   { background-position: 0% 0%,   100% 0%,   50% 100%, 50% 50%, 50% 50%, 0 0; }
+  50%  { background-position: 28% 22%, 72% 26%,   38% 70%,  60% 40%, 46% 54%, 0 0; }
+  100% { background-position: 10% 42%, 90% 8%,    62% 92%,  40% 62%, 54% 46%, 0 0; }
+}
+/* A faint dot-grid veil over the aurora — the subtle "engineered" texture Vectr
+   and Linear use. Ink-based so it inverts cleanly in dark mode. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(var(--et-ink-rgb), 0.035) 1px, transparent 1px);
+  background-size: 30px 30px;
+  mask-image: radial-gradient(ellipse 100% 90% at 50% 30%, #000 40%, transparent 85%);
+  -webkit-mask-image: radial-gradient(ellipse 100% 90% at 50% 30%, #000 40%, transparent 85%);
+}
+/* Dark mode: deep indigo/violet glass aurora on graphite. */
+[data-theme='dark'] body::before {
+  background:
+    radial-gradient(42% 52% at 14% 16%, rgba(99, 102, 241, 0.20), transparent 70%),
+    radial-gradient(46% 56% at 86% 12%, rgba(143, 124, 255, 0.16), transparent 72%),
+    radial-gradient(50% 60% at 76% 90%, rgba(96, 140, 240, 0.14), transparent 70%),
+    radial-gradient(40% 48% at 46% 66%, rgba(167, 139, 250, 0.10), transparent 72%),
+    radial-gradient(64% 64% at 50% 40%, rgba(255, 255, 255, 0.02), transparent 80%),
+    var(--et-bg);
+  background-size: 200% 200%, 220% 220%, 210% 210%, 190% 190%, 160% 160%, auto;
+  background-repeat: no-repeat;
+}
+@media (prefers-reduced-motion: reduce) {
+  body::before { animation: none; }
 }
 
 ::-webkit-scrollbar {
@@ -30,7 +284,7 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #1a1a2e;
+  background: var(--et-surface);
 }
 
 ::-webkit-scrollbar-thumb {
@@ -72,7 +326,8 @@ html[data-theme='light'] ::-webkit-scrollbar-thumb {
 
 .card {
   border-radius: 12px;
-  background: #1a1a2e;
+  background: var(--et-surface);
+  border: 1px solid var(--et-border);
 }
 
 .glow-purple {
@@ -130,7 +385,7 @@ input[type='range']::-webkit-slider-thumb {
 }
 
 .slider-purple {
-  background: linear-gradient(to right, #6B4EFF 0%, #9B6BFF 50%, #2a2a4a 50%);
+  background: linear-gradient(to right, #6B4EFF 0%, #9B6BFF 50%, var(--et-surface-3) 50%);
 }
 
 .animate-pulse-slow {
@@ -207,15 +462,17 @@ input[type='range']::-webkit-slider-thumb {
   pointer-events: none;
   will-change: transform;
 }
+/* Light edition: soft, near-neutral drifting glows (a whisper of lavender over
+   light grey) rather than the old saturated purple — a clean light dynamic bg. */
 .login-glow-a {
   background:
-    radial-gradient(circle at 28% 26%, rgba(107, 78, 255, 0.22) 0%, rgba(107, 78, 255, 0.10) 30%, transparent 62%),
-    radial-gradient(circle at 60% 45%, rgba(155, 107, 255, 0.10) 0%, transparent 55%);
+    radial-gradient(circle at 28% 26%, rgba(107, 78, 255, 0.07) 0%, rgba(107, 78, 255, 0.03) 30%, transparent 62%),
+    radial-gradient(circle at 60% 45%, rgba(20, 21, 26, 0.035) 0%, transparent 55%);
   transform: translate(0, 0) scale(1.04);
   animation: loginGlowDriftA 40s ease-in-out infinite alternate;
 }
 .login-glow-b {
-  background: radial-gradient(circle at 76% 74%, rgba(107, 78, 255, 0.18) 0%, transparent 58%);
+  background: radial-gradient(circle at 76% 74%, rgba(107, 78, 255, 0.055) 0%, transparent 58%);
   transform: translate(0, 0) scale(1.04);
   animation: loginGlowDriftB 52s ease-in-out infinite alternate;
 }

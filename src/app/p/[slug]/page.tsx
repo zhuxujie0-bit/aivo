@@ -19,9 +19,9 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const page = getMarketingPage(slug);
-  if (!page) return { title: "未找到页面 · SZYQ AI" };
+  if (!page) return { title: "未找到页面 · AIVO" };
   return {
-    title: `${page.titleZh} · SZYQ AI`,
+    title: `${page.titleZh} · AIVO`,
     description: page.sections[0]?.body?.slice(0, 120),
   };
 }

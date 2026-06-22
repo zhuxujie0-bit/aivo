@@ -96,7 +96,7 @@ export default function VersionModal({ onClose }: VersionModalProps) {
           className="version-modal-right"
           style={{
             width: 220,
-            background: "linear-gradient(160deg, #1a0a50, #0d1a3a)",
+            background: "var(--et-surface-2)",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -110,18 +110,18 @@ export default function VersionModal({ onClose }: VersionModalProps) {
               width: 180,
               height: 260,
               borderRadius: 12,
-              background: "linear-gradient(135deg, #2d1a7a, #1a3a6a)",
+              background: "var(--et-surface-3)",
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
               gap: 12,
-              border: "1px solid rgba(107,78,255,0.3)",
+              border: "1px solid rgba(var(--et-accent-rgb),0.3)",
             }}
           >
             <div
               style={{
-                filter: "drop-shadow(0 0 16px rgba(107,78,255,0.4))",
+                filter: "drop-shadow(0 0 16px rgba(var(--et-accent-rgb),0.4))",
                 animation: "brandFadeUp 0.5s ease-out both",
               }}
             >
@@ -137,7 +137,7 @@ export default function VersionModal({ onClose }: VersionModalProps) {
               />
             </div>
             <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)" }}>{t("V2.2.4 新版本", "V2.2.4 New Release")}</div>
+              <div style={{ fontSize: 11, color: "var(--et-text-subtle)" }}>{t("V2.2.4 新版本", "V2.2.4 New Release")}</div>
             </div>
             <div
               style={{
@@ -153,7 +153,8 @@ export default function VersionModal({ onClose }: VersionModalProps) {
                   style={{
                     height: 28,
                     borderRadius: 4,
-                    background: `linear-gradient(135deg, hsl(${240 + i * 20}, 60%, 40%), hsl(${260 + i * 20}, 60%, 30%))`,
+                    background: i % 2 === 0 ? "var(--et-surface)" : "var(--et-surface-2)",
+                    border: "1px solid var(--et-border)",
                   }}
                 />
               ))}

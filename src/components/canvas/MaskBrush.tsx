@@ -16,8 +16,8 @@ interface MaskBrushProps {
   onCancel: () => void;
 }
 
-const PURPLE = '#6B4EFF';
-const PAINT_RGBA = 'rgba(107,78,255,1)'; // opaque on overlay; overlay element is alpha'd via CSS opacity
+const PURPLE = 'var(--et-accent)';
+const PAINT_RGBA = 'rgba(var(--et-accent-rgb),1)'; // opaque on overlay; overlay element is alpha'd via CSS opacity
 
 /**
  * Brush-mask painter rendered as a fixed overlay covering a canvas image.
@@ -242,8 +242,8 @@ export default function MaskBrush({
           gap: 10,
           alignItems: 'center',
           padding: '8px 12px',
-          background: '#1a1a2e',
-          border: '1px solid rgba(255,255,255,.1)',
+          background: 'var(--et-surface)',
+          border: '1px solid rgba(var(--et-ink-rgb),.1)',
           borderRadius: 10,
           boxShadow: '0 6px 24px rgba(0,0,0,.5)',
           maxWidth: 'calc(100vw - 16px)',
@@ -270,7 +270,7 @@ export default function MaskBrush({
             fontSize: 13,
             color: erasing ? '#fff' : '#cfcfe6',
             background: erasing ? PURPLE : 'transparent',
-            border: `1px solid ${erasing ? PURPLE : 'rgba(255,255,255,.18)'}`,
+            border: `1px solid ${erasing ? PURPLE : 'rgba(var(--et-ink-rgb),.18)'}`,
             borderRadius: 8,
             cursor: 'pointer',
           }}
@@ -285,7 +285,7 @@ export default function MaskBrush({
             fontSize: 13,
             color: '#cfcfe6',
             background: 'transparent',
-            border: '1px solid rgba(255,255,255,.18)',
+            border: '1px solid rgba(var(--et-ink-rgb),.18)',
             borderRadius: 8,
             cursor: 'pointer',
           }}
@@ -293,7 +293,7 @@ export default function MaskBrush({
           清空
         </button>
 
-        <div style={{ width: 1, height: 22, background: 'rgba(255,255,255,.12)' }} />
+        <div style={{ width: 1, height: 22, background: 'rgba(var(--et-ink-rgb),.12)' }} />
 
         <button
           onClick={onCancel}
@@ -302,7 +302,7 @@ export default function MaskBrush({
             fontSize: 13,
             color: '#cfcfe6',
             background: 'transparent',
-            border: '1px solid rgba(255,255,255,.18)',
+            border: '1px solid rgba(var(--et-ink-rgb),.18)',
             borderRadius: 8,
             cursor: 'pointer',
           }}
@@ -317,7 +317,7 @@ export default function MaskBrush({
             fontSize: 13,
             fontWeight: 600,
             color: '#fff',
-            background: hasPaint ? PURPLE : 'rgba(107,78,255,.4)',
+            background: hasPaint ? PURPLE : 'rgba(var(--et-accent-rgb),.4)',
             border: 'none',
             borderRadius: 8,
             cursor: hasPaint ? 'pointer' : 'not-allowed',

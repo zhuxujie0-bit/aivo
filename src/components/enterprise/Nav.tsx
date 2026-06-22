@@ -57,9 +57,9 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
         left: 0,
         right: 0,
         zIndex: 100,
-        background: scrolled ? "rgba(6,6,18,0.78)" : "transparent",
-        backdropFilter: scrolled ? "blur(16px) saturate(140%)" : "none",
-        borderBottom: scrolled ? "1px solid rgba(255,255,255,0.06)" : "1px solid transparent",
+        background: scrolled ? "rgba(var(--et-ink-rgb),0.04)" : "transparent",
+        backdropFilter: scrolled ? "blur(18px) saturate(140%)" : "none",
+        borderBottom: scrolled ? "1px solid var(--et-border)" : "1px solid transparent",
         transition: "background 0.3s, border-color 0.3s, backdrop-filter 0.3s",
       }}
     >
@@ -106,7 +106,7 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
               color: tokens.text,
             }}
           >
-            SZYQ AI
+            AIVO
           </span>
         </a>
 
@@ -144,19 +144,35 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
         <motion.button
           className="nav-cta"
           onClick={onCTAClick}
-          whileHover={{ y: -1 }}
-          whileTap={{ scale: 0.97 }}
+          initial={false}
+          // DEFAULT: white button + soft blue-purple glow halo
+          // HOVER: lift + glow a touch stronger
+          // PRESSED: near-black button, white text, glow softens
+          whileHover={{
+            y: -1,
+            boxShadow:
+              "0 0 0 1px var(--et-border-strong), 0 8px 26px rgba(var(--et-accent-rgb),0.32)",
+          }}
+          whileTap={{
+            scale: 0.97,
+            backgroundColor: "#0c0c0f",
+            color: "#ffffff",
+            boxShadow:
+              "0 0 0 1px var(--et-border-strong), 0 4px 16px rgba(var(--et-accent-rgb),0.16)",
+          }}
+          transition={{ duration: 0.22, ease: tokens.easeOut }}
           style={{
             padding: "10px 20px",
             borderRadius: 999,
-            background: tokens.purpleGradient,
+            background: "var(--et-surface)",
             border: "none",
-            color: "#fff",
+            color: "var(--et-text)",
             fontSize: 14,
             fontWeight: 600,
             cursor: "pointer",
             fontFamily: "inherit",
-            boxShadow: "0 6px 18px rgba(107,78,255,0.36)",
+            boxShadow:
+              "0 0 0 1px var(--et-border-strong), 0 6px 22px rgba(var(--et-accent-rgb),0.22)",
           }}
         >
           {t("登录", "Login")}
@@ -170,10 +186,10 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
         @media (max-width: 640px) {
           /* Always show blurred backdrop on mobile so content underneath stays legible */
           .enterprise-nav-mobile {
-            background: rgba(6,6,18,0.78) !important;
-            backdrop-filter: blur(16px) saturate(140%) !important;
-            -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
-            border-bottom: 1px solid rgba(255,255,255,0.06) !important;
+            background: rgba(var(--et-ink-rgb),0.04) !important;
+            backdrop-filter: blur(18px) saturate(140%) !important;
+            -webkit-backdrop-filter: blur(18px) saturate(140%) !important;
+            border-bottom: 1px solid var(--et-border) !important;
           }
           .enterprise-nav-mobile > div { padding: 12px 16px !important; }
           .enterprise-nav-mobile .nav-cta { padding: 8px 16px !important; font-size: 13px !important; }

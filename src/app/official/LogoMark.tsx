@@ -56,7 +56,7 @@ function BrandSvg({ size }: { size: number }) {
       />
       <path
         d="M8 18.5L12 14.5L16 18.5L20 14.5"
-        stroke="rgba(255,255,255,.5)"
+        stroke="rgba(var(--et-ink-rgb),.5)"
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"

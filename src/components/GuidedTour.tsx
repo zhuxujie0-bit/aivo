@@ -18,14 +18,14 @@
  *  - 视频迷你引导:首次切到「视频生成」(engine prop 变化)→ 2 步,localStorage
  *    szyqai_tour_video_seen。
  *
- * 品牌锁定:#0d0d1a / #111118 / #1a1a2e / #6B4EFF / Noto Sans SC。
+ * 品牌锁定:#0d0d1a / #111118 / #1a1a2e / var(--et-accent) / Noto Sans SC。
  */
 
 import { useState, useEffect, useCallback, useRef } from "react";
 
 const FONT = "'Noto Sans SC', sans-serif";
-const PURPLE = "#6B4EFF";
-const CARD = "#1a1a2e";
+const PURPLE = "var(--et-accent)";
+const CARD = "var(--et-surface)";
 
 // localStorage keys
 const SEEN_KEY = "szyqai_tour_seen";
@@ -256,7 +256,7 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
           background: CARD,
           border: `1px solid ${PURPLE}66`,
           borderRadius: 999,
-          color: "#e9e4ff",
+          color: "var(--et-text)",
           fontSize: 12.5,
           fontWeight: 600,
           fontFamily: FONT,
@@ -352,7 +352,7 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
           borderRadius: 16,
           padding: 18,
           boxShadow: `0 18px 50px rgba(0,0,0,0.6), 0 0 0 1px ${PURPLE}22`,
-          color: "#fff",
+          color: "var(--et-text)",
           boxSizing: "border-box",
         }}
       >
@@ -362,7 +362,7 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
             style={{
               fontSize: 11,
               fontWeight: 700,
-              color: "#c4b5ff",
+              color: "var(--et-accent-soft)",
               background: `${PURPLE}22`,
               border: `1px solid ${PURPLE}44`,
               borderRadius: 999,
@@ -378,7 +378,7 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
               style={{
                 background: "none",
                 border: "none",
-                color: "rgba(255,255,255,0.42)",
+                color: "var(--et-text-subtle)",
                 fontSize: 12.5,
                 cursor: "pointer",
                 fontFamily: FONT,
@@ -391,11 +391,11 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
         </div>
 
         {/* 标题(大字) */}
-        <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.35, marginBottom: 8, color: "#fff" }}>
+        <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.35, marginBottom: 8, color: "var(--et-text)" }}>
           {step.title}
         </div>
         {/* 正文(白话) */}
-        <div style={{ fontSize: 14, lineHeight: 1.6, color: "rgba(255,255,255,0.78)", marginBottom: 16 }}>
+        <div style={{ fontSize: 14, lineHeight: 1.6, color: "var(--et-text-muted)", marginBottom: 16 }}>
           {step.body}
         </div>
 
@@ -408,7 +408,7 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
               style={{
                 width: "100%",
                 padding: "11px 0",
-                background: `linear-gradient(135deg, ${PURPLE}, #9B6BFF)`,
+                background: `linear-gradient(135deg, ${PURPLE}, var(--et-accent-soft))`,
                 border: "none",
                 borderRadius: 11,
                 color: "#fff",
@@ -427,9 +427,9 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
                 width: "100%",
                 padding: "10px 0",
                 background: "transparent",
-                border: "1px solid rgba(255,255,255,0.14)",
+                border: "1px solid var(--et-border-strong)",
                 borderRadius: 11,
-                color: "rgba(255,255,255,0.7)",
+                color: "var(--et-text-muted)",
                 fontSize: 13.5,
                 cursor: "pointer",
                 fontFamily: FONT,
@@ -448,9 +448,9 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
                   flex: "0 0 auto",
                   padding: "9px 16px",
                   background: "transparent",
-                  border: "1px solid rgba(255,255,255,0.14)",
+                  border: "1px solid var(--et-border-strong)",
                   borderRadius: 10,
-                  color: "rgba(255,255,255,0.7)",
+                  color: "var(--et-text-muted)",
                   fontSize: 13,
                   cursor: "pointer",
                   fontFamily: FONT,
@@ -464,7 +464,7 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
               style={{
                 flex: 1,
                 padding: "10px 0",
-                background: `linear-gradient(135deg, ${PURPLE}, #9B6BFF)`,
+                background: `linear-gradient(135deg, ${PURPLE}, var(--et-accent-soft))`,
                 border: "none",
                 borderRadius: 10,
                 color: "#fff",

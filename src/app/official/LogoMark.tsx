@@ -17,7 +17,7 @@ export function EngintelLogo({ height = 40 }: { height?: number }) {
         <ellipse rx="150" ry="62" transform="rotate(120)" />
       </g>
       <text
-        x="410" y="250" fill="#ffffff" fontSize="220" fontWeight="700"
+        x="410" y="250" fill="#14161c" fontSize="220" fontWeight="700"
         textLength="850" lengthAdjust="spacingAndGlyphs"
         fontFamily="'Poppins','Montserrat','Causten','Helvetica Neue',Arial,sans-serif"
       >

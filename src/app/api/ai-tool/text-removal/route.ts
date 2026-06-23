@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fal } from "@fal-ai/client";
+import { editImageOnce } from "@/lib/openai-image";
 import { runAiToolCharge } from "@/lib/credit-guard";
 
-fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 120;
 
 // Remove ONLY overlay marketing/headline copy superimposed on the image, while
@@ -24,11 +23,14 @@ export async function POST(req: NextRequest) {
     const { imageUrl } = await req.json();
     if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
 
-    const result = await fal.subscribe("openai/gpt-image-2/edit", {
-      input: { image_urls: [imageUrl], prompt: PROMPT, image_size: "auto", quality: "medium", num_images: 1, output_format: "png" },
+    const url = await editImageOnce({
+      imageUrl,
+      prompt: PROMPT,
+      size: "auto",
+      quality: "medium",
+      outputFormat: "png",
     });
-    const url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
-    if (!url) throw new Error("No result from gpt-image-2/edit (text separation)");
+    if (!url) throw new Error("No result from gpt-image edit (text separation)");
     return NextResponse.json({ url });
     });
   } catch (err) {

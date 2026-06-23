@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { chatCompletionWithFallback } from "@/lib/llm";
-import { fal } from "@fal-ai/client";
+import { generateImages, editImageOnce } from "@/lib/openai-image";
 import { DETAIL_PAGE_FORMAT_CHINESE, DETAIL_PAGE_FORMAT_WESTERN } from "@/lib/knowledge-base";
 import {
   resolveUserId,
@@ -13,8 +13,6 @@ import { DETAIL_PAGE_PER_SECTION } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
 
 export const maxDuration = 300;
-
-fal.config({ credentials: process.env.FAL_KEY });
 
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream",
@@ -97,8 +95,6 @@ ALL prompts — English only. Always start with "Keep the product exactly as-is.
 - For sections 2-${sectionCount} (marketing): Keep product in one area of the frame. Design the rest as a premium detail page: ${marketingTextNote}, deep colored background matching brandColor.
 - CRITICAL: Every section must feature the actual product as the primary visual. The final section (guarantee) must show the product prominently with quality/warranty/trust text — do NOT generate craftsmen, musicians, factories, instruments, or any subject unrelated to the product itself.`;
 }
-
-type FalImages = { images?: Array<{ url: string }> };
 
 export async function POST(req: NextRequest) {
   let productDesc: string;
@@ -206,30 +202,23 @@ export async function POST(req: NextRequest) {
                 ? `Keep the product (${productDescription}) exactly as-is. ${section.prompt}`
                 : section.prompt;
 
-              const result = await fal.subscribe("openai/gpt-image-2/edit", {
-                input: {
-                  prompt: sectionPrompt,
-                  image_urls: [imageUrl],
-                  image_size: { width: 1024, height: 1536 },
-                  quality: imageQuality,
-                  num_images: 1,
-                  output_format: "jpeg",
-                },
-              });
-              url = ((result.data as FalImages)?.images ?? [])[0]?.url;
+              url = (await editImageOnce({
+                prompt: sectionPrompt,
+                imageUrl,
+                size: "1024x1536",
+                quality: imageQuality,
+                outputFormat: "jpeg",
+              })) ?? undefined;
             } else {
               const sectionPrompt = `${section.prompt} Portrait orientation. Premium Chinese e-commerce detail page section.`;
 
-              const result = await fal.subscribe("openai/gpt-image-2", {
-                input: {
-                  prompt: sectionPrompt,
-                  image_size: { width: 1024, height: 1536 },
-                  quality: imageQuality,
-                  num_images: 1,
-                  output_format: "jpeg",
-                },
-              });
-              url = ((result.data as FalImages)?.images ?? [])[0]?.url;
+              url = (await generateImages({
+                prompt: sectionPrompt,
+                size: "1024x1536",
+                quality: imageQuality,
+                n: 1,
+                outputFormat: "jpeg",
+              }))[0];
             }
 
             if (!url) throw new Error(`No image for section ${idx + 1}`);

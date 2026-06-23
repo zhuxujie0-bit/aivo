@@ -1,22 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fal } from "@fal-ai/client";
+import { generateImages, editImageOnce, type ImageSize } from "@/lib/openai-image";
 
-fal.config({ credentials: process.env.FAL_KEY });
-
-type FalImageSize = { width: number; height: number };
-
-const RATIO_TO_SIZE: Record<string, FalImageSize> = {
-  "1:1":     { width: 1024, height: 1024 },
-  "智能比例": { width: 1024, height: 1024 },
-  "9:16":    { width: 1024, height: 1536 },
-  "4:5":     { width: 1024, height: 1536 },
-  "3:4":     { width: 1024, height: 1536 },
-  "2:3":     { width: 1024, height: 1536 },
-  "16:9":    { width: 1536, height: 1024 },
-  "3:2":     { width: 1536, height: 1024 },
-  "4:3":     { width: 1536, height: 1024 },
-  "5:4":     { width: 1536, height: 1024 },
-  "21:9":    { width: 1536, height: 1024 },
+const RATIO_TO_SIZE: Record<string, ImageSize> = {
+  "1:1":     "1024x1024",
+  "智能比例": "1024x1024",
+  "9:16":    "1024x1536",
+  "4:5":     "1024x1536",
+  "3:4":     "1024x1536",
+  "2:3":     "1024x1536",
+  "16:9":    "1536x1024",
+  "3:2":     "1536x1024",
+  "4:3":     "1536x1024",
+  "5:4":     "1536x1024",
+  "21:9":    "1536x1024",
 };
 
 export async function POST(req: NextRequest) {
@@ -26,35 +22,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Prompt is required" }, { status: 400 });
     }
 
-    const image_size: FalImageSize = RATIO_TO_SIZE[ratio] ?? { width: 1024, height: 1024 };
-    let resultUrl: string | undefined;
+    const size: ImageSize = RATIO_TO_SIZE[ratio] ?? "1024x1024";
 
-    if (imageUrl) {
-      // Edit path — fal.ai GPT Image 2 edit API
-      const result = await fal.subscribe("openai/gpt-image-2/edit", {
-        input: {
-          prompt,
-          image_urls: [imageUrl],
-          image_size,
-          quality: "medium",
-          num_images: 1,
-          output_format: "jpeg",
-        },
-      });
-      resultUrl = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
-    } else {
-      // Text-to-image path — fal.ai GPT Image 2
-      const result = await fal.subscribe("openai/gpt-image-2", {
-        input: {
-          prompt,
-          image_size,
-          quality: "medium",
-          num_images: 1,
-          output_format: "jpeg",
-        },
-      });
-      resultUrl = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
-    }
+    const resultUrl = imageUrl
+      ? await editImageOnce({ prompt, imageUrl, size, quality: "medium", outputFormat: "jpeg" })
+      : (await generateImages({ prompt, size, quality: "medium", n: 1, outputFormat: "jpeg" }))[0];
 
     if (!resultUrl) {
       return NextResponse.json({ error: "No image returned" }, { status: 500 });

@@ -12,6 +12,10 @@
 // Qwen3-ASR, MiniMax → ElevenLabs) without a code change.
 
 import { fal } from "@fal-ai/client";
+import { spawn } from "node:child_process";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // Configure once on import (every route that imports this gets a configured fal).
 fal.config({ credentials: process.env.FAL_KEY });
@@ -185,12 +189,51 @@ export async function extractAudioFromVideo(videoUrl: string): Promise<string> {
   if (!FFMPEG_ENABLED) {
     throw new FfmpegUnavailableError();
   }
-  // TODO(ffmpeg-on-ecs): implement here, e.g.
-  //   const bytes = await (await fetch(videoUrl)).arrayBuffer();
-  //   → ffmpeg(stdin=bytes, args=["-i","pipe:0","-vn","-ac","1","-ar","16000","-f","mp3","pipe:1"])
-  //   → return fal.storage.upload(new Blob([mp3], { type: "audio/mpeg" }));
-  // Intentionally not implemented until ffmpeg is provisioned on the ECS host
-  // (CLAUDE.md / task constraint: do NOT install ffmpeg on prod from here).
-  void videoUrl;
-  throw new FfmpegUnavailableError();
+  // 1) 下载视频字节。videoUrl 是已通过 SSRF 白名单（isAllowedImageHost）的 fal CDN https 链接。
+  const res = await fetch(videoUrl);
+  if (!res.ok) throw new Error(`下载视频失败: HTTP ${res.status}`);
+  const videoBytes = Buffer.from(await res.arrayBuffer());
+
+  // 2) ffmpeg 抽音轨为单声道 16k mp3（声音克隆/ASR 足够，也更小）。mp4 的 moov 可能在文件尾，
+  //    管道输入不可 seek 容易失败，故先落临时文件再处理，最稳。
+  const mp3 = await ffmpegExtractAudio(videoBytes);
+
+  // 3) 上传到 fal.storage，返回 voice-clone 可直接消费的 https 链接。
+  return await fal.storage.upload(new Blob([new Uint8Array(mp3)], { type: "audio/mpeg" }));
+}
+
+// 调系统 ffmpeg 把视频抽成 mp3。ffmpeg 未安装（ENOENT）→ 抛 FfmpegUnavailableError，
+// 让 /api/voice-clone 回到「请直接上传音频/用预置音色」的 422 提示（与未启用时表现一致，
+// 不会变成 500）。临时文件用完即删。
+async function ffmpegExtractAudio(input: Buffer): Promise<Buffer> {
+  const dir = await mkdtemp(join(tmpdir(), "voiceclone-"));
+  const inPath = join(dir, "in");
+  const outPath = join(dir, "out.mp3");
+  try {
+    await writeFile(inPath, input);
+    await new Promise<void>((resolve, reject) => {
+      const ff = spawn(
+        "ffmpeg",
+        ["-y", "-i", inPath, "-vn", "-ac", "1", "-ar", "16000", "-f", "mp3", outPath],
+        { stdio: ["ignore", "ignore", "pipe"] },
+      );
+      let err = "";
+      ff.stderr.on("data", (d) => {
+        err += d.toString();
+      });
+      ff.on("error", (e: NodeJS.ErrnoException) => {
+        if (e.code === "ENOENT") reject(new FfmpegUnavailableError()); // ffmpeg 不在 PATH
+        else reject(new Error(`ffmpeg 启动失败: ${e.message}`));
+      });
+      ff.on("close", (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`ffmpeg 退出码 ${code}: ${err.slice(-400)}`));
+      });
+    });
+    const mp3 = await readFile(outPath);
+    if (!mp3.length) throw new Error("ffmpeg 抽取的音频为空（视频可能没有音轨）");
+    return mp3;
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
 }

@@ -2786,6 +2786,12 @@ export default function InspirationPage() {
         ...prev,
         { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
       ]);
+      // Tmall/Taobao 主图 → the fixed 5-image template set (taobao-main), even on the direct path.
+      if (!isVideoMode && wf.platform === "淘宝" && wf.deliverable === "产品主图") {
+        console.log("[gen-route]", { currentDeliverable: wf.deliverable, platform: wf.platform, decision: "taobao-main-5set", via: "direct" });
+        handleGenerateDetailPage(userText, { taobao: true });
+        return;
+      }
       // 详情图 has no single-image equivalent — even on the direct (no-card) path it
       // must hit the multi-section detail-page endpoint, never /api/generate-stream.
       // Same current-deliverable-authoritative guard as the prompt-select card.
@@ -3262,7 +3268,7 @@ export default function InspirationPage() {
   };
 
   // ── 详情图 generation ────────────────────────────────────────────────────────
-  const handleGenerateDetailPage = async (productDesc: string) => {
+  const handleGenerateDetailPage = async (productDesc: string, opts?: { taobao?: boolean }) => {
     setDetailSections([]);
     setDetailProductName(productDesc);
     setIsDetailGenerating(true);
@@ -3285,10 +3291,16 @@ export default function InspirationPage() {
     }, 1000);
 
     try {
-      const res = await fetch("/api/generate-detail-page", {
+      // Tmall/Taobao 主图 → the fixed 5-image template route; everything else → detail-page.
+      // Both speak the SAME SSE protocol (planning/plan/section/done) so the loop below is shared.
+      const res = await fetch(opts?.taobao ? "/api/generate-taobao-main" : "/api/generate-detail-page", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLang, imageQuality, ecomType }),
+        body: JSON.stringify(
+          opts?.taobao
+            ? { productName: productDesc, imageUrl: uploadedImageUrl ?? undefined, imageQuality }
+            : { productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLang, imageQuality, ecomType },
+        ),
       });
 
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
@@ -3335,7 +3347,7 @@ export default function InspirationPage() {
               const cx = (-off.x + rect.width / 2) / zoom;
               const cy = (-off.y + rect.height / 2) / zoom;
               const SLOT_W = 360;
-              const SLOT_H = 540; // 1024×1536 portrait → aspect ~1.5
+              const SLOT_H = opts?.taobao ? 360 : 540; // taobao 主图 1:1 square, else portrait
               const GAP = 20;
               const numSections = ecomType === "domestic" ? 8 : 6;
               const totalH = numSections * (SLOT_H + GAP) - GAP;
@@ -4656,14 +4668,17 @@ export default function InspirationPage() {
                             // after this card was made, that flag is stale. The live wf.deliverable is
                             // authoritative and can FORCE detail-page on — guaranteeing 详情图 never
                             // mis-routes to the single-image /api/generate-stream path.
+                            // Tmall/Taobao 主图 → the fixed 5-image template set (taobao-main).
+                            const routeTaobaoMain = wf.platform === "淘宝" && wf.deliverable === "产品主图" && !msg.isVideo;
                             const routeDetail = wf.deliverable === "详情图" || !!msg.isDetail;
                             console.log("[gen-route]", {
                               currentDeliverable: wf.deliverable,
+                              platform: wf.platform,
                               msgIsDetail: msg.isDetail,
-                              decision: routeDetail ? "detail-page" : "single-image",
-                              endpoint: routeDetail ? "/api/generate-detail-page" : "/api/generate-stream",
+                              decision: routeTaobaoMain ? "taobao-main-5set" : routeDetail ? "detail-page" : "single-image",
                             });
-                            if (routeDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt);
+                            if (routeTaobaoMain) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt, { taobao: true });
+                            else if (routeDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt);
                             else handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2);
                           }}
                           disabled={isGenerating || !customIsReady}

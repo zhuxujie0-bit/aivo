@@ -200,6 +200,15 @@ type ImageItem = BaseCanvasItem & {
   aspect: number;          // naturalHeight / naturalWidth, captured at add time
   aspectLoaded?: boolean;  // false only on the probe-error fallback
   sourcePrompt?: string;   // present only for generation results — enables 重新生成
+  // Skeleton placeholder (perceived-speed): a sized shimmer tile dropped at
+  // generation start that morphs into the real image in place when it completes.
+  // `url` is "" while a placeholder. `placeholderFor` = the loadingId it belongs
+  // to (correlation key for the swap). These items are transient — never saved
+  // (stripPlaceholders) and never entered into undo history.
+  placeholder?: boolean;
+  placeholderFor?: string;
+  placeholderError?: boolean;
+  genStartedAt?: number;
 };
 type TextItem = BaseCanvasItem & {
   kind: "text";
@@ -229,6 +238,28 @@ function itemHeight(it: CanvasItem): number {
   let lines = 0;
   for (const seg of it.text.split("\n")) lines += Math.max(1, Math.ceil([...seg].length / cpl));
   return Math.max(1, lines) * it.fontSize * 1.3;
+}
+
+// Ratio key (1:1 / 9:16 / …) → aspect = naturalHeight / naturalWidth (the same
+// convention ImageItem.aspect + itemHeight use). Lets a skeleton placeholder size
+// itself to the chosen ratio before the real image's aspect is known. The incoming
+// ratio is always a concrete key ("智能比例" is resolved to one by effectiveRatio).
+function ratioToAspect(r: string): number {
+  switch (r) {
+    case "1:1": return 1;
+    case "4:3": return 3 / 4;
+    case "3:4": return 4 / 3;
+    case "16:9": return 9 / 16;
+    case "9:16": return 16 / 9;
+    case "21:9": return 9 / 21;
+    default: return 0.75;
+  }
+}
+
+// Strip transient skeleton placeholders before persisting canvas state — a
+// placeholder has url:"" and would rehydrate as a broken image otherwise.
+function stripPlaceholders(items: CanvasItem[]): CanvasItem[] {
+  return items.filter((it) => !(it.kind === "image" && it.placeholder));
 }
 
 // The item's 4 corners in canvas space, honoring rotation about the box center.
@@ -313,8 +344,36 @@ const CanvasItemNode = memo(function CanvasItemNode({
       }}
     >
       {item.kind === "image" ? (
-        <img src={item.url} alt="" draggable={false}
-          style={{ width: "100%", height: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
+        item.placeholder ? (
+          // Skeleton placeholder: shimmer + dots + honest-ish progress bar, sized to
+          // the chosen ratio, until the real image swaps into this same tile.
+          <div style={{
+            position: "absolute", inset: 0, borderRadius: "inherit", overflow: "hidden",
+            background: item.placeholderError ? "rgba(var(--et-accent-rgb),0.06)" : "var(--et-surface)",
+            border: "1px solid rgba(var(--et-accent-rgb),0.15)",
+            display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10,
+          }}>
+            {item.placeholderError ? (
+              <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("生成失败", "Failed")}</span>
+            ) : (
+              <>
+                <div style={{ position: "absolute", inset: 0, pointerEvents: "none", background: "linear-gradient(90deg, rgba(var(--et-accent-rgb),0) 0%, rgba(var(--et-accent-rgb),0.18) 50%, rgba(var(--et-accent-rgb),0) 100%)", animation: "placeholderShimmer 1.6s ease-in-out infinite" }} />
+                <div style={{ display: "flex", gap: 6, zIndex: 1 }}>
+                  <span style={{ width: 9, height: 9, borderRadius: "50%", background: "var(--et-accent)", opacity: 1, animation: "canvasDot 1s ease-in-out infinite" }} />
+                  <span style={{ width: 9, height: 9, borderRadius: "50%", background: "var(--et-accent)", opacity: 0.6, animation: "canvasDot 1s ease-in-out 0.15s infinite" }} />
+                  <span style={{ width: 9, height: 9, borderRadius: "50%", background: "var(--et-accent)", opacity: 0.3, animation: "canvasDot 1s ease-in-out 0.3s infinite" }} />
+                </div>
+                <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.7)", fontFamily: "'Noto Sans SC', sans-serif", zIndex: 1 }}>{t("AI图片生成中…", "AI generating image…")}</span>
+                <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 3, background: "rgba(var(--et-ink-rgb),0.08)" }}>
+                  <div style={{ height: "100%", background: "linear-gradient(90deg, var(--et-accent), var(--et-accent-soft))", width: 0, animation: "placeholderProgress 30s cubic-bezier(0.15,0.85,0.3,1) forwards" }} />
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <img src={item.url} alt="" draggable={false}
+            style={{ width: "100%", height: "100%", display: "block", borderRadius: "inherit", pointerEvents: "none" }} />
+        )
       ) : item.kind === "video" ? (
         <>
           {/* Paused poster frame — preload="metadata" shows the first frame; no autoplay */}
@@ -1294,7 +1353,7 @@ export default function InspirationPage() {
     if (isMobile || !canvasHydrated.current) return; // don't clobber before hydration
     if (canvasSaveTimer.current) clearTimeout(canvasSaveTimer.current);
     canvasSaveTimer.current = setTimeout(() => {
-      try { localStorage.setItem("szyqai_canvas", JSON.stringify({ items: canvasItems, offset: canvasOffset, zoom: canvasZoom })); } catch {}
+      try { localStorage.setItem("szyqai_canvas", JSON.stringify({ items: stripPlaceholders(canvasItems), offset: canvasOffset, zoom: canvasZoom })); } catch {}
     }, 600);
   }, [canvasItems, canvasOffset, canvasZoom, isMobile]);
 
@@ -1310,7 +1369,7 @@ export default function InspirationPage() {
       // (the whole data blob is replaced each PUT, so debounce — don't PUT per keystroke).
       pushProject(currentProjectId, {
         messages, selectedImage, selectedVideo,
-        canvas: { items: canvasItems, offset: canvasOffset, zoom: canvasZoom },
+        canvas: { items: stripPlaceholders(canvasItems), offset: canvasOffset, zoom: canvasZoom },
       });
     }, 2000);
   }, [messages, selectedImage, selectedVideo, canvasItems, canvasOffset, canvasZoom, currentProjectId]);
@@ -1327,7 +1386,7 @@ export default function InspirationPage() {
         messages: messagesRef.current,
         selectedImage: selectedImageRef.current,
         selectedVideo: selectedVideoRef.current,
-        canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
+        canvas: { items: stripPlaceholders(canvasItemsRef.current), offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
       });
     };
     window.addEventListener("beforeunload", flush);
@@ -1340,7 +1399,7 @@ export default function InspirationPage() {
     if (id && (messagesRef.current.length || canvasItemsRef.current.length)) {
       pushProject(id, { // flush previous project: instant local + best-effort server sync
         messages: messagesRef.current, selectedImage: selectedImageRef.current, selectedVideo: selectedVideoRef.current,
-        canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
+        canvas: { items: stripPlaceholders(canvasItemsRef.current), offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
       });
     }
     const nid = newProjectId();
@@ -1368,7 +1427,7 @@ export default function InspirationPage() {
     if (cur && (messagesRef.current.length || canvasItemsRef.current.length)) {
       pushProject(cur, { // flush previous project: instant local + best-effort server sync
         messages: messagesRef.current, selectedImage: selectedImageRef.current, selectedVideo: selectedVideoRef.current,
-        canvas: { items: canvasItemsRef.current, offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
+        canvas: { items: stripPlaceholders(canvasItemsRef.current), offset: canvasOffsetRef.current, zoom: canvasZoomRef.current },
       });
     }
     // Set current BEFORE loading so loadProjectIntoState's guarded server re-apply
@@ -1572,6 +1631,76 @@ export default function InspirationPage() {
     probe.onload = () => place(probe.naturalHeight / probe.naturalWidth || 0.75, true);
     probe.onerror = () => place(0.75, false);
     probe.src = url;
+  }, []);
+
+  // Drop `count` skeleton placeholders for a generation, in a centered row sized to
+  // the chosen ratio, correlated to `loadingId`. Same viewport-center maths as
+  // addImageToCanvas. NOT pushed to history (a skeleton must not appear on undo).
+  const addPlaceholdersToCanvas = useCallback((loadingId: string, ratio: string, count: number, sourcePrompt?: string) => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const off = canvasOffsetRef.current;
+    const zoom = canvasZoomRef.current;
+    const cx = (-off.x + rect.width / 2) / zoom;
+    const cy = (-off.y + rect.height / 2) / zoom;
+    const aspect = ratioToAspect(ratio);
+    const n = Math.max(1, Math.min(count, 4));
+    const width = 300, gap = 20;
+    const totalW = n * width + (n - 1) * gap;
+    const startX = cx - totalW / 2;
+    const now = Date.now();
+    const items: ImageItem[] = Array.from({ length: n }, (_, i) => ({
+      kind: "image", id: `ph-${loadingId}-${i}`, url: "",
+      x: startX + i * (width + gap), y: cy - (width * aspect) / 2,
+      width, rotation: 0, aspect, aspectLoaded: true,
+      placeholder: true, placeholderFor: loadingId, genStartedAt: now, sourcePrompt,
+    }));
+    setCanvasItems((prev) => [...prev, ...items]);
+  }, []);
+
+  // Swap this generation's placeholders for the finished images, in place (no jump,
+  // no second tile). Probes each url's real aspect to snap geometry. Falls back to
+  // addImageToCanvas when there are no placeholders (e.g. after a reload) or for
+  // surplus urls; removes any leftover placeholders. Idempotent + out-of-order-safe
+  // (each loadingId owns its own tiles; a consumed set has nothing left to swap).
+  const fulfillPlaceholders = useCallback((loadingId: string, urls: string[], sourcePrompt?: string) => {
+    const phs = canvasItemsRef.current
+      .filter((it): it is ImageItem => it.kind === "image" && !!it.placeholder && it.placeholderFor === loadingId)
+      .sort((a, b) => a.x - b.x);
+    if (!phs.length) { urls.forEach((u) => addImageToCanvas(u, sourcePrompt)); return; }
+
+    phs.forEach((ph, i) => {
+      const url = urls[i];
+      if (!url) return; // leftover placeholder — removed below
+      const finalize = (aspect: number, aspectLoaded: boolean) => {
+        setCanvasItems((prev) => prev.map((it) =>
+          it.id === ph.id && it.kind === "image"
+            ? { ...it, url, aspect, aspectLoaded, placeholder: false, placeholderFor: undefined, placeholderError: undefined, genStartedAt: undefined, sourcePrompt: sourcePrompt ?? it.sourcePrompt }
+            : it));
+      };
+      const probe = new Image();
+      probe.onload = () => finalize(probe.naturalHeight / probe.naturalWidth || ph.aspect || 0.75, true);
+      probe.onerror = () => finalize(ph.aspect || 0.75, false);
+      probe.src = url;
+    });
+
+    if (urls.length > phs.length) urls.slice(phs.length).forEach((u) => addImageToCanvas(u, sourcePrompt));
+    if (phs.length > urls.length) {
+      const extra = new Set(phs.slice(urls.length).map((p) => p.id));
+      setCanvasItems((prev) => prev.filter((it) => !extra.has(it.id)));
+    }
+  }, [addImageToCanvas]);
+
+  // Generation failed → mark this id's placeholders as failed (palette-correct),
+  // then auto-clear after ~4s. Marking (not instant-removing) avoids a jarring pop.
+  const failPlaceholders = useCallback((loadingId: string) => {
+    setCanvasItems((prev) => prev.map((it) =>
+      it.kind === "image" && it.placeholder && it.placeholderFor === loadingId
+        ? { ...it, placeholderError: true } : it));
+    setTimeout(() => {
+      setCanvasItems((prev) => prev.filter((it) => !(it.kind === "image" && it.placeholder && it.placeholderFor === loadingId)));
+    }, 4000);
   }, []);
 
   // Drop a generated video onto the canvas. Same placement maths as
@@ -1835,7 +1964,9 @@ export default function InspirationPage() {
       if (urls && urls.length) {
         replaceLoading({ type: "result", images: urls, context, prompt });
         setSelectedImage(urls[0]); setSelectedVideo(null);
-        urls.forEach((u) => addImageToCanvas(u, prompt));
+        // Adopt any skeleton placeholders dropped at request time (resumable path);
+        // falls back to a fresh drop if they're gone (e.g. after a full reload).
+        fulfillPlaceholders(loadingId, urls, prompt);
       } else {
         // Still pending after the cap → honest note (the server may still finish it;
         // it'll land in 我的资产). Never claim it was cancelled/refunded.
@@ -1847,6 +1978,8 @@ export default function InspirationPage() {
     } catch (err) {
       clearInterval(timer);
       const unrecoverable = err instanceof Error && err.message === "__UNRECOVERABLE__";
+      // Unrecoverable = still backgrounded (keep skeleton); a real failure clears it.
+      if (!unrecoverable) failPlaceholders(loadingId);
       replaceLoading(
         unrecoverable
           ? { type: "assistant", text: t("上次的图片仍在后台生成，完成后可在「我的资产」查看。", "Your image is still generating in the background — find it in 我的资产 when it's done.") }
@@ -1855,7 +1988,7 @@ export default function InspirationPage() {
     } finally {
       activeImageJobsRef.current.delete(loadingId);
     }
-  }, [t, addImageToCanvas]);
+  }, [t, addImageToCanvas, fulfillPlaceholders, failPlaceholders]);
   pollImageJobRef.current = pollImageJob;
 
   // ── Resume in-flight video jobs on project (re)load (Bug D) ──────────────
@@ -2864,6 +2997,11 @@ export default function InspirationPage() {
       return;
     }
 
+    // Perceived-speed: drop skeleton placeholder tile(s) onto the canvas NOW, sized
+    // to the chosen ratio, so the user sees where the image will land while it
+    // generates. The `result` handler swaps them in place for the finished images.
+    addPlaceholdersToCanvas(loadingId, ratio, effectiveNumImages, finalPrompt);
+
     // Client-side elapsed timer for image mode
     let imgElapsed = 0;
     const imgTimer = setInterval(() => {
@@ -2933,11 +3071,14 @@ export default function InspirationPage() {
                 return [...without, { type: "result", images: imageUrls, context, prompt: finalPrompt }];
               });
               if (imageUrls[0]) {
-                setSelectedImage(imageUrls[0]); setSelectedVideo(null); imageUrls.forEach((u: string) => addImageToCanvas(u, finalPrompt));
+                setSelectedImage(imageUrls[0]); setSelectedVideo(null);
+                // Swap the skeleton placeholder(s) for the finished images in place.
+                fulfillPlaceholders(loadingId, imageUrls, finalPrompt);
                 // 已在服务端持久化（/api/generate-stream 收到 fal 结果即落库），客户端不再保存，
                 // 避免双写；离开页面也不丢图。
               }
             } else if (data.event === "error") {
+              failPlaceholders(loadingId);
               setMessages((prev) => {
                 const without = prev.filter((m) => m.type !== "loading");
                 return [...without, { type: "error", text: data.message }];
@@ -2962,8 +3103,10 @@ export default function InspirationPage() {
         (m): m is Extract<Message, { type: "loading" }> => m.type === "loading" && !!m.imageAssetId,
       );
       if (resumable) {
+        // Job is alive server-side — keep the skeleton; pollImageJob will swap it.
         if (!aborted) pollImageJobRef.current?.(resumable);
       } else {
+        failPlaceholders(loadingId);
         setMessages((prev) => {
           const without = prev.filter((m) => m.type !== "loading");
           const msg = String(err);
@@ -3622,7 +3765,7 @@ export default function InspirationPage() {
   // impossible (a frame can't composite a clip), so the modal forces zip mode.
   const canvasHasVideo = canvasItems.some((ci) => ci.kind === "video" && !ci.hidden);
   const openCanvasExport = () => {
-    const exportable = canvasItems.filter((ci) => (ci.kind === "image" || ci.kind === "video") && !ci.hidden);
+    const exportable = canvasItems.filter((ci) => (ci.kind === "image" || ci.kind === "video") && !ci.hidden && !(ci.kind === "image" && ci.placeholder));
     if (exportable.length === 0) { showToast("画布上没有可导出的素材"); return; }
     // A video on the canvas can only be packaged per-item, never flattened.
     if (canvasItems.some((ci) => ci.kind === "video" && !ci.hidden)) setExportMode("zip");
@@ -3634,7 +3777,7 @@ export default function InspirationPage() {
     setShowDownloadModal(false);
     // Images + videos. Scope: all visible, or just the current selection.
     let media = canvasItems.filter(
-      (ci): ci is ImageItem | VideoItem => (ci.kind === "image" || ci.kind === "video") && !ci.hidden
+      (ci): ci is ImageItem | VideoItem => (ci.kind === "image" || ci.kind === "video") && !ci.hidden && !(ci.kind === "image" && ci.placeholder)
     );
     if (exportScope === "selected") media = media.filter((ci) => canvasSelectedIds.has(ci.id));
     if (media.length === 0) { showToast("没有可导出的素材"); setPendingDownload(null); return; }
@@ -6363,7 +6506,7 @@ export default function InspirationPage() {
                 图层
               </button>
               {(() => {
-                const noExportable = canvasItems.filter((it) => (it.kind === "image" || it.kind === "video") && !it.hidden).length === 0;
+                const noExportable = canvasItems.filter((it) => (it.kind === "image" || it.kind === "video") && !it.hidden && !(it.kind === "image" && it.placeholder)).length === 0;
                 return (
                   <button onClick={openCanvasExport} disabled={noExportable}
                     style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: noExportable ? "rgba(var(--et-ink-rgb),0.28)" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: noExportable ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
@@ -6761,6 +6904,17 @@ export default function InspirationPage() {
         @keyframes indeterminate-slide {
           0%   { transform: translateX(-100%); }
           100% { transform: translateX(250%); }
+        }
+        /* Canvas skeleton placeholder: a soft purple band sweeps across the tile
+           while the image generates; the bar eases toward (but never reaches) full
+           so it stays honest until the real image swaps in. */
+        @keyframes placeholderShimmer {
+          0%   { transform: translateX(-100%); }
+          100% { transform: translateX(100%); }
+        }
+        @keyframes placeholderProgress {
+          0%   { width: 0%; }
+          100% { width: 92%; }
         }
         [data-placeholder]:empty::before {
           content: attr(data-placeholder);

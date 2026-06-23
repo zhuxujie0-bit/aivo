@@ -12,20 +12,28 @@ import LoginModal from "@/components/Auth/LoginModal";
 
 export default function LoginPage() {
   return (
-    <Suspense
-      fallback={
-        <div
-          style={{
-            minHeight: "100dvh",
-            background: "var(--et-bg)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        />
-      }
-    >
-      <LoginModal asPage />
-    </Suspense>
+    // ENGINTEL brand is locked to a dark canvas. The merged redesign defaults to the
+    // Vectr LIGHT edition (:root light tokens), which rendered the login surface white.
+    // Scope data-theme="dark" here so every --et-* token LoginModal reads (card =
+    // --et-surface, inputs = --et-surface-3, text/border/bg) resolves to the dark
+    // palette — matching the landing and the app. The carousel image keeps its own
+    // dark gradient + white caption (intentional, on the photo).
+    <div data-theme="dark" style={{ minHeight: "100dvh", background: "var(--et-bg)" }}>
+      <Suspense
+        fallback={
+          <div
+            style={{
+              minHeight: "100dvh",
+              background: "var(--et-bg)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          />
+        }
+      >
+        <LoginModal asPage />
+      </Suspense>
+    </div>
   );
 }

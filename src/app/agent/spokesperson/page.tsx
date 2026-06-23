@@ -61,6 +61,20 @@ async function uploadFiles(files: File[]): Promise<Uploaded[]> {
   return j.files || [];
 }
 
+// Read a video File's duration in the browser (reliable — the browser decodes it
+// locally). Lets the server auto-fit lipsync durations without probing the clip.
+// Resolves undefined if unreadable.
+function probeVideoDurationMs(file: File): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    v.preload = "metadata";
+    const done = (ms?: number) => { try { URL.revokeObjectURL(v.src); } catch {} resolve(ms); };
+    v.onloadedmetadata = () => done(Number.isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration * 1000) : undefined);
+    v.onerror = () => done(undefined);
+    v.src = URL.createObjectURL(file);
+  });
+}
+
 async function postJSON<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
     method: "POST",
@@ -85,6 +99,7 @@ export default function SpokespersonPage() {
 
   // ① source
   const [clip, setClip] = useState<Uploaded | null>(null); // user's recorded clip (video) — lipsync source
+  const [clipDurationMs, setClipDurationMs] = useState<number | undefined>(undefined); // probed in-browser at upload
   const [sampleAudio, setSampleAudio] = useState<Uploaded | null>(null); // optional separate audio for cloning
   const [sourceTab, setSourceTab] = useState<"script" | "link" | "media">("script");
   const [link, setLink] = useState("");
@@ -166,10 +181,14 @@ export default function SpokespersonPage() {
       setBusy(true);
       setBusyMsg("上传中…");
       try {
-        const [u] = await uploadFiles([fileList[0]]);
+        const file = fileList[0];
+        const [u] = await uploadFiles([file]);
         if (!u) throw new Error("上传失败");
         if (as === "clip") {
           setClip(u);
+          // Probe the clip's duration locally so the server can auto-fit lipsync
+          // durations without having to read the video itself.
+          setClipDurationMs(u.kind === "video" ? await probeVideoDurationMs(file) : undefined);
           persist({ inputs: { clipUrl: u.url } });
         } else {
           setSampleAudio(u);
@@ -354,7 +373,7 @@ export default function SpokespersonPage() {
       // auto-fit durations (trim the longer to match) instead of hard-failing.
       const j = await postJSON<{ requestId: string; model: string; kind: string; cost: number; trimmed?: "audio" | "video" | null }>(
         "/api/generate-video",
-        { videoUrl: clip.url, audioUrl: ttsAudioUrl, ratio: "9:16", audioDurationMs: ttsDurationMs },
+        { videoUrl: clip.url, audioUrl: ttsAudioUrl, ratio: "9:16", audioDurationMs: ttsDurationMs, videoDurationMs: clipDurationMs },
       );
       if (j.trimmed === "audio") setTrimNotice("配音比你的片段长，已自动裁剪配音末尾以匹配片段时长。想保留完整文案？请上传更长的口播片段。");
       else if (j.trimmed === "video") setTrimNotice("你的片段比配音长，已自动裁剪片段末尾以匹配配音时长。");
@@ -411,6 +430,7 @@ export default function SpokespersonPage() {
     setSourceScript("");
     setRewritten("");
     setEstSeconds(null);
+    setClipDurationMs(undefined);
     setTtsAudioUrl("");
     setTtsDurationMs(undefined);
     setVoicePreviewUrl("");

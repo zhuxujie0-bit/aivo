@@ -33,12 +33,13 @@ interface GenerateVideoBody {
   ratio?: string;
   duration?: number;
   audioDurationMs?: number; // hint from TTS so lipsync auto-fit can skip an audio probe
+  videoDurationMs?: number; // hint from the client's in-browser clip probe (server can't read fal mp4 reliably)
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as GenerateVideoBody;
-    const { prompt, images = [], audioUrl, videoUrl, model = "auto", ratio, duration = 5, audioDurationMs } = body;
+    const { prompt, images = [], audioUrl, videoUrl, model = "auto", ratio, duration = 5, audioDurationMs, videoDurationMs } = body;
 
     const cleanImages = (Array.isArray(images) ? images : []).filter(
       (u): u is string => typeof u === "string" && u.length > 0
@@ -103,7 +104,7 @@ export async function POST(req: NextRequest) {
       let fitTrimmed: "audio" | "video" | null = null;
       if (heygenKind === "lipsync") {
         try {
-          const fit = await fitForLipsync({ videoUrl: lipVideoUrl, audioUrl: lipAudioUrl, audioDurationMs });
+          const fit = await fitForLipsync({ videoUrl: lipVideoUrl, audioUrl: lipAudioUrl, audioDurationMs, videoDurationMs });
           lipVideoUrl = fit.videoUrl;
           lipAudioUrl = fit.audioUrl;
           fitTrimmed = fit.trimmed;

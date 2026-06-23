@@ -14,6 +14,7 @@
 import { fal } from "@fal-ai/client";
 import { getArkTask, type NormalizedStatus } from "@/lib/ark-video";
 import { markDone, markFailed, type GeneratedAsset } from "@/lib/generated-assets";
+import { getHeyGenStatus, heygenKindFromModel } from "@/lib/heygen";
 import { refundCredits } from "@/lib/credits";
 
 export interface CaptureOutcome {
@@ -36,6 +37,19 @@ export async function pollVideoProvider(args: {
   provider?: string | null;
 }): Promise<CaptureOutcome> {
   const { requestId, model } = args;
+
+  // HeyGen 口播数字人: model is "heygen-image" / "heygen-lipsync" (no "/" and not
+  // a "cgt-" id, so it must be caught BEFORE the ark/fal inference below — else it
+  // would be misrouted to fal.queue.status and fail). Polling HeyGen here means the
+  // capture path, the video-status fallback, AND the background sweeper all handle it.
+  const heygenKind = heygenKindFromModel(model);
+  if (heygenKind) {
+    const r = await getHeyGenStatus(requestId, heygenKind);
+    if (r.status === "COMPLETED") return { status: "COMPLETED", videoUrl: r.videoUrl };
+    if (r.status === "FAILED") return { status: "FAILED", error: r.error };
+    return { status: "IN_PROGRESS" };
+  }
+
   const provider = inferProvider(args.provider, requestId);
 
   if (provider === "ark") {

@@ -103,6 +103,7 @@ export default function SpokespersonPage() {
   const [clonedVoiceId, setClonedVoiceId] = useState<string>("");
   const [speed, setSpeed] = useState(1.0);
   const [ttsAudioUrl, setTtsAudioUrl] = useState("");
+  const [ttsDurationMs, setTtsDurationMs] = useState<number | undefined>(undefined);
   const [voicePreviewUrl, setVoicePreviewUrl] = useState("");
 
   // ④ avatar — MVP primary path uses the user's own clip (lipsync). preset grid
@@ -111,6 +112,8 @@ export default function SpokespersonPage() {
 
   // ⑤ render
   const [renderStatus, setRenderStatus] = useState("");
+  // Soft, non-blocking notice when we auto-trimmed audio/video to match durations.
+  const [trimNotice, setTrimNotice] = useState("");
 
   // ⑥ result
   const [resultUrl, setResultUrl] = useState("");
@@ -311,12 +314,13 @@ export default function SpokespersonPage() {
     setBusy(true);
     setBusyMsg("正在生成配音…");
     try {
-      const j = await postJSON<{ audioUrl: string }>("/api/tts", {
+      const j = await postJSON<{ audioUrl: string; durationMs?: number }>("/api/tts", {
         text: rewritten,
         voiceId: useVoice,
         speed,
       });
       setTtsAudioUrl(j.audioUrl);
+      setTtsDurationMs(j.durationMs);
       persist({ outputs: { audioUrl: j.audioUrl, voiceId: useVoice }, status: "tts", stage: "tts" });
     } catch (e) {
       fail(e);
@@ -340,16 +344,20 @@ export default function SpokespersonPage() {
       return;
     }
     setError("");
+    setTrimNotice("");
     setBusy(true);
     setBusyMsg("正在提交渲染…");
     setRenderStatus("");
     setResultUrl("");
     try {
-      // video + audio → lipsync (selectVideoModel routes this automatically).
-      const j = await postJSON<{ requestId: string; model: string; kind: string; cost: number }>(
+      // video + audio → lipsync. We send the TTS audio length so the server can
+      // auto-fit durations (trim the longer to match) instead of hard-failing.
+      const j = await postJSON<{ requestId: string; model: string; kind: string; cost: number; trimmed?: "audio" | "video" | null }>(
         "/api/generate-video",
-        { videoUrl: clip.url, audioUrl: ttsAudioUrl, ratio: "9:16" },
+        { videoUrl: clip.url, audioUrl: ttsAudioUrl, ratio: "9:16", audioDurationMs: ttsDurationMs },
       );
+      if (j.trimmed === "audio") setTrimNotice("配音比你的片段长，已自动裁剪配音末尾以匹配片段时长。想保留完整文案？请上传更长的口播片段。");
+      else if (j.trimmed === "video") setTrimNotice("你的片段比配音长，已自动裁剪片段末尾以匹配配音时长。");
       setRenderStatus("IN_QUEUE");
       persist({
         outputs: { falRequestId: j.requestId, falModel: j.model },
@@ -404,11 +412,13 @@ export default function SpokespersonPage() {
     setRewritten("");
     setEstSeconds(null);
     setTtsAudioUrl("");
+    setTtsDurationMs(undefined);
     setVoicePreviewUrl("");
     setClonedVoiceId("");
     setVoiceMode("preset");
     setVoiceId(DEFAULT_VOICE_ID);
     setRenderStatus("");
+    setTrimNotice("");
     setResultUrl("");
     setError("");
   }
@@ -770,6 +780,15 @@ export default function SpokespersonPage() {
               <p style={{ color: C.faint, fontSize: 12, marginTop: 10 }}>
                 失败会自动退还算力。请勿关闭页面。
               </p>
+              {trimNotice && (
+                <div style={{
+                  margin: "14px auto 0", maxWidth: 460, padding: "10px 14px", textAlign: "left",
+                  background: "rgba(107,78,255,0.10)", border: "1px solid rgba(107,78,255,0.35)",
+                  borderRadius: 10, color: C.sub, fontSize: 12.5, lineHeight: 1.6,
+                }}>
+                  ⓘ {trimNotice}
+                </div>
+              )}
               {renderStatus === "FAILED" && (
                 <div style={{ marginTop: 16 }}>
                   <GhostBtn onClick={() => { goStep(4); }}>返回重试</GhostBtn>

@@ -64,7 +64,11 @@ function useScrollReveal(
     offset: ["start end", "start center"],
   });
 
-  const opacity = useTransform(scrollYProgress, [0, 1], [0.4, 1]);
+  // Readability over drama: sections stay FULLY opaque regardless of scroll
+  // position (the old [0.4,1] curve left off-center sections dimmed/"灰蒙蒙" and
+  // the body text unreadable on the live landing). Keep the subtle y/scale rise as
+  // the entrance — that reads as motion without ever hurting legibility.
+  const opacity = useTransform(scrollYProgress, [0, 1], [1, 1]);
   const y = useTransform(scrollYProgress, [0, 1], [40, 0]);
   const scale = useTransform(scrollYProgress, [0, 1], [0.97, 1]);
 
@@ -215,7 +219,9 @@ function HeadingReveal({
     target: ref,
     offset: ["start end", "start center"],
   });
-  const opacity = useTransform(scrollYProgress, [0, 1], [0.4, 1]);
+  // Headings stay fully opaque (was [0.4,1] → dimmed/unreadable off-center). Keep
+  // the subtle y/scale settle as the entrance motion.
+  const opacity = useTransform(scrollYProgress, [0, 1], [1, 1]);
   const y = useTransform(scrollYProgress, [0, 1], [28, 0]);
   const scaleMv: MotionValue<number> = useTransform(scrollYProgress, [0, 1], [0.98, 1]);
 

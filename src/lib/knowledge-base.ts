@@ -1,21 +1,38 @@
 // Knowledge base: platform rules, examples, and detail page format templates
-export const DETAIL_PAGE_FORMAT_CHINESE = `Chinese e-commerce 详情图 — 8 sections in this exact order:
-1. 品牌主图 Hero Banner — full-bleed product hero, brand name large, bold 1-line tagline, deep brand color background
+//
+// COMPLIANCE NOTE (中国广告法): these templates describe LAYOUT/COMPOSITION ONLY.
+// They MUST NOT instruct the model to fabricate trust signals. Sales numbers,
+// ratings, review counts, 好评率, certifications, and refund/return promises may
+// ONLY appear when the user explicitly provided that real data — by default they
+// are OFF.
+//
+// COMPARISON (owner ruling, 2026-06-23): by DEFAULT do NOT draw ANY
+// superiority comparison — not against a named competitor AND not against a
+// generic "普通产品 / 市售普通[品类] / typical product" baseline. Without real
+// comparison evidence there is NO vs-table and NO ✗-for-the-other-column framing;
+// the default "comparison" section is a NEUTRAL self-feature list (本品特性一览 /
+// Product Highlights) describing the product's OWN verifiable attributes only. An
+// explicit advantage/comparison table is rendered ONLY when the user supplied real
+// comparison data (and may then label the baseline they provided). The
+// compliance-guard (src/lib/compliance-guard.ts) is the backstop that strips any
+// unverified comparative-superiority claim (incl. "本品优于普通…") that slips through.
+export const DETAIL_PAGE_FORMAT_CHINESE = `Chinese e-commerce 详情图 — 8 sections in this exact order. Describe LAYOUT/COMPOSITION only, using ONLY product-true facts and information the user actually provided. NEVER invent sales numbers, ratings, review counts, certifications, badges, or refund promises:
+1. 品牌主图 Hero Banner — full-bleed product hero, brand name large, bold 1-line product-true tagline, deep brand color background
 2. 痛点共鸣 Pain Point Hook — large question headline (e.g. "你的腰，还好吗？"), 3-4 relatable problem icons with short labels, emotional empathy tone
-3. 核心数据 Key Stats — 3-5 oversized bold numbers proving effectiveness (e.g. 50000+用户, 97%好评率, 4.9★), dark high-contrast background
-4. 六大核心优势 Core Advantages — 6-cell icon grid, each cell: icon + bold benefit headline + 1-line explanation, brand color accents
-5. 横向对比 Competitor Comparison — table: column 1 = our product highlighted in brand color, columns 2-3 = "竞品A" "竞品B", rows = 5-6 key features, ✓/✗ symbols
-6. 科学原理 Technology/Process — cross-section diagram or numbered 3-step process, scientific/clinical visuals, annotation callouts with data
+3. 核心卖点 Key Selling Points — 3-5 oversized bold callouts describing real product attributes (material, design, function, capacity ONLY if known). DO NOT render fabricated stats such as user counts, 好评率, or star ratings — include numeric proof only if the user explicitly provided real figures; otherwise use attribute words, not numbers.
+4. 六大核心优势 Core Advantages — 6-cell icon grid, each cell: icon + bold benefit headline + 1-line explanation grounded in the real product, brand color accents
+5. 本品特性一览 Product Highlights — DEFAULT (no comparison evidence): a NEUTRAL single-column feature/spec list of the product's OWN real, verifiable attributes (material, design, function, capacity, dimensions ONLY if known) — bold attribute headline + 1-line factual detail per row, brand color accents. NO second "对比/普通产品" column, NO ✓/✗ per-row framing, NO "本品优于/胜过/不输普通[品类]" or "市售普通[品类]" wording, NO superiority claim of any kind. Render an explicit advantage/comparison table (本品 vs the supplied baseline) ONLY if the user actually provided real comparison data; in that case compare 5-6 honest, verifiable rows against the baseline THEY supplied (never an invented "市售普通[品类]" or 竞品A/B).
+6. 科学原理 Technology/Process — cross-section diagram or numbered 3-step process, structural/material visuals, annotation callouts describing how the product is built or works (no fabricated clinical data)
 7. 使用场景 Usage Scenarios — 4-panel grid, each panel = different lifestyle setting (office/home/travel/gym), product clearly in use with real people
-8. 品质+购买保障 Guarantee — top half: 3-4 certification badges + trust numbers; bottom half: 4 icons in a row (退款保障/正品保证/极速发货/售后服务); compact specs table at very bottom`;
+8. 品质保障 Quality — show the product prominently with quality/craftsmanship/material messaging. Render certification badges, trust numbers, or refund/return promises ONLY if the user explicitly provided real certifications or terms; by default OMIT badges and numbers and show a compact, factual specs table instead.`;
 
-export const DETAIL_PAGE_FORMAT_WESTERN = `Western e-commerce product detail page — 6 sections in this exact order:
-1. Hero Banner — clean lifestyle hero shot, product dominant, bold English benefit headline, white/neutral or brand color background
-2. Key Benefits — 3 benefit callout boxes with icons and short English headlines, clean whitespace, trust-first aesthetic
-3. Product Features — close-up detail shots with annotation arrows pointing to features, clinical product photography
+export const DETAIL_PAGE_FORMAT_WESTERN = `Western e-commerce product detail page — 6 sections in this exact order. Describe LAYOUT/COMPOSITION only, using ONLY product-true facts and information the user actually provided. NEVER invent ratings, review counts, certifications, or money-back guarantees:
+1. Hero Banner — clean lifestyle hero shot, product dominant, bold English product-true benefit headline, white/neutral or brand color background
+2. Key Benefits — 3 benefit callout boxes with icons and short English headlines grounded in real product attributes, clean whitespace, trust-first aesthetic
+3. Product Features — close-up detail shots with annotation arrows pointing to real features, clinical product photography
 4. Lifestyle Usage — real person using the product in aspirational context, generous whitespace, authentic feel
-5. Comparison — clean table: our product vs 2 competitors, checkmarks/Xs per 5-6 features, our column highlighted
-6. Trust & Guarantee — star rating badge, review count, certifications, money-back guarantee, warranty info, concise specs`;
+5. Product Highlights — DEFAULT (no comparison evidence): a NEUTRAL single-column feature list of the product's OWN real, verifiable attributes (material, design, function, dimensions ONLY if known) — short bold benefit headline + 1-line factual detail per row, our brand accent. NO "vs / typical [category]" column, NO checkmark/X per-row framing, NO "better than / outperforms / typical product" wording, NO superiority claim of any kind. Render an explicit comparison table (our product vs the supplied baseline) ONLY if the user actually provided real comparison data; in that case compare 5-6 honest features against the baseline THEY supplied (never an invented "typical [category]" or named competitor they did not give).
+6. Quality & Specs — show the product with quality/material/craftsmanship messaging and a concise factual specs table. Render star ratings, review counts, certifications, or money-back guarantees ONLY if the user explicitly provided that real data; otherwise omit them.`;
 
 // Curated example prompts per platform — injected into the LLM call to guide style
 // Add more examples by saving prompts from the UI, or edit this file directly

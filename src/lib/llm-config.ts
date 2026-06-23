@@ -30,6 +30,13 @@ export interface ProviderRecord {
   apiKeyEnv: string; // NAME of the env var holding the key, e.g. "OPENAI_API_KEY"
   enabled: boolean;
   order: number; // ascending priority; lower = tried first
+  // Tri-state vision capability hint (default undefined = "unknown"):
+  //   • false → this model is TEXT-ONLY; llm.ts pre-strips image_url parts before
+  //     the first send, skipping a guaranteed 400 round-trip (e.g. gpt-5.4 text).
+  //   • true / undefined → send multimodal as-is; llm.ts still catches a
+  //     vision-unsupported 400 and retries text-only, so a mislabeled provider
+  //     degrades gracefully instead of failing the request.
+  supportsVision?: boolean;
 }
 
 /** What the admin API returns — never includes the raw key. */
@@ -104,10 +111,18 @@ function normalize(row: Record<string, unknown>, idx: number): ProviderRecord {
         : "OPENAI_API_KEY",
     enabled: row.enabled !== false,
     order: typeof row.order === "number" ? row.order : idx,
+    // Only coerce to a boolean when the store explicitly set one; otherwise leave
+    // undefined so "unknown" stays distinct from an explicit false.
+    supportsVision:
+      typeof row.supportsVision === "boolean" ? row.supportsVision : undefined,
   };
 }
 
 // DB column names are snake_case; map to our camelCase record.
+// NOTE: `supports_vision` is mapped defensively but is NOT in the SELECT below
+// (migration 0013 has no such column in prod) — so it resolves to undefined
+// there. It's settable via the local JSON store / a future migration; until then
+// llm.ts's catch-and-retry covers vision-unsupported providers regardless.
 function fromDbRow(r: Record<string, unknown>, idx: number): ProviderRecord {
   return normalize(
     {
@@ -118,6 +133,7 @@ function fromDbRow(r: Record<string, unknown>, idx: number): ProviderRecord {
       apiKeyEnv: r.api_key_env,
       enabled: r.enabled,
       order: r.sort_order,
+      supportsVision: r.supports_vision,
     },
     idx,
   );

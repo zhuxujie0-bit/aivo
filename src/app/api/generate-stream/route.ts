@@ -11,6 +11,7 @@ import {
 import { IMAGE_COST } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
 import { createPending, markDone, markFailed } from "@/lib/generated-assets";
+import { applyCompliance, resolveIsFood, type Evidence } from "@/lib/compliance-guard";
 
 export const maxDuration = 300;
 
@@ -50,6 +51,9 @@ export async function POST(req: NextRequest) {
     // same display label + gallery grouping the old client-side save used to set.
     promptPreview,
     context,
+    isFood,
+    category,
+    evidence,
   } = body as {
     prompt?: string;
     imageUrl?: string;
@@ -58,7 +62,15 @@ export async function POST(req: NextRequest) {
     imageQuality?: string;
     promptPreview?: string;
     context?: string;
+    isFood?: boolean;
+    category?: string;
+    evidence?: Evidence;
   };
+
+  // Resolve the food flag SERVER-SIDE (food-efficacy ban defaults ON): auto-detect
+  // from the prompt + optional category; body.isFood can only force it ON. This is
+  // the single value threaded into the guard so the SAME isFood drives every scan.
+  const resolvedIsFood = resolveIsFood(prompt, category, isFood);
 
   const encoder = new TextEncoder();
 
@@ -108,6 +120,29 @@ export async function POST(req: NextRequest) {
       try {
         if (!prompt?.trim()) throw new Error("Prompt is required");
 
+        // Preflight compliance (local, no network), THREE-TIER:
+        //   · BLOCK  → medical / food-efficacy / illegal-exaggeration → refuse here.
+        //   · STRIP  → unverified 认证/评分/销量/退款/竞品/100%-成分 → removed; the
+        //              image still generates and we report what was removed via the
+        //              `compliance` SSE event so the UI can prompt for proof.
+        //   · ALLOW  → matching `evidence` keeps the wording (frontend feeds later).
+        const guard = applyCompliance(prompt, { isFood: resolvedIsFood, evidence });
+        if (guard.stripped.length) {
+          console.warn("[generate-stream] stripped %d compliance clause(s): %s",
+            guard.stripped.length, guard.stripped.map((v) => v.match).join(", "));
+        }
+        if (guard.issues.length) {
+          // Surface every issue (block + strip) so the client can tell the user what
+          // was removed and why. Sent before the block-throw too, so a refusal still
+          // carries the per-item reasons alongside the terminal error.
+          send({ event: "compliance", issues: guard.issues });
+        }
+        if (!guard.ok) {
+          console.warn("[generate-stream] BLOCKED: %s", guard.blocked.map((v) => v.type).join(","));
+          throw new Error(guard.errorMessage ?? "内容存在合规风险，已停止生成。");
+        }
+        const safePrompt = guard.text;
+
         // Hand the persisted pending-row id to the client up front (Bug 4 resume).
         // If the user leaves mid-generation the SSE dies, but this fal call still
         // completes server-side and markDone persists the image below — so on
@@ -128,9 +163,10 @@ export async function POST(req: NextRequest) {
 
         // Generation runs directly against OpenAI GPT Image now; the helper uploads
         // the returned bytes to fal.storage so `imageUrls` are still fal.media URLs.
+        // `safePrompt` is the compliance-guarded prompt (applyCompliance above).
         const imageUrls: string[] = imageUrl
-          ? await editImages({ prompt: prompt!, imageUrl, size, quality, n: count })
-          : await generateImages({ prompt: prompt!, size, quality, n: count });
+          ? await editImages({ prompt: safePrompt, imageUrl, size, quality, n: count })
+          : await generateImages({ prompt: safePrompt, size, quality, n: count });
 
         clearInterval(timerId);
         timerId = null;

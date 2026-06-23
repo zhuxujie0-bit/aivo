@@ -239,7 +239,10 @@ function VariantBadge({ variant }: { variant: Variant }) {
           gap: 6,
           padding: "5px 10px",
           borderRadius: 999,
-          background: "rgba(255,255,255,0.86)",
+          // Theme-reactive chip (was hardcoded rgba(255,255,255,.86) → unreadable
+          // white-on-dark under the dark brand theme). --et-surface flips dark, and
+          // tokens.text (--et-text) flips to light ink, so it stays legible either way.
+          background: tokens.card,
           border: `1px solid ${tokens.border}`,
           color: tokens.text,
           fontSize: 10.5,

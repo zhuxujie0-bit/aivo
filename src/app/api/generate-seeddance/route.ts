@@ -10,6 +10,7 @@ import {
 import { SEEDANCE_COST } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
 import { createPending } from "@/lib/generated-assets";
+import { applyCompliance, resolveIsFood, type Evidence } from "@/lib/compliance-guard";
 
 export const maxDuration = 300;
 
@@ -30,14 +31,34 @@ function toSeedDuration(seconds: number): string {
 
 export async function POST(req: NextRequest) {
   try {
-    const { prompt, imageUrl, imageUrls, duration = 5, resolution = "720p", ratio = "9:16", promptPreview, context } = await req.json();
+    const body = await req.json();
+    const { prompt, imageUrl, imageUrls, duration = 5, resolution = "720p", ratio = "9:16", promptPreview, context } = body;
     if (!prompt?.trim()) {
       return NextResponse.json({ error: "Prompt is required" }, { status: 400 });
     }
 
+    // Preflight compliance (local, no network), THREE-TIER:
+    //   · BLOCK → medical / food-efficacy / illegal-exaggeration → 400.
+    //   · STRIP → unverified 认证/评分/销量/退款/竞品/100% removed; video still
+    //             generates and the removed items come back in `complianceIssues`.
+    //   · ALLOW → matching `evidence` keeps the wording (frontend feeds later).
+    // Food flag resolved server-side (auto-detect from prompt + category); body.isFood
+    // is an override that can only force it ON.
+    const isFood = resolveIsFood(prompt, body.category, body.isFood);
+    const guard = applyCompliance(prompt, { isFood, evidence: body.evidence as Evidence | undefined });
+    if (guard.stripped.length) {
+      console.warn("[seeddance] stripped %d compliance clause(s): %s", guard.stripped.length, guard.stripped.map((v) => v.match).join(", "));
+    }
+    if (!guard.ok) {
+      console.warn("[seeddance] BLOCKED:", guard.blocked.map((v) => v.type).join(","));
+      return NextResponse.json({ error: guard.errorMessage ?? "内容存在合规风险，已停止生成。", complianceIssues: guard.issues }, { status: 400 });
+    }
+    const safePrompt = guard.text;
+    const complianceIssues = guard.issues;
+
     const aspectRatio = RATIO_TO_SEED[ratio] ?? "9:16";
     const input: Record<string, unknown> = {
-      prompt: prompt.slice(0, 2460) + " No subtitles. No burned-in captions.",
+      prompt: safePrompt.slice(0, 2460) + " No subtitles. No burned-in captions.",
       duration: toSeedDuration(duration),
       resolution,
       aspect_ratio: aspectRatio,
@@ -77,7 +98,7 @@ export async function POST(req: NextRequest) {
       promptPreview: (typeof promptPreview === "string" ? promptPreview : String(prompt)).slice(0, 280),
       context: typeof context === "string" ? context : "",
     });
-    return NextResponse.json({ requestId: request_id, model: MODEL, assetId: asset?.id });
+    return NextResponse.json({ requestId: request_id, model: MODEL, assetId: asset?.id, complianceIssues });
   } catch (err) {
     console.error("[seeddance] error:", err);
     return NextResponse.json({ error: String(err) }, { status: 500 });

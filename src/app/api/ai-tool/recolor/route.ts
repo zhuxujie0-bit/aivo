@@ -13,7 +13,6 @@ export async function POST(req: NextRequest) {
     const url = await editImageOnce({
       prompt: `Change the color of this product: ${prompt}. Keep the exact same product shape, material texture, composition, and lighting. Only change the color.`,
       imageUrl,
-      quality: "medium",
       outputFormat: "jpeg",
     });
     if (!url) throw new Error("No result image");

@@ -21,7 +21,6 @@ export async function POST(req: NextRequest) {
       imageUrl,
       prompt,
       size: "auto",
-      quality: "medium",
       outputFormat: "png",
     });
     if (!url) throw new Error("No result from gpt-image edit");

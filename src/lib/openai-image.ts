@@ -18,7 +18,7 @@
 //   OPENAI_IMAGE_BASE_URL — endpoint for image calls. If UNSET, goes DIRECT to
 //                           api.openai.com (the SDK default) — NOT the text proxy.
 //                           Set it only if your image endpoint is a proxy.
-//   OPENAI_IMAGE_MODEL    — image model id (defaults to "gpt-image-1"); env-driven.
+//   OPENAI_IMAGE_MODEL    — image model id (defaults to "gpt-image-2"); env-driven.
 // ================================================================================
 
 import OpenAI, { toFile } from "openai";
@@ -26,16 +26,20 @@ import { fal } from "@fal-ai/client";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
-export const OPENAI_IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
+// Platform is catered to gpt-image-2 — that's the default; override via env only.
+export const OPENAI_IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2";
 
-// Lazy singleton. Image calls default to api.openai.com (baseURL undefined) so a
-// real OpenAI key works out of the box; override via OPENAI_IMAGE_BASE_URL only if
-// your images endpoint is a proxy. Kept separate from the text routes' getOpenAI().
+// Lazy singleton. Image calls go DIRECT to api.openai.com unless OPENAI_IMAGE_BASE_URL
+// is explicitly set. We must pass an explicit URL here — NOT undefined — because the
+// OpenAI SDK falls back to readEnv('OPENAI_BASE_URL') when baseURL is undefined, which
+// would silently route image calls through the app's TEXT proxy (that proxy rejects a
+// raw OpenAI key → "401 ... api key invalid"). Kept separate from the text getOpenAI().
+const OPENAI_DIRECT_BASE_URL = "https://api.openai.com/v1";
 let _openai: OpenAI | null = null;
 const getOpenAI = () =>
   (_openai ??= new OpenAI({
     apiKey: process.env.OPENAI_IMAGE_API_KEY || process.env.OPENAI_API_KEY,
-    baseURL: process.env.OPENAI_IMAGE_BASE_URL || undefined,
+    baseURL: process.env.OPENAI_IMAGE_BASE_URL || OPENAI_DIRECT_BASE_URL,
   }));
 
 // OpenAI's image API takes a string size; these are the values the app uses. The
@@ -103,6 +107,10 @@ export interface EditImagesInput {
   quality: ImageQuality;
   n: number; // number of variants
   outputFormat?: ImageFormat; // defaults to jpeg
+  // How faithfully gpt-image-2 preserves the INPUT image (product) during an edit.
+  // Defaults to "high" — e-commerce edits must keep the product pixel-faithful
+  // (colors, logos, label text). "low" lets the model reinterpret it more loosely.
+  inputFidelity?: "high" | "low";
 }
 
 /**
@@ -129,6 +137,7 @@ export async function editImages(input: EditImagesInput): Promise<string[]> {
         image: file,
         size: input.size,
         quality: input.quality,
+        input_fidelity: input.inputFidelity ?? "high",
         n: 1,
         output_format: format,
       });
@@ -148,14 +157,16 @@ export async function editImageOnce(input: {
   size?: ImageSize;
   quality?: ImageQuality;
   outputFormat?: ImageFormat;
+  inputFidelity?: "high" | "low";
 }): Promise<string | null> {
   const urls = await editImages({
     prompt: input.prompt,
     imageUrl: input.imageUrl,
     size: input.size ?? "auto",
-    quality: input.quality ?? "medium",
+    quality: input.quality ?? "high", // edits default to high quality (Contabo has no 60s cap)
     n: 1,
     outputFormat: input.outputFormat,
+    inputFidelity: input.inputFidelity, // editImages defaults this to "high"
   });
   return urls[0] ?? null;
 }

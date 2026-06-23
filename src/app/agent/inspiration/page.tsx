@@ -2786,10 +2786,15 @@ export default function InspirationPage() {
         ...prev,
         { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
       ]);
-      // Tmall/Taobao 主图 → the fixed 5-image template set (taobao-main), even on the direct path.
+      // Tmall/Taobao 主图 → 5-image set; 详情图 → 10-module set (direct path too).
       if (!isVideoMode && wf.platform === "淘宝" && wf.deliverable === "产品主图") {
         console.log("[gen-route]", { currentDeliverable: wf.deliverable, platform: wf.platform, decision: "taobao-main-5set", via: "direct" });
-        handleGenerateDetailPage(userText, { taobao: true });
+        handleGenerateDetailPage(userText, { taobaoMode: "main" });
+        return;
+      }
+      if (!isVideoMode && wf.platform === "淘宝" && wf.deliverable === "详情图") {
+        console.log("[gen-route]", { currentDeliverable: wf.deliverable, platform: wf.platform, decision: "taobao-detail-10mod", via: "direct" });
+        handleGenerateDetailPage(userText, { taobaoMode: "detail" });
         return;
       }
       // 详情图 has no single-image equivalent — even on the direct (no-card) path it
@@ -3268,7 +3273,7 @@ export default function InspirationPage() {
   };
 
   // ── 详情图 generation ────────────────────────────────────────────────────────
-  const handleGenerateDetailPage = async (productDesc: string, opts?: { taobao?: boolean }) => {
+  const handleGenerateDetailPage = async (productDesc: string, opts?: { taobaoMode?: "main" | "detail" }) => {
     setDetailSections([]);
     setDetailProductName(productDesc);
     setIsDetailGenerating(true);
@@ -3291,13 +3296,18 @@ export default function InspirationPage() {
     }, 1000);
 
     try {
-      // Tmall/Taobao 主图 → the fixed 5-image template route; everything else → detail-page.
-      // Both speak the SAME SSE protocol (planning/plan/section/done) so the loop below is shared.
-      const res = await fetch(opts?.taobao ? "/api/generate-taobao-main" : "/api/generate-detail-page", {
+      // Tmall/Taobao: 主图 → 5-image set route, 详情图 → 10-module route; else → generic detail-page.
+      // All speak the SAME SSE protocol (planning/plan/section/done) so the loop below is shared.
+      const taobaoMode = opts?.taobaoMode;
+      const endpoint =
+        taobaoMode === "main" ? "/api/generate-taobao-main"
+        : taobaoMode === "detail" ? "/api/generate-taobao-detail"
+        : "/api/generate-detail-page";
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          opts?.taobao
+          taobaoMode
             ? { productName: productDesc, imageUrl: uploadedImageUrl ?? undefined, imageQuality }
             : { productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLang, imageQuality, ecomType },
         ),
@@ -3347,7 +3357,7 @@ export default function InspirationPage() {
               const cx = (-off.x + rect.width / 2) / zoom;
               const cy = (-off.y + rect.height / 2) / zoom;
               const SLOT_W = 360;
-              const SLOT_H = opts?.taobao ? 360 : 540; // taobao 主图 1:1 square, else portrait
+              const SLOT_H = opts?.taobaoMode === "main" ? 360 : 540; // taobao 主图 1:1 square, else portrait
               const GAP = 20;
               const numSections = ecomType === "domestic" ? 8 : 6;
               const totalH = numSections * (SLOT_H + GAP) - GAP;
@@ -4668,16 +4678,18 @@ export default function InspirationPage() {
                             // after this card was made, that flag is stale. The live wf.deliverable is
                             // authoritative and can FORCE detail-page on — guaranteeing 详情图 never
                             // mis-routes to the single-image /api/generate-stream path.
-                            // Tmall/Taobao 主图 → the fixed 5-image template set (taobao-main).
+                            // Tmall/Taobao: 产品主图 → 5-image set, 详情图 → 10-module set; else generic.
                             const routeTaobaoMain = wf.platform === "淘宝" && wf.deliverable === "产品主图" && !msg.isVideo;
+                            const routeTaobaoDetail = wf.platform === "淘宝" && wf.deliverable === "详情图";
                             const routeDetail = wf.deliverable === "详情图" || !!msg.isDetail;
                             console.log("[gen-route]", {
                               currentDeliverable: wf.deliverable,
                               platform: wf.platform,
                               msgIsDetail: msg.isDetail,
-                              decision: routeTaobaoMain ? "taobao-main-5set" : routeDetail ? "detail-page" : "single-image",
+                              decision: routeTaobaoMain ? "taobao-main-5set" : routeTaobaoDetail ? "taobao-detail-10mod" : routeDetail ? "detail-page" : "single-image",
                             });
-                            if (routeTaobaoMain) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt, { taobao: true });
+                            if (routeTaobaoMain) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt, { taobaoMode: "main" });
+                            else if (routeTaobaoDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt, { taobaoMode: "detail" });
                             else if (routeDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt);
                             else handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2);
                           }}

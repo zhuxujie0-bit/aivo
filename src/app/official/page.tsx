@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
-import { OfficialVideoBg, OfficialBackdrop, OfficialNav, AnchorLink } from "./OfficialClient";
+import { OfficialBackdrop, OfficialNav, AnchorLink, OfficialStory } from "./OfficialClient";
 import { EngintelLogo } from "./LogoMark";
 import { OfficialIcon } from "./Icon";
 import "./site.css";
@@ -42,7 +42,7 @@ export default async function OfficialPage() {
   return (
     <div className="official-root">
       {/* 字体 Inter 由 site.css 的 @import 加载（仅 /official）；Noto Sans SC 由全局 layout 提供。 */}
-      <OfficialVideoBg />
+      {/* 浅色等距「AI 电路世界」Canvas + 细网格 + 柔光 + 滚动揭示观察器。 */}
       <OfficialBackdrop />
 
       <OfficialNav brand={<EngintelLogo height={40} />} links={c.nav.links} />
@@ -100,19 +100,8 @@ export default async function OfficialPage() {
                 {c.about.paragraphs.map((p, i) => (
                   <p key={i}>{p}</p>
                 ))}
-                <div className="about-features">
-                  {c.about.features.map((f, i) => (
-                    <div className="about-feature" key={i}>
-                      <div className={`icon ${f.tone}`}>
-                        <OfficialIcon glyph={f.icon} size={20} />
-                      </div>
-                      <div>
-                        <h4>{f.title}</h4>
-                        <p>{f.desc}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                {/* 编号滚动叙事（01–04）——复用 c.about.features 四项。 */}
+                <OfficialStory steps={c.about.features} />
               </div>
               <div className="about-visual reveal">
                 <div className="about-orb about-orb-1" />
@@ -210,7 +199,7 @@ export default async function OfficialPage() {
           </div>
         </section>
 
-        {/* Testimonials */}
+        {/* Testimonials —— 全宽流式滚动跑马灯（items 复制一份实现无缝循环；hover 暂停）。 */}
         <section className="section" id="testimonials">
           <div className="container">
             <div className="section-header reveal">
@@ -218,14 +207,24 @@ export default async function OfficialPage() {
               <h2>{c.testimonials.heading}</h2>
               <p>{c.testimonials.subheading}</p>
             </div>
-            <div className="testimonials-grid reveal-mask">
-              {c.testimonials.items.map((t, i) => (
-                <div className="testi-card" key={i}>
+          </div>
+          <div className="testi-marquee reveal" aria-label={c.testimonials.heading}>
+            <div className="testi-track">
+              {[...c.testimonials.items, ...c.testimonials.items].map((t, i) => (
+                <div
+                  className="testi-card"
+                  key={i}
+                  aria-hidden={i >= c.testimonials.items.length}
+                >
                   <p className="stars">{stars(t.stars)}</p>
                   <p className="quote">&ldquo;{t.quote}&rdquo;</p>
                   <div className="author">
                     <div className="avatar">
-                      <img src={`/avatars/avatar-${(i % 6) + 1}.jpg`} alt={t.name} loading="lazy" />
+                      <img
+                        src={`/avatars/avatar-${(i % c.testimonials.items.length % 6) + 1}.jpg`}
+                        alt={t.name}
+                        loading="lazy"
+                      />
                     </div>
                     <div>
                       <p className="name">{t.name}</p>

@@ -1,16 +1,16 @@
 import type { SiteLogo } from "@/lib/site-content";
 
-// 硬编码官网 logo：橙色原子 + 石墨 "AIVO" 字标，整段内联 SVG 由浏览器渲染
+// 硬编码官网 logo：橙色原子 + 石墨 "Engintel" 字标，整段内联 SVG 由浏览器渲染
 // （浏览器支持 textLength，字标永不被裁切）。不读 DB / c.logo。
 export function EngintelLogo({ height = 40 }: { height?: number }) {
   return (
     <svg
-      viewBox="0 0 940 380"
+      viewBox="0 0 1320 380"
       role="img"
-      aria-label="AIVO"
+      aria-label="Engintel"
       style={{ height, width: "auto", display: "block" }}
     >
-      <title>AIVO</title>
+      <title>Engintel</title>
       <g transform="translate(190,190)" fill="none" stroke="#F5841E" strokeWidth={30}>
         <ellipse rx="150" ry="62" />
         <ellipse rx="150" ry="62" transform="rotate(60)" />
@@ -18,10 +18,10 @@ export function EngintelLogo({ height = 40 }: { height?: number }) {
       </g>
       <text
         x="410" y="250" fill="#14161c" fontSize="220" fontWeight="700"
-        textLength="490" lengthAdjust="spacingAndGlyphs"
+        textLength="850" lengthAdjust="spacingAndGlyphs"
         fontFamily="'Poppins','Montserrat','Causten','Helvetica Neue',Arial,sans-serif"
       >
-        AIVO
+        Engintel
       </text>
     </svg>
   );

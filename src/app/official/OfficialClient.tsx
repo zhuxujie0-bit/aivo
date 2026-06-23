@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { OfficialIcon } from "./Icon";
 
 // 官网客户端交互层（浅色「Vectr」改版）：
@@ -447,6 +447,135 @@ export function AnchorLink({
   );
 }
 
+// ── Hero 数字增长动效（count-up）──
+// 把形如 "30s" / "98%" / "7" / "10+" 的数值拆成 前缀+数字+后缀，进入视口后把数字
+// 从 0 匀速涨到目标（缓出）。数字套蓝紫渐变玻璃质感（.glass-grad，由 CSS 提供）。
+// reduce-motion 直接显示终值，不跑动画。
+export function CountUpStat({ value }: { value: string }) {
+  const ref = useRef<HTMLParagraphElement | null>(null);
+  // 关键：用 useMemo 让解析结果在多次渲染间「引用稳定」。否则把每帧新建的 regex
+  // 数组放进 useEffect 依赖，会导致动画每帧重启 → 数字乱跳、永不收尾。
+  const parsed = useMemo(() => {
+    const m = /^(\D*?)(\d+(?:\.\d+)?)(.*)$/.exec(value.trim());
+    if (!m) return null;
+    return {
+      prefix: m[1],
+      target: parseFloat(m[2]),
+      decimals: m[2].includes(".") ? m[2].split(".")[1].length : 0,
+      suffix: m[3],
+    };
+  }, [value]);
+
+  const [n, setN] = useState(0);
+  // done 后直接渲染「原始 value 字符串」本身，保证末帧 100% 等于后台数据。
+  const [done, setDone] = useState(!parsed);
+
+  useEffect(() => {
+    if (!parsed) { setDone(true); return; }
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) { setN(parsed.target); setDone(true); return; }
+    const el = ref.current;
+    let raf = 0;
+    let start = 0;
+    let started = false;
+    const DUR = 1600;
+    const ease = (x: number) => 1 - Math.pow(1 - x, 3); // easeOutCubic（单调递增，不回跳）
+    const finish = () => { setN(parsed.target); setDone(true); };
+    const step = (ts: number) => {
+      if (!start) start = ts;
+      const p = Math.min(1, (ts - start) / DUR);
+      if (p < 1) { setN(parsed.target * ease(p)); raf = requestAnimationFrame(step); }
+      else finish(); // 跑完：定格原始数据
+    };
+    const begin = () => {
+      if (started) return;
+      started = true;
+      raf = requestAnimationFrame(step);
+    };
+    // 仅当数字「滚动进入视口」时才从 0 开始增长（用户看到这部分时才动），
+    // 看完即定格静态终值；不在视口外提前跑完。
+    let obs: IntersectionObserver | null = null;
+    if (el && "IntersectionObserver" in window) {
+      obs = new IntersectionObserver(
+        (entries) => entries.forEach((e) => { if (e.isIntersecting) { begin(); obs?.disconnect(); } }),
+        { threshold: 0.55 },
+      );
+      obs.observe(el);
+    } else {
+      begin();
+    }
+    // 安全兜底：万一 IO 异常未触发，4s 后仍以「动画」方式开始（绝不卡 0，也不硬跳）。
+    const safety = window.setTimeout(begin, 4000);
+    return () => { cancelAnimationFrame(raf); obs?.disconnect(); clearTimeout(safety); };
+  }, [parsed]);
+
+  return (
+    <p className="val glass-grad" ref={ref}>
+      {done || !parsed ? value : `${parsed.prefix}${n.toFixed(parsed.decimals)}${parsed.suffix}`}
+    </p>
+  );
+}
+
+// ── 解决方案卡片顶图 ──
+// 渲染 /solutions/solution-{index+1}.jpg；图未就绪/加载失败时优雅降级为蓝/紫渐变
+// 占位 + 浅图标（绝不破版、绝不空白）。图片就位后自动覆盖占位显示真实场景照。
+export function SolutionImage({
+  index,
+  tone,
+  glyph,
+}: {
+  index: number;
+  tone: "blue" | "purple";
+  glyph: string;
+}) {
+  const [ok, setOk] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const src = `/solutions/solution-${index + 1}.jpg`;
+  return (
+    <div className={`solution-media ${tone}`}>
+      <span className="solution-media-ghost" aria-hidden>
+        <OfficialIcon glyph={glyph} size={52} />
+      </span>
+      {ok && (
+        // eslint-disable-next-line @next/next/no-img-element -- 本地静态图，缺图需 onError 降级
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className={loaded ? "loaded" : ""}
+          onLoad={() => setLoaded(true)}
+          onError={() => setOk(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── 解决方案卡片小图标 ──
+// 渲染 /solutions/icon-{index+1}.jpg；缺图时降级为现有渐变玻璃徽标 + 线性图标。
+// 图片就位后自动淡入覆盖徽标，显示你生成的品牌图标。
+export function SolutionIcon({ index, glyph }: { index: number; glyph: string }) {
+  const [ok, setOk] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const src = `/solutions/icon-${index + 1}.png`;
+  return (
+    <div className={`s-icon${loaded ? " has-img" : ""}`}>
+      <OfficialIcon glyph={glyph} size={28} />
+      {ok && (
+        // eslint-disable-next-line @next/next/no-img-element -- 本地静态图，缺图需 onError 降级
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className={`s-icon-img${loaded ? " loaded" : ""}`}
+          onLoad={() => setLoaded(true)}
+          onError={() => setOk(false)}
+        />
+      )}
+    </div>
+  );
+}
+
 // ── About 编号滚动叙事（01–04）──
 // 复用 c.about.features（恰为 4 项）。随滚动把视口中心最近的步骤设为 active：
 // 该步骤序号高亮、标题加深、描述展开——呼应参考稿 Vectr 左侧步骤交互。
@@ -516,6 +645,97 @@ export function OfficialStory({
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+// ── About：01–04 步骤 + 联动的「堆叠景深」图片栈 ──
+// 左侧 01–04（实战赋能/产业赋能/商业闭环/国际布局）；右侧四张图片堆叠，当前 active
+// 的那张升到最前（scale 大、清晰、发光），其余按距离后退（缩小、位移、模糊、变暗）。
+// 鼠标移到某个步骤即把对应图片动到最前——纵深景深变化。图片缺位时优雅降级为蓝/紫
+// 渐变占位（文件路径 /solutions/about-1.jpg … about-4.jpg，稍后补图自动显示）。
+function StackCard({
+  index,
+  active,
+  total,
+  glyph,
+}: {
+  index: number;
+  active: number;
+  total: number;
+  glyph: string;
+}) {
+  const [ok, setOk] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const rank = (index - active + total) % total; // 0 = 最前
+  const tone = index % 2 ? "purple" : "blue";
+  const style: React.CSSProperties = {
+    zIndex: total - rank,
+    transform: `translate(${rank * 13}px, ${rank * 18}px) scale(${1 - rank * 0.07})`,
+    filter: rank ? `blur(${rank * 1.1}px)` : "none",
+    opacity: 1 - rank * 0.16,
+    pointerEvents: rank === 0 ? "auto" : "none",
+  };
+  const src = `/solutions/about-${index + 1}.jpg`;
+  return (
+    <div className={`stack-card ${tone}${rank === 0 ? " front" : ""}`} style={style}>
+      <span className="stack-ghost" aria-hidden>
+        <OfficialIcon glyph={glyph} size={46} />
+      </span>
+      {ok && (
+        // eslint-disable-next-line @next/next/no-img-element -- 本地静态图，缺图需 onError 降级
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className={loaded ? "loaded" : ""}
+          onLoad={() => setLoaded(true)}
+          onError={() => setOk(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+export function OfficialAbout({
+  steps,
+}: {
+  steps: { icon: string; title: string; desc: string }[];
+}) {
+  const [active, setActive] = useState(0);
+  return (
+    <div className="about-grid">
+      <div className="about-text reveal">
+        <div className="story">
+          {steps.map((s, i) => (
+            <div
+              key={i}
+              className={`story-step${i === active ? " active" : ""}`}
+              onMouseEnter={() => setActive(i)}
+              onFocus={() => setActive(i)}
+              tabIndex={0}
+            >
+              <span className="story-num">{String(i + 1).padStart(2, "0")}</span>
+              <div className="story-body">
+                <div className="story-head">
+                  <span className="story-ic">
+                    <OfficialIcon glyph={s.icon} size={18} />
+                  </span>
+                  <span className="story-title">{s.title}</span>
+                </div>
+                <p className="story-desc">{s.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="about-visual reveal">
+        <div className="about-stack">
+          {steps.map((s, i) => (
+            <StackCard key={i} index={i} active={active} total={steps.length} glyph={s.icon} />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

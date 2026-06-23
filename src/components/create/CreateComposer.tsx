@@ -12,10 +12,10 @@ import { INTL_PLATFORMS, DOMESTIC_PLATFORMS, isIntlMarket } from '@/lib/platform
  * ==========================================================================*/
 
 const FONT = "'Noto Sans SC', sans-serif";
-const PURPLE = '#6B4EFF';
-const GRADIENT = 'linear-gradient(135deg,#6B4EFF,#9B6BFF)';
-const PANEL_BG = 'rgb(29,29,32)';
-const PILL_BG = 'rgba(255,255,255,.1)';
+const PURPLE = 'var(--et-accent)';
+const GRADIENT = 'linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))';
+const PANEL_BG = 'var(--et-surface-2)';
+const PILL_BG = 'rgba(var(--et-ink-rgb),.1)';
 
 type Mode = 'image' | 'video';
 
@@ -71,7 +71,7 @@ function RatioIcon({ ratio, active }: { ratio: string; active: boolean }) {
   if (ratio === '智能比例') {
     return (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-        stroke={active ? PURPLE : 'rgba(255,255,255,.6)'} strokeWidth="1.6"
+        stroke={active ? PURPLE : 'rgba(var(--et-ink-rgb),.6)'} strokeWidth="1.6"
         strokeLinecap="round" strokeLinejoin="round">
         <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z" />
       </svg>
@@ -87,7 +87,7 @@ function RatioIcon({ ratio, active }: { ratio: string; active: boolean }) {
       <rect
         x={(22 - bw) / 2} y={(22 - bh) / 2} width={bw} height={bh} rx="1.5"
         fill="none"
-        stroke={active ? PURPLE : 'rgba(255,255,255,.6)'} strokeWidth="1.6"
+        stroke={active ? PURPLE : 'rgba(var(--et-ink-rgb),.6)'} strokeWidth="1.6"
       />
     </svg>
   );
@@ -97,7 +97,7 @@ function RatioIcon({ ratio, active }: { ratio: string; active: boolean }) {
 
 function PanelLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ fontSize: 12, fontWeight: 400, color: 'rgba(255,255,255,.55)', margin: '0 0 9px' }}>
+    <div style={{ fontSize: 12, fontWeight: 400, color: 'rgba(var(--et-ink-rgb),.55)', margin: '0 0 9px' }}>
       {children}
     </div>
   );
@@ -112,15 +112,15 @@ function Segment({
   options, value, onChange,
 }: { options: string[]; value: string; onChange: (v: string) => void }) {
   return (
-    <div style={{ display: 'flex', background: 'rgba(255,255,255,.06)', borderRadius: 9, padding: 3, gap: 3 }}>
+    <div style={{ display: 'flex', background: 'rgba(var(--et-ink-rgb),.06)', borderRadius: 9, padding: 3, gap: 3 }}>
       {options.map((o) => {
         const on = o === value;
         return (
           <button key={o} type="button" onClick={() => onChange(o)}
             style={{
               flex: 1, height: 32, borderRadius: 7, border: 'none', cursor: 'pointer',
-              background: on ? 'rgba(255,255,255,.12)' : 'transparent',
-              color: on ? '#fff' : 'rgba(255,255,255,.5)',
+              background: on ? 'rgba(var(--et-ink-rgb),.12)' : 'transparent',
+              color: on ? 'var(--et-text)' : 'rgba(var(--et-ink-rgb),.5)',
               fontSize: 12, fontWeight: on ? 500 : 300, fontFamily: FONT,
               transition: 'all .18s ease',
             }}>
@@ -146,9 +146,9 @@ function Chip({
         padding: children ? '10px 4px' : '0 12px',
         height: children ? 'auto' : 32,
         borderRadius: 8, cursor: 'pointer', fontFamily: FONT,
-        background: active ? 'rgba(107,78,255,.16)' : 'rgba(255,255,255,.05)',
-        border: active ? `1px solid ${PURPLE}` : '1px solid rgba(255,255,255,.08)',
-        color: active ? '#fff' : 'rgba(255,255,255,.7)',
+        background: active ? 'rgba(var(--et-accent-rgb),.16)' : 'rgba(var(--et-ink-rgb),.05)',
+        border: active ? `1px solid ${PURPLE}` : '1px solid rgba(var(--et-ink-rgb),.08)',
+        color: active ? 'var(--et-text)' : 'rgba(var(--et-ink-rgb),.7)',
         fontSize: 12, fontWeight: 300, transition: 'all .16s ease',
       }}>
       {children}
@@ -168,7 +168,7 @@ function Slider({
         onChange={(e) => onChange(Number(e.target.value))}
         className="cc-range"
         style={{ flex: 1, ['--cc-fill' as string]: `${fill}%` } as React.CSSProperties} />
-      <span style={{ fontSize: 12, color: 'rgba(255,255,255,.85)', minWidth: 46, textAlign: 'right' }}>
+      <span style={{ fontSize: 12, color: 'rgba(var(--et-ink-rgb),.85)', minWidth: 46, textAlign: 'right' }}>
         {value} {suffix}
       </span>
     </div>
@@ -198,7 +198,7 @@ function Dropdown({
             position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%,-50%)',
             zIndex: 201, width: 'calc(100vw - 32px)', maxWidth: 420,
             background: PANEL_BG, borderRadius: 14,
-            border: '1px solid rgba(255,255,255,.08)',
+            border: '1px solid rgba(var(--et-ink-rgb),.08)',
             boxShadow: '0 16px 50px rgba(0,0,0,.6)',
             padding: 18, fontFamily: FONT,
             maxHeight: '72vh', overflowY: 'auto', overscrollBehavior: 'contain',
@@ -217,7 +217,7 @@ function Dropdown({
         position: 'absolute', top: 'calc(100% + 8px)', left: 0, zIndex: 60,
         width: narrow ? 160 : width, maxWidth: '92vw',
         background: PANEL_BG, borderRadius: 12,
-        border: '1px solid rgba(255,255,255,.08)',
+        border: '1px solid rgba(var(--et-ink-rgb),.08)',
         boxShadow: '0 16px 40px rgba(0,0,0,.5)',
         padding: narrow ? 6 : 18, fontFamily: FONT,
         maxHeight: 420, overflowY: 'auto',
@@ -370,7 +370,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const pillBase: React.CSSProperties = {
     display: 'inline-flex', alignItems: 'center', gap: 6, height: 34,
     padding: '0 11px', borderRadius: 10, background: PILL_BG, border: 'none',
-    color: '#fff', fontSize: 11, fontWeight: 300, fontFamily: FONT,
+    color: 'var(--et-text)', fontSize: 11, fontWeight: 300, fontFamily: FONT,
     cursor: 'pointer', position: 'relative', whiteSpace: 'nowrap',
     transition: 'background .16s ease',
   };
@@ -388,9 +388,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
         onClick={onClick ?? (() => panelKey && togglePanel(panelKey))}
         style={{
           ...pillBase,
-          background: active ? 'rgba(107,78,255,.22)' : PILL_BG,
+          background: active ? 'rgba(var(--et-accent-rgb),.22)' : PILL_BG,
         }}
-        onMouseEnter={(e) => { if (!active) (e.currentTarget.style.background = 'rgba(255,255,255,.16)'); }}
+        onMouseEnter={(e) => { if (!active) (e.currentTarget.style.background = 'rgba(var(--et-ink-rgb),.16)'); }}
         onMouseLeave={(e) => { if (!active) (e.currentTarget.style.background = PILL_BG); }}
       >
         {badge && (
@@ -431,9 +431,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
         .cc-up:hover .cc-up-x { opacity: 1; }
         .cc-modal-overlay { animation: ccFadeIn .18s ease; }
         .cc-modal { animation: ccModalIn .22s cubic-bezier(.4,0,.2,1); }
-        .cc-editor:empty:before { content: attr(data-ph); color: rgba(255,255,255,.4); pointer-events:none; }
+        .cc-editor:empty:before { content: attr(data-ph); color: rgba(var(--et-ink-rgb),.4); pointer-events:none; }
         .cc-range { -webkit-appearance:none; appearance:none; height:4px; border-radius:999px;
-          background: linear-gradient(90deg, ${PURPLE} 0%, ${PURPLE} var(--cc-fill,50%), rgba(255,255,255,.12) var(--cc-fill,50%)); outline:none; }
+          background: linear-gradient(90deg, ${PURPLE} 0%, ${PURPLE} var(--cc-fill,50%), rgba(var(--et-ink-rgb),.12) var(--cc-fill,50%)); outline:none; }
         .cc-range::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:16px; height:16px; border-radius:50%; background:#fff; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.4); }
         .cc-range::-moz-range-thumb { width:16px; height:16px; border:none; border-radius:50%; background:#fff; cursor:pointer; }
       `}</style>
@@ -441,7 +441,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
       {/* ===== composer card ===== */}
       <div style={{
         position: 'relative', minHeight: 159, borderRadius: 20,
-        background: 'rgba(72,72,80,.3)', border: '1px solid rgba(255,255,255,.1)',
+        background: 'rgba(72,72,80,.3)', border: '1px solid rgba(var(--et-ink-rgb),.1)',
         backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)',
         padding: '22px 24px 18px',
       }}>
@@ -450,7 +450,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           style={{
             position: 'absolute', top: 18, right: 20, height: 26, padding: '0 6px',
             borderRadius: 8, background: 'transparent', border: 'none', cursor: 'pointer',
-            color: 'rgba(255,255,255,.8)', fontSize: 11, fontWeight: 400, fontFamily: FONT,
+            color: 'rgba(var(--et-ink-rgb),.8)', fontSize: 11, fontWeight: 400, fontFamily: FONT,
             display: 'inline-flex', alignItems: 'center', gap: 2,
           }}>
           查看示例
@@ -465,11 +465,11 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           {uploads.length > 0 && (
             <div className="cc-uploads" style={{ flexShrink: 0 }}>
               {uploads.map((u) => (
-                <div key={u.preview} className="cc-up" style={{ position: 'relative', width: 87, height: 87, flexShrink: 0, borderRadius: 14, overflow: 'hidden', border: '1px solid rgba(255,255,255,.18)' }}>
+                <div key={u.preview} className="cc-up" style={{ position: 'relative', width: 87, height: 87, flexShrink: 0, borderRadius: 14, overflow: 'hidden', border: '1px solid rgba(var(--et-ink-rgb),.18)' }}>
                   <img src={u.preview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: u.uploading ? 0.5 : 1 }} />
                   {u.uploading && (
                     <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <span style={{ width: 18, height: 18, border: '2px solid rgba(255,255,255,.3)', borderTopColor: PURPLE, borderRadius: '50%', animation: 'ccSpin .8s linear infinite' }} />
+                      <span style={{ width: 18, height: 18, border: '2px solid rgba(var(--et-ink-rgb),.3)', borderTopColor: PURPLE, borderRadius: '50%', animation: 'ccSpin .8s linear infinite' }} />
                     </div>
                   )}
                   <button type="button" className="cc-up-x" onClick={() => removeUpload(u.preview)}
@@ -482,9 +482,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           {uploads.length < 6 && (
             <label style={{
               width: 87, height: 87, flexShrink: 0, borderRadius: 14,
-              background: 'rgba(255,255,255,.05)', border: '1px dashed rgba(255,255,255,.18)',
+              background: 'rgba(var(--et-ink-rgb),.05)', border: '1px dashed rgba(var(--et-ink-rgb),.18)',
               display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-              gap: 6, cursor: 'pointer', color: 'rgba(255,255,255,.55)',
+              gap: 6, cursor: 'pointer', color: 'rgba(var(--et-ink-rgb),.55)',
             }}>
               <input type="file" accept="image/*" multiple
                 onChange={(e) => { handleFiles(e.target.files); e.target.value = ''; }}
@@ -505,7 +505,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             onInput={() => setHasText(!!(editorRef.current?.innerText || '').trim())}
             style={{
               flex: 1, minHeight: 87, paddingTop: 4, paddingRight: 80,
-              outline: 'none', color: '#fff', fontSize: 14, fontWeight: 300,
+              outline: 'none', color: 'var(--et-text)', fontSize: 14, fontWeight: 300,
               lineHeight: 1.6, fontFamily: FONT, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
             }}
           />
@@ -529,11 +529,11 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                       style={{
                         display: 'flex', alignItems: 'center', gap: 8, width: '100%',
                         padding: '9px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
-                        background: on ? 'rgba(107,78,255,.18)' : 'transparent',
-                        color: on ? '#fff' : 'rgba(255,255,255,.75)',
+                        background: on ? 'rgba(var(--et-accent-rgb),.18)' : 'transparent',
+                        color: on ? 'var(--et-text)' : 'rgba(var(--et-ink-rgb),.75)',
                         fontSize: 12, fontWeight: 300, fontFamily: FONT, textAlign: 'left',
                       }}
-                      onMouseEnter={(e) => { if (!on) e.currentTarget.style.background = 'rgba(255,255,255,.06)'; }}
+                      onMouseEnter={(e) => { if (!on) e.currentTarget.style.background = 'rgba(var(--et-ink-rgb),.06)'; }}
                       onMouseLeave={(e) => { if (!on) e.currentTarget.style.background = 'transparent'; }}
                     >
                       <span style={{ opacity: .8, display: 'inline-flex' }}>{IconShop}</span>
@@ -548,9 +548,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           {/* 产品主图 / 主图视频 — clickable type + model selector */}
           <span style={{ position: 'relative' }}>
             <button type="button" onClick={() => togglePanel('deliv')}
-              style={{ ...pillBase, background: openPanel === 'deliv' ? 'rgba(107,78,255,.22)' : 'rgba(255,255,255,.06)' }}
-              onMouseEnter={(e) => { if (openPanel !== 'deliv') e.currentTarget.style.background = 'rgba(255,255,255,.16)'; }}
-              onMouseLeave={(e) => { if (openPanel !== 'deliv') e.currentTarget.style.background = 'rgba(255,255,255,.06)'; }}>
+              style={{ ...pillBase, background: openPanel === 'deliv' ? 'rgba(var(--et-accent-rgb),.22)' : 'rgba(var(--et-ink-rgb),.06)' }}
+              onMouseEnter={(e) => { if (openPanel !== 'deliv') e.currentTarget.style.background = 'rgba(var(--et-ink-rgb),.16)'; }}
+              onMouseLeave={(e) => { if (openPanel !== 'deliv') e.currentTarget.style.background = 'rgba(var(--et-ink-rgb),.06)'; }}>
               <span style={{
                 position: 'absolute', top: -9, left: 10,
                 background: '#ff4d4f', color: '#fff', fontSize: 9, lineHeight: '14px',
@@ -616,9 +616,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                           style={{
                             display: 'inline-flex', alignItems: 'center', gap: 6,
                             padding: '0 11px', height: 32, borderRadius: 8, cursor: 'pointer', fontFamily: FONT,
-                            background: on ? 'rgba(107,78,255,.16)' : 'rgba(255,255,255,.05)',
-                            border: on ? `1px solid ${PURPLE}` : '1px solid rgba(255,255,255,.08)',
-                            color: on ? '#fff' : 'rgba(255,255,255,.7)', fontSize: 12, fontWeight: 300,
+                            background: on ? 'rgba(var(--et-accent-rgb),.16)' : 'rgba(var(--et-ink-rgb),.05)',
+                            border: on ? `1px solid ${PURPLE}` : '1px solid rgba(var(--et-ink-rgb),.08)',
+                            color: on ? 'var(--et-text)' : 'rgba(var(--et-ink-rgb),.7)', fontSize: 12, fontWeight: 300,
                             transition: 'all .16s ease',
                           }}>
                           {p.iconSrc
@@ -726,7 +726,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           {/* 上传文件 (image) — file picker, read-only-ish */}
           {mode === 'image' && (
             <label style={{ ...pillBase }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,.16)')}
+              onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(var(--et-ink-rgb),.16)')}
               onMouseLeave={(e) => (e.currentTarget.style.background = PILL_BG)}>
               <input type="file" accept="image/*" multiple
                 onChange={(e) => { handleFiles(e.target.files); e.target.value = ''; }}
@@ -741,10 +741,10 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             style={{
               marginLeft: 'auto', minWidth: 119, height: 34, padding: '0 16px',
               borderRadius: 999, border: 'none', cursor: hasText ? 'pointer' : 'not-allowed',
-              background: hasText ? GRADIENT : 'rgba(255,255,255,.08)',
-              color: hasText ? '#fff' : 'rgba(255,255,255,.35)', fontFamily: FONT,
+              background: hasText ? GRADIENT : 'rgba(var(--et-ink-rgb),.08)',
+              color: hasText ? '#fff' : 'rgba(var(--et-ink-rgb),.35)', fontFamily: FONT,
               display: 'inline-flex', alignItems: 'center', gap: 7,
-              boxShadow: hasText ? '0 4px 16px rgba(107,78,255,.35)' : 'none',
+              boxShadow: hasText ? '0 4px 16px rgba(var(--et-accent-rgb),.35)' : 'none',
               transition: 'filter .16s ease, background .16s ease, color .16s ease',
             }}
             onMouseEnter={(e) => { if (hasText) e.currentTarget.style.filter = 'brightness(1.08)'; }}
@@ -774,7 +774,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             style={{
               width: 510, maxWidth: '94vw', minHeight: 360,
               background: PANEL_BG, borderRadius: 16,
-              border: '1px solid rgba(255,255,255,.08)',
+              border: '1px solid rgba(var(--et-ink-rgb),.08)',
               boxShadow: '0 24px 64px rgba(0,0,0,.6)',
               padding: '28px 30px 30px', fontFamily: FONT, position: 'relative',
               display: 'flex', flexDirection: 'column',
@@ -784,7 +784,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               style={{
                 position: 'absolute', top: 18, right: 18, width: 28, height: 28,
                 borderRadius: 8, border: 'none', cursor: 'pointer',
-                background: 'transparent', color: 'rgba(255,255,255,.6)',
+                background: 'transparent', color: 'rgba(var(--et-ink-rgb),.6)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -792,8 +792,8 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               </svg>
             </button>
 
-            <h3 style={{ margin: 0, fontSize: 22, fontWeight: 600, color: '#fff' }}>选择人脸素材</h3>
-            <p style={{ margin: '12px 0 22px', fontSize: 13, fontWeight: 300, lineHeight: 1.7, color: 'rgba(255,255,255,.6)' }}>
+            <h3 style={{ margin: 0, fontSize: 22, fontWeight: 600, color: 'var(--et-text)' }}>选择人脸素材</h3>
+            <p style={{ margin: '12px 0 22px', fontSize: 13, fontWeight: 300, lineHeight: 1.7, color: 'rgba(var(--et-ink-rgb),.6)' }}>
               选中的人脸将作为生成视频的主角形象。可按人脸资产筛选，最终只能选择一张素材。
             </p>
 
@@ -801,8 +801,8 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               {/* 全部人脸资产 ▾ */}
               <button type="button" style={{
                 flex: 1, height: 46, borderRadius: 10, cursor: 'pointer', fontFamily: FONT,
-                background: 'rgba(255,255,255,.05)', border: '1px solid rgba(255,255,255,.1)',
-                color: 'rgba(255,255,255,.85)', fontSize: 13, fontWeight: 300,
+                background: 'rgba(var(--et-ink-rgb),.05)', border: '1px solid rgba(var(--et-ink-rgb),.1)',
+                color: 'rgba(var(--et-ink-rgb),.85)', fontSize: 13, fontWeight: 300,
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px',
               }}>
                 全部人脸资产
@@ -823,7 +823,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             {/* empty state */}
             <div style={{
               flex: 1, minHeight: 140, display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: 'rgba(255,255,255,.4)', fontSize: 13, fontWeight: 300,
+              color: 'rgba(var(--et-ink-rgb),.4)', fontSize: 13, fontWeight: 300,
             }}>
               该资产下暂无人脸素材
             </div>

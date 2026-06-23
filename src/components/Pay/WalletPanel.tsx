@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 
 // ---- Brand lock ----
-const BG = "#0d0d1a";
-const CARD = "#1a1a2e";
-const PURPLE = "#6B4EFF";
-const PURPLE_LITE = "#9B6BFF";
+const BG = "var(--et-bg)";
+const CARD = "var(--et-surface)";
+const PURPLE = "var(--et-accent)";
+const PURPLE_LITE = "var(--et-accent-soft)";
 const FONT = "'Noto Sans SC', 'PingFang SC', sans-serif";
 
 // ── Topup 种子清单 ──
@@ -275,7 +275,8 @@ export default function WalletPanel({
       const url = await QRCode.toDataURL(data.qrContent, {
         margin: 1,
         width: 320,
-        color: { dark: BG, light: "#ffffff" },
+        // QR needs literal hex (not a CSS var); dark module on white substrate.
+        color: { dark: "#0a0a0c", light: "#ffffff" },
       });
       orderIdRef.current = data.orderId;
       setQrDataUrl(url);
@@ -352,7 +353,7 @@ export default function WalletPanel({
       style={{
         position: "fixed", inset: 0, zIndex: 1000,
         background: "rgba(5,5,12,0.78)",
-        backgroundImage: "radial-gradient(60% 50% at 50% 30%, rgba(107,78,255,0.18), transparent 70%)",
+        backgroundImage: "radial-gradient(60% 50% at 50% 30%, rgba(var(--et-accent-rgb),0.18), transparent 70%)",
         backdropFilter: "blur(4px)",
         display: "flex", alignItems: "center", justifyContent: "center",
         padding: 24, fontFamily: FONT,
@@ -362,7 +363,7 @@ export default function WalletPanel({
         onClick={(e) => e.stopPropagation()}
         style={{
           width: "min(1040px, 94vw)", maxHeight: "90vh", overflowY: "auto",
-          background: CARD, border: "1px solid rgba(107,78,255,0.2)",
+          background: CARD, border: "1px solid var(--et-border)",
           borderRadius: 30, boxShadow: "0 30px 90px rgba(0,0,0,0.6)",
           padding: "32px 36px 40px", position: "relative",
         }}
@@ -374,8 +375,8 @@ export default function WalletPanel({
           style={{
             position: "absolute", top: 20, right: 20,
             width: 32, height: 32, borderRadius: "50%",
-            background: BG, border: "1px solid rgba(255,255,255,0.1)",
-            color: "rgba(255,255,255,0.6)", fontSize: 17, lineHeight: 1,
+            background: BG, border: "1px solid var(--et-border)",
+            color: "var(--et-text-muted)", fontSize: 17, lineHeight: 1,
             cursor: "pointer", padding: 0, zIndex: 2,
           }}
         >
@@ -385,7 +386,7 @@ export default function WalletPanel({
         {/* Header band */}
         <div style={{
           display: "flex", justifyContent: "space-between", alignItems: "center",
-          paddingBottom: 22, borderBottom: "1px solid rgba(255,255,255,0.07)", marginBottom: 26,
+          paddingBottom: 22, borderBottom: "1px solid var(--et-border)", marginBottom: 26,
           gap: 16, flexWrap: "wrap",
         }}>
           {/* Left: profile */}
@@ -394,15 +395,15 @@ export default function WalletPanel({
               width: 44, height: 44, borderRadius: "50%", flexShrink: 0,
               background: profile?.avatarUrl
                 ? `center/cover url(${profile.avatarUrl})`
-                : "linear-gradient(135deg,#6B4EFF,#3B1F8C)",
+                : "var(--et-surface-3)",
             }} />
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span style={{ fontSize: 16, fontWeight: 700, color: "#fff" }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: "var(--et-text)" }}>
                 {profile?.nickname || "用户"}
               </span>
               <span
                 onClick={() => { onClose(); router.push("/agent/userCenter"); }}
-                style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", cursor: "pointer" }}
+                style={{ fontSize: 12, color: "var(--et-text-subtle)", cursor: "pointer" }}
               >
                 使用明细 ›
               </span>
@@ -410,12 +411,12 @@ export default function WalletPanel({
           </div>
           {/* Right: balance */}
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
-            <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>算力余额</span>
+            <span style={{ fontSize: 12, color: "var(--et-text-subtle)" }}>算力余额</span>
             <div style={{ display: "flex", alignItems: "baseline" }}>
-              <span style={{ fontSize: 34, fontWeight: 800, color: "#fff", lineHeight: 1 }}>
+              <span style={{ fontSize: 34, fontWeight: 800, color: "var(--et-text)", lineHeight: 1 }}>
                 {balance === null ? "—" : balance.toLocaleString()}
               </span>
-              <span style={{ fontSize: 13, color: "rgba(255,255,255,0.5)", marginLeft: 6 }}>算力</span>
+              <span style={{ fontSize: 13, color: "var(--et-text-subtle)", marginLeft: 6 }}>算力</span>
             </div>
             <span style={{ fontSize: 12, color: PURPLE_LITE, cursor: "pointer" }}>功能定价 ›</span>
           </div>
@@ -425,7 +426,7 @@ export default function WalletPanel({
         <div style={{ display: "flex", justifyContent: "center", marginBottom: 30 }}>
           <div style={{
             display: "inline-flex", padding: 5, borderRadius: 999,
-            background: BG, border: "1px solid rgba(255,255,255,0.07)",
+            background: BG, border: "1px solid var(--et-border)",
           }}>
             {([["plan", "个人订阅"], ["topup", "算力包"]] as const).map(([key, label]) => {
               const active = tab === key;
@@ -436,9 +437,9 @@ export default function WalletPanel({
                   style={{
                     padding: "10px 28px", borderRadius: 999, fontSize: 14, fontWeight: 600,
                     cursor: "pointer", border: "none", transition: "all 0.2s", fontFamily: FONT,
-                    background: active ? "linear-gradient(135deg,#6B4EFF,#9B6BFF)" : "transparent",
-                    color: active ? "#fff" : "rgba(255,255,255,0.55)",
-                    boxShadow: active ? "0 2px 12px rgba(107,78,255,0.35)" : "none",
+                    background: active ? "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))" : "transparent",
+                    color: active ? "#fff" : "var(--et-text-subtle)",
+                    boxShadow: active ? "0 2px 12px rgba(var(--et-accent-rgb),0.35)" : "none",
                   }}
                 >
                   {label}
@@ -451,7 +452,7 @@ export default function WalletPanel({
               style={{
                 padding: "10px 28px", borderRadius: 999, fontSize: 14, fontWeight: 600,
                 border: "none", background: "transparent", fontFamily: FONT,
-                color: "rgba(255,255,255,0.28)", cursor: "not-allowed",
+                color: "var(--et-text-faint)", cursor: "not-allowed",
               }}
             >
               企业版
@@ -477,51 +478,51 @@ export default function WalletPanel({
                       position: "relative", borderRadius: 20, padding: "26px 22px",
                       display: "flex", flexDirection: "column",
                       background: plan.popular
-                        ? "linear-gradient(135deg, rgba(107,78,255,0.14), rgba(107,78,255,0.04))"
-                        : "rgba(255,255,255,0.02)",
+                        ? "linear-gradient(135deg, rgba(var(--et-accent-rgb),0.14), rgba(var(--et-accent-rgb),0.04))"
+                        : "var(--et-surface-2)",
                       border: plan.popular
-                        ? "1px solid rgba(107,78,255,0.45)"
-                        : "1px solid rgba(255,255,255,0.08)",
-                      boxShadow: plan.popular ? "0 0 0 1px rgba(107,78,255,0.15)" : "none",
+                        ? "1px solid rgba(var(--et-accent-rgb),0.45)"
+                        : "1px solid var(--et-border)",
+                      boxShadow: plan.popular ? "0 0 0 1px rgba(var(--et-accent-rgb),0.15)" : "none",
                     }}
                   >
                     {/* Promo ribbon */}
                     <span style={{
                       position: "absolute", top: 18, right: 18,
                       padding: "4px 10px", borderRadius: 8, fontSize: 11, fontWeight: 700,
-                      background: plan.popular ? PURPLE : "rgba(107,78,255,0.14)",
+                      background: plan.popular ? PURPLE : "rgba(var(--et-accent-rgb),0.14)",
                       color: plan.popular ? "#fff" : PURPLE_LITE,
                     }}>
                       {plan.badge}
                     </span>
 
                     {/* Audience tag */}
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.45)", marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "var(--et-text-subtle)", marginBottom: 14 }}>
                       {plan.audience}
                     </div>
 
                     {/* Name */}
-                    <h3 style={{ fontSize: 20, fontWeight: 800, color: "#fff", margin: "0 0 12px" }}>
+                    <h3 style={{ fontSize: 20, fontWeight: 800, color: "var(--et-text)", margin: "0 0 12px" }}>
                       {plan.name}
                     </h3>
 
                     {/* Hero price */}
                     <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
-                      <span style={{ fontSize: 13, color: "rgba(255,255,255,0.5)", marginRight: 4 }}>低至</span>
-                      <span style={{ fontSize: 14, color: "rgba(255,255,255,0.55)" }}>¥</span>
-                      <span style={{ fontSize: 40, fontWeight: 900, color: "#fff", lineHeight: 1 }}>
+                      <span style={{ fontSize: 13, color: "var(--et-text-subtle)", marginRight: 4 }}>低至</span>
+                      <span style={{ fontSize: 14, color: "var(--et-text-subtle)" }}>¥</span>
+                      <span style={{ fontSize: 40, fontWeight: 900, color: "var(--et-text)", lineHeight: 1 }}>
                         {plan.price.toLocaleString()}
                       </span>
-                      <span style={{ fontSize: 13, color: "rgba(255,255,255,0.4)" }}>/年</span>
+                      <span style={{ fontSize: 13, color: "var(--et-text-faint)" }}>/年</span>
                     </div>
                     <p style={{
-                      fontSize: 12, color: "rgba(255,255,255,0.3)", textDecoration: "line-through",
+                      fontSize: 12, color: "var(--et-text-faint)", textDecoration: "line-through",
                       margin: "6px 0 16px",
                     }}>
                       原价 ¥{plan.originalPrice.toLocaleString()} /年
                     </p>
 
-                    <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginBottom: 16 }} />
+                    <div style={{ height: 1, background: "var(--et-border)", marginBottom: 16 }} />
 
                     {/* Benefits */}
                     <ul style={{
@@ -531,7 +532,7 @@ export default function WalletPanel({
                       {plan.features.map((f, i) => (
                         <li key={i} style={{
                           display: "flex", alignItems: "flex-start", gap: 9,
-                          fontSize: 13, color: "rgba(255,255,255,0.65)",
+                          fontSize: 13, color: "var(--et-text-muted)",
                         }}>
                           <span style={{ color: PURPLE, flexShrink: 0 }}>✓</span>
                           {f}
@@ -552,13 +553,13 @@ export default function WalletPanel({
                         padding: 13, borderRadius: 12, fontSize: 14, fontWeight: 700,
                         color: "#fff", fontFamily: FONT,
                         cursor: buyable ? "pointer" : "not-allowed",
-                        border: plan.popular ? "none" : "1px solid rgba(107,78,255,0.35)",
+                        border: plan.popular ? "none" : "1px solid rgba(var(--et-accent-rgb),0.35)",
                         background: !buyable
-                          ? "rgba(107,78,255,0.18)"
+                          ? "rgba(var(--et-accent-rgb),0.18)"
                           : plan.popular
-                          ? "linear-gradient(135deg,#6B4EFF,#9B6BFF)"
+                          ? "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))"
                           : "transparent",
-                        boxShadow: plan.popular && buyable ? "0 6px 18px rgba(107,78,255,0.3)" : "none",
+                        boxShadow: plan.popular && buyable ? "0 6px 18px rgba(var(--et-accent-rgb),0.3)" : "none",
                         opacity: buyable ? 1 : 0.6,
                       }}
                     >
@@ -571,7 +572,7 @@ export default function WalletPanel({
 
             {/* Graceful-empty notice when plan catalog isn't applied yet */}
             {planLoaded && planPkgs.length === 0 && (
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.4)", textAlign: "center", margin: "16px 0 0", lineHeight: 1.6 }}>
+              <p style={{ fontSize: 12, color: "var(--et-text-faint)", textAlign: "center", margin: "16px 0 0", lineHeight: 1.6 }}>
                 VIP 套餐目录即将开放，敬请期待。当前可先使用「算力包」充值。
               </p>
             )}
@@ -579,11 +580,11 @@ export default function WalletPanel({
             {/* Footer notes */}
             <div style={{
               marginTop: 18, padding: "14px 16px", borderRadius: 12,
-              background: BG, border: "1px solid rgba(255,255,255,0.06)",
+              background: BG, border: "1px solid var(--et-border)",
               display: "flex", gap: 24, flexWrap: "wrap",
             }}>
-              <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>套餐到期后算力封存 3 个月，续费可继续使用</span>
-              <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>续订或切换会员，权益与剩余算力可叠加</span>
+              <span style={{ fontSize: 12, color: "var(--et-text-subtle)" }}>套餐到期后算力封存 3 个月，续费可继续使用</span>
+              <span style={{ fontSize: 12, color: "var(--et-text-subtle)" }}>续订或切换会员，权益与剩余算力可叠加</span>
             </div>
           </>
         )}
@@ -598,7 +599,7 @@ export default function WalletPanel({
               className="wallet-topup-grid"
             >
               {!topupLoaded && (
-                <div style={{ gridColumn: "1 / -1", fontSize: 13, color: "rgba(255,255,255,0.4)", textAlign: "center", padding: "24px 0" }}>
+                <div style={{ gridColumn: "1 / -1", fontSize: 13, color: "var(--et-text-faint)", textAlign: "center", padding: "24px 0" }}>
                   套餐加载中…
                 </div>
               )}
@@ -609,15 +610,15 @@ export default function WalletPanel({
                     key={p.packageId || `seed-${i}`}
                     style={{
                       position: "relative", borderRadius: 18, padding: "24px 20px",
-                      background: BG, border: "1.5px solid rgba(255,255,255,0.08)",
+                      background: BG, border: "1.5px solid var(--et-border)",
                       display: "flex", flexDirection: "column", alignItems: "center", gap: 14,
                     }}
                   >
-                    <span style={{ fontSize: 14, fontWeight: 600, color: "#fff" }}>{p.title}</span>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: "var(--et-text)" }}>{p.title}</span>
                     <div style={{ display: "flex", alignItems: "baseline", gap: 5 }}>
                       <span style={{ color: PURPLE, fontSize: 16 }}>✦</span>
-                      <span style={{ fontSize: 24, fontWeight: 800, color: "#fff" }}>{p.credits}</span>
-                      <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>算力</span>
+                      <span style={{ fontSize: 24, fontWeight: 800, color: "var(--et-text)" }}>{p.credits}</span>
+                      <span style={{ fontSize: 12, color: "var(--et-text-subtle)" }}>算力</span>
                     </div>
                     <button
                       onClick={() => buyable && startPayment({
@@ -630,7 +631,7 @@ export default function WalletPanel({
                         width: "100%", padding: "12px 0", borderRadius: 999, border: "none",
                         fontSize: 15, fontWeight: 700, color: "#fff", fontFamily: FONT,
                         cursor: buyable ? "pointer" : "not-allowed",
-                        background: buyable ? "linear-gradient(135deg,#6B4EFF,#9B6BFF)" : "rgba(107,78,255,0.3)",
+                        background: buyable ? "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))" : "rgba(var(--et-accent-rgb),0.3)",
                         opacity: buyable ? 1 : 0.6,
                       }}
                     >
@@ -642,7 +643,7 @@ export default function WalletPanel({
             </div>
 
             {topupFallback && (
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.4)", textAlign: "center", margin: "16px auto 0", maxWidth: 720, lineHeight: 1.6 }}>
+              <p style={{ fontSize: 12, color: "var(--et-text-faint)", textAlign: "center", margin: "16px auto 0", maxWidth: 720, lineHeight: 1.6 }}>
                 套餐目录暂不可用（需执行 0002 迁移）。当前为示例展示，支付暂不可用。
               </p>
             )}
@@ -663,7 +664,7 @@ export default function WalletPanel({
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: "min(420px, 92vw)", background: CARD,
-                border: "1px solid rgba(107,78,255,0.25)", borderRadius: 18,
+                border: "1px solid var(--et-border)", borderRadius: 18,
                 boxShadow: "0 24px 60px rgba(0,0,0,0.55)", padding: "26px 24px 28px",
                 position: "relative", textAlign: "center",
               }}
@@ -673,14 +674,14 @@ export default function WalletPanel({
                 aria-label="关闭"
                 style={{
                   position: "absolute", top: 14, right: 16, background: "none", border: "none",
-                  color: "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: 22, lineHeight: 1,
+                  color: "var(--et-text-faint)", cursor: "pointer", fontSize: 22, lineHeight: 1,
                 }}
               >
                 ×
               </button>
 
-              <h3 style={{ fontSize: 18, fontWeight: 700, color: "#fff", margin: "0 0 4px" }}>{payTitle}</h3>
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", margin: "0 0 16px" }}>{paySubtitle}</p>
+              <h3 style={{ fontSize: 18, fontWeight: 700, color: "var(--et-text)", margin: "0 0 4px" }}>{payTitle}</h3>
+              <p style={{ fontSize: 12, color: "var(--et-text-subtle)", margin: "0 0 16px" }}>{paySubtitle}</p>
 
               {/* 支付渠道切换（切换即用新渠道重新下单）*/}
               {(phase === "creating" || phase === "polling") && (
@@ -693,9 +694,9 @@ export default function WalletPanel({
                         onClick={() => switchPayMethod(m)}
                         style={{
                           padding: "7px 18px", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600,
-                          color: active ? "#fff" : "rgba(255,255,255,0.55)",
-                          border: `1px solid ${active ? PURPLE : "rgba(255,255,255,0.14)"}`,
-                          background: active ? "linear-gradient(135deg, rgba(107,78,255,0.28), rgba(107,78,255,0.12))" : "transparent",
+                          color: active ? "#fff" : "var(--et-text-subtle)",
+                          border: `1px solid ${active ? PURPLE : "var(--et-border-strong)"}`,
+                          background: active ? "linear-gradient(135deg, rgba(var(--et-accent-rgb),0.28), rgba(var(--et-accent-rgb),0.12))" : "transparent",
                           transition: "border-color 0.2s, background 0.2s, color 0.2s",
                         }}
                       >
@@ -707,7 +708,7 @@ export default function WalletPanel({
               )}
 
               {phase === "creating" && (
-                <div style={{ padding: "38px 0", color: "rgba(255,255,255,0.55)", fontSize: 14 }}>
+                <div style={{ padding: "38px 0", color: "var(--et-text-subtle)", fontSize: 14 }}>
                   正在生成{payMethod === "wechat" ? "微信" : "支付宝"}二维码…
                 </div>
               )}
@@ -723,8 +724,8 @@ export default function WalletPanel({
                     )}
                   </div>
                   <div>
-                    <p style={{ fontSize: 14, color: "#fff", fontWeight: 600, margin: "0 0 4px" }}>请用{payMethod === "wechat" ? "微信" : "支付宝"}扫码支付</p>
-                    <p style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", margin: 0 }}>扫码后将自动到账，请勿关闭本窗口</p>
+                    <p style={{ fontSize: 14, color: "var(--et-text)", fontWeight: 600, margin: "0 0 4px" }}>请用{payMethod === "wechat" ? "微信" : "支付宝"}扫码支付</p>
+                    <p style={{ fontSize: 12, color: "var(--et-text-subtle)", margin: 0 }}>扫码后将自动到账，请勿关闭本窗口</p>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, color: PURPLE, fontSize: 12 }}>
                     <span style={{ width: 8, height: 8, borderRadius: "50%", background: PURPLE, animation: "pixelPulse 1.2s ease-in-out infinite" }} />
@@ -737,16 +738,16 @@ export default function WalletPanel({
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "18px 0" }}>
                   <div style={{
                     width: 56, height: 56, borderRadius: "50%",
-                    background: "rgba(107,78,255,0.15)", border: `2px solid ${PURPLE}`,
+                    background: "rgba(var(--et-accent-rgb),0.15)", border: `2px solid ${PURPLE}`,
                     display: "flex", alignItems: "center", justifyContent: "center",
                   }}>
                     <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke={PURPLE} strokeWidth="3">
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
                   </div>
-                  <p style={{ fontSize: 17, fontWeight: 700, color: "#fff", margin: 0 }}>支付成功</p>
+                  <p style={{ fontSize: 17, fontWeight: 700, color: "var(--et-text)", margin: 0 }}>支付成功</p>
                   {paidBalance !== null && (
-                    <p style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", margin: 0 }}>
+                    <p style={{ fontSize: 13, color: "var(--et-text-muted)", margin: 0 }}>
                       当前算力余额：<span style={{ color: PURPLE, fontWeight: 700 }}>{paidBalance.toLocaleString()}</span>
                     </p>
                   )}
@@ -755,10 +756,10 @@ export default function WalletPanel({
 
               {(phase === "expired" || phase === "error") && (
                 <div style={{ padding: "18px 0 0" }}>
-                  <p style={{ fontSize: 15, color: "#fff", fontWeight: 700, margin: "0 0 8px" }}>
+                  <p style={{ fontSize: 15, color: "var(--et-text)", fontWeight: 700, margin: "0 0 8px" }}>
                     {phase === "expired" ? "二维码已过期" : "支付未完成"}
                   </p>
-                  <p style={{ fontSize: 12, color: phase === "error" ? "#ff6b6b" : "rgba(255,255,255,0.45)", margin: "0 0 18px", lineHeight: 1.6 }}>
+                  <p style={{ fontSize: 12, color: phase === "error" ? "#ff6b6b" : "var(--et-text-subtle)", margin: "0 0 18px", lineHeight: 1.6 }}>
                     {errMsg || "请重新发起支付"}
                   </p>
                   <button

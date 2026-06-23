@@ -10,7 +10,7 @@
 //   · per-step rows: icon · title · status · 算力 cost chip · sub-progress.
 //
 // BRAND LOCK: uses ONLY the themed tokens from uiPrefs (bg #0d0d1a / sidebar
-// #111118 / card #1a1a2e / accent #6B4EFF, font Noto Sans SC). No new colors/fonts.
+// #111118 / card #1a1a2e / accent var(--et-accent), font Noto Sans SC). No new colors/fonts.
 
 import { useI18n, useTheme } from "@/components/uiPrefs";
 
@@ -100,7 +100,7 @@ export default function AgentTimeline(props: AgentTimelineProps) {
   const { tokens } = useTheme();
   if (!props.open) return null;
 
-  const accent = tokens.accent; // #6B4EFF — brand primary
+  const accent = tokens.accent; // var(--et-accent) — brand primary
   const isLive = props.status === "planning" || props.status === "running" || props.status === "paused";
   const pct = props.maxCredits > 0 ? Math.min(100, (props.spentCredits / props.maxCredits) * 100) : 0;
 
@@ -148,8 +148,8 @@ export default function AgentTimeline(props: AgentTimelineProps) {
               style={{
                 fontSize: 10,
                 color: isLive ? accent : tokens.textAlpha(0.4),
-                background: isLive ? "rgba(107,78,255,0.14)" : tokens.borderAlpha(0.06),
-                border: `1px solid ${isLive ? "rgba(107,78,255,0.35)" : "transparent"}`,
+                background: isLive ? "rgba(var(--et-accent-rgb),0.14)" : tokens.borderAlpha(0.06),
+                border: `1px solid ${isLive ? "rgba(var(--et-accent-rgb),0.35)" : "transparent"}`,
                 padding: "1px 7px",
                 borderRadius: 999,
               }}
@@ -255,8 +255,8 @@ export default function AgentTimeline(props: AgentTimelineProps) {
               style={{
                 marginTop: 10,
                 padding: "9px 11px",
-                background: "rgba(107,78,255,0.08)",
-                border: `1px solid rgba(107,78,255,0.3)`,
+                background: "rgba(var(--et-accent-rgb),0.08)",
+                border: `1px solid rgba(var(--et-accent-rgb),0.3)`,
                 borderRadius: 9,
               }}
             >
@@ -272,7 +272,7 @@ export default function AgentTimeline(props: AgentTimelineProps) {
                   style={{
                     flex: 1,
                     height: 30,
-                    background: `linear-gradient(135deg, ${accent}, #9B6BFF)`,
+                    background: `linear-gradient(135deg, ${accent}, var(--et-accent-soft))`,
                     border: "none",
                     borderRadius: 8,
                     color: "#fff",
@@ -413,8 +413,8 @@ function StepRow({
         gap: 10,
         padding: "9px 8px",
         borderRadius: 9,
-        background: isRunning ? "rgba(107,78,255,0.06)" : "transparent",
-        border: `1px solid ${isRunning ? "rgba(107,78,255,0.18)" : "transparent"}`,
+        background: isRunning ? "rgba(var(--et-accent-rgb),0.06)" : "transparent",
+        border: `1px solid ${isRunning ? "rgba(var(--et-accent-rgb),0.18)" : "transparent"}`,
         marginBottom: 3,
         opacity: isSkipped ? 0.55 : 1,
       }}

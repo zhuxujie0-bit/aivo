@@ -3,7 +3,7 @@
 // 口播数字人「一键复刻」向导 — 6-step wizard.
 //
 // Flow: ① 上传/来源 → ② 改写 → ③ 配音 → ④ 选数字人 → ⑤ 生成 → ⑥ 出片
-// Brand-locked: bg #0d0d1a / panel #111118 / card #1a1a2e / primary #6B4EFF /
+// Brand-locked: bg #0d0d1a / panel #111118 / card #1a1a2e / primary var(--et-accent) /
 // Noto Sans SC, inline styles, no component lib.
 //
 // Backbone is fully wired end-to-end TODAY via the manual path:
@@ -18,14 +18,14 @@ import { TTS_VOICES, DEFAULT_VOICE_ID } from "@/lib/tts-voices";
 
 // ── brand tokens (locked) ────────────────────────────────────────────────────
 const C = {
-  bg: "#0d0d1a",
-  panel: "#111118",
-  card: "#1a1a2e",
-  primary: "#6B4EFF",
-  text: "#ffffff",
-  sub: "rgba(255,255,255,0.55)",
-  faint: "rgba(255,255,255,0.35)",
-  border: "rgba(255,255,255,0.1)",
+  bg: "var(--et-bg)",
+  panel: "var(--et-surface)",
+  card: "var(--et-surface-3)",
+  primary: "var(--et-accent)",
+  text: "var(--et-text)",
+  sub: "var(--et-text-muted)",
+  faint: "var(--et-text-subtle)",
+  border: "var(--et-border)",
   danger: "#ff5470",
   ok: "#3ddc97",
 };
@@ -61,6 +61,20 @@ async function uploadFiles(files: File[]): Promise<Uploaded[]> {
   return j.files || [];
 }
 
+// Read a video File's duration in the browser (reliable — the browser decodes it
+// locally). Lets the server auto-fit lipsync durations without probing the clip.
+// Resolves undefined if unreadable.
+function probeVideoDurationMs(file: File): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    v.preload = "metadata";
+    const done = (ms?: number) => { try { URL.revokeObjectURL(v.src); } catch {} resolve(ms); };
+    v.onloadedmetadata = () => done(Number.isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration * 1000) : undefined);
+    v.onerror = () => done(undefined);
+    v.src = URL.createObjectURL(file);
+  });
+}
+
 async function postJSON<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
     method: "POST",
@@ -85,6 +99,7 @@ export default function SpokespersonPage() {
 
   // ① source
   const [clip, setClip] = useState<Uploaded | null>(null); // user's recorded clip (video) — lipsync source
+  const [clipDurationMs, setClipDurationMs] = useState<number | undefined>(undefined); // probed in-browser at upload
   const [sampleAudio, setSampleAudio] = useState<Uploaded | null>(null); // optional separate audio for cloning
   const [sourceTab, setSourceTab] = useState<"script" | "link" | "media">("script");
   const [link, setLink] = useState("");
@@ -103,6 +118,7 @@ export default function SpokespersonPage() {
   const [clonedVoiceId, setClonedVoiceId] = useState<string>("");
   const [speed, setSpeed] = useState(1.0);
   const [ttsAudioUrl, setTtsAudioUrl] = useState("");
+  const [ttsDurationMs, setTtsDurationMs] = useState<number | undefined>(undefined);
   const [voicePreviewUrl, setVoicePreviewUrl] = useState("");
 
   // ④ avatar — MVP primary path uses the user's own clip (lipsync). preset grid
@@ -111,6 +127,8 @@ export default function SpokespersonPage() {
 
   // ⑤ render
   const [renderStatus, setRenderStatus] = useState("");
+  // Soft, non-blocking notice when we auto-trimmed audio/video to match durations.
+  const [trimNotice, setTrimNotice] = useState("");
 
   // ⑥ result
   const [resultUrl, setResultUrl] = useState("");
@@ -163,10 +181,14 @@ export default function SpokespersonPage() {
       setBusy(true);
       setBusyMsg("上传中…");
       try {
-        const [u] = await uploadFiles([fileList[0]]);
+        const file = fileList[0];
+        const [u] = await uploadFiles([file]);
         if (!u) throw new Error("上传失败");
         if (as === "clip") {
           setClip(u);
+          // Probe the clip's duration locally so the server can auto-fit lipsync
+          // durations without having to read the video itself.
+          setClipDurationMs(u.kind === "video" ? await probeVideoDurationMs(file) : undefined);
           persist({ inputs: { clipUrl: u.url } });
         } else {
           setSampleAudio(u);
@@ -311,12 +333,13 @@ export default function SpokespersonPage() {
     setBusy(true);
     setBusyMsg("正在生成配音…");
     try {
-      const j = await postJSON<{ audioUrl: string }>("/api/tts", {
+      const j = await postJSON<{ audioUrl: string; durationMs?: number }>("/api/tts", {
         text: rewritten,
         voiceId: useVoice,
         speed,
       });
       setTtsAudioUrl(j.audioUrl);
+      setTtsDurationMs(j.durationMs);
       persist({ outputs: { audioUrl: j.audioUrl, voiceId: useVoice }, status: "tts", stage: "tts" });
     } catch (e) {
       fail(e);
@@ -340,16 +363,20 @@ export default function SpokespersonPage() {
       return;
     }
     setError("");
+    setTrimNotice("");
     setBusy(true);
     setBusyMsg("正在提交渲染…");
     setRenderStatus("");
     setResultUrl("");
     try {
-      // video + audio → lipsync (selectVideoModel routes this automatically).
-      const j = await postJSON<{ requestId: string; model: string; kind: string; cost: number }>(
+      // video + audio → lipsync. We send the TTS audio length so the server can
+      // auto-fit durations (trim the longer to match) instead of hard-failing.
+      const j = await postJSON<{ requestId: string; model: string; kind: string; cost: number; trimmed?: "audio" | "video" | null }>(
         "/api/generate-video",
-        { videoUrl: clip.url, audioUrl: ttsAudioUrl, ratio: "9:16" },
+        { videoUrl: clip.url, audioUrl: ttsAudioUrl, ratio: "9:16", audioDurationMs: ttsDurationMs, videoDurationMs: clipDurationMs },
       );
+      if (j.trimmed === "audio") setTrimNotice("配音比你的片段长，已自动裁剪配音末尾以匹配片段时长。想保留完整文案？请上传更长的口播片段。");
+      else if (j.trimmed === "video") setTrimNotice("你的片段比配音长，已自动裁剪片段末尾以匹配配音时长。");
       setRenderStatus("IN_QUEUE");
       persist({
         outputs: { falRequestId: j.requestId, falModel: j.model },
@@ -403,12 +430,15 @@ export default function SpokespersonPage() {
     setSourceScript("");
     setRewritten("");
     setEstSeconds(null);
+    setClipDurationMs(undefined);
     setTtsAudioUrl("");
+    setTtsDurationMs(undefined);
     setVoicePreviewUrl("");
     setClonedVoiceId("");
     setVoiceMode("preset");
     setVoiceId(DEFAULT_VOICE_ID);
     setRenderStatus("");
+    setTrimNotice("");
     setResultUrl("");
     setError("");
   }
@@ -643,8 +673,8 @@ export default function SpokespersonPage() {
                           padding: "8px 14px",
                           borderRadius: 999,
                           border: `1px solid ${voiceId === v.id ? C.primary : C.border}`,
-                          background: voiceId === v.id ? "rgba(107,78,255,0.18)" : C.card,
-                          color: voiceId === v.id ? "#c4b5ff" : C.sub,
+                          background: voiceId === v.id ? "var(--et-accent-soft)" : C.card,
+                          color: voiceId === v.id ? "var(--et-accent)" : C.sub,
                           fontSize: 13,
                           cursor: "pointer",
                           fontFamily: FONT,
@@ -727,7 +757,7 @@ export default function SpokespersonPage() {
                     width: 56,
                     height: 72,
                     borderRadius: 8,
-                    background: "rgba(107,78,255,0.15)",
+                    background: "var(--et-accent-soft)",
                     border: `1px solid ${C.primary}`,
                     display: "flex",
                     alignItems: "center",
@@ -770,6 +800,15 @@ export default function SpokespersonPage() {
               <p style={{ color: C.faint, fontSize: 12, marginTop: 10 }}>
                 失败会自动退还算力。请勿关闭页面。
               </p>
+              {trimNotice && (
+                <div style={{
+                  margin: "14px auto 0", maxWidth: 460, padding: "10px 14px", textAlign: "left",
+                  background: "rgba(107,78,255,0.10)", border: "1px solid rgba(107,78,255,0.35)",
+                  borderRadius: 10, color: C.sub, fontSize: 12.5, lineHeight: 1.6,
+                }}>
+                  ⓘ {trimNotice}
+                </div>
+              )}
               {renderStatus === "FAILED" && (
                 <div style={{ marginTop: 16 }}>
                   <GhostBtn onClick={() => { goStep(4); }}>返回重试</GhostBtn>
@@ -858,8 +897,8 @@ function Stepper({
                   justifyContent: "center",
                   fontSize: 12,
                   fontWeight: 700,
-                  background: active ? C.primary : reached ? "rgba(107,78,255,0.2)" : C.card,
-                  color: active ? "#fff" : reached ? "#c4b5ff" : C.faint,
+                  background: active ? C.primary : reached ? "var(--et-accent-soft)" : C.card,
+                  color: active ? "var(--et-text)" : reached ? "var(--et-accent)" : C.faint,
                   border: `1px solid ${active || reached ? C.primary : C.border}`,
                   flexShrink: 0,
                 }}
@@ -987,8 +1026,8 @@ function TabRow({
             padding: "8px 14px",
             borderRadius: 8,
             border: `1px solid ${active === t.id ? C.primary : C.border}`,
-            background: active === t.id ? "rgba(107,78,255,0.18)" : "transparent",
-            color: active === t.id ? "#c4b5ff" : C.sub,
+            background: active === t.id ? "var(--et-accent-soft)" : "transparent",
+            color: active === t.id ? "var(--et-accent)" : C.sub,
             fontSize: 13,
             cursor: "pointer",
             fontFamily: FONT,
@@ -1069,10 +1108,10 @@ function PrimaryBtn({
       disabled={disabled}
       style={{
         padding: "11px 22px",
-        background: disabled ? "rgba(107,78,255,0.3)" : C.primary,
+        background: disabled ? "var(--et-accent-soft)" : C.primary,
         border: "none",
         borderRadius: 10,
-        color: "#fff",
+        color: "var(--et-text)",
         fontSize: 14,
         fontWeight: 700,
         cursor: disabled ? "not-allowed" : "pointer",

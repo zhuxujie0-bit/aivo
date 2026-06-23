@@ -233,7 +233,7 @@ function Thumb({ src, ratio }: { src: string; ratio: number }) {
     <div
       style={{
         width: 132, borderRadius: 10, overflow: "hidden",
-        border: BORDER, background: "#0a0e27",
+        border: BORDER, background: "var(--et-surface-3)",
       }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -262,8 +262,8 @@ function RatioField({ value, onChange }: { value: number; onChange: (v: number) 
           onChange(Number.isFinite(n) && n > 0 ? n : 1.0);
         }}
         style={{
-          padding: "9px 12px", borderRadius: 9, background: BG, border: BORDER,
-          color: "#fff", fontSize: 13, fontFamily: FONT, outline: "none",
+          padding: "9px 12px", borderRadius: 9, background: "var(--et-surface-3)", border: BORDER,
+          color: "var(--et-text)", fontSize: 13, fontFamily: FONT, outline: "none",
         }}
       />
     </label>

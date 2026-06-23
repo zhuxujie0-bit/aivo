@@ -237,8 +237,8 @@ export default function Sidebar() {
               cursor: "pointer",
             }}
           >
-            <span style={{ fontSize: 16, color: "#6B4EFF" }}>✦</span>
-            <span style={{ fontSize: 10, fontWeight: "700", color: "#6B4EFF" }}>{t("钱包", "Wallet")}</span>
+            <span style={{ fontSize: 16, color: "var(--et-accent)" }}>✦</span>
+            <span style={{ fontSize: 10, fontWeight: "700", color: "var(--et-accent)" }}>{t("钱包", "Wallet")}</span>
           </button>
           <button
             onClick={() => setShowWallet(true)}
@@ -391,7 +391,7 @@ export default function Sidebar() {
           style={{
             position: "relative",
             padding: 2,
-            filter: "drop-shadow(0 0 12px rgba(107,78,255,0.35))",
+            filter: "drop-shadow(0 0 12px rgba(var(--et-accent-rgb),0.35))",
           }}
         >
           <LogoMark size={44} />
@@ -460,22 +460,22 @@ export default function Sidebar() {
             padding: "8px 10px",
             borderRadius: 14,
             cursor: "pointer",
-            border: "1px solid rgba(107,78,255,0.3)",
-            background: "linear-gradient(135deg, rgba(107,78,255,0.18), rgba(107,78,255,0.06))",
+            border: "1px solid var(--et-border)",
+            background: "var(--et-surface-2)",
             transition: "border-color 0.2s, background 0.2s",
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.borderColor = "#6B4EFF";
-            e.currentTarget.style.background = "linear-gradient(135deg, rgba(107,78,255,0.24), rgba(107,78,255,0.12))";
+            e.currentTarget.style.borderColor = "var(--et-border-strong)";
+            e.currentTarget.style.background = "var(--et-surface-3)";
           }}
           onMouseLeave={(e) => {
-            e.currentTarget.style.borderColor = "rgba(107,78,255,0.3)";
-            e.currentTarget.style.background = "linear-gradient(135deg, rgba(107,78,255,0.18), rgba(107,78,255,0.06))";
+            e.currentTarget.style.borderColor = "var(--et-border)";
+            e.currentTarget.style.background = "var(--et-surface-2)";
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ fontSize: 11, color: "#6B4EFF" }}>✦</span>
-            <span style={{ fontSize: 14, fontWeight: 700, color: "#fff" }}>
+            <span style={{ fontSize: 11, color: "var(--et-accent)" }}>✦</span>
+            <span style={{ fontSize: 14, fontWeight: 700, color: "var(--et-text)" }}>
               {balance === null ? "—" : balance}
             </span>
           </div>
@@ -498,7 +498,7 @@ export default function Sidebar() {
           }}
         >
           <span style={{ fontSize: 12, color: "#FFD700" }}>✦</span>
-          <span style={{ fontSize: 11, fontWeight: "bold", color: "#fff" }}>{t("开会员", "Join VIP")}</span>
+          <span style={{ fontSize: 11, fontWeight: "bold", color: "var(--et-text)" }}>{t("开会员", "Join VIP")}</span>
         </button>
 
         {/* User Avatar + Logout —— 有头像渲染图片（圆形 cover），否则通用人形图标 */}
@@ -512,7 +512,7 @@ export default function Sidebar() {
               width: 36,
               height: 36,
               borderRadius: "50%",
-              background: avatarUrl || avatarUser ? "#1a1a2e" : tokens.border,
+              background: avatarUrl || avatarUser ? "var(--et-surface-3)" : tokens.border,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -546,10 +546,10 @@ export default function Sidebar() {
           style={{
             padding: "4px 8px",
             borderRadius: 999,
-            background: welcomeClaimed ? "rgba(255,255,255,0.08)" : "linear-gradient(135deg, #FF6EC7, #9B6BFF)",
+            background: welcomeClaimed ? "var(--et-surface-2)" : "var(--et-accent)",
             fontSize: 10,
             fontWeight: "700",
-            color: welcomeClaimed ? "rgba(255,255,255,0.5)" : "#fff",
+            color: welcomeClaimed ? "var(--et-text-subtle)" : "var(--et-text)",
             cursor: welcomeClaimed ? "default" : "pointer",
             whiteSpace: "nowrap",
             opacity: claimingWelcome ? 0.6 : 1,

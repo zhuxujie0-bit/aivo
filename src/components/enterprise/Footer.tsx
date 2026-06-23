@@ -12,8 +12,8 @@ export function Footer() {
     <footer
       style={{
         background: tokens.bgDeeper,
-        borderTop: "1px solid rgba(255,255,255,0.06)",
-        padding: "56px 24px 36px",
+        borderTop: `1px solid ${tokens.border}`,
+        padding: "72px 24px 40px",
       }}
     >
       <div style={{ maxWidth: containerMax, margin: "0 auto" }}>
@@ -22,8 +22,8 @@ export function Footer() {
             display: "grid",
             gridTemplateColumns: "1.4fr repeat(4, 1fr)",
             gap: 32,
-            paddingBottom: 36,
-            borderBottom: "1px solid rgba(255,255,255,0.06)",
+            paddingBottom: 40,
+            borderBottom: `1px solid ${tokens.border}`,
           }}
           className="footer-grid"
         >
@@ -45,7 +45,7 @@ export function Footer() {
                 </svg>
               </div>
               <span style={{ fontSize: 17, fontWeight: 700, color: tokens.text, letterSpacing: "-0.01em" }}>
-                SZYQ AI
+                AIVO
               </span>
             </div>
             <p style={{ fontSize: 13, lineHeight: 1.7, color: tokens.textSubtle, margin: 0, maxWidth: 280 }}>
@@ -71,7 +71,7 @@ export function Footer() {
             gap: 14,
           }}
         >
-          <div>© {new Date().getFullYear()} SZYQ AI. 保留所有权利。</div>
+          <div>© {new Date().getFullYear()} AIVO. 保留所有权利。</div>
           <div style={{ display: "flex", gap: 18 }}>
             <span>{COPY.footer.locale}</span>
             <span>{COPY.footer.offices}</span>

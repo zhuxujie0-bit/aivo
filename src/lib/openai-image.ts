@@ -1,0 +1,172 @@
+// ================================================================================
+// Direct OpenAI image generation (GPT Image) — replaces the fal.ai proxy for the
+// generation call, while still hosting the result on fal.storage so every
+// downstream consumer (DB persistence, gallery, /api/download, /api/add-overlay,
+// the url-allowlist) keeps working unchanged.
+// --------------------------------------------------------------------------------
+// Why this exists:
+//   The app historically called `fal.subscribe("openai/gpt-image-2", …)` — that is
+//   OpenAI's GPT Image model *proxied through fal*. fal returns a hosted CDN URL.
+//   Calling OpenAI directly returns base64 bytes (no URL), so we upload those bytes
+//   to fal.storage to get back a `fal.media` URL — identical to what the old path
+//   produced. Result: all 8 former callsites change to `generateImages()` /
+//   `editImages()` and nothing downstream has to know the generator changed.
+//
+// Config (image generation is decoupled from the text proxy on purpose, because
+// the image API may live on a different endpoint than the text aggregator):
+//   OPENAI_IMAGE_API_KEY  — key for image calls. Falls back to OPENAI_API_KEY.
+//   OPENAI_IMAGE_BASE_URL — endpoint for image calls. If UNSET, goes DIRECT to
+//                           api.openai.com (the SDK default) — NOT the text proxy.
+//                           Set it only if your image endpoint is a proxy.
+//   OPENAI_IMAGE_MODEL    — image model id (defaults to "gpt-image-2"); env-driven.
+// ================================================================================
+
+import OpenAI, { toFile } from "openai";
+import { fal } from "@fal-ai/client";
+
+fal.config({ credentials: process.env.FAL_KEY });
+
+// Platform is catered to gpt-image-2 — that's the default; override via env only.
+export const OPENAI_IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2";
+
+// Lazy singleton. Image calls go DIRECT to api.openai.com unless OPENAI_IMAGE_BASE_URL
+// is explicitly set. We must pass an explicit URL here — NOT undefined — because the
+// OpenAI SDK falls back to readEnv('OPENAI_BASE_URL') when baseURL is undefined, which
+// would silently route image calls through the app's TEXT proxy (that proxy rejects a
+// raw OpenAI key → "401 ... api key invalid"). Kept separate from the text getOpenAI().
+const OPENAI_DIRECT_BASE_URL = "https://api.openai.com/v1";
+let _openai: OpenAI | null = null;
+const getOpenAI = () =>
+  (_openai ??= new OpenAI({
+    apiKey: process.env.OPENAI_IMAGE_API_KEY || process.env.OPENAI_API_KEY,
+    baseURL: process.env.OPENAI_IMAGE_BASE_URL || OPENAI_DIRECT_BASE_URL,
+  }));
+
+// OpenAI's image API takes a string size; these are the values the app uses. The
+// 1024-based three line up 1:1 with the {1024×1024, 1024×1536, 1536×1024} the route
+// ratio→size maps produce; "auto" lets the model preserve the source aspect (used
+// by the edit-based ai-tools that must keep the original composition).
+export type ImageSize = "1024x1024" | "1024x1536" | "1536x1024" | "auto";
+export type ImageQuality = "low" | "medium" | "high";
+export type ImageFormat = "jpeg" | "png";
+
+/** Map the app's `{width,height}` size object to OpenAI's string `size`. */
+export function toImageSize(size: { width: number; height: number }): ImageSize {
+  if (size.width === 1024 && size.height === 1536) return "1024x1536";
+  if (size.width === 1536 && size.height === 1024) return "1536x1024";
+  return "1024x1024";
+}
+
+// b64 image parts → fal.storage uploads → fal.media URLs (same host the old path
+// returned, so the allowlist + download/overlay routes need no changes).
+async function uploadB64ToFal(
+  data: Array<{ b64_json?: string | null }> | undefined,
+  format: ImageFormat,
+): Promise<string[]> {
+  const mime = format === "png" ? "image/png" : "image/jpeg";
+  const parts = (data ?? []).filter((d): d is { b64_json: string } => !!d?.b64_json);
+  const urls = await Promise.all(
+    parts.map(async (d) => {
+      const bytes = Buffer.from(d.b64_json, "base64");
+      const blob = new Blob([new Uint8Array(bytes)], { type: mime });
+      return fal.storage.upload(blob);
+    }),
+  );
+  return urls.filter(Boolean);
+}
+
+export interface GenerateImagesInput {
+  prompt: string;
+  size: ImageSize;
+  quality: ImageQuality;
+  n: number;
+  outputFormat?: ImageFormat; // defaults to jpeg
+}
+
+/**
+ * Text-to-image via OpenAI GPT Image. Returns hosted fal.media URLs (NOT base64),
+ * so callers persist/return them exactly as they did with the fal path.
+ */
+export async function generateImages(input: GenerateImagesInput): Promise<string[]> {
+  const format = input.outputFormat ?? "jpeg";
+  const res = await getOpenAI().images.generate({
+    model: OPENAI_IMAGE_MODEL,
+    prompt: input.prompt,
+    size: input.size,
+    quality: input.quality,
+    n: Math.min(Math.max(1, input.n), 4),
+    output_format: format,
+  });
+  return uploadB64ToFal(res.data, format);
+}
+
+export interface EditImagesInput {
+  prompt: string;
+  imageUrl: string; // reference image (a fal.media URL from /api/upload)
+  size: ImageSize;
+  quality: ImageQuality;
+  n: number; // number of variants
+  outputFormat?: ImageFormat; // defaults to jpeg
+  // How faithfully gpt-image-2 preserves the INPUT image (product) during an edit.
+  // Defaults to "high" — e-commerce edits must keep the product pixel-faithful
+  // (colors, logos, label text). "low" lets the model reinterpret it more loosely.
+  inputFidelity?: "high" | "low";
+}
+
+/**
+ * Image-to-image (edit) via OpenAI GPT Image. The OpenAI edit endpoint wants the
+ * image bytes, not a URL, so we fetch the reference once and reuse it across all
+ * variants. Variants run as parallel n=1 calls — same shape the old fal edit path
+ * used — so per-variant concurrency is preserved.
+ */
+export async function editImages(input: EditImagesInput): Promise<string[]> {
+  const format = input.outputFormat ?? "jpeg";
+  const ref = await fetch(input.imageUrl);
+  if (!ref.ok) throw new Error(`Failed to fetch reference image: ${ref.status}`);
+  const refBytes = Buffer.from(await ref.arrayBuffer());
+  const count = Math.min(Math.max(1, input.n), 4);
+
+  const results = await Promise.all(
+    Array.from({ length: count }, async () => {
+      const file = await toFile(new Uint8Array(refBytes), "reference.png", {
+        type: ref.headers.get("content-type") || "image/png",
+      });
+      const res = await getOpenAI().images.edit({
+        model: OPENAI_IMAGE_MODEL,
+        prompt: input.prompt,
+        image: file,
+        size: input.size,
+        quality: input.quality,
+        input_fidelity: input.inputFidelity ?? "high",
+        n: 1,
+        output_format: format,
+      });
+      return uploadB64ToFal(res.data, format);
+    }),
+  );
+  return results.flat().filter(Boolean);
+}
+
+/**
+ * Convenience for the single-image edit ai-tools (recolor / translate / regenerate
+ * / text-removal): one reference in, one URL out (or null if nothing came back).
+ */
+export async function editImageOnce(input: {
+  prompt: string;
+  imageUrl: string;
+  size?: ImageSize;
+  quality?: ImageQuality;
+  outputFormat?: ImageFormat;
+  inputFidelity?: "high" | "low";
+}): Promise<string | null> {
+  const urls = await editImages({
+    prompt: input.prompt,
+    imageUrl: input.imageUrl,
+    size: input.size ?? "auto",
+    quality: input.quality ?? "high", // edits default to high quality (Contabo has no 60s cap)
+    n: 1,
+    outputFormat: input.outputFormat,
+    inputFidelity: input.inputFidelity, // editImages defaults this to "high"
+  });
+  return urls[0] ?? null;
+}

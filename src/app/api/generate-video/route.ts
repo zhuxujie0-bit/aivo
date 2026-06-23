@@ -15,13 +15,14 @@ import {
   GuardInsufficient,
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
+import { fitForLipsync } from "@/lib/media-fit";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
-// Default 5s / 720p keeps async submit well under Vercel's 60s cap — we only
-// submit to the fal queue here and return a requestId; polling happens via the
-// generic /api/video-status route.
-export const maxDuration = 60;
+// We only submit to the queue here (returns a requestId; polling is via
+// /api/video-status). The lipsync path may first auto-fit durations with ffmpeg
+// (trim + re-host), so allow extra headroom — Contabo has no 60s function cap.
+export const maxDuration = 120;
 
 interface GenerateVideoBody {
   prompt?: string;
@@ -31,12 +32,14 @@ interface GenerateVideoBody {
   model?: string; // 'auto' | explicit fal id | 'kling-elements'
   ratio?: string;
   duration?: number;
+  audioDurationMs?: number; // hint from TTS so lipsync auto-fit can skip an audio probe
+  videoDurationMs?: number; // hint from the client's in-browser clip probe (server can't read fal mp4 reliably)
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as GenerateVideoBody;
-    const { prompt, images = [], audioUrl, videoUrl, model = "auto", ratio, duration = 5 } = body;
+    const { prompt, images = [], audioUrl, videoUrl, model = "auto", ratio, duration = 5, audioDurationMs, videoDurationMs } = body;
 
     const cleanImages = (Array.isArray(images) ? images : []).filter(
       (u): u is string => typeof u === "string" && u.length > 0
@@ -92,11 +95,34 @@ export async function POST(req: NextRequest) {
         throw e;
       }
 
+      // Lipsync auto-fit: HeyGen rejects audio/video durations that differ by >15%.
+      // Trim the longer one's end to match (ffmpeg, re-hosted) so the render never
+      // hard-fails on a long script + short clip. Best-effort: on any ffmpeg error
+      // we fall back to the original urls and let HeyGen decide.
+      let lipVideoUrl = videoUrl as string;
+      let lipAudioUrl = audioUrl as string;
+      let fitTrimmed: "audio" | "video" | null = null;
+      if (heygenKind === "lipsync") {
+        try {
+          const fit = await fitForLipsync({ videoUrl: lipVideoUrl, audioUrl: lipAudioUrl, audioDurationMs, videoDurationMs });
+          lipVideoUrl = fit.videoUrl;
+          lipAudioUrl = fit.audioUrl;
+          fitTrimmed = fit.trimmed;
+          console.log(
+            "[generate-video] lipsync fit:",
+            `audio=${fit.audioSec?.toFixed(2) ?? "?"}s video=${fit.videoSec?.toFixed(2) ?? "?"}s`,
+            fit.trimmed ? `→ trimmed ${fit.trimmed} to ${fit.targetSec?.toFixed(2)}s` : "→ within tolerance / unread, no trim",
+          );
+        } catch (e) {
+          console.error("[generate-video] lipsync auto-fit failed, using originals:", String(e));
+        }
+      }
+
       let heygenId: string;
       try {
         heygenId =
           heygenKind === "lipsync"
-            ? await submitLipsync({ videoUrl: videoUrl as string, audioUrl: audioUrl as string })
+            ? await submitLipsync({ videoUrl: lipVideoUrl, audioUrl: lipAudioUrl })
             : await submitImageToVideo({
                 imageUrl: cleanImages[0],
                 audioUrl: audioUrl as string,
@@ -114,6 +140,7 @@ export async function POST(req: NextRequest) {
         model: heygenModel,
         kind: selected.kind,
         cost,
+        trimmed: fitTrimmed, // "audio" | "video" | null → client shows a soft notice
       });
     }
 

@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
 import { chatCompletionWithFallback } from "@/lib/llm";
-import { fal } from "@fal-ai/client";
 import {
   classifyCategory,
   getBlueprint,
@@ -10,6 +9,7 @@ import {
 import { resolveAnchorUrl, buildAnchoredEditPrompt } from "@/lib/product-anchor";
 import { applyCompliance, resolveIsFood, type Evidence, type ComplianceIssue } from "@/lib/compliance-guard";
 import { compileCopyPolicy, buildCopyPolicyBlock } from "@/lib/copy-policy";
+import { generateImages, editImageOnce } from "@/lib/openai-image";
 import {
   resolveUserId,
   chargeForGeneration,
@@ -21,8 +21,6 @@ import { DETAIL_PAGE_PER_SECTION } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
 
 export const maxDuration = 300;
-
-fal.config({ credentials: process.env.FAL_KEY });
 
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream",
@@ -106,12 +104,10 @@ ALL prompts — English only. Always start with "Keep the product exactly as-is.
 - CRITICAL: Every section must feature the actual product as the primary visual. The final section (guarantee) must show the product prominently with quality/warranty/trust text — do NOT generate craftsmen, musicians, factories, instruments, or any subject unrelated to the product itself.`;
 }
 
-type FalImages = { images?: Array<{ url: string }> };
-
-// A section the compliance guard HARD-BLOCKED: it was never sent to fal. Thrown by
-// renderSection so the caller can record it under `droppedSections` (distinct from a
-// section that reached fal but failed, which goes under `failedSections`). `reason`
-// is the Chinese block message surfaced in the structured `done` event.
+// A section the compliance guard HARD-BLOCKED: it was never sent to the image model.
+// Thrown by renderSection so the caller can record it under `droppedSections`
+// (distinct from a section that reached the model but failed, which goes under
+// `failedSections`). `reason` is the Chinese block message surfaced in `done`.
 class BlockedSectionError extends Error {
   constructor(public readonly reason: string) {
     super(reason);
@@ -291,10 +287,12 @@ export async function POST(req: NextRequest) {
           for (const it of issues) issuesByKey.set(`${it.type}|${it.match}`, it);
         };
 
-        // Build a section's fal call. `anchorUrl` null → text-to-image; set → /edit.
-        // Returns the produced url, or undefined on no-image. Applies the compliance
-        // guard to the prompt BEFORE the fal call (strip in-image violations; throw a
-        // Chinese error on a hard block so the section is skipped, not rendered).
+        // Build a section's image call. `anchorUrl` null → text-to-image; set → /edit
+        // off the anchor (OpenAI GPT Image direct via openai-image helpers; the bytes
+        // are re-hosted on fal.storage). Returns the produced url, or undefined on
+        // no-image. Applies the compliance guard to the prompt BEFORE generating
+        // (strip in-image violations; throw a Chinese error on a hard block so the
+        // section is skipped, not rendered).
         const renderSection = async (
           section: { title: string; prompt: string },
           idx: number,
@@ -314,7 +312,7 @@ export async function POST(req: NextRequest) {
             // Hard block (medical / food-efficacy / illegal-exaggeration) → skip
             // this section (partial-OK); the consolidated issue list still reports it.
             // Thrown as a BlockedSectionError so the caller files it under
-            // `droppedSections` (never sent to fal), not `failedSections`.
+            // `droppedSections` (never sent to the image model), not `failedSections`.
             console.warn("[detail-page] section %d BLOCKED: %s", idx, guard.blocked.map((v) => v.type).join(","));
             throw new BlockedSectionError(guard.errorMessage ?? "内容存在合规风险，已跳过该 section。");
           }
@@ -324,27 +322,22 @@ export async function POST(req: NextRequest) {
             : `${safeSection} Portrait orientation. Premium Chinese e-commerce detail page section.`;
 
           console.log("[detail-page] section %d anchored=%s", idx, !!anchorUrl);
-          const result = anchorUrl
-            ? await fal.subscribe("openai/gpt-image-2/edit", {
-                input: {
-                  prompt: sectionPrompt,
-                  image_urls: [anchorUrl],
-                  image_size: { width: 1024, height: 1536 },
-                  quality: imageQuality,
-                  num_images: 1,
-                  output_format: "jpeg",
-                },
-              })
-            : await fal.subscribe("openai/gpt-image-2", {
-                input: {
-                  prompt: sectionPrompt,
-                  image_size: { width: 1024, height: 1536 },
-                  quality: imageQuality,
-                  num_images: 1,
-                  output_format: "jpeg",
-                },
-              });
-          return ((result.data as FalImages)?.images ?? [])[0]?.url;
+          const url = anchorUrl
+            ? (await editImageOnce({
+                prompt: sectionPrompt,
+                imageUrl: anchorUrl,
+                size: "1024x1536",
+                quality: imageQuality,
+                outputFormat: "jpeg",
+              })) ?? undefined
+            : (await generateImages({
+                prompt: sectionPrompt,
+                size: "1024x1536",
+                quality: imageQuality,
+                n: 1,
+                outputFormat: "jpeg",
+              }))[0];
+          return url;
         };
 
         // Terminal `done` (Phase-1 piece E) carries success/dropped/failed bookkeeping

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fal } from "@fal-ai/client";
+import { editImageOnce } from "@/lib/openai-image";
 import { runAiToolCharge } from "@/lib/credit-guard";
 
-fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 120;
 
 export async function POST(req: NextRequest) {
@@ -18,18 +17,13 @@ export async function POST(req: NextRequest) {
       `ONLY translate every piece of visible text/copy/labels into ${lang}, matching the original font style, size, color and position as closely as possible. ` +
       `Do NOT redesign, move, recolor or alter the product or any non-text element.`;
 
-    const result = await fal.subscribe("openai/gpt-image-2/edit", {
-      input: {
-        image_urls: [imageUrl],
-        prompt,
-        image_size: "auto",
-        quality: "medium",
-        num_images: 1,
-        output_format: "png",
-      },
+    const url = await editImageOnce({
+      imageUrl,
+      prompt,
+      size: "auto",
+      outputFormat: "png",
     });
-    const url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
-    if (!url) throw new Error("No result from gpt-image-2/edit");
+    if (!url) throw new Error("No result from gpt-image edit");
     return NextResponse.json({ url });
     });
   } catch (err) {

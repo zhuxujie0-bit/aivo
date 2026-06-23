@@ -11,7 +11,7 @@ import React, {
 // ---------------------------------------------------------------------------
 // Shared UI preferences: language (zh/en) + theme (dark/light).
 // Light palette is the Winston-approved brand exception documented in
-// .team/design-specs/assets-menu-i18n.md §6. Purple #6B4EFF is identical in
+// .team/design-specs/assets-menu-i18n.md §6. Purple var(--et-accent) is identical in
 // both modes. Defaults are zh/dark and the server render always produces
 // them (localStorage is read only after mount — no hydration mismatch).
 // ---------------------------------------------------------------------------
@@ -28,7 +28,7 @@ export interface ThemeTokens {
   inset: string;     // "#14142a" / "#F4F2FF"
   border: string;    // "#2a2a4a" / "#E9E6FB"
   text: string;      // "#ffffff" / "#1A1A2E"
-  accent: string;    // "#6B4EFF" both modes
+  accent: string;    // "var(--et-accent)" both modes
   accentSoft: string;// "#c4b5ff" / "#5A3FE0"
   danger: string;    // "#ff6b6b" / "#D93838"
   overlay: string;   // "rgba(0,0,0,0.6)" / "rgba(13,13,26,0.45)"
@@ -39,16 +39,19 @@ export interface ThemeTokens {
 const LANG_KEY = "engintel_lang";
 const THEME_KEY = "engintel_theme";
 
+// Dark tokens migrated to the Vectr-neutral graphite system (matches the
+// :root --et-* values in globals.css). Surfaces are neutral; purple accent +
+// danger retained. White-based alpha helpers are correct for off-white-on-dark.
 const DARK_TOKENS: ThemeTokens = {
-  bg: "#0d0d1a",
-  bgDeep: "#060612",
-  sidebar: "#111118",
-  card: "#1a1a2e",
-  cardAlt: "#181826",
-  inset: "#14142a",
-  border: "#2a2a4a",
-  text: "#ffffff",
-  accent: "#6B4EFF",
+  bg: "#0a0a0c",
+  bgDeep: "#060607",
+  sidebar: "#121214",
+  card: "#121214",
+  cardAlt: "#1a1a1e",
+  inset: "#1a1a1e",
+  border: "#26262d",
+  text: "#f4f4f5",
+  accent: "var(--et-accent)",
   accentSoft: "#c4b5ff",
   danger: "#ff6b6b",
   overlay: "rgba(0,0,0,0.6)",
@@ -56,21 +59,23 @@ const DARK_TOKENS: ThemeTokens = {
   borderAlpha: (o: number) => `rgba(255,255,255,${o})`,
 };
 
+// Aligned with the globals.css :root light palette (neutral graphite-grey, no
+// lavender tints). These feed in-app components via useTheme().tokens.
 const LIGHT_TOKENS: ThemeTokens = {
-  bg: "#F2F3F9",
-  bgDeep: "#F7F8FC",
-  sidebar: "#FFFFFF",
-  card: "#FFFFFF",
-  cardAlt: "#FFFFFF",
-  inset: "#F4F2FF",
-  border: "#E9E6FB",
-  text: "#1A1A2E",
-  accent: "#6B4EFF",
+  bg: "#f5f6f8",
+  bgDeep: "#eceef2",
+  sidebar: "#ffffff",
+  card: "#ffffff",
+  cardAlt: "#f3f4f7",
+  inset: "#e9ebf0",
+  border: "#e3e5ea",
+  text: "#14151a",
+  accent: "var(--et-accent)",
   accentSoft: "#5A3FE0",
   danger: "#D93838",
-  overlay: "rgba(13,13,26,0.45)",
-  textAlpha: (o: number) => `rgba(26,26,46,${o})`,
-  borderAlpha: (o: number) => `rgba(26,26,46,${o})`,
+  overlay: "rgba(20,21,26,0.45)",
+  textAlpha: (o: number) => `rgba(20,21,26,${o})`,
+  borderAlpha: (o: number) => `rgba(20,21,26,${o})`,
 };
 
 interface UiPrefsContextValue {
@@ -85,7 +90,7 @@ interface UiPrefsContextValue {
 const DEFAULT_VALUE: UiPrefsContextValue = {
   lang: "zh",
   setLang: () => {},
-  mode: "dark",
+  mode: "light",
   setMode: () => {},
 };
 
@@ -105,7 +110,11 @@ export function UiPrefsProvider({
   children: React.ReactNode;
 }): React.JSX.Element {
   const [lang, setLangState] = useState<Lang>("zh");
-  const [mode, setModeState] = useState<ThemeMode>("dark");
+  // Light-first: the site moved to the Vectr light theme. `:root` in globals.css
+  // is light, so defaulting here to "light" keeps the runtime in sync (a "dark"
+  // default would force data-theme="dark" on mount and flip the whole UI back to
+  // graphite — the bug behind the "black-purple background" report).
+  const [mode, setModeState] = useState<ThemeMode>("light");
 
   // Hydrate persisted preferences after mount (SSR-safe: the server render
   // and first client render both use the zh/dark defaults).

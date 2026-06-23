@@ -94,8 +94,8 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
           onClick={onLoginClick}
           style={{
             padding: "8px 22px", borderRadius: 8,
-            border: "1px solid rgba(107,78,255,0.5)",
-            background: "rgba(107,78,255,0.12)",
+            border: "1px solid rgba(var(--et-accent-rgb),0.5)",
+            background: "rgba(var(--et-accent-rgb),0.12)",
             color: "#fff", fontSize: 14, fontWeight: 600,
             cursor: "pointer",
             fontFamily: "'Noto Sans SC', sans-serif",
@@ -112,14 +112,14 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
         onClick={onLoginClick}
         style={{
           width: AVATAR_SIZE, height: AVATAR_SIZE,
-          borderRadius: "50%", background: "#2a2a4a",
+          borderRadius: "50%", background: "var(--et-surface-3)",
           display: "flex", alignItems: "center", justifyContent: "center",
-          cursor: "pointer", border: "1px solid rgba(255,255,255,0.1)",
+          cursor: "pointer", border: "1px solid var(--et-border)",
           transition: "border-color 0.2s",
         }}
         title="登录"
       >
-        <svg width="18" height="18" fill="rgba(255,255,255,0.5)" viewBox="0 0 24 24">
+        <svg width="18" height="18" fill="rgba(244,244,245,0.42)" viewBox="0 0 24 24">
           <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v1h20v-1c0-3.3-6.7-5-10-5z" />
         </svg>
       </div>
@@ -137,11 +137,11 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
           width: AVATAR_SIZE, height: AVATAR_SIZE,
           borderRadius: "50%", overflow: "hidden",
           cursor: "pointer",
-          border: "2px solid rgba(107,78,255,0.4)",
-          boxShadow: "0 2px 8px rgba(107,78,255,0.2)",
+          border: "2px solid rgba(var(--et-accent-rgb),0.4)",
+          boxShadow: "0 2px 8px rgba(var(--et-accent-rgb),0.2)",
           transition: "transform 0.15s, box-shadow 0.15s",
           display: "flex", alignItems: "center", justifyContent: "center",
-          background: "#1a1a2e",
+          background: "var(--et-surface)",
           flexShrink: 0,
         }}
       >
@@ -163,8 +163,8 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
             position: "fixed",
             bottom: 90,
             left: 95,
-            background: "#1a1a2e",
-            border: "1px solid rgba(255,255,255,0.1)",
+            background: "var(--et-surface)",
+            border: "1px solid var(--et-border)",
             borderRadius: 12,
             minWidth: 180,
             zIndex: 200,
@@ -175,12 +175,12 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
           {/* User info header */}
           <div style={{
             padding: "14px 16px",
-            borderBottom: "1px solid rgba(255,255,255,0.06)",
+            borderBottom: "1px solid var(--et-border)",
             display: "flex", alignItems: "center", gap: 12,
           }}>
             <div style={{
               width: 42, height: 42, borderRadius: "50%",
-              background: "#1a1a2e", overflow: "hidden",
+              background: "var(--et-surface)", overflow: "hidden",
               display: "flex", alignItems: "center", justifyContent: "center",
               flexShrink: 0,
             }}>
@@ -191,10 +191,10 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
               )}
             </div>
             <div style={{ overflow: "hidden" }}>
-              <div style={{ color: "#fff", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              <div style={{ color: "var(--et-text)", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {user.nickname || "用户"}
               </div>
-              <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 12, marginTop: 2 }}>
+              <div style={{ color: "var(--et-text-faint)", fontSize: 12, marginTop: 2 }}>
                 {user.phone}
               </div>
             </div>
@@ -225,7 +225,7 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
             订阅与开票
           </button>
 
-          <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          <div style={{ borderTop: "1px solid var(--et-border)" }}>
             <button
               onClick={handleLogout}
               disabled={loading}
@@ -256,7 +256,7 @@ function getCookie(name: string): string {
 const menuItemStyle: React.CSSProperties = {
   width: "100%", padding: "10px 16px",
   background: "none", border: "none",
-  color: "rgba(255,255,255,0.8)", fontSize: 13,
+  color: "var(--et-text-muted)", fontSize: 13,
   textAlign: "left", cursor: "pointer",
   display: "flex", alignItems: "center", gap: 10,
   fontFamily: "'Noto Sans SC', sans-serif",

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
-import { OfficialVideoBg, OfficialBackdrop, OfficialNav, AnchorLink } from "./OfficialClient";
+import { OfficialBackdrop, OfficialNav, AnchorLink, OfficialAbout, CountUpStat, SolutionImage, SolutionIcon } from "./OfficialClient";
 import { EngintelLogo } from "./LogoMark";
 import { OfficialIcon } from "./Icon";
 import "./site.css";
@@ -19,18 +19,15 @@ export const dynamic = "force-dynamic";
 
 const stars = (n: number) => "★".repeat(Math.max(0, Math.min(5, Math.round(n))));
 
-// 在标题中给某个关键词套上「蓝色下划线」处理（参考稿 underlined treatment）。
+// 在标题中给某个关键词套上「蓝紫渐变玻璃质感 + 流光变色」处理（去掉旧的下划线设计）。
 // 仅做展示层包裹——逐字保留原文，命中不到关键词时原样返回，绝不改动任何文案。
-function underlineKeyword(text: string, keyword: string) {
+function glassKeyword(text: string, keyword: string) {
   const idx = text.indexOf(keyword);
   if (idx === -1) return text;
   return (
     <>
       {text.slice(0, idx)}
-      <span className="hl-underline">
-        <span className="hl-bar" />
-        <span className="hl-text">{keyword}</span>
-      </span>
+      <span className="hl-glass">{keyword}</span>
       {text.slice(idx + keyword.length)}
     </>
   );
@@ -42,10 +39,14 @@ export default async function OfficialPage() {
   return (
     <div className="official-root">
       {/* 字体 Inter 由 site.css 的 @import 加载（仅 /official）；Noto Sans SC 由全局 layout 提供。 */}
-      <OfficialVideoBg />
+      {/* 浅色等距「AI 电路世界」Canvas + 细网格 + 柔光 + 滚动揭示观察器。 */}
       <OfficialBackdrop />
 
-      <OfficialNav brand={<EngintelLogo height={40} />} links={c.nav.links} />
+      {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图 */}
+      <OfficialNav
+        brand={<img src="/solutions/logo.jpg" alt="引擎数智" className="nav-logo-img" />}
+        links={c.nav.links}
+      />
 
       <main>
         {/* Hero */}
@@ -61,18 +62,18 @@ export default async function OfficialPage() {
               <h1>
                 <span>{c.hero.titleLine1}</span>
                 <br />
-                {underlineKeyword(c.hero.titleLine2, "实战落地")}
+                {glassKeyword(c.hero.titleLine2, "实战落地")}
               </h1>
               <p className="hero-sub">{c.hero.sub}</p>
               <div className="hero-ctas">
-                <AnchorLink target="products" className="btn btn-outline btn-lg">
+                <AnchorLink target="products" className="btn btn-primary btn-lg btn-arrow">
                   {c.hero.ctaSecondaryLabel}
                 </AnchorLink>
               </div>
               <div className="hero-stats">
                 {c.hero.stats.map((s, i) => (
                   <div className="hero-stat" key={i}>
-                    <p className="val">{s.val}</p>
+                    <CountUpStat value={s.val} />
                     <p className="lbl">{s.label}</p>
                   </div>
                 ))}
@@ -94,45 +95,15 @@ export default async function OfficialPage() {
               <h2>{c.about.heading}</h2>
               <p>{c.about.subheading}</p>
             </div>
-            <div className="about-grid">
-              <div className="about-text reveal">
-                <h3>{c.about.bodyHeading}</h3>
-                {c.about.paragraphs.map((p, i) => (
-                  <p key={i}>{p}</p>
-                ))}
-                <div className="about-features">
-                  {c.about.features.map((f, i) => (
-                    <div className="about-feature" key={i}>
-                      <div className={`icon ${f.tone}`}>
-                        <OfficialIcon glyph={f.icon} size={20} />
-                      </div>
-                      <div>
-                        <h4>{f.title}</h4>
-                        <p>{f.desc}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="about-visual reveal">
-                <div className="about-orb about-orb-1" />
-                <div className="about-orb about-orb-2" />
-                <div className="about-center">
-                  <div className="big-icon" style={{ display: "flex", justifyContent: "center" }}>
-                    <OfficialIcon glyph={c.about.visualIcon} size={52} />
-                  </div>
-                  <h3>{c.about.visualTitle}</h3>
-                  <p className="about-center-desc">{c.about.visualDesc}</p>
-                  <div className="tags" style={{ justifyContent: "center", marginTop: 16 }}>
-                    {c.about.visualTags.map((t, i) => (
-                      <span className={`tag ${["blue", "purple", "teal"][i % 3]}`} key={i}>
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
+            {/* 标题 + 正文段落整宽置顶。 */}
+            <div className="about-intro reveal">
+              <h3>{c.about.bodyHeading}</h3>
+              {c.about.paragraphs.map((p, i) => (
+                <p key={i}>{p}</p>
+              ))}
             </div>
+            {/* 左侧 01–04 步骤 + 右侧联动的堆叠景深图片栈（鼠标移到步骤即把对应图动到最前）。 */}
+            <OfficialAbout steps={c.about.features} />
           </div>
         </section>
 
@@ -156,7 +127,15 @@ export default async function OfficialPage() {
                 >
                   <div className="card-logo">
                     <div className="card-logo-icon">
-                      <OfficialIcon glyph={p.icon} size={24} />
+                      {p.theme === "szyq" ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
+                        <img src="/solutions/AIVO_logo.jpg" alt={p.name} className="card-logo-img" />
+                      ) : p.theme === "geo" ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
+                        <img src="/solutions/GEO_logo.jpg" alt={p.name} className="card-logo-img" />
+                      ) : (
+                        <OfficialIcon glyph={p.icon} size={24} />
+                      )}
                     </div>
                     <div>
                       <h3>{p.name}</h3>
@@ -197,20 +176,22 @@ export default async function OfficialPage() {
             <div className="solutions-grid reveal-mask">
               {c.solutions.items.map((s, i) => (
                 <div className="solution-card" key={i}>
-                  <div className="s-icon">
-                    <OfficialIcon glyph={s.icon} size={32} />
+                  {/* 顶部场景配图（缺图自动降级为蓝/紫渐变占位）。 */}
+                  <SolutionImage index={i} tone={i % 2 ? "purple" : "blue"} glyph={s.icon} />
+                  <div className="solution-body">
+                    <SolutionIcon index={i} glyph={s.icon} />
+                    <h4>{s.title}</h4>
+                    <p className="target">{s.target}</p>
+                    <p>{s.desc}</p>
+                    <p className="tools">{s.tools}</p>
                   </div>
-                  <h4>{s.title}</h4>
-                  <p className="target">{s.target}</p>
-                  <p>{s.desc}</p>
-                  <p className="tools">{s.tools}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* Testimonials */}
+        {/* Testimonials —— 全宽流式滚动跑马灯（items 复制一份实现无缝循环；hover 暂停）。 */}
         <section className="section" id="testimonials">
           <div className="container">
             <div className="section-header reveal">
@@ -218,14 +199,25 @@ export default async function OfficialPage() {
               <h2>{c.testimonials.heading}</h2>
               <p>{c.testimonials.subheading}</p>
             </div>
-            <div className="testimonials-grid reveal-mask">
-              {c.testimonials.items.map((t, i) => (
-                <div className="testi-card" key={i}>
+          </div>
+          {/* 不挂 .reveal —— 评价内容始终可见，绝不因滚动观察器未触发而整块消失。 */}
+          <div className="testi-marquee" aria-label={c.testimonials.heading}>
+            <div className="testi-track">
+              {[...c.testimonials.items, ...c.testimonials.items].map((t, i) => (
+                <div
+                  className="testi-card"
+                  key={i}
+                  aria-hidden={i >= c.testimonials.items.length}
+                >
                   <p className="stars">{stars(t.stars)}</p>
                   <p className="quote">&ldquo;{t.quote}&rdquo;</p>
                   <div className="author">
                     <div className="avatar">
-                      <img src={`/avatars/avatar-${(i % 6) + 1}.jpg`} alt={t.name} loading="lazy" />
+                      <img
+                        src={`/avatars/avatar-${(i % c.testimonials.items.length % 6) + 1}.jpg`}
+                        alt={t.name}
+                        loading="lazy"
+                      />
                     </div>
                     <div>
                       <p className="name">{t.name}</p>

@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { randomUUID } from "crypto";
-import { fal } from "@fal-ai/client";
+import { generateImages, editImages, toImageSize, type ImageQuality } from "@/lib/openai-image";
 import {
   resolveUserId,
   chargeForGeneration,
@@ -14,8 +14,6 @@ import { createPending, markDone, markFailed } from "@/lib/generated-assets";
 import { applyCompliance, resolveIsFood, type Evidence } from "@/lib/compliance-guard";
 
 export const maxDuration = 300;
-
-fal.config({ credentials: process.env.FAL_KEY });
 
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream",
@@ -99,8 +97,8 @@ export async function POST(req: NextRequest) {
   const pending = await createPending({
     userId,
     kind: "image",
-    provider: "fal",
-    model: imageUrl ? "openai/gpt-image-2/edit" : "openai/gpt-image-2",
+    provider: "openai",
+    model: imageUrl ? "gpt-image-edit" : "gpt-image",
     cost: charge.charged ? totalCost : 0,
     chargeRef: charge.charged ? chargeRef : null,
     chargeReason: REASON,
@@ -159,45 +157,16 @@ export async function POST(req: NextRequest) {
           send({ event: "generating", elapsed });
         }, 1000);
 
-        const image_size = ratioToSize(ratio ?? "1:1");
-        const quality = imageQuality === "high" ? "high" : imageQuality === "low" ? "low" : "medium";
+        const size = toImageSize(ratioToSize(ratio ?? "1:1"));
+        const quality: ImageQuality =
+          imageQuality === "high" ? "high" : imageQuality === "low" ? "low" : "medium";
 
-        let imageUrls: string[];
-
-        if (imageUrl) {
-          // Edit path — fal.ai GPT Image 2 edit API, run in parallel for each variant
-          const results = await Promise.all(
-            Array.from({ length: count }, () =>
-              fal.subscribe("openai/gpt-image-2/edit", {
-                input: {
-                  prompt: safePrompt,
-                  image_urls: [imageUrl],
-                  image_size,
-                  quality,
-                  num_images: 1,
-                  output_format: "jpeg",
-                },
-              })
-            )
-          );
-          imageUrls = results
-            .flatMap((r) => ((r.data as { images?: Array<{ url: string }> })?.images ?? []).map((img) => img.url))
-            .filter(Boolean);
-        } else {
-          // Text-to-image path — fal.ai GPT Image 2
-          const result = await fal.subscribe("openai/gpt-image-2", {
-            input: {
-              prompt: safePrompt,
-              image_size,
-              quality,
-              num_images: count,
-              output_format: "jpeg",
-            },
-          });
-          imageUrls = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])
-            .map((img) => img.url)
-            .filter(Boolean);
-        }
+        // Generation runs directly against OpenAI GPT Image now; the helper uploads
+        // the returned bytes to fal.storage so `imageUrls` are still fal.media URLs.
+        // `safePrompt` is the compliance-guarded prompt (applyCompliance above).
+        const imageUrls: string[] = imageUrl
+          ? await editImages({ prompt: safePrompt, imageUrl, size, quality, n: count })
+          : await generateImages({ prompt: safePrompt, size, quality, n: count });
 
         clearInterval(timerId);
         timerId = null;

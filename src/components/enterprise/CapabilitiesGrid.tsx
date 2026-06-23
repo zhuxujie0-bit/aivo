@@ -19,24 +19,25 @@ export function CapabilitiesGrid() {
   return (
     <SectionContainer id="why" theme="dark" style={{ background: tokens.bg }}>
       <FadeUp>
-        <div style={{ textAlign: "center", marginBottom: 72 }}>
+        <div style={{ textAlign: "center", marginBottom: 88 }}>
           <div
             style={{
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: 600,
               letterSpacing: 3,
-              color: tokens.purpleSoft,
-              marginBottom: 14,
+              textTransform: "uppercase",
+              color: tokens.textSubtle,
+              marginBottom: 18,
             }}
           >
-            为什么是 SZYQ AI
+            为什么是 AIVO
           </div>
           <h2
             style={{
               fontSize: "clamp(38px, 5.4vw, 60px)",
-              fontWeight: 900,
-              lineHeight: 1.12,
-              letterSpacing: "-0.02em",
+              fontWeight: 600,
+              lineHeight: 1.1,
+              letterSpacing: "-0.035em",
               margin: 0,
               color: tokens.text,
             }}
@@ -51,7 +52,7 @@ export function CapabilitiesGrid() {
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          gap: 18,
+          gap: 24,
         }}
       >
         {CAPABILITIES.map((c, i) => (
@@ -76,22 +77,21 @@ function CapabilityCard({ cap, gradient }: { cap: Capability; gradient: string }
       radius={20}
       glowOpacity={0.36}
       glowBlur={44}
-      cardBg="linear-gradient(180deg, #15151f, #0f0f18)"
-      style={{ padding: 28 }}
+      cardBg={tokens.card}
+      style={{ padding: 32 }}
     >
       <div
         style={{
           width: 50,
           height: 50,
           borderRadius: 12,
-          background: "rgba(107,78,255,0.16)",
-          border: "1px solid rgba(107,78,255,0.32)",
+          background: tokens.cardSubtle,
+          border: `1px solid ${tokens.border}`,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           marginBottom: 24,
           color: tokens.purpleSoft,
-          boxShadow: `0 4px 12px ${tokens.purpleGlow}`,
         }}
       >
         <Icon color={tokens.purpleSoft} />
@@ -113,8 +113,8 @@ function CapabilityCard({ cap, gradient }: { cap: Capability; gradient: string }
       <div
         style={{
           fontSize: 14,
-          fontWeight: 700,
-          color: tokens.purpleSoft,
+          fontWeight: 600,
+          color: tokens.text,
           marginBottom: 14,
         }}
       >

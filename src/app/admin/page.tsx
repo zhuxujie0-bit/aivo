@@ -55,11 +55,11 @@ const STATUS_LABELS: Record<string, string> = {
   paid: "已支付", pending: "待支付", failed: "失败", expired: "已过期", refunded: "已退款",
 };
 const STATUS_COLORS: Record<string, string> = {
-  paid: "linear-gradient(90deg,#6B4EFF,#9B6BFF)",
-  pending: "linear-gradient(90deg,#7a5a1a,#ffb020)",
-  failed: "linear-gradient(90deg,#7a2222,#ff6b6b)",
-  expired: "rgba(255,255,255,0.22)",
-  refunded: "rgba(255,255,255,0.3)",
+  paid: "var(--et-accent)",
+  pending: "#ffb020",
+  failed: "#ff6b6b",
+  expired: "var(--et-surface-3)",
+  refunded: "var(--et-text-subtle)",
 };
 
 export default function DashboardPage() {
@@ -130,8 +130,8 @@ export default function DashboardPage() {
 
       {/* 图表区 */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, flexWrap: "wrap", gap: 12 }}>
-        <h2 style={{ fontSize: 17, fontWeight: 800, color: "#fff", margin: 0 }}>数据趋势</h2>
-        <div style={{ display: "flex", gap: 6, background: "rgba(255,255,255,0.04)", padding: 4, borderRadius: 11 }}>
+        <h2 style={{ fontSize: 17, fontWeight: 800, color: "var(--et-text)", margin: 0 }}>数据趋势</h2>
+        <div style={{ display: "flex", gap: 6, background: "var(--et-surface-3)", padding: 4, borderRadius: 11 }}>
           {RANGES.map((r) => (
             <button
               key={r.value}
@@ -139,7 +139,7 @@ export default function DashboardPage() {
               style={{
                 padding: "6px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600,
                 fontFamily: "inherit", cursor: "pointer", border: "none",
-                background: range === r.value ? "linear-gradient(135deg,#6B4EFF,#9B6BFF)" : "transparent",
+                background: range === r.value ? "var(--et-accent)" : "transparent",
                 color: range === r.value ? "#fff" : MUTED,
               }}
             >
@@ -200,7 +200,7 @@ export default function DashboardPage() {
 
       {/* 消费榜 */}
       <Card>
-        <h2 style={{ fontSize: 16, fontWeight: 700, color: "#fff", margin: "0 0 16px" }}>算力消费榜 TOP 10</h2>
+        <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--et-text)", margin: "0 0 16px" }}>算力消费榜 TOP 10</h2>
         {loading ? (
           <Skeleton height={180} />
         ) : top.length === 0 ? (

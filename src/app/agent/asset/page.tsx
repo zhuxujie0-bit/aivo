@@ -168,29 +168,29 @@ export default function AssetPage() {
           height: 220,
           borderRadius: 14,
           overflow: "hidden",
-          background: "#1a1a2e",
-          border: "1px solid rgba(255,255,255,0.07)",
+          background: "var(--et-surface)",
+          border: "1px solid var(--et-border)",
           cursor: "pointer",
           display: "flex",
           flexDirection: "column",
           transition: "transform 0.18s, box-shadow 0.18s, border-color 0.18s",
         }}
-        onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(-3px)"; (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.4)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 14px 36px rgba(0,0,0,0.5)"; }}
-        onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)"; (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.07)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "none"; }}
+        onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(-3px)"; (e.currentTarget as HTMLDivElement).style.borderColor = "var(--et-accent)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 14px 36px rgba(0,0,0,0.5)"; }}
+        onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)"; (e.currentTarget as HTMLDivElement).style.borderColor = "var(--et-border)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "none"; }}
       >
         {/* Cover */}
-        <div style={{ flex: 1, background: "rgba(255,255,255,0.03)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+        <div style={{ flex: 1, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
           {p.thumbnail ? (
             <img src={p.thumbnail} alt={p.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           ) : (
-            <svg width="38" height="38" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="1.4" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
+            <svg width="38" height="38" fill="none" stroke="rgba(244,244,245,0.42)" strokeWidth="1.4" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
           )}
         </div>
         {/* Meta */}
         <div style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: 4 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, color: "#fff", fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
-            <div style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginTop: 3 }}>{relativeTime(p.updatedAt)}</div>
+            <div style={{ fontSize: 13, color: "var(--et-text)", fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
+            <div style={{ fontSize: 10, color: "var(--et-text-subtle)", marginTop: 3 }}>{relativeTime(p.updatedAt)}</div>
           </div>
           {/* ★ 收藏 — 放在三个点旁边 */}
           <button
@@ -198,7 +198,7 @@ export default function AssetPage() {
             title={faved ? t("取消收藏", "Unfavorite") : t("收藏", "Favorite")}
             style={{ width: 26, height: 26, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, cursor: "pointer" }}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill={faved ? "#6B4EFF" : "none"} stroke={faved ? "#6B4EFF" : "rgba(255,255,255,0.45)"} strokeWidth="1.6" strokeLinejoin="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill={faved ? "var(--et-accent)" : "none"} stroke={faved ? "var(--et-accent)" : "var(--et-text-muted)"} strokeWidth="1.6" strokeLinejoin="round">
               <path d="M12 2.6l2.7 5.6 6.1.5-4.6 4 1.4 6L12 15.6 6 18.7l1.4-6-4.6-4 6.1-.5z" />
             </svg>
           </button>
@@ -206,15 +206,15 @@ export default function AssetPage() {
           <div style={{ position: "relative", flexShrink: 0 }}>
             <button
               onClick={(e) => { e.stopPropagation(); setMenuId(menuId === p.id ? null : p.id); }}
-              style={{ width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.5)", cursor: "pointer" }}
+              style={{ width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "var(--et-text-muted)", cursor: "pointer" }}
             >
               <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
             </button>
             {menuId === p.id && (
-              <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", bottom: 30, right: 0, width: 120, zIndex: 10, background: "rgba(20,20,32,0.98)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 9, boxShadow: "0 10px 30px rgba(0,0,0,0.55)", padding: 4 }}>
-                <button onClick={() => openProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.8)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>打开</button>
-                <button onClick={() => { toggleFav(p.id); setMenuId(null); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "rgba(255,255,255,0.8)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>{faved ? "取消收藏" : "收藏"}</button>
-                <button onClick={() => downloadAllAssets(p)} disabled={downloadingId === p.id} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: downloadingId === p.id ? "rgba(255,255,255,0.4)" : "rgba(255,255,255,0.8)", fontSize: 12, cursor: downloadingId === p.id ? "default" : "pointer", textAlign: "left" }}>{downloadingId === p.id ? t("下载中…", "Downloading…") : t("下载全部", "Download all")}</button>
+              <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", bottom: 30, right: 0, width: 120, zIndex: 10, background: "var(--et-surface-2)", border: "1px solid var(--et-border)", borderRadius: 9, boxShadow: "0 10px 30px rgba(0,0,0,0.55)", padding: 4 }}>
+                <button onClick={() => openProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "var(--et-text-muted)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>打开</button>
+                <button onClick={() => { toggleFav(p.id); setMenuId(null); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "var(--et-text-muted)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>{faved ? "取消收藏" : "收藏"}</button>
+                <button onClick={() => downloadAllAssets(p)} disabled={downloadingId === p.id} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: downloadingId === p.id ? "var(--et-text-subtle)" : "var(--et-text-muted)", fontSize: 12, cursor: downloadingId === p.id ? "default" : "pointer", textAlign: "left" }}>{downloadingId === p.id ? t("下载中…", "Downloading…") : t("下载全部", "Download all")}</button>
                 <button onClick={() => removeProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "#ff6b6b", fontSize: 12, cursor: "pointer", textAlign: "left" }}>删除</button>
               </div>
             )}
@@ -226,8 +226,8 @@ export default function AssetPage() {
 
   const emptyState = (msg: string) => (
     <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 80, gap: 12 }}>
-      <span style={{ fontSize: 64, fontWeight: "900", color: "rgba(255,255,255,0.04)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
-      <span style={{ fontSize: 14, color: "rgba(255,255,255,0.2)" }}>{msg}</span>
+      <span style={{ fontSize: 64, fontWeight: "900", color: "var(--et-text-subtle)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
+      <span style={{ fontSize: 14, color: "var(--et-text-subtle)" }}>{msg}</span>
     </div>
   );
 
@@ -241,8 +241,8 @@ export default function AssetPage() {
       {toast && (
         <div style={{
           position: "fixed", top: 20, left: "50%", transform: "translateX(-50%)",
-          background: "rgba(20,20,34,0.92)", border: "1px solid rgba(255,255,255,0.1)",
-          color: "rgba(255,255,255,0.85)", padding: "8px 18px", borderRadius: 999,
+          background: "var(--et-surface-2)", border: "1px solid var(--et-border)",
+          color: "var(--et-text-muted)", padding: "8px 18px", borderRadius: 999,
           fontSize: 12, zIndex: 500, fontFamily: "'Noto Sans SC', sans-serif",
           pointerEvents: "none", whiteSpace: "nowrap", boxShadow: "0 8px 30px rgba(0,0,0,0.45)",
         }}>{toast}</div>
@@ -308,8 +308,8 @@ export default function AssetPage() {
               alignItems: "center",
               gap: 6,
               padding: "8px 14px",
-              background: filterActive ? (mode === "light" ? "rgba(107,78,255,0.10)" : "rgba(107,78,255,0.14)") : tokens.card,
-              border: filterActive ? "1px solid rgba(107,78,255,0.55)" : `1px solid ${tokens.borderAlpha(0.08)}`,
+              background: filterActive ? "var(--et-accent-soft)" : tokens.card,
+              border: filterActive ? "1px solid var(--et-accent)" : `1px solid ${tokens.borderAlpha(0.08)}`,
               borderRadius: 999,
               color: filterActive ? tokens.accentSoft : tokens.textAlpha(0.6),
               fontSize: 13,
@@ -321,7 +321,7 @@ export default function AssetPage() {
               <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
             </svg>
             {filterActive && (
-              <span style={{ width: 5, height: 5, borderRadius: "50%", background: "#9B6BFF", flexShrink: 0 }} />
+              <span style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--et-accent)", flexShrink: 0 }} />
             )}
             {filterActive ? t(activeOption.zh, activeOption.en) : t("时间筛选", "Time filter")}
             <svg width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24" style={{ transform: filterOpen ? "rotate(180deg)" : "none", transition: "transform 0.14s ease" }}>
@@ -341,8 +341,8 @@ export default function AssetPage() {
                 border: `1px solid ${tokens.borderAlpha(0.1)}`,
                 borderRadius: 10,
                 boxShadow: mode === "light"
-                  ? "0 12px 32px rgba(26,26,46,0.14), 0 0 0 1px rgba(107,78,255,0.08)"
-                  : "0 12px 40px rgba(0,0,0,0.7), 0 0 0 1px rgba(107,78,255,0.1)",
+                  ? "0 12px 32px rgba(26,26,46,0.14), 0 0 0 1px var(--et-accent-glow)"
+                  : "0 12px 40px rgba(0,0,0,0.7), 0 0 0 1px var(--et-accent-glow)",
                 zIndex: 310,
                 overflow: "hidden",
               }}
@@ -358,7 +358,7 @@ export default function AssetPage() {
                     style={{
                       width: "100%",
                       padding: "8px 12px",
-                      background: active ? (mode === "light" ? "rgba(107,78,255,0.10)" : "rgba(107,78,255,0.14)") : "transparent",
+                      background: active ? "var(--et-accent-soft)" : "transparent",
                       border: "none",
                       borderBottom: i < timeOptions.length - 1 ? `1px solid ${tokens.borderAlpha(0.04)}` : "none",
                       color: active ? tokens.accentSoft : tokens.textAlpha(0.72),
@@ -393,8 +393,8 @@ export default function AssetPage() {
             style={{
               height: 220,
               borderRadius: 14,
-              background: "#1a1a2e",
-              border: "1px dashed rgba(255,255,255,0.15)",
+              background: "var(--et-surface)",
+              border: "1px dashed var(--et-border-strong)",
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
@@ -403,15 +403,15 @@ export default function AssetPage() {
               gap: 10,
               transition: "border-color 0.2s, background 0.2s",
             }}
-            onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(107,78,255,0.5)"; (e.currentTarget as HTMLDivElement).style.background = "rgba(107,78,255,0.06)"; }}
-            onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(255,255,255,0.15)"; (e.currentTarget as HTMLDivElement).style.background = "#1a1a2e"; }}
+            onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = "var(--et-accent)"; (e.currentTarget as HTMLDivElement).style.background = "var(--et-accent-soft)"; }}
+            onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = "var(--et-border-strong)"; (e.currentTarget as HTMLDivElement).style.background = "var(--et-surface)"; }}
           >
-            <div style={{ width: 46, height: 46, borderRadius: "50%", background: "rgba(107,78,255,0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <svg width="20" height="20" fill="none" stroke="#9B6BFF" strokeWidth="2.5" viewBox="0 0 24 24">
+            <div style={{ width: 46, height: 46, borderRadius: "50%", background: "var(--et-accent-soft)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <svg width="20" height="20" fill="none" stroke="#6366f1" strokeWidth="2.5" viewBox="0 0 24 24">
                 <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
               </svg>
             </div>
-            <span style={{ fontSize: 14, color: "rgba(255,255,255,0.5)" }}>新建项目</span>
+            <span style={{ fontSize: 14, color: "var(--et-text-muted)" }}>新建项目</span>
           </div>
 
           {filteredProjects.map(renderProjectCard)}
@@ -434,7 +434,7 @@ export default function AssetPage() {
                   fontSize: 14,
                   cursor: "pointer",
                   paddingBottom: 8,
-                  borderBottom: `2px solid ${favTab === tb.key ? "#6B4EFF" : "transparent"}`,
+                  borderBottom: `2px solid ${favTab === tb.key ? "var(--et-accent)" : "transparent"}`,
                 }}
               >
                 {tb.label}

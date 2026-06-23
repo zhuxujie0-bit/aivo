@@ -84,7 +84,7 @@ export default function ApiKeysPage() {
 
       <Card style={{ marginBottom: 18 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
-          <h3 style={{ fontSize: 14, fontWeight: 700, color: "#fff", margin: 0 }}>当前密钥</h3>
+          <h3 style={{ fontSize: 14, fontWeight: 700, color: "var(--et-text)", margin: 0 }}>当前密钥</h3>
           <Badge kind="ok">文件存储</Badge>
         </div>
         {loading ? (
@@ -101,7 +101,7 @@ export default function ApiKeysPage() {
       {legacy.length > 0 && (
         <Card>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
-            <h3 style={{ fontSize: 14, fontWeight: 700, color: "#fff", margin: 0 }}>遗留密钥</h3>
+            <h3 style={{ fontSize: 14, fontWeight: 700, color: "var(--et-text)", margin: 0 }}>遗留密钥</h3>
             <Badge kind="muted">Supabase api_keys 表</Badge>
           </div>
           {renderTable(legacy, "db")}

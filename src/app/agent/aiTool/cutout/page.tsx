@@ -121,8 +121,8 @@ export default function CutoutPage() {
               <img src={preview} alt="upload preview" style={{ width: "100%", height: 220, objectFit: "contain", display: "block" }} />
             ) : (
               <>
-                <div style={{ width: 48, height: 48, borderRadius: "50%", background: "rgba(107,78,255,0.12)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
-                  <svg width="22" height="22" fill="none" stroke="#6B4EFF" strokeWidth="2" viewBox="0 0 24 24">
+                <div style={{ width: 48, height: 48, borderRadius: "50%", background: "var(--et-accent-soft)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
+                  <svg width="22" height="22" fill="none" stroke="#6366f1" strokeWidth="2" viewBox="0 0 24 24">
                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
                   </svg>
                 </div>
@@ -142,7 +142,7 @@ export default function CutoutPage() {
           )}
 
           {uploading && (
-            <div style={{ fontSize: 12, color: "rgba(107,78,255,0.8)", textAlign: "center" }}>{t("上传中...", "Uploading...")}</div>
+            <div style={{ fontSize: 12, color: "var(--et-accent)", textAlign: "center" }}>{t("上传中...", "Uploading...")}</div>
           )}
 
           {error && (
@@ -154,10 +154,10 @@ export default function CutoutPage() {
             disabled={!imageUrl || loading || uploading}
             style={{
               padding: "12px 0",
-              background: (!imageUrl || loading || uploading) ? "rgba(107,78,255,0.2)" : "#6B4EFF",
+              background: (!imageUrl || loading || uploading) ? "var(--et-accent-soft)" : "var(--et-accent)",
               border: "none",
               borderRadius: 10,
-              color: (!imageUrl || loading || uploading) ? tokens.textAlpha(0.35) : "#fff",
+              color: (!imageUrl || loading || uploading) ? tokens.textAlpha(0.35) : "var(--et-text)",
               fontSize: 14,
               fontWeight: 700,
               cursor: (!imageUrl || loading || uploading) ? "not-allowed" : "pointer",
@@ -173,7 +173,7 @@ export default function CutoutPage() {
         <div style={{ ...CARD, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", height: isMobile ? 380 : undefined }}>
           {loading ? (
             <div style={{ textAlign: "center" }}>
-              <div style={{ width: 48, height: 48, border: "3px solid rgba(107,78,255,0.2)", borderTopColor: "#6B4EFF", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 16px" }} />
+              <div style={{ width: 48, height: 48, border: "3px solid var(--et-accent-soft)", borderTopColor: "var(--et-accent)", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 16px" }} />
               <p style={{ color: tokens.textAlpha(0.5), fontSize: 13 }}>{t("AI 正在识别前景...", "AI is detecting the subject...")}</p>
               <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
             </div>
@@ -182,7 +182,7 @@ export default function CutoutPage() {
               <div style={{
                 width: "100%",
                 height: "calc(100% - 60px)",
-                backgroundImage: "repeating-conic-gradient(#2a2a3e 0% 25%, #1a1a2e 0% 50%)",
+                backgroundImage: "repeating-conic-gradient(var(--et-surface-2) 0% 25%, var(--et-surface) 0% 50%)",
                 backgroundSize: "20px 20px",
                 display: "flex",
                 alignItems: "center",
@@ -194,7 +194,7 @@ export default function CutoutPage() {
               <div style={{ height: 60, display: "flex", alignItems: "center", justifyContent: "center", gap: 12, borderTop: `1px solid ${tokens.borderAlpha(0.06)}`, width: "100%" }}>
                 <button
                   onClick={handleDownload}
-                  style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "#6B4EFF", border: "none", borderRadius: 8, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}
+                  style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "var(--et-accent)", border: "none", borderRadius: 8, color: "var(--et-text)", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}
                 >
                   <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
                   {t("下载 PNG（含透明）", "Download PNG (transparent)")}
@@ -203,8 +203,8 @@ export default function CutoutPage() {
             </>
           ) : (
             <div style={{ textAlign: "center" }}>
-              <div style={{ width: 80, height: 80, borderRadius: "50%", background: "rgba(107,78,255,0.08)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
-                <svg width="36" height="36" fill="none" stroke="rgba(107,78,255,0.5)" strokeWidth="1.5" viewBox="0 0 24 24">
+              <div style={{ width: 80, height: 80, borderRadius: "50%", background: "var(--et-accent-soft)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
+                <svg width="36" height="36" fill="none" stroke="#6366f1" strokeWidth="1.5" viewBox="0 0 24 24">
                   <path d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18" />
                 </svg>
               </div>

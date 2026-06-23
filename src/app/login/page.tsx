@@ -17,7 +17,7 @@ export default function LoginPage() {
         <div
           style={{
             minHeight: "100dvh",
-            background: "#0d0d1a",
+            background: "var(--et-bg)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

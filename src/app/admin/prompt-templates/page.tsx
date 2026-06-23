@@ -294,9 +294,9 @@ export default function PromptTemplatesPage() {
                           fontSize: 13,
                           fontWeight: 600,
                           textAlign: "left",
-                          color: on ? "#fff" : "rgba(255,255,255,0.7)",
-                          background: on ? "rgba(107,78,255,0.16)" : "transparent",
-                          border: on ? "1px solid rgba(107,78,255,0.3)" : "1px solid transparent",
+                          color: on ? "var(--et-text)" : "var(--et-text-muted)",
+                          background: on ? "var(--et-surface-2)" : "transparent",
+                          border: on ? "1px solid var(--et-border-strong)" : "1px solid transparent",
                           cursor: "pointer",
                           fontFamily: FONT,
                         }}
@@ -366,7 +366,7 @@ function ActiveEditor({
     <>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
         <div>
-          <h3 style={{ fontSize: 16, fontWeight: 700, color: "#fff", margin: 0 }}>{tpl.label}</h3>
+          <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--et-text)", margin: 0 }}>{tpl.label}</h3>
           <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
             <Badge kind="muted">{TYPE_LABEL[tpl.type]}</Badge>
             {tpl.platform && <Badge kind="muted">{tpl.platform}</Badge>}
@@ -386,7 +386,7 @@ function ActiveEditor({
           overflowY: "auto",
           padding: "12px 14px",
           borderRadius: 12,
-          background: "rgba(255,255,255,0.02)",
+          background: "var(--et-bg-deep)",
           border: BORDER,
           color: MUTED,
           fontSize: 12.5,
@@ -426,10 +426,10 @@ function ActiveEditor({
 }
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
-  return <div style={{ fontSize: 12, fontWeight: 600, color: PURPLE_LITE, marginBottom: 8 }}>{children}</div>;
+  return <div style={{ fontSize: 12, fontWeight: 600, color: "var(--et-text-muted)", marginBottom: 8 }}>{children}</div>;
 }
 function FieldLabelInline({ children }: { children: React.ReactNode }) {
-  return <div style={{ fontSize: 12, fontWeight: 600, color: PURPLE_LITE }}>{children}</div>;
+  return <div style={{ fontSize: 12, fontWeight: 600, color: "var(--et-text-muted)" }}>{children}</div>;
 }
 
 function PromptArea({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
@@ -445,9 +445,9 @@ function PromptArea({ value, onChange, placeholder }: { value: string; onChange:
         resize: "vertical",
         padding: "12px 14px",
         borderRadius: 12,
-        background: BG,
+        background: "var(--et-surface-3)",
         border: BORDER,
-        color: "#fff",
+        color: "var(--et-text)",
         fontSize: 13,
         lineHeight: 1.7,
         fontFamily: FONT,

@@ -31,7 +31,7 @@ export default function Toast({ message, placement = "center" }: ToastProps) {
         ...position,
         maxWidth: "min(360px, calc(100vw - 32px))",
         background: tokens.card,
-        border: "1px solid rgba(107,78,255,0.3)",
+        border: "1px solid var(--et-border-strong)",
         borderRadius: 10,
         padding: "10px 16px",
         fontSize: 13,

@@ -65,8 +65,8 @@ export function CreatorReferencePicker({
           style={{
             ...buttonBase,
             background:
-              value === "" ? "rgba(107,78,255,0.2)" : tokens.textAlpha(0.04),
-            border: `1px solid ${value === "" ? "rgba(107,78,255,0.6)" : tokens.borderAlpha(0.08)}`,
+              value === "" ? "rgba(var(--et-accent-rgb),0.2)" : tokens.textAlpha(0.04),
+            border: `1px solid ${value === "" ? "rgba(var(--et-accent-rgb),0.6)" : tokens.borderAlpha(0.08)}`,
             color: value === "" ? tokens.accentSoft : tokens.textAlpha(0.38),
           }}
         >
@@ -81,9 +81,9 @@ export function CreatorReferencePicker({
               style={{
                 ...buttonBase,
                 background: active
-                  ? "rgba(107,78,255,0.2)"
+                  ? "rgba(var(--et-accent-rgb),0.2)"
                   : tokens.textAlpha(0.04),
-                border: `1px solid ${active ? "rgba(107,78,255,0.6)" : tokens.borderAlpha(0.08)}`,
+                border: `1px solid ${active ? "rgba(var(--et-accent-rgb),0.6)" : tokens.borderAlpha(0.08)}`,
                 color: active ? tokens.accentSoft : tokens.textAlpha(0.38),
               }}
             >

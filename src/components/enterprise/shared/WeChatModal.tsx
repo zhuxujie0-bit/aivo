@@ -51,11 +51,11 @@ export function WeChatModal({
             style={{
               maxWidth: 420,
               width: "100%",
-              background: "linear-gradient(180deg, #14142a, #0c0c1c)",
-              border: "1px solid rgba(107,78,255,0.22)",
+              background: tokens.card,
+              border: `1px solid ${tokens.border}`,
               borderRadius: 24,
-              padding: 36,
-              boxShadow: "0 32px 80px rgba(0,0,0,0.7), 0 0 60px rgba(107,78,255,0.12)",
+              padding: 40,
+              boxShadow: "0 40px 96px -36px rgba(38,49,107,0.45), 0 0 60px rgba(var(--et-accent-rgb),0.10)",
               position: "relative",
               textAlign: "center",
             }}
@@ -70,8 +70,8 @@ export function WeChatModal({
                 width: 32,
                 height: 32,
                 borderRadius: 999,
-                background: "rgba(255,255,255,0.06)",
-                border: "1px solid rgba(255,255,255,0.08)",
+                background: tokens.cardSubtle,
+                border: `1px solid ${tokens.border}`,
                 color: tokens.textMuted,
                 cursor: "pointer",
                 fontSize: 16,
@@ -166,8 +166,8 @@ export function WeChatModal({
 
             <div
               style={{
-                background: "rgba(107,78,255,0.08)",
-                border: "1px solid rgba(107,78,255,0.22)",
+                background: "rgba(var(--et-accent-rgb),0.08)",
+                border: "1px solid rgba(var(--et-accent-rgb),0.22)",
                 borderRadius: 10,
                 padding: "12px 14px",
                 fontSize: 13,

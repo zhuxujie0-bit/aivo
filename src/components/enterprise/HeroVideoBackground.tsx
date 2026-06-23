@@ -69,6 +69,7 @@ export function HeroVideoBackground() {
   return (
     <div
       aria-hidden
+      className="hero-bg-stage"
       style={{
         position: "absolute",
         inset: 0,
@@ -99,13 +100,13 @@ export function HeroVideoBackground() {
         }}
       />
 
-      {/* Brand tint — folds the footage into the SZYQ purple identity */}
+      {/* Brand tint — folds the footage into the AIVO purple identity */}
       <div
         style={{
           position: "absolute",
           inset: 0,
           background:
-            "linear-gradient(180deg, rgba(107,78,255,0.18) 0%, rgba(107,78,255,0.04) 30%, rgba(6,6,18,0) 55%)",
+            "linear-gradient(180deg, rgba(var(--et-accent-rgb),0.18) 0%, rgba(var(--et-accent-rgb),0.04) 30%, rgba(6,6,18,0) 55%)",
           mixBlendMode: "screen",
         }}
       />

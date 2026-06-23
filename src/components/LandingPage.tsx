@@ -132,33 +132,60 @@ function NavBar({ onPricingClick }: { onPricingClick: () => void }) {
       padding: isMobile ? "0 16px" : "0 48px", height: 56,
       background: scrolled ? "rgba(6,6,18,0.95)" : "transparent",
       backdropFilter: scrolled ? "blur(16px)" : "none",
-      borderBottom: scrolled ? "1px solid rgba(255,255,255,0.06)" : "none",
+      borderBottom: scrolled ? "1px solid rgba(var(--et-ink-rgb),0.06)" : "none",
       transition: "all 0.3s", fontFamily: "'Noto Sans SC', sans-serif",
     }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <LogoMark size={32} />
-        <LogoWordmark fontSize={15} color="#fff" letterSpacing={1.5} />
+        <LogoWordmark fontSize={15} color="var(--et-text)" letterSpacing={1.5} />
       </div>
 
       {!isMobile && (
         <div style={{ display: "flex", alignItems: "center", gap: 36 }}>
           {[["首页","#hero"],["核心功能","#features"],["AI工具","#tools"]].map(([l,h]) => (
-            <a key={l} href={h} style={{ fontSize: 14, color: "rgba(255,255,255,0.65)", textDecoration: "none" }}
+            <a key={l} href={h} style={{ fontSize: 14, color: "rgba(var(--et-ink-rgb),0.65)", textDecoration: "none" }}
               onMouseEnter={e => (e.currentTarget.style.color="#fff")}
-              onMouseLeave={e => (e.currentTarget.style.color="rgba(255,255,255,0.65)")}>{l}</a>
+              onMouseLeave={e => (e.currentTarget.style.color="rgba(var(--et-ink-rgb),0.65)")}>{l}</a>
           ))}
-          <button onClick={onPricingClick} style={{ fontSize: 14, color: "rgba(255,255,255,0.65)", background: "none", border: "none", cursor: "pointer", padding: 0, fontFamily: "inherit" }}
+          <button onClick={onPricingClick} style={{ fontSize: 14, color: "rgba(var(--et-ink-rgb),0.65)", background: "none", border: "none", cursor: "pointer", padding: 0, fontFamily: "inherit" }}
             onMouseEnter={e => (e.currentTarget.style.color="#fff")}
-            onMouseLeave={e => (e.currentTarget.style.color="rgba(255,255,255,0.65)")}>版本定价</button>
+            onMouseLeave={e => (e.currentTarget.style.color="rgba(var(--et-ink-rgb),0.65)")}>版本定价</button>
         </div>
       )}
 
+      {/* DEFAULT: white + soft blue-purple glow halo · HOVER: lift + stronger glow · PRESSED: near-black */}
       <Link href="/login" style={{
         padding: isMobile ? "8px 18px" : "8px 24px",
-        background: "linear-gradient(135deg,#6B4EFF,#9B6BFF)",
-        borderRadius: 8, color: "#fff", fontSize: 14, fontWeight: 700,
-        textDecoration: "none", boxShadow: "0 4px 16px rgba(107,78,255,0.35)",
-      }}>登录</Link>
+        background: "var(--et-surface)",
+        borderRadius: 8, color: "var(--et-text)", fontSize: 14, fontWeight: 700,
+        textDecoration: "none",
+        boxShadow: "0 0 0 1px var(--et-border-strong), 0 6px 22px rgba(var(--et-accent-rgb),0.22)",
+        transition: "transform 0.22s ease, box-shadow 0.22s ease, background 0.22s ease, color 0.22s ease",
+        willChange: "transform",
+      }}
+        onMouseEnter={e => {
+          e.currentTarget.style.transform = "translateY(-1px)";
+          e.currentTarget.style.boxShadow = "0 0 0 1px var(--et-border-strong), 0 8px 26px rgba(var(--et-accent-rgb),0.32)";
+        }}
+        onMouseLeave={e => {
+          e.currentTarget.style.transform = "translateY(0)";
+          e.currentTarget.style.background = "var(--et-surface)";
+          e.currentTarget.style.color = "var(--et-text)";
+          e.currentTarget.style.boxShadow = "0 0 0 1px var(--et-border-strong), 0 6px 22px rgba(var(--et-accent-rgb),0.22)";
+        }}
+        onMouseDown={e => {
+          e.currentTarget.style.background = "#0c0c0f";
+          e.currentTarget.style.color = "#fff";
+          e.currentTarget.style.transform = "translateY(0) scale(0.97)";
+          e.currentTarget.style.boxShadow = "0 0 0 1px var(--et-border-strong), 0 4px 16px rgba(var(--et-accent-rgb),0.16)";
+        }}
+        onMouseUp={e => {
+          e.currentTarget.style.background = "var(--et-surface)";
+          e.currentTarget.style.color = "var(--et-text)";
+          e.currentTarget.style.transform = "translateY(-1px)";
+          e.currentTarget.style.boxShadow = "0 0 0 1px var(--et-border-strong), 0 8px 26px rgba(var(--et-accent-rgb),0.32)";
+        }}
+      >登录</Link>
     </nav>
   );
 }
@@ -184,8 +211,8 @@ function HeroSection() {
     let nodes: Node[] = [];
     let packets: Packet[] = [];
 
-    const HUB_COLORS = ["#6B4EFF", "#9B6BFF", "#00D8FF", "#7DF9FF"];
-    const DOT_COLORS = ["rgba(255,255,255,0.85)", "rgba(196,181,255,0.75)", "rgba(125,249,255,0.65)", "rgba(155,107,255,0.7)"];
+    const HUB_COLORS = ["var(--et-accent)", "var(--et-accent-soft)", "#00D8FF", "#7DF9FF"];
+    const DOT_COLORS = ["rgba(var(--et-ink-rgb),0.85)", "rgba(196,181,255,0.75)", "rgba(125,249,255,0.65)", "rgba(var(--et-accent-rgb),0.7)"];
     const MAX_DIST = 160;
 
     const setup = () => {
@@ -231,7 +258,7 @@ function HeroSection() {
             const isHot = a.isHub || b.isHub;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
-            ctx.strokeStyle = isHot ? `rgba(107,78,255,${alpha * 0.55})` : `rgba(125,249,255,${alpha * 0.2})`;
+            ctx.strokeStyle = isHot ? `rgba(var(--et-accent-rgb),${alpha * 0.55})` : `rgba(125,249,255,${alpha * 0.2})`;
             ctx.lineWidth = isHot ? 1.1 : 0.4;
             ctx.stroke();
             if (isHot) activeEdges.push({ ai: i, bi: j });
@@ -241,7 +268,7 @@ function HeroSection() {
 
       if (Math.random() < 0.08 && activeEdges.length > 0) {
         const e = activeEdges[Math.floor(Math.random() * activeEdges.length)];
-        packets.push({ fromIdx: e.ai, toIdx: e.bi, progress: 0, speed: 0.008 + Math.random() * 0.012, color: Math.random() > 0.5 ? "#7DF9FF" : "#9B6BFF" });
+        packets.push({ fromIdx: e.ai, toIdx: e.bi, progress: 0, speed: 0.008 + Math.random() * 0.012, color: Math.random() > 0.5 ? "#7DF9FF" : "var(--et-accent-soft)" });
       }
 
       packets = packets.filter(pk => pk.progress <= 1);
@@ -305,12 +332,12 @@ function HeroSection() {
         @keyframes orb3 { 0%,100%{transform:translate(0,0) scale(1);} 33%{transform:translate(-2%,3%) scale(1.05);} 66%{transform:translate(3%,-2%) scale(0.96);} }
         @keyframes shimmerText { 0%{background-position:0% center;} 50%{background-position:100% center;} 100%{background-position:0% center;} }
         .hero-shimmer {
-          background: linear-gradient(90deg,#7DF9FF 0%,#6B4EFF 20%,#FF6EC7 40%,#7DF9FF 60%,#6B4EFF 80%,#FF6EC7 100%);
+          background: linear-gradient(90deg,#7DF9FF 0%,var(--et-accent) 20%,#FF6EC7 40%,#7DF9FF 60%,var(--et-accent) 80%,#FF6EC7 100%);
           background-size:300% auto; -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
           animation:shimmerText 5s ease-in-out infinite;
         }
         @keyframes heroScanLine { 0%{top:0%;opacity:0;} 8%{opacity:0.9;} 92%{opacity:0.5;} 100%{top:100%;opacity:0;} }
-        @keyframes heroPulse { 0%,100%{box-shadow:0 0 30px rgba(107,78,255,0.2);} 50%{box-shadow:0 0 60px rgba(107,78,255,0.5),0 0 0 10px rgba(107,78,255,0.04);} }
+        @keyframes heroPulse { 0%,100%{box-shadow:0 0 30px rgba(var(--et-accent-rgb),0.2);} 50%{box-shadow:0 0 60px rgba(var(--et-accent-rgb),0.5),0 0 0 10px rgba(var(--et-accent-rgb),0.04);} }
         @keyframes heroDotBlink { 0%,100%{opacity:1;transform:scale(1);} 50%{opacity:0.3;transform:scale(1.6);} }
         @keyframes liveDotPulse { 0%,100%{box-shadow:0 0 0 0 rgba(125,249,255,0.7),0 0 8px rgba(125,249,255,0.8);} 50%{box-shadow:0 0 0 6px rgba(125,249,255,0),0 0 16px rgba(125,249,255,0.9);} }
         @keyframes ctaSheen { 0%{transform:translateX(-130%) skewX(-22deg);} 100%{transform:translateX(260%) skewX(-22deg);} }
@@ -330,17 +357,17 @@ function HeroSection() {
       {/* Base */}
       <div style={{ position: "absolute", inset: 0, background: "#050510" }} />
       {/* Dot grid */}
-      <div style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(circle, rgba(107,78,255,0.22) 1px, transparent 1px)", backgroundSize: "44px 44px" }} />
+      <div style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(circle, rgba(var(--et-accent-rgb),0.22) 1px, transparent 1px)", backgroundSize: "44px 44px" }} />
       {/* Orb 1 — purple left */}
-      <div style={{ position: "absolute", top: "-25%", left: "-20%", width: "75%", height: "85%", background: "radial-gradient(ellipse, rgba(107,78,255,0.4) 0%, rgba(80,50,200,0.15) 45%, transparent 70%)", filter: "blur(70px)", animation: "orb1 14s ease-in-out infinite" }} />
+      <div style={{ position: "absolute", top: "-25%", left: "-20%", width: "75%", height: "85%", background: "radial-gradient(ellipse, rgba(var(--et-accent-rgb),0.4) 0%, rgba(80,50,200,0.15) 45%, transparent 70%)", filter: "blur(70px)", animation: "orb1 14s ease-in-out infinite" }} />
       {/* Orb 2 — cyan right */}
       <div style={{ position: "absolute", top: "-15%", right: "-15%", width: "65%", height: "75%", background: "radial-gradient(ellipse, rgba(0,216,255,0.3) 0%, rgba(0,120,200,0.1) 50%, transparent 70%)", filter: "blur(80px)", animation: "orb2 18s ease-in-out infinite" }} />
       {/* Orb 3 — pink center */}
-      <div style={{ position: "absolute", top: "20%", left: "30%", width: "40%", height: "40%", background: "radial-gradient(ellipse, rgba(155,107,255,0.2) 0%, transparent 70%)", filter: "blur(50px)", animation: "orb3 22s ease-in-out infinite" }} />
+      <div style={{ position: "absolute", top: "20%", left: "30%", width: "40%", height: "40%", background: "radial-gradient(ellipse, rgba(var(--et-accent-rgb),0.2) 0%, transparent 70%)", filter: "blur(50px)", animation: "orb3 22s ease-in-out infinite" }} />
       {/* Neural network canvas */}
       <canvas ref={canvasRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
       {/* Bottom fade */}
-      <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to bottom, transparent 50%, rgba(6,6,18,0.7) 80%, #060612 100%)" }} />
+      <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to bottom, transparent 50%, rgba(6,6,18,0.7) 80%, var(--et-bg) 100%)" }} />
 
       {/* Layout */}
       <div style={{ position: "relative", zIndex: 10, width: "100%", height: isMobile ? "auto" : "100%", display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: "center", paddingTop: isMobile ? 80 : 60, paddingBottom: isMobile ? 48 : 0 }}>
@@ -349,12 +376,12 @@ function HeroSection() {
         <div style={{ flex: isMobile ? "none" : "0 0 48%", display: "flex", flexDirection: "column", justifyContent: "center", padding: isMobile ? "0 24px" : "0 40px 0 min(9%, 100px)", width: isMobile ? "100%" : undefined }}>
           <div style={{
             display: "inline-flex", alignItems: "center", gap: 10,
-            background: "linear-gradient(135deg, rgba(125,249,255,0.06), rgba(107,78,255,0.06))",
+            background: "linear-gradient(135deg, rgba(125,249,255,0.06), rgba(var(--et-accent-rgb),0.06))",
             backdropFilter: "blur(10px)",
-            border: "1px solid rgba(255,255,255,0.12)",
+            border: "1px solid rgba(var(--et-ink-rgb),0.12)",
             borderRadius: 999, padding: "6px 14px 6px 10px",
             marginBottom: 22, alignSelf: "flex-start",
-            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08)",
+            boxShadow: "inset 0 1px 0 rgba(var(--et-ink-rgb),0.08)",
           }}>
             <span style={{
               width: 6, height: 6, borderRadius: "50%",
@@ -366,43 +393,43 @@ function HeroSection() {
               letterSpacing: 1.6,
               fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
             }}>LIVE</span>
-            <span style={{ width: 1, height: 10, background: "rgba(255,255,255,0.18)", display: "inline-block" }} />
-            <span style={{ fontSize: 12, color: "rgba(255,255,255,0.92)", fontWeight: 600, letterSpacing: 0.2 }}>
+            <span style={{ width: 1, height: 10, background: "rgba(var(--et-ink-rgb),0.18)", display: "inline-block" }} />
+            <span style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.92)", fontWeight: 600, letterSpacing: 0.2 }}>
               GPT Image 2 + Veo3 驱动
             </span>
           </div>
 
-          <h1 style={{ fontSize: isMobile ? "clamp(28px,8vw,40px)" : "clamp(34px,3.8vw,60px)", fontWeight: 900, lineHeight: 1.15, color: "#fff", margin: "0 0 14px", letterSpacing: -0.5 }}>
-            <span style={{ textShadow: "0 0 28px rgba(255,255,255,0.18)" }}>零门槛出图提效</span><br/>
+          <h1 style={{ fontSize: isMobile ? "clamp(28px,8vw,40px)" : "clamp(34px,3.8vw,60px)", fontWeight: 700, lineHeight: 1.15, color: "var(--et-text)", margin: "0 0 14px", letterSpacing: -0.8 }}>
+            <span style={{ textShadow: "0 0 28px rgba(var(--et-ink-rgb),0.18)" }}>零门槛出图提效</span><br/>
             <span className="hero-shimmer">跨境电商生产力</span>
           </h1>
 
           {/* Razer-style accent line */}
           <div style={{
             width: 56, height: 2, marginBottom: 18,
-            background: "linear-gradient(90deg, #7DF9FF, #6B4EFF 50%, transparent)",
+            background: "linear-gradient(90deg, #7DF9FF, var(--et-accent) 50%, transparent)",
             borderRadius: 2,
-            boxShadow: "0 0 12px rgba(107,78,255,0.5)",
+            boxShadow: "0 0 12px rgba(var(--et-accent-rgb),0.5)",
           }} />
 
-          <p style={{ fontSize: isMobile ? 14 : 15, color: "rgba(255,255,255,0.6)", marginBottom: 26, lineHeight: 1.75 }}>
+          <p style={{ fontSize: isMobile ? 14 : 15, color: "rgba(var(--et-ink-rgb),0.6)", marginBottom: 26, lineHeight: 1.75 }}>
             一键生成主图、详情页、爆款视频<br/>支持小红书、淘宝、Shopee、TikTok Shop
           </p>
 
           <div style={{
             position: "relative",
             display: "flex", gap: 0, alignItems: "center",
-            background: "linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.04))",
+            background: "linear-gradient(180deg, rgba(var(--et-ink-rgb),0.07), rgba(var(--et-ink-rgb),0.04))",
             backdropFilter: "blur(14px)",
-            border: "1px solid rgba(255,255,255,0.12)",
+            border: "1px solid rgba(var(--et-ink-rgb),0.12)",
             borderRadius: 14, padding: "8px 8px 8px 16px",
             maxWidth: isMobile ? "100%" : 480,
-            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06), 0 8px 32px rgba(0,0,0,0.35)",
+            boxShadow: "inset 0 1px 0 rgba(var(--et-ink-rgb),0.06), 0 8px 32px rgba(0,0,0,0.35)",
           }}>
             {/* Top edge accent — Razer/Apple interface highlight */}
             <div style={{
               position: "absolute", top: -1, left: 16, right: 16, height: 1,
-              background: "linear-gradient(90deg, transparent, rgba(125,249,255,0.5), rgba(107,78,255,0.5), transparent)",
+              background: "linear-gradient(90deg, transparent, rgba(125,249,255,0.5), rgba(var(--et-accent-rgb),0.5), transparent)",
               pointerEvents: "none",
             }} />
             <input
@@ -416,18 +443,18 @@ function HeroSection() {
               onClick={() => router.push("/login")}
               style={{
                 position: "relative", overflow: "hidden",
-                background: "linear-gradient(135deg, #7A5EFF 0%, #6B4EFF 55%, #5A3FE5 100%)",
+                background: "linear-gradient(135deg, #7A5EFF 0%, var(--et-accent) 55%, #5A3FE5 100%)",
                 color: "#fff", border: "none", borderRadius: 10,
                 padding: "11px 20px", fontSize: 14, fontWeight: 700, letterSpacing: 0.3,
                 cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0,
-                boxShadow: "0 6px 20px rgba(107,78,255,0.45), inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -1px 0 rgba(0,0,0,0.18)",
+                boxShadow: "0 6px 20px rgba(var(--et-accent-rgb),0.45), inset 0 1px 0 rgba(var(--et-ink-rgb),0.22), inset 0 -1px 0 rgba(0,0,0,0.18)",
               }}
             >
               <span style={{ position: "relative", zIndex: 2 }}>去创作 →</span>
               {/* Sheen sweep */}
               <span style={{
                 position: "absolute", top: 0, bottom: 0, width: "30%",
-                background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent)",
+                background: "linear-gradient(90deg, transparent, rgba(var(--et-ink-rgb),0.35), transparent)",
                 animation: "ctaSheen 3.4s ease-in-out infinite",
                 pointerEvents: "none",
               }} />
@@ -436,19 +463,19 @@ function HeroSection() {
 
           {/* Mobile hero trust strip — SZYQAI purple/black generative cards */}
           {isMobile && (() => {
-            const PURPLE = "#6B4EFF";
-            const PURPLE_LT = "#9B6BFF";
+            const PURPLE = "var(--et-accent)";
+            const PURPLE_LT = "var(--et-accent-soft)";
             const CYAN = "#7DF9FF";
             return (
             <div style={{ marginTop: 26, display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 10 }}>
               {PLATFORMS.map((p, idx) => (
                 <div key={p.name} style={{
                   position: "relative", overflow: "hidden",
-                  background: "linear-gradient(135deg, rgba(107,78,255,0.10) 0%, rgba(10,8,24,0.7) 60%, rgba(6,6,18,0.85) 100%)",
+                  background: "linear-gradient(135deg, rgba(var(--et-accent-rgb),0.10) 0%, rgba(10,8,24,0.7) 60%, rgba(6,6,18,0.85) 100%)",
                   border: `1px solid ${PURPLE}33`,
                   borderRadius: 12, padding: "12px 12px 11px 12px",
                   backdropFilter: "blur(10px)",
-                  boxShadow: `inset 0 1px 0 rgba(255,255,255,0.04), 0 4px 14px rgba(0,0,0,0.4)`,
+                  boxShadow: `inset 0 1px 0 rgba(var(--et-ink-rgb),0.04), 0 4px 14px rgba(0,0,0,0.4)`,
                 }}>
                   {/* Top neon edge */}
                   <div style={{
@@ -586,7 +613,7 @@ function HeroSection() {
                       <div style={{
                         position: "relative",
                         height: 2.5, borderRadius: 2,
-                        background: "rgba(255,255,255,0.05)",
+                        background: "rgba(var(--et-ink-rgb),0.05)",
                         overflow: "hidden",
                         marginBottom: 6,
                       }}>
@@ -608,7 +635,7 @@ function HeroSection() {
                           animation: "heroDotBlink 1.6s ease-in-out infinite",
                           animationDelay: `${idx * 0.25}s`,
                         }} />
-                        <span style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", whiteSpace: "nowrap", letterSpacing: 0.2 }}>{p.status}</span>
+                        <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.6)", whiteSpace: "nowrap", letterSpacing: 0.2 }}>{p.status}</span>
                       </div>
                     </div>
                   </div>
@@ -624,7 +651,7 @@ function HeroSection() {
           <div style={{ position: "relative", width: "min(500px, 44vw)", height: "min(460px, 40vw)" }}>
 
             {/* Ambient glow */}
-            <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 380, height: 380, borderRadius: "50%", background: "radial-gradient(ellipse, rgba(107,78,255,0.13) 0%, transparent 70%)", filter: "blur(36px)", pointerEvents: "none" }} />
+            <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 380, height: 380, borderRadius: "50%", background: "radial-gradient(ellipse, rgba(var(--et-accent-rgb),0.13) 0%, transparent 70%)", filter: "blur(36px)", pointerEvents: "none" }} />
 
             {/* SVG: rings + lines + dots */}
             <svg viewBox="0 0 500 460" width="100%" height="100%" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
@@ -634,16 +661,16 @@ function HeroSection() {
                 ))}
               </defs>
               {/* Dashed outer ring */}
-              <circle cx={C.x} cy={C.y} r="180" fill="none" stroke="rgba(107,78,255,0.1)" strokeWidth="1" strokeDasharray="3 10" />
+              <circle cx={C.x} cy={C.y} r="180" fill="none" stroke="rgba(99,102,241,0.1)" strokeWidth="1" strokeDasharray="3 10" />
               {/* Spinning arc */}
-              <circle cx={C.x} cy={C.y} r="180" fill="none" stroke="rgba(107,78,255,0.4)" strokeWidth="1.5" strokeDasharray="55 260">
+              <circle cx={C.x} cy={C.y} r="180" fill="none" stroke="rgba(99,102,241,0.4)" strokeWidth="1.5" strokeDasharray="55 260">
                 <animateTransform attributeName="transform" type="rotate" from={`0 ${C.x} ${C.y}`} to={`360 ${C.x} ${C.y}`} dur="10s" repeatCount="indefinite" />
               </circle>
               {/* Inner ring */}
-              <circle cx={C.x} cy={C.y} r="118" fill="none" stroke="rgba(107,78,255,0.06)" strokeWidth="1" />
+              <circle cx={C.x} cy={C.y} r="118" fill="none" stroke="rgba(99,102,241,0.06)" strokeWidth="1" />
               {/* Lines */}
               {PLATFORMS.map(p => (
-                <line key={`l-${p.name}`} x1={C.x} y1={C.y} x2={p.cx} y2={p.cy} stroke="rgba(107,78,255,0.2)" strokeWidth="0.8" />
+                <line key={`l-${p.name}`} x1={C.x} y1={C.y} x2={p.cx} y2={p.cy} stroke="rgba(99,102,241,0.2)" strokeWidth="0.8" />
               ))}
               {/* Traveling dots */}
               {PLATFORMS.map(p => (
@@ -656,16 +683,16 @@ function HeroSection() {
             </svg>
 
             {/* Center product card */}
-            <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 130, zIndex: 10, background: "rgba(10,8,24,0.95)", border: "1px solid rgba(107,78,255,0.45)", borderRadius: 18, backdropFilter: "blur(20px)", overflow: "hidden", animation: "heroPulse 3s ease-in-out infinite" }}>
+            <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 130, zIndex: 10, background: "rgba(10,8,24,0.95)", border: "1px solid rgba(var(--et-accent-rgb),0.45)", borderRadius: 18, backdropFilter: "blur(20px)", overflow: "hidden", animation: "heroPulse 3s ease-in-out infinite" }}>
               <div style={{ position: "relative", height: 148, overflow: "hidden" }}>
                 <img src={GALLERY_IMGS[0]} alt="product" fetchPriority="high" decoding="async" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-                <div style={{ position: "absolute", left: 0, right: 0, height: 2, background: "linear-gradient(90deg,transparent,rgba(107,78,255,0.9),rgba(125,249,255,0.6),transparent)", animation: "heroScanLine 3s linear infinite" }} />
-                <div style={{ position: "absolute", top: 7, right: 7, background: "rgba(107,78,255,0.92)", borderRadius: 5, padding: "2px 7px", fontSize: 10, fontWeight: 800, color: "#fff" }}>AI</div>
+                <div style={{ position: "absolute", left: 0, right: 0, height: 2, background: "linear-gradient(90deg,transparent,rgba(var(--et-accent-rgb),0.9),rgba(125,249,255,0.6),transparent)", animation: "heroScanLine 3s linear infinite" }} />
+                <div style={{ position: "absolute", top: 7, right: 7, background: "rgba(var(--et-accent-rgb),0.92)", borderRadius: 5, padding: "2px 7px", fontSize: 10, fontWeight: 800, color: "#fff" }}>AI</div>
               </div>
               <div style={{ padding: "9px 10px 12px", textAlign: "center" }}>
                 <div style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                  <span style={{ width: 5, height: 5, borderRadius: "50%", background: "#6B4EFF", display: "inline-block", animation: "heroDotBlink 1.5s ease-in-out infinite" }} />
-                  <span style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", letterSpacing: 1 }}>AI 生成中...</span>
+                  <span style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--et-accent)", display: "inline-block", animation: "heroDotBlink 1.5s ease-in-out infinite" }} />
+                  <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", letterSpacing: 1 }}>AI 生成中...</span>
                 </div>
               </div>
             </div>
@@ -682,7 +709,7 @@ function HeroSection() {
                   </div>
                   <div style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "rgba(0,0,0,0.35)", borderRadius: 999, padding: "3px 9px" }}>
                     <span style={{ width: 5, height: 5, borderRadius: "50%", background: p.ok ? "#4ade80" : "#60a5fa", display: "inline-block", flexShrink: 0 }} />
-                    <span style={{ fontSize: 10, color: "rgba(255,255,255,0.65)", whiteSpace: "nowrap" }}>{p.status}</span>
+                    <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.65)", whiteSpace: "nowrap" }}>{p.status}</span>
                   </div>
                 </div>
               </div>
@@ -693,7 +720,7 @@ function HeroSection() {
 
       {/* Scroll hint — desktop only */}
       {!isMobile && <div style={{ position: "absolute", bottom: 28, left: "50%", transform: "translateX(-50%)" }}>
-        <div style={{ width: 1, height: 48, background: "linear-gradient(to bottom,rgba(107,78,255,0.8),transparent)" }} />
+        <div style={{ width: 1, height: 48, background: "linear-gradient(to bottom,rgba(var(--et-accent-rgb),0.8),transparent)" }} />
       </div>}
     </section>
   );
@@ -706,9 +733,9 @@ function MarqueeSection() {
   return (
     <div style={{
       overflow: "hidden",
-      borderBottom: "1px solid rgba(255,255,255,0.05)",
+      borderBottom: "1px solid rgba(var(--et-ink-rgb),0.05)",
       padding: "14px 0",
-      background: "rgba(255,255,255,0.015)",
+      background: "rgba(var(--et-ink-rgb),0.015)",
     }}>
       <style>{`
         @keyframes marqueeScroll {
@@ -725,7 +752,7 @@ function MarqueeSection() {
           <span key={i} style={{
             display: "inline-flex", alignItems: "center", gap: 8,
             padding: "0 24px", fontSize: 13, fontWeight: 600,
-            color: "rgba(255,255,255,0.55)",
+            color: "rgba(var(--et-ink-rgb),0.55)",
             fontFamily: "'Noto Sans SC', sans-serif",
             whiteSpace: "nowrap",
           }}>
@@ -760,7 +787,7 @@ function MarqueeSection() {
               </span>
             )}
             {plat.name}
-            <span style={{ width: 3, height: 3, borderRadius: "50%", background: "rgba(107,78,255,0.4)", display: "inline-block", flexShrink: 0, marginLeft: 16 }} />
+            <span style={{ width: 3, height: 3, borderRadius: "50%", background: "rgba(var(--et-accent-rgb),0.4)", display: "inline-block", flexShrink: 0, marginLeft: 16 }} />
           </span>
         ))}
       </div>
@@ -804,7 +831,7 @@ function StatsBar() {
 
   return (
     <div ref={ref} style={{
-      background: "rgba(255,255,255,0.03)", borderBottom: "1px solid rgba(255,255,255,0.06)",
+      background: "rgba(var(--et-ink-rgb),0.03)", borderBottom: "1px solid rgba(var(--et-ink-rgb),0.06)",
       display: "grid",
       gridTemplateColumns: isMobile ? "repeat(2,1fr)" : `repeat(${STATS_DATA.length},auto)`,
       justifyContent: "center", justifyItems: "center",
@@ -817,7 +844,7 @@ function StatsBar() {
           <div className="shimmer-rgb" style={{ fontSize: isMobile ? 22 : 26, fontWeight: 800, letterSpacing: -0.5 }}>
             {counts[i].toLocaleString()}{s.suffix}
           </div>
-          <div style={{ fontSize: isMobile ? 11 : 12, color: "rgba(255,255,255,0.45)", marginTop: 5 }}>{s.label}</div>
+          <div style={{ fontSize: isMobile ? 11 : 12, color: "rgba(var(--et-ink-rgb),0.45)", marginTop: 5 }}>{s.label}</div>
         </div>
       ))}
     </div>
@@ -843,8 +870,8 @@ function ContentSection() {
       padding: isMobile ? "64px 20px" : "96px 48px", maxWidth: 1100, margin: "0 auto",
       fontFamily: "'Noto Sans SC', sans-serif",
     }}>
-      <p style={{ fontSize: 12, color: "#6B4EFF", fontWeight: 700, letterSpacing: 3, textAlign: "center", marginBottom: 12 }}>两大核心模块</p>
-      <h2 style={{ fontSize: isMobile ? 28 : 40, fontWeight: 900, color: "#fff", textAlign: "center", margin: isMobile ? "0 0 32px" : "0 0 48px" }}>
+      <p style={{ fontSize: 12, color: "var(--et-accent-soft)", fontWeight: 700, letterSpacing: 3, textAlign: "center", marginBottom: 12 }}>两大核心模块</p>
+      <h2 style={{ fontSize: isMobile ? 28 : 40, fontWeight: 700, color: "var(--et-text)", textAlign: "center", margin: isMobile ? "0 0 32px" : "0 0 48px", letterSpacing: -0.5 }}>
         满足全场景AI创作需求
       </h2>
 
@@ -853,9 +880,9 @@ function ContentSection() {
         {Object.keys(CONTENT_DEMOS).map(tab => (
           <button key={tab} onClick={() => setActive(tab)} style={{
             padding: "9px 24px", borderRadius: 999,
-            background: active === tab ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)",
-            border: `1px solid ${active === tab ? "#6B4EFF" : "rgba(255,255,255,0.1)"}`,
-            color: active === tab ? "#fff" : "rgba(255,255,255,0.55)",
+            background: active === tab ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+            border: `1px solid ${active === tab ? "var(--et-accent)" : "rgba(var(--et-ink-rgb),0.1)"}`,
+            color: active === tab ? "#fff" : "rgba(var(--et-ink-rgb),0.55)",
             fontSize: 14, fontWeight: active === tab ? 700 : 400,
             cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
           }}>{tab}</button>
@@ -864,7 +891,7 @@ function ContentSection() {
 
       {/* Section label under tab */}
       <div style={{ textAlign: "center", marginBottom: 20 }}>
-        <div style={{ fontSize: 13, color: "rgba(255,255,255,0.45)", marginBottom: 12 }}>
+        <div style={{ fontSize: 13, color: "rgba(var(--et-ink-rgb),0.45)", marginBottom: 12 }}>
           {active === "电商内容"
             ? "AI智能生成产品主图、详情页、A+页面、多语言翻译，提升转化率"
             : "AI生产视频工具、营销创意、社媒广告矩阵，多平台适配"}
@@ -872,8 +899,8 @@ function ContentSection() {
         <div style={{ display: "flex", justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
           {demo.tags.map(tag => (
             <span key={tag} style={{
-              fontSize: 12, color: "rgba(255,255,255,0.6)",
-              background: "rgba(107,78,255,0.1)", border: "1px solid rgba(107,78,255,0.2)",
+              fontSize: 12, color: "rgba(var(--et-ink-rgb),0.6)",
+              background: "rgba(var(--et-accent-rgb),0.1)", border: "1px solid rgba(var(--et-accent-rgb),0.2)",
               borderRadius: 6, padding: "4px 12px",
             }}>{tag}</span>
           ))}
@@ -883,8 +910,8 @@ function ContentSection() {
       {/* Demo media card */}
       <div style={{
         borderRadius: isMobile ? 14 : 20, overflow: "hidden",
-        border: "1px solid rgba(255,255,255,0.08)",
-        background: "#0a0a18",
+        border: "1px solid var(--et-border)",
+        background: "var(--et-surface)",
         position: "relative", minHeight: isMobile ? 220 : 400,
       }}>
         {demo.video ? (
@@ -908,12 +935,12 @@ function ContentSection() {
           alignItems: isMobile ? "stretch" : "flex-end",
           justifyContent: "space-between", gap: isMobile ? 12 : 0,
         }}>
-          <div style={{ fontSize: isMobile ? 12 : 13, color: "rgba(255,255,255,0.55)" }}>
+          <div style={{ fontSize: isMobile ? 12 : 13, color: "rgba(var(--et-ink-rgb),0.55)" }}>
             {active === "电商内容" ? "输入产品信息，智能生成商品主图" : "输入创意简报，自动生成广告内容"}
           </div>
           <Link href="/login" style={{
             padding: isMobile ? "11px 22px" : "9px 22px",
-            background: "linear-gradient(135deg,#6B4EFF,#9B6BFF)",
+            background: "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))",
             borderRadius: 8, color: "#fff", fontSize: 13, fontWeight: 700, textDecoration: "none",
             textAlign: "center",
           }}>去创作</Link>
@@ -936,10 +963,10 @@ function ToolsSection() {
     }}>
       <div style={{ maxWidth: 1100, margin: "0 auto" }}>
         <p style={{ fontSize: 12, color: "#FF6EC7", fontWeight: 700, letterSpacing: 3, textAlign: "center", marginBottom: 12 }}>AI工具</p>
-        <h2 style={{ fontSize: isMobile ? 28 : 40, fontWeight: 900, color: "#fff", textAlign: "center", margin: "0 0 8px" }}>
-          专业 AI <span style={{ background: "linear-gradient(90deg,#6B4EFF,#FF6EC7)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>创作工具</span>
+        <h2 style={{ fontSize: isMobile ? 28 : 40, fontWeight: 700, color: "var(--et-text)", textAlign: "center", margin: "0 0 8px", letterSpacing: -0.5 }}>
+          专业 AI <span style={{ background: "linear-gradient(90deg,var(--et-accent),#FF6EC7)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>创作工具</span>
         </h2>
-        <p style={{ textAlign: "center", color: "rgba(255,255,255,0.45)", fontSize: isMobile ? 13 : 15, marginBottom: isMobile ? 28 : 40 }}>
+        <p style={{ textAlign: "center", color: "rgba(var(--et-ink-rgb),0.45)", fontSize: isMobile ? 13 : 15, marginBottom: isMobile ? 28 : 40 }}>
           适配小红书、淘宝、Shopee等电商平台
         </p>
 
@@ -950,9 +977,9 @@ function ToolsSection() {
             return (
               <button key={tool} onClick={() => setActive(tool)} style={{
                 padding: "8px 18px", borderRadius: 999, position: "relative",
-                background: active === tool ? "rgba(107,78,255,0.2)" : "rgba(255,255,255,0.04)",
-                border: `1px solid ${active === tool ? "#6B4EFF" : "rgba(255,255,255,0.08)"}`,
-                color: active === tool ? "#fff" : "rgba(255,255,255,0.5)",
+                background: active === tool ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+                border: `1px solid ${active === tool ? "var(--et-accent)" : "rgba(var(--et-ink-rgb),0.08)"}`,
+                color: active === tool ? "#fff" : "rgba(var(--et-ink-rgb),0.5)",
                 fontSize: 13, fontWeight: active === tool ? 600 : 400,
                 cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
                 opacity: isCS ? 0.7 : 1,
@@ -961,7 +988,7 @@ function ToolsSection() {
                 {isCS && (
                   <span style={{
                     position: "absolute", top: -6, right: -4,
-                    background: "rgba(107,78,255,0.9)",
+                    background: "rgba(var(--et-accent-rgb),0.9)",
                     color: "#fff", fontSize: 9, fontWeight: 700,
                     padding: "1px 5px", borderRadius: 999,
                     letterSpacing: 0.3,
@@ -975,8 +1002,8 @@ function ToolsSection() {
         {/* Demo preview */}
         <div style={{
           borderRadius: 20, overflow: "hidden",
-          border: "1px solid rgba(255,255,255,0.08)",
-          background: "#080814",
+          border: "1px solid var(--et-border)",
+          background: "var(--et-surface)",
           minHeight: 320,
           display: "flex", alignItems: "center", justifyContent: "center",
         }}>
@@ -984,20 +1011,20 @@ function ToolsSection() {
             <div style={{ textAlign: "center", padding: "64px 32px" }}>
               <div style={{
                 width: 72, height: 72, borderRadius: "50%",
-                background: "rgba(107,78,255,0.12)",
-                border: "1px solid rgba(107,78,255,0.3)",
+                background: "rgba(var(--et-accent-rgb),0.12)",
+                border: "1px solid rgba(var(--et-accent-rgb),0.3)",
                 display: "flex", alignItems: "center", justifyContent: "center",
                 margin: "0 auto 20px",
               }}>
-                <svg width="32" height="32" fill="none" stroke="#9B6BFF" strokeWidth="1.5" viewBox="0 0 24 24">
+                <svg width="32" height="32" fill="none" stroke="#8f7cff" strokeWidth="1.5" viewBox="0 0 24 24">
                   <circle cx="12" cy="12" r="10" />
                   <polyline points="12 6 12 12 16 14" />
                 </svg>
               </div>
-              <p style={{ fontSize: 18, fontWeight: 700, color: "#fff", marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+              <p style={{ fontSize: 18, fontWeight: 700, color: "var(--et-text)", marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                 {active} — 即将上线
               </p>
-              <p style={{ fontSize: 13, color: "rgba(255,255,255,0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+              <p style={{ fontSize: 13, color: "rgba(var(--et-ink-rgb),0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                 该功能正在紧张开发中，敬请期待
               </p>
             </div>
@@ -1008,23 +1035,23 @@ function ToolsSection() {
               alt={active}
               loading="lazy"
               decoding="async"
-              style={{ width: "100%", display: "block", maxHeight: 560, objectFit: "contain", background: "#080814" }}
+              style={{ width: "100%", display: "block", maxHeight: 560, objectFit: "contain", background: "var(--et-surface)" }}
             />
           ) : (
             <div style={{ textAlign: "center", padding: "64px 32px" }}>
               <div style={{
                 width: 72, height: 72, borderRadius: "50%",
-                background: "rgba(255,255,255,0.04)",
+                background: "rgba(var(--et-ink-rgb),0.04)",
                 display: "flex", alignItems: "center", justifyContent: "center",
                 margin: "0 auto 20px",
               }}>
-                <svg width="32" height="32" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="1.5" viewBox="0 0 24 24">
+                <svg width="32" height="32" fill="none" stroke="rgba(var(--et-ink-rgb),0.2)" strokeWidth="1.5" viewBox="0 0 24 24">
                   <rect x="3" y="3" width="18" height="18" rx="2" />
                   <circle cx="8.5" cy="8.5" r="1.5" />
                   <polyline points="21 15 16 10 5 21" />
                 </svg>
               </div>
-              <p style={{ fontSize: 14, color: "rgba(255,255,255,0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+              <p style={{ fontSize: 14, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                 示例图片即将添加
               </p>
             </div>
@@ -1046,19 +1073,19 @@ function GallerySection() {
     }}>
       <div style={{ maxWidth: 1100, margin: "0 auto" }}>
         <p style={{ fontSize: 12, color: "#FFD700", fontWeight: 700, letterSpacing: 3, textAlign: "center", marginBottom: 12 }}>案例</p>
-        <h2 style={{ fontSize: isMobile ? 26 : 40, fontWeight: 900, color: "#fff", textAlign: "center", margin: "0 0 4px" }}>
+        <h2 style={{ fontSize: isMobile ? 26 : 40, fontWeight: 700, color: "var(--et-text)", textAlign: "center", margin: "0 0 4px", letterSpacing: -0.5 }}>
           AI全链路赋能
         </h2>
-        <h3 style={{ fontSize: isMobile ? 26 : 40, fontWeight: 900, textAlign: "center", margin: isMobile ? "0 0 24px" : "0 0 36px",
-          background: "linear-gradient(90deg,#6B4EFF,#FF6EC7)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
+        <h3 style={{ fontSize: isMobile ? 26 : 40, fontWeight: 700, textAlign: "center", margin: isMobile ? "0 0 24px" : "0 0 36px", letterSpacing: -0.5,
+          background: "linear-gradient(90deg,var(--et-accent),#FF6EC7)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
         }}>生成专业级商品内容</h3>
 
         <div style={{ display: "flex", justifyContent: "center", gap: 8, marginBottom: isMobile ? 24 : 36, flexWrap: "wrap" }}>
           <input
             readOnly value={`生成${category}的详情页`}
             style={{
-              padding: "10px 20px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.1)",
-              background: "rgba(255,255,255,0.05)", color: "#fff", fontSize: 13,
+              padding: "10px 20px", borderRadius: 10, border: "1px solid var(--et-border)",
+              background: "var(--et-surface-3)", color: "var(--et-text)", fontSize: 13,
               fontFamily: "'Noto Sans SC', sans-serif", outline: "none",
               width: isMobile ? "100%" : 220, maxWidth: isMobile ? 320 : undefined,
             }}
@@ -1066,8 +1093,8 @@ function GallerySection() {
           <button
             onClick={() => {}}
             style={{
-              padding: "10px 18px", borderRadius: 10, border: "1px solid rgba(107,78,255,0.4)",
-              background: "transparent", color: "#9B6BFF", fontSize: 13,
+              padding: "10px 18px", borderRadius: 10, border: "1px solid rgba(var(--et-accent-rgb),0.4)",
+              background: "transparent", color: "var(--et-accent-soft)", fontSize: 13,
               cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
             }}
           >+ 更换类目</button>
@@ -1077,9 +1104,9 @@ function GallerySection() {
           {GALLERY_IMGS.map((src, i) => (
             <div key={i} style={{
               borderRadius: 16, overflow: "hidden",
-              border: "1px solid rgba(107,78,255,0.18)",
-              boxShadow: "0 0 32px rgba(107,78,255,0.08), 0 8px 32px rgba(0,0,0,0.5)",
-              background: "#0d0d1a",
+              border: "1px solid rgba(var(--et-accent-rgb),0.18)",
+              boxShadow: "0 0 32px rgba(var(--et-accent-rgb),0.08), 0 8px 32px rgba(0,0,0,0.5)",
+              background: "var(--et-bg)",
             }}>
               <img src={src} alt={`案例${i+1}`} loading="lazy" decoding="async" style={{ width: "100%", display: "block" }} />
             </div>
@@ -1096,18 +1123,18 @@ function TechSection() {
   return (
     <section style={{
       padding: isMobile ? "64px 20px" : "96px 48px",
-      background: "rgba(107,78,255,0.03)",
-      borderTop: "1px solid rgba(255,255,255,0.05)",
-      borderBottom: "1px solid rgba(255,255,255,0.05)",
+      background: "var(--et-surface)",
+      borderTop: "1px solid var(--et-border)",
+      borderBottom: "1px solid var(--et-border)",
       fontFamily: "'Noto Sans SC', sans-serif",
     }}>
       <div style={{ maxWidth: 1100, margin: "0 auto", display: "flex", gap: isMobile ? 40 : 80, alignItems: "center", flexDirection: isMobile ? "column" : "row" }}>
         {/* Left: text */}
         <div style={{ flex: 1, width: isMobile ? "100%" : undefined }}>
-          <p style={{ fontSize: 12, color: "#6B4EFF", fontWeight: 700, letterSpacing: 3, marginBottom: 12, textAlign: isMobile ? "center" : "left" }}>核心技术</p>
-          <h2 style={{ fontSize: isMobile ? 24 : 36, fontWeight: 900, color: "#fff", lineHeight: 1.25, margin: "0 0 28px", textAlign: isMobile ? "center" : "left" }}>
+          <p style={{ fontSize: 12, color: "var(--et-accent-soft)", fontWeight: 700, letterSpacing: 3, marginBottom: 12, textAlign: isMobile ? "center" : "left" }}>核心技术</p>
+          <h2 style={{ fontSize: isMobile ? 24 : 36, fontWeight: 700, color: "var(--et-text)", lineHeight: 1.25, margin: "0 0 28px", textAlign: isMobile ? "center" : "left", letterSpacing: -0.3 }}>
             基于GPT Image 2<br/>垂直行业模型<br/>
-            <span style={{ background: "linear-gradient(90deg,#6B4EFF,#FF6EC7)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
+            <span style={{ background: "linear-gradient(90deg,var(--et-accent),#FF6EC7)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
               深度理解商品卖点逻辑
             </span>
           </h2>
@@ -1119,14 +1146,14 @@ function TechSection() {
           ].map((item, i) => (
             <div key={i} style={{ display: "flex", gap: 16, marginBottom: 24 }}>
               <div style={{
-                width: 32, height: 32, borderRadius: 8, background: "rgba(107,78,255,0.2)",
-                border: "1px solid rgba(107,78,255,0.3)", flexShrink: 0,
+                width: 32, height: 32, borderRadius: 8, background: "rgba(var(--et-accent-rgb),0.2)",
+                border: "1px solid rgba(var(--et-accent-rgb),0.3)", flexShrink: 0,
                 display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 13, color: "#9B6BFF", fontWeight: 700,
+                fontSize: 13, color: "var(--et-accent-soft)", fontWeight: 700,
               }}>{i+1}</div>
               <div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: "#fff", marginBottom: 4 }}>{item.title}</div>
-                <div style={{ fontSize: 13, color: "rgba(255,255,255,0.5)", lineHeight: 1.6 }}>{item.desc}</div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: "var(--et-text)", marginBottom: 4 }}>{item.title}</div>
+                <div style={{ fontSize: 13, color: "var(--et-text-subtle)", lineHeight: 1.6 }}>{item.desc}</div>
               </div>
             </div>
           ))}
@@ -1142,21 +1169,21 @@ function TechSection() {
               position: "absolute", top: "50%", left: "50%",
               transform: "translate(-50%,-50%)",
               width: 110, height: 110, borderRadius: "50%",
-              background: "linear-gradient(135deg,#1a0a40,#3b1f8c)",
-              border: "2px solid rgba(107,78,255,0.6)",
+              background: "var(--et-surface-2)",
+              border: "2px solid rgba(var(--et-accent-rgb),0.6)",
               display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-              boxShadow: "0 0 40px rgba(107,78,255,0.3)",
+              boxShadow: "0 0 40px rgba(var(--et-accent-rgb),0.3)",
               zIndex: 2,
             }}>
-              <div style={{ fontSize: 13, fontWeight: 900, color: "#fff" }}>GPT</div>
-              <div style={{ fontSize: 11, fontWeight: 900, color: "#9B6BFF" }}>IMAGE 2</div>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "var(--et-text)" }}>GPT</div>
+              <div style={{ fontSize: 11, fontWeight: 800, color: "var(--et-accent-soft)" }}>IMAGE 2</div>
             </div>
             {/* Orbit ring */}
             <div style={{
               position: "absolute", top: "50%", left: "50%",
               transform: "translate(-50%,-50%)",
               width: 280, height: 280, borderRadius: "50%",
-              border: "1px solid rgba(107,78,255,0.15)",
+              border: "1px solid rgba(var(--et-accent-rgb),0.15)",
             }} />
             {/* Satellite nodes */}
             {[
@@ -1172,9 +1199,9 @@ function TechSection() {
               return (
                 <div key={node.label} style={{
                   position: "absolute", left: x, top: y,
-                  background: "rgba(107,78,255,0.15)", border: "1px solid rgba(107,78,255,0.3)",
+                  background: "rgba(var(--et-accent-rgb),0.15)", border: "1px solid rgba(var(--et-accent-rgb),0.3)",
                   borderRadius: 8, padding: "5px 12px",
-                  fontSize: 12, color: "#9B6BFF", fontWeight: 600, whiteSpace: "nowrap",
+                  fontSize: 12, color: "var(--et-accent-soft)", fontWeight: 600, whiteSpace: "nowrap",
                 }}>{node.label}</div>
               );
             })}
@@ -1192,12 +1219,12 @@ function AdvantagesSection() {
     <section style={{ padding: isMobile ? "64px 20px" : "96px 48px", fontFamily: "'Noto Sans SC', sans-serif" }}>
       <style>{`
         @keyframes glowPulse {
-          0%, 100% { box-shadow: 0 0 20px rgba(107,78,255,0.15), inset 0 0 20px rgba(107,78,255,0.03); }
-          50% { box-shadow: 0 0 32px rgba(107,78,255,0.3), inset 0 0 24px rgba(107,78,255,0.06); }
+          0%, 100% { box-shadow: 0 0 20px rgba(var(--et-accent-rgb),0.15), inset 0 0 20px rgba(var(--et-accent-rgb),0.03); }
+          50% { box-shadow: 0 0 32px rgba(var(--et-accent-rgb),0.3), inset 0 0 24px rgba(var(--et-accent-rgb),0.06); }
         }
         .glass-card {
-          background: rgba(107,78,255,0.04);
-          border: 1px solid rgba(255,255,255,0.07);
+          background: var(--et-surface);
+          border: 1px solid var(--et-border);
           border-radius: 14px;
           padding: 24px 18px;
           text-align: center;
@@ -1207,22 +1234,22 @@ function AdvantagesSection() {
           cursor: default;
         }
         .glass-card:hover {
-          border-color: rgba(107,78,255,0.55);
+          border-color: rgba(var(--et-accent-rgb),0.55);
           transform: translateY(-3px);
           animation: glowPulse 2s ease-in-out infinite;
         }
       `}</style>
       <div style={{ maxWidth: 1100, margin: "0 auto" }}>
         <p style={{ fontSize: 12, color: "#00D4AA", fontWeight: 700, letterSpacing: 3, textAlign: "center", marginBottom: 12 }}>核心优势</p>
-        <h2 style={{ fontSize: isMobile ? 28 : 40, fontWeight: 900, color: "#fff", textAlign: "center", margin: "0 0 8px" }}>10W+ 用户</h2>
-        <p style={{ textAlign: "center", color: "rgba(255,255,255,0.45)", fontSize: isMobile ? 13 : 15, marginBottom: isMobile ? 32 : 48 }}>
+        <h2 style={{ fontSize: isMobile ? 28 : 40, fontWeight: 700, color: "var(--et-text)", textAlign: "center", margin: "0 0 8px", letterSpacing: -0.5 }}>10W+ 用户</h2>
+        <p style={{ textAlign: "center", color: "rgba(var(--et-ink-rgb),0.45)", fontSize: isMobile ? 13 : 15, marginBottom: isMobile ? 32 : 48 }}>
           使用 ENGINTEL 来提升店铺转化率
         </p>
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2,1fr)" : "repeat(5,1fr)", gap: isMobile ? 12 : 16 }}>
           {ADVANTAGES.map((a, i) => (
             <div key={i} className="glass-card">
-              <div style={{ fontSize: 15, fontWeight: 700, color: "#fff", marginBottom: 6 }}>{a.title}</div>
-              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", lineHeight: 1.5 }}>{a.sub}</div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: "var(--et-text)", marginBottom: 6 }}>{a.title}</div>
+              <div style={{ fontSize: 12, color: "var(--et-text-subtle)", lineHeight: 1.5 }}>{a.sub}</div>
             </div>
           ))}
         </div>
@@ -1237,20 +1264,20 @@ function ReviewsSection() {
   return (
     <section style={{
       padding: isMobile ? "56px 20px" : "80px 48px",
-      background: "rgba(107,78,255,0.03)",
-      borderTop: "1px solid rgba(255,255,255,0.05)",
+      background: "var(--et-surface)",
+      borderTop: "1px solid var(--et-border)",
       fontFamily: "'Noto Sans SC', sans-serif",
     }}>
       <div style={{ maxWidth: 1100, margin: "0 auto", display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3,1fr)", gap: isMobile ? 14 : 20 }}>
         {REVIEWS.map((r, i) => (
           <div key={i} style={{
-            background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)",
+            background: "var(--et-surface-2)", border: "1px solid var(--et-border)",
             borderRadius: 16, padding: isMobile ? "22px 18px" : "28px 24px",
           }}>
-            <p style={{ fontSize: 14, color: "rgba(255,255,255,0.65)", lineHeight: 1.7, margin: "0 0 16px" }}>
+            <p style={{ fontSize: 14, color: "var(--et-text-muted)", lineHeight: 1.7, margin: "0 0 16px" }}>
               &ldquo;{r.text}&rdquo;
             </p>
-            <div style={{ fontSize: 13, color: "#9B6BFF", fontWeight: 600 }}>{r.author}</div>
+            <div style={{ fontSize: 13, color: "var(--et-accent-soft)", fontWeight: 600 }}>{r.author}</div>
           </div>
         ))}
       </div>
@@ -1277,23 +1304,23 @@ function VideoSection() {
     <section style={{
       padding: isMobile ? "64px 20px" : "96px 48px",
       fontFamily: "'Noto Sans SC', sans-serif",
-      borderTop: "1px solid rgba(255,255,255,0.05)",
+      borderTop: "1px solid rgba(var(--et-ink-rgb),0.05)",
     }}>
       <div style={{ maxWidth: 1100, margin: "0 auto" }}>
-        <p style={{ fontSize: 12, color: "#9B6BFF", fontWeight: 700, letterSpacing: 3, textAlign: "center", marginBottom: 12 }}>用户实测</p>
-        <h2 style={{ fontSize: isMobile ? 26 : 40, fontWeight: 900, color: "#fff", textAlign: "center", margin: "0 0 8px" }}>看看真实卖家如何用它</h2>
-        <p style={{ textAlign: "center", color: "rgba(255,255,255,0.4)", fontSize: isMobile ? 13 : 15, marginBottom: isMobile ? 32 : 52 }}>
+        <p style={{ fontSize: 12, color: "var(--et-accent-soft)", fontWeight: 700, letterSpacing: 3, textAlign: "center", marginBottom: 12 }}>用户实测</p>
+        <h2 style={{ fontSize: isMobile ? 26 : 40, fontWeight: 700, color: "var(--et-text)", textAlign: "center", margin: "0 0 8px", letterSpacing: -0.5 }}>看看真实卖家如何用它</h2>
+        <p style={{ textAlign: "center", color: "rgba(var(--et-ink-rgb),0.4)", fontSize: isMobile ? 13 : 15, marginBottom: isMobile ? 32 : 52 }}>
           从描述产品到生成专业图片，全程不到 30 秒
         </p>
 
         {/* Video player */}
-        <div style={{ position: "relative", maxWidth: 820, margin: isMobile ? "0 auto 32px" : "0 auto 52px", borderRadius: isMobile ? 14 : 20, overflow: "hidden", boxShadow: "0 0 80px rgba(107,78,255,0.2), 0 24px 60px rgba(0,0,0,0.7)", border: "1px solid rgba(107,78,255,0.2)" }}>
+        <div style={{ position: "relative", maxWidth: 820, margin: isMobile ? "0 auto 32px" : "0 auto 52px", borderRadius: isMobile ? 14 : 20, overflow: "hidden", boxShadow: "0 0 80px rgba(var(--et-accent-rgb),0.2), 0 24px 60px rgba(0,0,0,0.7)", border: "1px solid rgba(var(--et-accent-rgb),0.2)" }}>
           {VIDEO_SRC ? (
             <>
               <video
                 ref={videoRef}
                 src={VIDEO_SRC}
-                style={{ width: "100%", display: "block", background: "#0a0a17" }}
+                style={{ width: "100%", display: "block", background: "var(--et-surface)" }}
                 controls={playing}
                 playsInline
                 muted
@@ -1311,9 +1338,9 @@ function VideoSection() {
                 >
                   <div style={{
                     width: 72, height: 72, borderRadius: "50%",
-                    background: "rgba(107,78,255,0.9)",
+                    background: "rgba(var(--et-accent-rgb),0.9)",
                     display: "flex", alignItems: "center", justifyContent: "center",
-                    boxShadow: "0 0 32px rgba(107,78,255,0.6)",
+                    boxShadow: "0 0 32px rgba(var(--et-accent-rgb),0.6)",
                     transition: "transform 0.15s",
                   }}>
                     <svg width="28" height="28" fill="#fff" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3" /></svg>
@@ -1325,15 +1352,15 @@ function VideoSection() {
             /* Placeholder — swap out once you have a video URL */
             <div style={{
               width: "100%", aspectRatio: "16/9",
-              background: "linear-gradient(135deg, #0d0d1a 0%, #12103a 60%, #0d0d1a 100%)",
+              background: "var(--et-surface)",
               display: "flex", flexDirection: "column",
               alignItems: "center", justifyContent: "center", gap: 20,
             }}>
               {/* Simulated screen content */}
               <div style={{
                 width: "78%", height: "62%",
-                background: "rgba(107,78,255,0.06)",
-                border: "1px solid rgba(107,78,255,0.18)",
+                background: "rgba(var(--et-accent-rgb),0.06)",
+                border: "1px solid rgba(var(--et-accent-rgb),0.18)",
                 borderRadius: 12,
                 display: "flex", alignItems: "center", justifyContent: "center",
                 position: "relative", overflow: "hidden",
@@ -1343,31 +1370,31 @@ function VideoSection() {
                   {[0,1,2,3].map(i => (
                     <div key={i} style={{
                       aspectRatio: "1", borderRadius: 8,
-                      background: `linear-gradient(135deg, rgba(107,78,255,${0.12 + i*0.04}), rgba(155,107,255,${0.08 + i*0.03}))`,
-                      border: "1px solid rgba(107,78,255,0.15)",
+                      background: `linear-gradient(135deg, rgba(var(--et-accent-rgb),${0.12 + i*0.04}), rgba(var(--et-accent-rgb),${0.08 + i*0.03}))`,
+                      border: "1px solid rgba(var(--et-accent-rgb),0.15)",
                     }} />
                   ))}
                 </div>
                 {/* Fake typing indicator */}
                 <div style={{
                   position: "absolute", bottom: 16, left: 16,
-                  background: "rgba(107,78,255,0.15)", border: "1px solid rgba(107,78,255,0.3)",
+                  background: "rgba(var(--et-accent-rgb),0.15)", border: "1px solid rgba(var(--et-accent-rgb),0.3)",
                   borderRadius: 8, padding: "6px 14px",
-                  fontSize: 11, color: "#9B6BFF",
+                  fontSize: 11, color: "var(--et-accent-soft)",
                 }}>AI 生成中... ✦</div>
               </div>
               {/* Play button overlay */}
               <div style={{
                 position: "absolute",
                 width: 72, height: 72, borderRadius: "50%",
-                background: "rgba(107,78,255,0.85)",
+                background: "rgba(var(--et-accent-rgb),0.85)",
                 display: "flex", alignItems: "center", justifyContent: "center",
-                boxShadow: "0 0 32px rgba(107,78,255,0.5)",
+                boxShadow: "0 0 32px rgba(var(--et-accent-rgb),0.5)",
                 cursor: "default", opacity: 0.6,
               }}>
                 <svg width="28" height="28" fill="#fff" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3" /></svg>
               </div>
-              <p style={{ position: "absolute", bottom: 20, fontSize: 12, color: "rgba(255,255,255,0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+              <p style={{ position: "absolute", bottom: 20, fontSize: 12, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>
                 用户实测视频即将上线
               </p>
             </div>
@@ -1383,12 +1410,12 @@ function VideoSection() {
           ].map((s, i) => (
             <div key={i} style={{
               textAlign: "center",
-              background: "rgba(107,78,255,0.05)",
-              border: "1px solid rgba(107,78,255,0.12)",
+              background: "var(--et-surface)",
+              border: "1px solid var(--et-border)",
               borderRadius: 14, padding: isMobile ? "18px 16px" : "24px 16px",
             }}>
-              <div style={{ fontSize: isMobile ? 24 : 32, fontWeight: 900, color: "#9B6BFF", marginBottom: 4 }}>{s.num}</div>
-              <div style={{ fontSize: 13, color: "rgba(255,255,255,0.45)" }}>{s.label}</div>
+              <div style={{ fontSize: isMobile ? 24 : 32, fontWeight: 800, color: "var(--et-accent-soft)", marginBottom: 4 }}>{s.num}</div>
+              <div style={{ fontSize: 13, color: "var(--et-text-subtle)" }}>{s.label}</div>
             </div>
           ))}
         </div>
@@ -1399,9 +1426,9 @@ function VideoSection() {
 
 // ── Pricing section (for scroll-to from nav) ──────────────────────────────────
 const PLANS = [
-  { id:"basic", name:"基础版", badge:"7.9折", price:1980, originalPrice:2500, accentColor:"#9B6BFF", popular:false,
+  { id:"basic", name:"基础版", badge:"7.9折", price:1980, originalPrice:2500, accentColor:"var(--et-accent-soft)", popular:false,
     features:["获得 25,000 算力","可生成约 2,500 张图片","团队 5 个席位","5 个品牌模型","同时进行 3 个任务","GPT Image 2 图片生成","套餐到期算力封存，续费继续使用"] },
-  { id:"pro", name:"专业版", badge:"最受欢迎", price:4980, originalPrice:6550, accentColor:"#6B4EFF", popular:true,
+  { id:"pro", name:"专业版", badge:"最受欢迎", price:4980, originalPrice:6550, accentColor:"var(--et-accent)", popular:true,
     features:["获得 65,500 算力","可生成约 6,550 张图片","团队 20 个席位","15 个品牌模型","同时进行 8 个任务","GPT Image 2 + Veo3 视频生成","套餐到期算力封存，续费继续使用"] },
   { id:"enterprise", name:"旗舰版", badge:"6.9折", price:9980, originalPrice:14460, accentColor:"#FF6EC7", popular:false,
     features:["获得 144,600 算力","可生成约 14,460 张图片","团队 50 个席位","30 个品牌模型","同时进行 20 个任务","全模型支持 + 优先队列","套餐到期算力封存，续费继续使用"] },
@@ -1413,39 +1440,39 @@ function PricingSection({ innerRef }: { innerRef?: React.RefObject<HTMLElement |
     <section ref={innerRef} id="pricing" style={{ padding: isMobile ? "64px 20px" : "96px 48px", fontFamily: "'Noto Sans SC', sans-serif" }}>
       <div style={{ maxWidth: 1100, margin: "0 auto" }}>
         <p style={{ fontSize: 12, color: "#FFD700", fontWeight: 700, letterSpacing: 3, textAlign: "center", marginBottom: 12 }}>版本定价</p>
-        <h2 style={{ fontSize: isMobile ? 28 : 40, fontWeight: 900, color: "#fff", textAlign: "center", margin: "0 0 8px" }}>灵活的VIP会员套餐</h2>
-        <p style={{ textAlign: "center", color: "rgba(255,255,255,0.45)", fontSize: isMobile ? 13 : 15, marginBottom: isMobile ? 32 : 52 }}>满足个人与团队需求，套餐到期算力封存，续费可继续使用</p>
+        <h2 style={{ fontSize: isMobile ? 28 : 40, fontWeight: 700, color: "var(--et-text)", textAlign: "center", margin: "0 0 8px", letterSpacing: -0.5 }}>灵活的VIP会员套餐</h2>
+        <p style={{ textAlign: "center", color: "var(--et-text-subtle)", fontSize: isMobile ? 13 : 15, marginBottom: isMobile ? 32 : 52 }}>满足个人与团队需求，套餐到期算力封存，续费可继续使用</p>
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3,1fr)", gap: isMobile ? 14 : 20 }}>
           {PLANS.map(plan => (
             <div key={plan.id} style={{
-              background: plan.popular ? "linear-gradient(135deg,rgba(107,78,255,0.15),rgba(107,78,255,0.05))" : "rgba(255,255,255,0.02)",
-              border: `1px solid ${plan.popular ? "rgba(107,78,255,0.5)" : "rgba(255,255,255,0.08)"}`,
+              background: plan.popular ? "linear-gradient(135deg,rgba(var(--et-accent-rgb),0.15),rgba(var(--et-accent-rgb),0.05))" : "var(--et-surface-2)",
+              border: `1px solid ${plan.popular ? "rgba(var(--et-accent-rgb),0.5)" : "var(--et-border)"}`,
               borderRadius: 20, padding: isMobile ? "26px 22px" : "32px 28px", display: "flex", flexDirection: "column",
             }}>
               <span style={{
-                display:"inline-block", background: plan.popular ? "#6B4EFF" : "rgba(255,255,255,0.07)",
-                color: plan.popular ? "#fff" : "rgba(255,255,255,0.55)",
+                display:"inline-block", background: plan.popular ? "var(--et-accent)" : "var(--et-surface-3)",
+                color: plan.popular ? "#fff" : "var(--et-text-subtle)",
                 fontSize:11, fontWeight:700, borderRadius:6, padding:"3px 10px", marginBottom:16, alignSelf:"flex-start",
               }}>{plan.badge}</span>
-              <h3 style={{ fontSize:20, fontWeight:800, color:"#fff", margin:"0 0 12px" }}>{plan.name}</h3>
+              <h3 style={{ fontSize:20, fontWeight:800, color:"var(--et-text)", margin:"0 0 12px" }}>{plan.name}</h3>
               <div style={{ display:"flex", alignItems:"baseline", gap:4, marginBottom:4 }}>
-                <span style={{ fontSize:13, color:"rgba(255,255,255,0.5)" }}>¥</span>
-                <span style={{ fontSize:40, fontWeight:900, lineHeight:1, color:"#fff" }}>{plan.price.toLocaleString()}</span>
-                <span style={{ fontSize:13, color:"rgba(255,255,255,0.4)" }}>/年</span>
+                <span style={{ fontSize:13, color:"var(--et-text-subtle)" }}>¥</span>
+                <span style={{ fontSize:40, fontWeight:800, lineHeight:1, color:"var(--et-text)" }}>{plan.price.toLocaleString()}</span>
+                <span style={{ fontSize:13, color:"var(--et-text-faint)" }}>/年</span>
               </div>
-              <p style={{ fontSize:12, color:"rgba(255,255,255,0.3)", textDecoration:"line-through", margin:"0 0 16px" }}>¥{plan.originalPrice.toLocaleString()} /年</p>
-              <div style={{ height:1, background:"rgba(255,255,255,0.06)", margin:"0 0 16px" }} />
+              <p style={{ fontSize:12, color:"var(--et-text-faint)", textDecoration:"line-through", margin:"0 0 16px" }}>¥{plan.originalPrice.toLocaleString()} /年</p>
+              <div style={{ height:1, background:"var(--et-border)", margin:"0 0 16px" }} />
               <ul style={{ listStyle:"none", padding:0, margin:"0 0 24px", display:"flex", flexDirection:"column", gap:9, flex:1 }}>
                 {plan.features.map((f,i) => (
-                  <li key={i} style={{ display:"flex", alignItems:"flex-start", gap:9, fontSize:13, color:"rgba(255,255,255,0.65)" }}>
+                  <li key={i} style={{ display:"flex", alignItems:"flex-start", gap:9, fontSize:13, color:"var(--et-text-muted)" }}>
                     <span style={{ color:plan.accentColor, flexShrink:0 }}>✓</span>{f}
                   </li>
                 ))}
               </ul>
               <Link href={`/login?redirect=/pricing&plan=${plan.id}`} style={{
                 display:"block", width:"100%", padding:"13px", borderRadius:10, boxSizing:"border-box",
-                border: plan.popular ? "none" : "1px solid rgba(107,78,255,0.35)",
-                background: plan.popular ? "linear-gradient(135deg,#6B4EFF,#9B6BFF)" : "transparent",
+                border: plan.popular ? "none" : "1px solid rgba(var(--et-accent-rgb),0.35)",
+                background: plan.popular ? "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))" : "transparent",
                 color:"#fff", fontSize:14, fontWeight:700, cursor:"pointer",
                 textDecoration:"none", textAlign:"center", fontFamily:"'Noto Sans SC', sans-serif",
               }}>订阅 {plan.name}</Link>
@@ -1462,7 +1489,7 @@ function Footer() {
   const isMobile = useIsMobile();
   return (
     <footer style={{
-      borderTop: "1px solid rgba(255,255,255,0.06)",
+      borderTop: "1px solid var(--et-border)",
       padding: isMobile ? "32px 20px" : "40px 48px", fontFamily: "'Noto Sans SC', sans-serif",
     }}>
       <div style={{
@@ -1474,14 +1501,14 @@ function Footer() {
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <LogoMark size={28} />
-          <LogoWordmark fontSize={14} color="#fff" letterSpacing={1.4} />
+          <LogoWordmark fontSize={14} color="var(--et-text)" letterSpacing={1.4} />
         </div>
         <div style={{ display: "flex", gap: isMobile ? 18 : 24 }}>
           {["隐私政策","服务条款","帮助中心"].map(l => (
-            <a key={l} href="#" style={{ fontSize: 13, color: "rgba(255,255,255,0.35)", textDecoration: "none" }}>{l}</a>
+            <a key={l} href="#" style={{ fontSize: 13, color: "var(--et-text-faint)", textDecoration: "none" }}>{l}</a>
           ))}
         </div>
-        <p style={{ fontSize: isMobile ? 12 : 13, color: "rgba(255,255,255,0.25)", margin: 0 }}>© 2025 ENGINTEL. 保留所有权利。</p>
+        <p style={{ fontSize: isMobile ? 12 : 13, color: "var(--et-text-faint)", margin: 0 }}>© 2025 ENGINTEL. 保留所有权利。</p>
       </div>
     </footer>
   );
@@ -1492,7 +1519,7 @@ export default function LandingPage() {
   const pricingRef = useRef<HTMLElement | null>(null);
 
   return (
-    <div style={{ background: "#060612", minHeight: "100vh", width: "100%", color: "#fff" }}>
+    <div style={{ background: "transparent", minHeight: "100vh", width: "100%", color: "var(--et-text)" }}>
       <NavBar onPricingClick={() => pricingRef.current?.scrollIntoView({ behavior: "smooth" })} />
       <HeroSection />
       <MarqueeSection />

@@ -23,6 +23,7 @@
 // `description` + `inputHint` verbatim.
 
 import { fal } from "@fal-ai/client";
+import { generateImages, editImageOnce, toImageSize } from "@/lib/openai-image";
 import { chatCompletionWithFallback } from "@/lib/llm";
 import {
   buildCOTSystemPrompt,
@@ -203,7 +204,7 @@ async function* generateImage(
   const imageUrl = str(input.imageUrl) ?? ctx.referenceImageUrl;
   const count = Math.min(Math.max(1, Number(input.numImages) || 1), 4);
   const quality = clampQuality(str(input.imageQuality) ?? ctx.imageQuality);
-  const image_size = ratioToSize(ratio);
+  const size = toImageSize(ratioToSize(ratio));
 
   // Re-emit per-second elapsed ticks like the route's setInterval.
   let elapsed = 0;
@@ -223,32 +224,14 @@ async function* generateImage(
       // imageUrls is empty → the loop's heuristic refunds + retries once (correct).
       const settled = await Promise.allSettled(
         Array.from({ length: count }, () =>
-          fal.subscribe("openai/gpt-image-2/edit", {
-            input: {
-              prompt,
-              image_urls: [imageUrl],
-              image_size,
-              quality,
-              num_images: 1,
-              output_format: "jpeg",
-            },
-          }),
+          editImageOnce({ prompt, imageUrl, size, quality, outputFormat: "jpeg" }),
         ),
       );
       imageUrls = settled
-        .flatMap((r) =>
-          r.status === "fulfilled"
-            ? ((r.value.data as { images?: Array<{ url: string }> })?.images ?? []).map((img) => img.url)
-            : [],
-        )
+        .flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value] : []))
         .filter(Boolean);
     } else {
-      const result = await fal.subscribe("openai/gpt-image-2", {
-        input: { prompt, image_size, quality, num_images: count, output_format: "jpeg" },
-      });
-      imageUrls = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])
-        .map((img) => img.url)
-        .filter(Boolean);
+      imageUrls = await generateImages({ prompt, size, quality, n: count, outputFormat: "jpeg" });
     }
     ticking = false;
     clearInterval(timer);
@@ -435,27 +418,22 @@ async function* generateDetailPage(
       const sectionPrompt = anchorUrl
         ? buildAnchoredEditPrompt(safeSection, productDescription || undefined)
         : `${safeSection} Portrait orientation. Premium Chinese e-commerce detail page section.`;
-      const result = anchorUrl
-        ? await fal.subscribe("openai/gpt-image-2/edit", {
-            input: {
-              prompt: sectionPrompt,
-              image_urls: [anchorUrl],
-              image_size: { width: 1024, height: 1536 },
-              quality,
-              num_images: 1,
-              output_format: "jpeg",
-            },
-          })
-        : await fal.subscribe("openai/gpt-image-2", {
-            input: {
-              prompt: sectionPrompt,
-              image_size: { width: 1024, height: 1536 },
-              quality,
-              num_images: 1,
-              output_format: "jpeg",
-            },
-          });
-      const url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
+      // OpenAI GPT Image direct (openai-image helpers); bytes re-hosted on fal.storage.
+      const url = anchorUrl
+        ? (await editImageOnce({
+            prompt: sectionPrompt,
+            imageUrl: anchorUrl,
+            size: "1024x1536",
+            quality,
+            outputFormat: "jpeg",
+          })) ?? undefined
+        : (await generateImages({
+            prompt: sectionPrompt,
+            size: "1024x1536",
+            quality,
+            n: 1,
+            outputFormat: "jpeg",
+          }))[0];
       if (!url) return { ok: false, index: idx };
       return { ok: true, index: idx, title: section.title, url };
     } catch (err) {

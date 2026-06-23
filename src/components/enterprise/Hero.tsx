@@ -201,11 +201,14 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
               gap: 0,
               padding: 6,
               borderRadius: 999,
-              background: "rgba(255,255,255,0.6)",
+              // Theme-reactive frosted bar (was hardcoded white → a glaring white strip
+              // with unreadable labels on the dark brand canvas). --et-surface flips dark;
+              // inactive tab labels use tokens.textMuted so they read in either theme.
+              background: tokens.card,
               border: "1px solid rgba(var(--et-ink-rgb),0.08)",
               backdropFilter: "blur(16px) saturate(140%)",
               WebkitBackdropFilter: "blur(16px) saturate(140%)",
-              boxShadow: "0 12px 40px -16px rgba(38,49,107,0.28), inset 0 1px 0 rgba(255,255,255,0.6)",
+              boxShadow: "0 12px 40px -16px rgba(38,49,107,0.28), inset 0 1px 0 rgba(var(--et-ink-rgb),0.12)",
               maxWidth: "100%",
               overflowX: "auto",
               WebkitOverflowScrolling: "touch",
@@ -282,7 +285,7 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
         .hero-tab-strip-fade {
           position: absolute; top: 0; right: 0; bottom: 0; width: 56px;
           pointer-events: none;
-          background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.9) 80%);
+          background: linear-gradient(90deg, transparent 0%, var(--et-bg) 80%);
           border-radius: 0 999px 999px 0;
           display: none;
         }

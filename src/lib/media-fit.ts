@@ -18,7 +18,7 @@
 // lip-sync MODEL stays HeyGen).
 
 import { spawn } from "child_process";
-import { promises as fs } from "fs";
+import { promises as fs, existsSync } from "fs";
 import os from "os";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -27,7 +27,23 @@ import { fal } from "@fal-ai/client";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
-const FFMPEG = (ffmpegPath as unknown as string) || "ffmpeg";
+// Resolve a REAL ffmpeg binary. `ffmpeg-static`'s exported path is computed from
+// its module __dirname; if Next bundles the route, that path points next to the
+// bundled file and `spawn` ENOENTs. So prefer the export, but fall back to the
+// actual node_modules location (relative to cwd) and finally a system ffmpeg.
+function resolveFfmpeg(): string {
+  const candidates = [
+    ffmpegPath as unknown as string,
+    path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
+    "/usr/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg",
+  ].filter((p): p is string => typeof p === "string" && p.length > 0);
+  for (const c of candidates) {
+    try { if (existsSync(c)) return c; } catch { /* keep trying */ }
+  }
+  return "ffmpeg"; // last resort: rely on PATH
+}
+const FFMPEG = resolveFfmpeg();
 const TOLERANCE = 0.15; // within this fraction → no trim needed (HeyGen's tolerance)
 
 // Run ffmpeg; resolve with {code, stderr} regardless of exit status (a probe runs

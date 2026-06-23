@@ -107,7 +107,11 @@ export async function POST(req: NextRequest) {
           lipVideoUrl = fit.videoUrl;
           lipAudioUrl = fit.audioUrl;
           fitTrimmed = fit.trimmed;
-          if (fit.trimmed) console.log("[generate-video] lipsync auto-fit trimmed", fit.trimmed, "→", fit.targetSec?.toFixed(2), "s");
+          console.log(
+            "[generate-video] lipsync fit:",
+            `audio=${fit.audioSec?.toFixed(2) ?? "?"}s video=${fit.videoSec?.toFixed(2) ?? "?"}s`,
+            fit.trimmed ? `→ trimmed ${fit.trimmed} to ${fit.targetSec?.toFixed(2)}s` : "→ within tolerance / unread, no trim",
+          );
         } catch (e) {
           console.error("[generate-video] lipsync auto-fit failed, using originals:", String(e));
         }

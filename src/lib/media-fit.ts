@@ -10,10 +10,12 @@
 // of the two down to the shorter one's length (from the end), re-host it, and let
 // HeyGen run. Never blocks; if a duration can't be read we pass through untouched.
 //
-// Only ffmpeg is used (the bundled ffmpeg-static binary — no system install on the
-// Contabo server). Duration is parsed from ffmpeg's own output, so there's no
-// second binary (ffprobe) to depend on. fal.storage is used purely for HOSTING the
-// trimmed file (the lip-sync MODEL stays HeyGen).
+// IMPORTANT: ffmpeg is NEVER pointed at a remote URL — the fal CDN rejects ffmpeg's
+// own HTTP fetch (no Duration is read), which silently defeated the fit. Instead we
+// download the file with Node's fetch (which works for fal.media everywhere else in
+// the app), then run ffmpeg on the LOCAL file. Bundled ffmpeg-static binary; no
+// system install. fal.storage is used purely for HOSTING the trimmed result (the
+// lip-sync MODEL stays HeyGen).
 
 import { spawn } from "child_process";
 import { promises as fs } from "fs";
@@ -26,9 +28,7 @@ import { fal } from "@fal-ai/client";
 fal.config({ credentials: process.env.FAL_KEY });
 
 const FFMPEG = (ffmpegPath as unknown as string) || "ffmpeg";
-
-// Within this fraction → no trim needed (matches HeyGen's tolerance).
-const TOLERANCE = 0.15;
+const TOLERANCE = 0.15; // within this fraction → no trim needed (HeyGen's tolerance)
 
 // Run ffmpeg; resolve with {code, stderr} regardless of exit status (a probe runs
 // ffmpeg with no output file, which exits non-zero by design but still prints the
@@ -50,32 +50,61 @@ function parseDurationSec(stderr: string): number | null {
   return Number.isFinite(total) && total > 0 ? total : null;
 }
 
-/** Media duration in seconds via ffmpeg header read over the URL. Null if unreadable. */
-export async function probeDurationSec(url: string): Promise<number | null> {
+// Download a (fal CDN) url to a temp file via Node fetch — NOT ffmpeg, which the
+// CDN rejects. Returns the temp path; caller must unlink it.
+async function downloadToTemp(url: string, kind: "audio" | "video"): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`download failed ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const ext = kind === "audio" ? "mp3" : "mp4";
+  const tmp = path.join(os.tmpdir(), `lipfit-src-${randomUUID()}.${ext}`);
+  await fs.writeFile(tmp, buf);
+  return tmp;
+}
+
+/** Local-file media duration in seconds via ffmpeg. Null if unreadable. */
+async function probeLocalDurationSec(file: string): Promise<number | null> {
   try {
-    const { stderr } = await runFfmpeg(["-hide_banner", "-i", url]);
+    const { stderr } = await runFfmpeg(["-hide_banner", "-i", file]);
     return parseDurationSec(stderr);
   } catch {
     return null;
   }
 }
 
-// Trim a media URL to `targetSec` from the start (re-encode for an exact cut),
-// then upload the result to fal.storage and return the hosted URL.
+// Resolve a media duration: prefer the caller's hint (TTS length / client probe),
+// else download + probe locally. Null on any failure.
+async function resolveDurationSec(url: string, hintMs: number | undefined, kind: "audio" | "video"): Promise<number | null> {
+  if (hintMs && hintMs > 0) return hintMs / 1000;
+  let tmp: string | null = null;
+  try {
+    tmp = await downloadToTemp(url, kind);
+    return await probeLocalDurationSec(tmp);
+  } catch {
+    return null;
+  } finally {
+    if (tmp) fs.unlink(tmp).catch(() => {});
+  }
+}
+
+// Trim a media url to `targetSec` from the start (download → re-encode for an exact
+// cut → upload to fal.storage). All ffmpeg work is on a LOCAL file.
 async function trimToFal(url: string, targetSec: number, kind: "audio" | "video"): Promise<string> {
-  const tmp = path.join(os.tmpdir(), `lipfit-${randomUUID()}.${kind === "audio" ? "mp3" : "mp4"}`);
+  const src = await downloadToTemp(url, kind);
+  const out = path.join(os.tmpdir(), `lipfit-out-${randomUUID()}.${kind === "audio" ? "mp3" : "mp4"}`);
   const t = targetSec.toFixed(3);
   const args = kind === "audio"
-    ? ["-y", "-i", url, "-t", t, "-c:a", "libmp3lame", "-q:a", "2", tmp]
-    : ["-y", "-i", url, "-t", t, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", tmp];
+    ? ["-y", "-i", src, "-t", t, "-c:a", "libmp3lame", "-q:a", "2", out]
+    : ["-y", "-i", src, "-t", t, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", out];
   try {
-    const { code } = await runFfmpeg(args);
-    if (code !== 0) throw new Error(`ffmpeg trim exited ${code}`);
-    const buf = await fs.readFile(tmp);
+    const { code, stderr } = await runFfmpeg(args);
+    if (code !== 0) throw new Error(`ffmpeg trim exited ${code}: ${stderr.slice(-300)}`);
+    const buf = await fs.readFile(out);
     const blob = new Blob([new Uint8Array(buf)], { type: kind === "audio" ? "audio/mpeg" : "video/mp4" });
     return await fal.storage.upload(blob);
   } finally {
-    fs.unlink(tmp).catch(() => {});
+    fs.unlink(src).catch(() => {});
+    fs.unlink(out).catch(() => {});
   }
 }
 
@@ -90,20 +119,20 @@ export interface FitResult {
 
 /**
  * Ensure audio & video are within HeyGen's 15% duration tolerance by trimming the
- * longer one's end to match the shorter. Pass `audioDurationMs` (e.g. from the TTS
- * response) to skip probing the audio. Returns the possibly-new urls + what was
- * trimmed (for a soft UI notice). Pass-through (trimmed:null) on any read failure.
+ * longer one's end to match the shorter. Pass `audioDurationMs` / `videoDurationMs`
+ * (e.g. from TTS + the uploaded clip) to skip the probe download. Returns the
+ * possibly-new urls + what was trimmed (for a soft UI notice). Pass-through
+ * (trimmed:null) on any read failure.
  */
 export async function fitForLipsync(opts: {
   videoUrl: string;
   audioUrl: string;
   audioDurationMs?: number;
+  videoDurationMs?: number;
 }): Promise<FitResult> {
   const [videoSec, audioSec] = await Promise.all([
-    probeDurationSec(opts.videoUrl),
-    opts.audioDurationMs && opts.audioDurationMs > 0
-      ? Promise.resolve(opts.audioDurationMs / 1000)
-      : probeDurationSec(opts.audioUrl),
+    resolveDurationSec(opts.videoUrl, opts.videoDurationMs, "video"),
+    resolveDurationSec(opts.audioUrl, opts.audioDurationMs, "audio"),
   ]);
 
   // Can't read one of them → don't touch anything; let HeyGen handle it.

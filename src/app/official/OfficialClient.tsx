@@ -1,267 +1,321 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { OfficialIcon } from "./Icon";
 
-// 官网客户端交互层：固定视频背景 + 粒子画布 + 网格背景 + 导航滚动态 + 滚动揭示 + 移动菜单。
-// 从原 HTML 的 <script> 移植，React 化（避免直接操作全局 DOM）。
-//
-// 渲染：固定定位的视频/画布/网格 + 顶部导航。导航链接通过 data-scroll 锚点平滑滚动。
-// 移动菜单状态由本组件持有。
+// 官网客户端交互层（浅色「Vectr」改版）：
+//   · OfficialBackdrop  —— 固定全屏「等距 AI 电路世界」Canvas + 细网格 + 柔光 + 滚动揭示观察器
+//   · OfficialNav       —— 顶部导航（滚动态、移动菜单）
+//   · OfficialStory     —— About 区的编号滚动叙事（01–04），随滚动高亮当前步骤
+//   · AnchorLink        —— 站内锚点平滑滚动链接
+// 所有 DOM 操作经 React ref / 受控状态，不触全局副作用。
 
-// 固定全屏「滚动驱动」花朵盛开背景（参考稿 scroll-scrubbed video）：花随页面下滚而开。
-// 关键：视频「不自动播放、不循环」——否则会自顾自盛开。两条切帧路径，都由滚动进度驱动：
-//   · 桌面：把本地 mp4 抽成 ImageBitmap[] 画到 canvas，按进度切帧（最顺滑）。
-//   · 移动端 / 抽帧就绪前：直接把可见 <video> 的 currentTime seek 到 progress×时长
-//     （iOS 上 createImageBitmap 抽帧不可靠，故移动端只用 seek，不抽帧）。
-// 仅 reduce-motion 停在首帧不动。滚动容器是 body（见 getOfficialScroller）。
-const BLOOM_SRC = "/videos/official-bloom.mp4";
+/* ──────────────────────────────────────────────────────────────────────────
+   /official 的滚动容器是 <body>（全局 globals.css 把 html 钳在视口高度）。
+   故 window.scrollY 在本页通常为 0，必须作用于真正的滚动容器。
+   ────────────────────────────────────────────────────────────────────────── */
+export function getOfficialScroller(): HTMLElement {
+  const se = document.scrollingElement;
+  if (se instanceof HTMLElement && se.scrollHeight > se.clientHeight) return se;
+  return document.body;
+}
 
-export function OfficialVideoBg() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [shown, setShown] = useState(false);
+// ── 等距「AI 电路世界」背景 ────────────────────────────────────────────────
+// 纯 Canvas 手绘：浅色冰蓝画布上的等距微缩芯片城——芯片高楼、服务器集群、数据
+// 管道与流动的蓝色能量脉冲（辅以一束珊瑚红走线，呼应参考稿）。随滚动轻微视差。
+// reduce-motion 时绘制静态单帧，不跑动画。
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const video = videoRef.current;
-    if (!canvas || !video) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+type Building = {
+  gx: number;
+  gy: number;
+  w: number; // 占格宽（沿 gx）
+  d: number; // 占格深（沿 gy）
+  h: number; // 高度（px）
+  hub?: boolean;
+};
 
-    setShown(true);
+type Trace = {
+  pts: [number, number][]; // 网格坐标折线
+  coral?: boolean;
+  speed: number;
+  offset: number;
+};
 
-    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const isSmall = window.matchMedia?.("(max-width: 768px)").matches;
+function buildScene() {
+  // 确定性城市布局（在 useEffect 内调用一次；重绘/缩放只重投影，不重生成）。
+  const buildings: Building[] = [];
+  const occupied = new Set<string>();
+  const key = (x: number, y: number) => `${x},${y}`;
+  const place = (b: Building) => {
+    for (let i = 0; i < b.w; i++) for (let j = 0; j < b.d; j++) occupied.add(key(b.gx + i, b.gy + j));
+    buildings.push(b);
+  };
+  const free = (gx: number, gy: number, w: number, d: number) => {
+    for (let i = -1; i <= w; i++) for (let j = -1; j <= d; j++) if (occupied.has(key(gx + i, gy + j))) return false;
+    return true;
+  };
 
-    // 仅 reduce-motion：停在首帧静态背景，不滚动切帧。
-    if (reduceMotion) {
-      video.pause();
-      return;
-    }
+  // 中央 AI 处理中心（hub，发光）。
+  place({ gx: -1, gy: -1, w: 2, d: 2, h: 84, hub: true });
 
-    const scroller = getOfficialScroller();
-    const progress = () => {
-      const max = scroller.scrollHeight - scroller.clientHeight;
-      if (max <= 0) return 0;
-      return Math.min(1, Math.max(0, (scroller.scrollTop || window.scrollY) / max));
-    };
+  const R = 9; // 网格半径
+  let attempts = 0;
+  const target = 84;
+  while (buildings.length < target && attempts < 1400) {
+    attempts++;
+    const gx = Math.round((Math.random() - 0.5) * 2 * R);
+    const gy = Math.round((Math.random() - 0.5) * 2 * R);
+    const dist = Math.hypot(gx, gy);
+    if (dist < 2.4 || dist > R + 1) continue;
+    const roll = Math.random();
+    // 远处更矮更小，近 hub 偶有高塔。
+    let w = 1, d = 1, h = 16 + Math.random() * 16;
+    if (roll > 0.86) { w = 1; d = 1; h = 56 + Math.random() * 46; } // 芯片高塔
+    else if (roll > 0.6) { w = 2; d = 1 + (Math.random() > 0.5 ? 1 : 0); h = 24 + Math.random() * 20; } // 厂房
+    else if (roll > 0.4) { w = 1; d = 1; h = 12 + Math.random() * 12; } // 小服务器
+    if (!free(gx, gy, w, d)) continue;
+    place({ gx, gy, w, d, h });
+  }
 
-    let frames: ImageBitmap[] = [];
-    let framesReady = false;
-    let lastIdx = -1;
-    let raf = 0;
-    let cancelled = false;
-    let seeking = false;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // 能量走线：从若干边缘建筑连回 hub。
+  const traces: Trace[] = [];
+  const edges = buildings.filter((b) => !b.hub && Math.hypot(b.gx, b.gy) > 5);
+  for (let i = 0; i < 6 && i < edges.length; i++) {
+    const b = edges[Math.floor((i / 6) * edges.length)];
+    // L 形折线：先沿 gx 再沿 gy 回到中心。
+    const pts: [number, number][] = [
+      [b.gx + 0.5, b.gy + 0.5],
+      [0, b.gy + 0.5],
+      [0, 0],
+    ];
+    traces.push({ pts, coral: i === 0, speed: 0.16 + Math.random() * 0.12, offset: Math.random() });
+  }
 
-    const resize = () => {
-      const w = Math.round(window.innerWidth * dpr);
-      const h = Math.round(window.innerHeight * dpr);
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-        lastIdx = -1; // 尺寸变了需重绘当前帧
-      }
-    };
-    resize();
-    window.addEventListener("resize", resize);
-
-    const drawCover = (bmp: ImageBitmap) => {
-      const cw = canvas.width;
-      const ch = canvas.height;
-      const s = Math.max(cw / bmp.width, ch / bmp.height);
-      const dw = bmp.width * s;
-      const dh = bmp.height * s;
-      ctx.clearRect(0, 0, cw, ch);
-      ctx.drawImage(bmp, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
-    };
-
-    // 把可见 <video> 按滚动进度 seek（移动端主路径 + 桌面抽帧就绪前的过渡）。视频是暂停的、
-    // 只跳帧——所以永远不会自动盛开。seeking 守卫避免在上一次 seek 完成前堆积新的 seek。
-    const onSeeked = () => {
-      seeking = false;
-    };
-    video.addEventListener("seeked", onSeeked);
-    const scrubVideo = () => {
-      const d = video.duration;
-      if (!d || !isFinite(d) || video.readyState < 2) return;
-      const target = progress() * Math.max(0, d - 0.05);
-      if (!seeking && Math.abs(video.currentTime - target) > 0.04) {
-        seeking = true;
-        try {
-          video.currentTime = target;
-        } catch {
-          seeking = false;
-        }
-      }
-    };
-
-    const tick = () => {
-      if (cancelled) return;
-      if (framesReady && frames.length) {
-        const idx = Math.round(progress() * (frames.length - 1));
-        if (idx !== lastIdx) {
-          lastIdx = idx;
-          if (frames[idx]) drawCover(frames[idx]);
-        }
-      } else {
-        scrubVideo();
-      }
-      raf = requestAnimationFrame(tick);
-    };
-
-    // 让 <video> 可被 seek（iOS 通常需先 play 一次再立即暂停才能 seek 渲染）；不循环、不续播。
-    const prime = () => {
-      const p = video.play();
-      if (p && typeof p.then === "function") p.then(() => video.pause()).catch(() => video.pause());
-      else video.pause();
-    };
-    if (video.readyState >= 2) prime();
-    else video.addEventListener("loadeddata", prime, { once: true });
-
-    // 桌面：抽帧到 canvas，切帧更顺滑（移动端 iOS 抽帧不可靠，故跳过，只用上面的 seek）。
-    const extract = async () => {
-      try {
-        const v = document.createElement("video");
-        v.muted = true;
-        v.playsInline = true;
-        v.preload = "auto";
-        v.crossOrigin = "anonymous";
-        v.src = BLOOM_SRC;
-        await new Promise<void>((res, rej) => {
-          v.onloadedmetadata = () => res();
-          v.onerror = () => rej(new Error("metadata"));
-          setTimeout(() => rej(new Error("timeout")), 15000);
-        });
-        const scale = Math.min(1, 1280 / v.videoWidth);
-        const sw = Math.round(v.videoWidth * scale);
-        const sh = Math.round(v.videoHeight * scale);
-        const count = Math.max(36, Math.min(96, Math.round(v.duration * 12)));
-        for (let i = 0; i < count && !cancelled; i++) {
-          const t = (i / (count - 1)) * (v.duration - 0.05);
-          v.currentTime = t;
-          await new Promise<void>((res, rej) => {
-            const onFrameSeeked = () => {
-              v.removeEventListener("seeked", onFrameSeeked);
-              res();
-            };
-            v.addEventListener("seeked", onFrameSeeked);
-            setTimeout(() => {
-              v.removeEventListener("seeked", onFrameSeeked);
-              rej(new Error("seek"));
-            }, 3000);
-          });
-          frames.push(await createImageBitmap(v, { resizeWidth: sw, resizeHeight: sh }));
-        }
-        if (frames.length && !cancelled) {
-          framesReady = true;
-          lastIdx = -1;
-          canvas.style.opacity = "1"; // 逐帧就绪：canvas 接管，淡出 <video>
-          video.style.opacity = "0";
-        }
-      } catch {
-        // 抽帧失败：继续用 <video> 的滚动 seek（scrubVideo），仍随滚动盛开。
-      }
-    };
-
-    tick();
-    if (!isSmall) extract();
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(raf);
-      window.removeEventListener("resize", resize);
-      video.removeEventListener("seeked", onSeeked);
-      frames.forEach((f) => f.close?.());
-      frames = [];
-    };
-  }, []);
-
-  return (
-    <div className="official-video-bg" aria-hidden>
-      <canvas ref={canvasRef} className="official-video-canvas" />
-      <video
-        ref={videoRef}
-        className={`official-video-el${shown ? " ready" : ""}`}
-        src={BLOOM_SRC}
-        muted
-        playsInline
-        preload="auto"
-      />
-      <div className="official-video-scrim" />
-    </div>
-  );
+  return { buildings, traces };
 }
 
 export function OfficialBackdrop() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  // ── Canvas 等距世界 ──
   useEffect(() => {
-    const c = canvasRef.current;
-    if (!c) return;
-    const ctx = c.getContext("2d");
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    let W = 0;
-    let H = 0;
-    let raf = 0;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const scene = buildScene();
 
-    const resize = () => {
-      W = c.width = window.innerWidth;
-      H = c.height = window.innerHeight;
+    let W = 0, H = 0, raf = 0, t = 0, cancelled = false;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    // 等距投影参数
+    const TILE = 60;
+    const KX = TILE * 0.5;
+    const KY = TILE * 0.3;
+    let originX = 0, originY = 0, scaleF = 1;
+
+    const layout = () => {
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      // 自适应缩放：在窄屏缩小世界，让构图始终居中偏上。
+      scaleF = Math.min(1, Math.max(0.62, W / 1480));
+      originX = W * 0.52;
+      originY = H * 0.4;
     };
-    resize();
-    window.addEventListener("resize", resize);
 
-    type Pt = { x: number; y: number; vx: number; vy: number; r: number; a: number };
-    const make = (): Pt => ({
-      x: Math.random() * W,
-      y: Math.random() * H,
-      vx: (Math.random() - 0.5) * 0.4,
-      vy: (Math.random() - 0.5) * 0.4,
-      r: Math.random() * 1.5 + 0.5,
-      a: Math.random() * 0.4 + 0.1,
-    });
-    const particles: Pt[] = Array.from({ length: 60 }, make);
+    const proj = (gx: number, gy: number, gz: number, parY: number): [number, number] => {
+      const x = (gx - gy) * KX * scaleF;
+      const y = (gx + gy) * KY * scaleF - gz * scaleF;
+      return [originX + x, originY + y + parY];
+    };
 
-    const loop = () => {
-      ctx.clearRect(0, 0, W, H);
-      for (const p of particles) {
-        p.x += p.vx;
-        p.y += p.vy;
-        if (p.x < 0 || p.x > W) p.vx *= -1;
-        if (p.y < 0 || p.y > H) p.vy *= -1;
+    const drawGroundShadow = (b: Building, parY: number) => {
+      const [cx, cy] = proj(b.gx + b.w / 2, b.gy + b.d / 2, 0, parY);
+      ctx.save();
+      ctx.translate(cx, cy + 4 * scaleF);
+      ctx.scale(1, KY / KX);
+      ctx.beginPath();
+      ctx.arc(0, 0, (b.w + b.d) * 0.5 * KX * scaleF * 0.9, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(90,115,150,0.13)";
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const face = (pts: [number, number][], fill: string) => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(120,142,172,0.22)";
+      ctx.stroke();
+    };
+
+    const drawBuilding = (b: Building, parY: number) => {
+      const { gx, gy, w, d, h } = b;
+      // 八个角的投影
+      const tl = proj(gx, gy, h, parY);
+      const tr = proj(gx + w, gy, h, parY);
+      const br = proj(gx + w, gy + d, h, parY);
+      const bl = proj(gx, gy + d, h, parY);
+      const bl0 = proj(gx, gy + d, 0, parY);
+      const br0 = proj(gx + w, gy + d, 0, parY);
+      const tr0 = proj(gx + w, gy, 0, parY);
+
+      // 左面（gx 侧，朝向观察者左）
+      face([bl, bl0, br0, br], "#cfdbe9");
+      // 右面（gy 侧）
+      face([br, br0, tr0, tr], "#dde7f1");
+      // 顶面（最亮）
+      face([tl, tr, br, bl], b.hub ? "#eef4fb" : "#f5f9fd");
+
+      if (b.hub) {
+        // hub 顶部发光徽记
+        const [hx, hy] = proj(gx + w / 2, gy + d / 2, h, parY);
+        const g = ctx.createRadialGradient(hx, hy, 0, hx, hy, 46 * scaleF);
+        g.addColorStop(0, "rgba(58,91,255,0.5)");
+        g.addColorStop(1, "rgba(58,91,255,0)");
+        ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(150,180,210,${p.a})`;
+        ctx.arc(hx, hy, 46 * scaleF, 0, Math.PI * 2);
         ctx.fill();
       }
-      for (let i = 0; i < particles.length; i++) {
-        for (let j = i + 1; j < particles.length; j++) {
-          const dx = particles[i].x - particles[j].x;
-          const dy = particles[i].y - particles[j].y;
-          const d = Math.sqrt(dx * dx + dy * dy);
-          if (d < 130) {
-            ctx.beginPath();
-            ctx.moveTo(particles[i].x, particles[i].y);
-            ctx.lineTo(particles[j].x, particles[j].y);
-            ctx.strokeStyle = `rgba(90,147,196,${0.08 * (1 - d / 130)})`;
-            ctx.stroke();
-          }
+    };
+
+    // 网格折线点 → 像素（顶面高度 0，贴地）
+    const traceXY = (gx: number, gy: number, parY: number) => proj(gx, gy, 1, parY);
+
+    const drawTrace = (tr: Trace, parY: number) => {
+      const col = tr.coral ? "255,90,106" : "58,91,255";
+      // 底线
+      ctx.beginPath();
+      const p0 = traceXY(tr.pts[0][0], tr.pts[0][1], parY);
+      ctx.moveTo(p0[0], p0[1]);
+      for (let i = 1; i < tr.pts.length; i++) {
+        const p = traceXY(tr.pts[i][0], tr.pts[i][1], parY);
+        ctx.lineTo(p[0], p[1]);
+      }
+      ctx.strokeStyle = `rgba(${col},0.28)`;
+      ctx.lineWidth = 2 * scaleF;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.stroke();
+
+      if (reduceMotion) return;
+
+      // 计算每段长度用于沿线匀速放置脉冲
+      const segs: { a: [number, number]; b: [number, number]; len: number }[] = [];
+      let total = 0;
+      for (let i = 0; i < tr.pts.length - 1; i++) {
+        const a = traceXY(tr.pts[i][0], tr.pts[i][1], parY);
+        const b = traceXY(tr.pts[i + 1][0], tr.pts[i + 1][1], parY);
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        segs.push({ a, b, len });
+        total += len;
+      }
+      const prog = ((t * tr.speed + tr.offset) % 1) * total;
+      let acc = 0;
+      for (const s of segs) {
+        if (prog <= acc + s.len) {
+          const f = (prog - acc) / s.len;
+          const px = s.a[0] + (s.b[0] - s.a[0]) * f;
+          const py = s.a[1] + (s.b[1] - s.a[1]) * f;
+          const g = ctx.createRadialGradient(px, py, 0, px, py, 14 * scaleF);
+          g.addColorStop(0, `rgba(${col},0.95)`);
+          g.addColorStop(1, `rgba(${col},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(px, py, 14 * scaleF, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = `rgba(${col},1)`;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.4 * scaleF, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+        acc += s.len;
+      }
+    };
+
+    // 中央 hub 周围的半调点阵能量场
+    const drawDotField = (parY: number) => {
+      for (let r = 1; r <= 5; r++) {
+        const n = r * 6;
+        for (let k = 0; k < n; k++) {
+          const ang = (k / n) * Math.PI * 2;
+          const gx = Math.cos(ang) * r * 0.9;
+          const gy = Math.sin(ang) * r * 0.9;
+          const [px, py] = proj(gx, gy, 1, parY);
+          const tw = reduceMotion ? 0.5 : 0.35 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2 + r + k));
+          ctx.beginPath();
+          ctx.arc(px, py, 1.6 * scaleF, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(58,91,255,${tw * 0.5})`;
+          ctx.fill();
         }
       }
-      raf = requestAnimationFrame(loop);
     };
-    loop();
 
+    const render = () => {
+      const scroller = getOfficialScroller();
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      const sp = max > 0 ? Math.min(1, Math.max(0, (scroller.scrollTop || window.scrollY) / max)) : 0;
+      const parY = -sp * 90 * scaleF; // 视差：下滚时世界缓缓上移
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      // 画家算法：按 (gx+gy) 从小到大（远→近）排序绘制。
+      const ordered = [...scene.buildings].sort((a, b) => a.gx + a.gy - (b.gx + b.gy));
+
+      // 先地面阴影
+      for (const b of ordered) drawGroundShadow(b, parY);
+      // 点阵能量场（在建筑之下）
+      drawDotField(parY);
+      // 走线（贴地，在建筑之下）
+      for (const tr of scene.traces) drawTrace(tr, parY);
+      // 建筑
+      ctx.save();
+      ctx.shadowColor = "rgba(70,95,140,0.18)";
+      ctx.shadowBlur = 18 * scaleF;
+      ctx.shadowOffsetY = 8 * scaleF;
+      for (const b of ordered) {
+        drawBuilding(b, parY);
+        ctx.shadowColor = "transparent"; // 仅首块用阴影锚定，余下关掉以省性能
+      }
+      ctx.restore();
+    };
+
+    layout();
+    canvas.classList.add("ready");
+
+    if (reduceMotion) {
+      render();
+    } else {
+      const loop = () => {
+        if (cancelled) return;
+        t += 0.016;
+        render();
+        raf = requestAnimationFrame(loop);
+      };
+      loop();
+    }
+
+    const onResize = () => { layout(); if (reduceMotion) render(); };
+    window.addEventListener("resize", onResize);
     return () => {
+      cancelled = true;
       cancelAnimationFrame(raf);
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", onResize);
     };
   }, []);
 
-  // 滚动揭示：观察 .reveal（模糊上浮）与 .reveal-mask（遮罩横扫），进入视口分别加
-  // .visible / .unmasked。两个类互不干扰，CSS 各取所需，故进入时一并加上即可。
+  // ── 滚动揭示观察器 ──
   useEffect(() => {
     const els = Array.from(document.querySelectorAll(".official-root .reveal, .official-root .reveal-mask"));
     if (els.length === 0) return;
@@ -274,7 +328,7 @@ export function OfficialBackdrop() {
           }
         });
       },
-      { threshold: 0.1 },
+      { threshold: 0.12 },
     );
     els.forEach((el) => obs.observe(el));
     return () => obs.disconnect();
@@ -282,34 +336,21 @@ export function OfficialBackdrop() {
 
   return (
     <>
+      <canvas ref={canvasRef} className="world-canvas" aria-hidden />
+      <div className="official-aurora" aria-hidden />
       <div className="grid-bg" aria-hidden />
-      <canvas ref={canvasRef} className="particle-canvas" aria-hidden />
     </>
   );
 }
 
-// /official 的滚动容器是 <body>，不是 window —— 全局 globals.css 的 `html,body{height:100%}`
-// 把 html 钳在视口高度（不滚动），溢出落到 body。所以 `window.scrollTo` / `window.scrollY`
-// 在本页一律无效，必须作用于真正的滚动容器。优先取真正可滚动的 scrollingElement，
-// 否则回退到 body（当前布局即 body）。
-export function getOfficialScroller(): HTMLElement {
-  const se = document.scrollingElement;
-  if (se instanceof HTMLElement && se.scrollHeight > se.clientHeight) return se;
-  return document.body;
-}
-
 // 平滑滚动到锚点。target 为站内 id；http(s)/mailto 直接跳。
-// 用容器无关的 scrollIntoView（自动滚动正确的祖先容器）；固定导航栏的顶部偏移
-// 由 site.css 的 `scroll-margin-top` 处理，不再手算 window 偏移。
 export function scrollToSection(target: string) {
   if (/^(https?:|mailto:)/i.test(target)) {
     window.open(target, target.startsWith("mailto:") ? "_self" : "_blank");
     return;
   }
   const el = document.getElementById(target);
-  if (el) {
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
+  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 export function OfficialNav({
@@ -323,8 +364,6 @@ export function OfficialNav({
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
-    // 滚动发生在 body（见 getOfficialScroller 注释），window 的 scroll 事件不会触发，
-    // 故监听真正的滚动容器；同时保留 window 兜底，以防未来布局改为 window 滚动。
     const scroller = getOfficialScroller();
     const onScroll = () => setScrolled((scroller.scrollTop || window.scrollY) > 20);
     onScroll();
@@ -379,8 +418,7 @@ export function OfficialNav({
   );
 }
 
-// 站内锚点链接（用于 hero / cta / footer 链接）。渲染成 <a>（无 href，onClick 滚动），
-// 这样能继承官网 CSS 里基于 a 标签的链接/按钮样式（与原 HTML 的 <a onClick> 一致）。
+// 站内锚点链接（hero / cta / footer）。
 export function AnchorLink({
   target,
   className,
@@ -406,5 +444,298 @@ export function AnchorLink({
     >
       {children}
     </a>
+  );
+}
+
+// ── Hero 数字增长动效（count-up）──
+// 把形如 "30s" / "98%" / "7" / "10+" 的数值拆成 前缀+数字+后缀，进入视口后把数字
+// 从 0 匀速涨到目标（缓出）。数字套蓝紫渐变玻璃质感（.glass-grad，由 CSS 提供）。
+// reduce-motion 直接显示终值，不跑动画。
+export function CountUpStat({ value }: { value: string }) {
+  const ref = useRef<HTMLParagraphElement | null>(null);
+  // 关键：用 useMemo 让解析结果在多次渲染间「引用稳定」。否则把每帧新建的 regex
+  // 数组放进 useEffect 依赖，会导致动画每帧重启 → 数字乱跳、永不收尾。
+  const parsed = useMemo(() => {
+    const m = /^(\D*?)(\d+(?:\.\d+)?)(.*)$/.exec(value.trim());
+    if (!m) return null;
+    return {
+      prefix: m[1],
+      target: parseFloat(m[2]),
+      decimals: m[2].includes(".") ? m[2].split(".")[1].length : 0,
+      suffix: m[3],
+    };
+  }, [value]);
+
+  const [n, setN] = useState(0);
+  // done 后直接渲染「原始 value 字符串」本身，保证末帧 100% 等于后台数据。
+  const [done, setDone] = useState(!parsed);
+
+  useEffect(() => {
+    if (!parsed) { setDone(true); return; }
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) { setN(parsed.target); setDone(true); return; }
+    const el = ref.current;
+    let raf = 0;
+    let start = 0;
+    let started = false;
+    const DUR = 1600;
+    const ease = (x: number) => 1 - Math.pow(1 - x, 3); // easeOutCubic（单调递增，不回跳）
+    const finish = () => { setN(parsed.target); setDone(true); };
+    const step = (ts: number) => {
+      if (!start) start = ts;
+      const p = Math.min(1, (ts - start) / DUR);
+      if (p < 1) { setN(parsed.target * ease(p)); raf = requestAnimationFrame(step); }
+      else finish(); // 跑完：定格原始数据
+    };
+    const begin = () => {
+      if (started) return;
+      started = true;
+      raf = requestAnimationFrame(step);
+    };
+    // 仅当数字「滚动进入视口」时才从 0 开始增长（用户看到这部分时才动），
+    // 看完即定格静态终值；不在视口外提前跑完。
+    let obs: IntersectionObserver | null = null;
+    if (el && "IntersectionObserver" in window) {
+      obs = new IntersectionObserver(
+        (entries) => entries.forEach((e) => { if (e.isIntersecting) { begin(); obs?.disconnect(); } }),
+        { threshold: 0.55 },
+      );
+      obs.observe(el);
+    } else {
+      begin();
+    }
+    // 安全兜底：万一 IO 异常未触发，4s 后仍以「动画」方式开始（绝不卡 0，也不硬跳）。
+    const safety = window.setTimeout(begin, 4000);
+    return () => { cancelAnimationFrame(raf); obs?.disconnect(); clearTimeout(safety); };
+  }, [parsed]);
+
+  return (
+    <p className="val glass-grad" ref={ref}>
+      {done || !parsed ? value : `${parsed.prefix}${n.toFixed(parsed.decimals)}${parsed.suffix}`}
+    </p>
+  );
+}
+
+// ── 解决方案卡片顶图 ──
+// 渲染 /solutions/solution-{index+1}.jpg；图未就绪/加载失败时优雅降级为蓝/紫渐变
+// 占位 + 浅图标（绝不破版、绝不空白）。图片就位后自动覆盖占位显示真实场景照。
+export function SolutionImage({
+  index,
+  tone,
+  glyph,
+}: {
+  index: number;
+  tone: "blue" | "purple";
+  glyph: string;
+}) {
+  const [ok, setOk] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const src = `/solutions/solution-${index + 1}.jpg`;
+  return (
+    <div className={`solution-media ${tone}`}>
+      <span className="solution-media-ghost" aria-hidden>
+        <OfficialIcon glyph={glyph} size={52} />
+      </span>
+      {ok && (
+        // eslint-disable-next-line @next/next/no-img-element -- 本地静态图，缺图需 onError 降级
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className={loaded ? "loaded" : ""}
+          onLoad={() => setLoaded(true)}
+          onError={() => setOk(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── 解决方案卡片小图标 ──
+// 渲染 /solutions/icon-{index+1}.jpg；缺图时降级为现有渐变玻璃徽标 + 线性图标。
+// 图片就位后自动淡入覆盖徽标，显示你生成的品牌图标。
+export function SolutionIcon({ index, glyph }: { index: number; glyph: string }) {
+  const [ok, setOk] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const src = `/solutions/icon-${index + 1}.png`;
+  return (
+    <div className={`s-icon${loaded ? " has-img" : ""}`}>
+      <OfficialIcon glyph={glyph} size={28} />
+      {ok && (
+        // eslint-disable-next-line @next/next/no-img-element -- 本地静态图，缺图需 onError 降级
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className={`s-icon-img${loaded ? " loaded" : ""}`}
+          onLoad={() => setLoaded(true)}
+          onError={() => setOk(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── About 编号滚动叙事（01–04）──
+// 复用 c.about.features（恰为 4 项）。随滚动把视口中心最近的步骤设为 active：
+// 该步骤序号高亮、标题加深、描述展开——呼应参考稿 Vectr 左侧步骤交互。
+export function OfficialStory({
+  steps,
+}: {
+  steps: { icon: string; title: string; desc: string }[];
+}) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [active, setActive] = useState(0);
+
+  useEffect(() => {
+    const scroller = getOfficialScroller();
+    let raf = 0;
+    const compute = () => {
+      raf = 0;
+      const wrap = wrapRef.current;
+      if (!wrap) return;
+      const rows = Array.from(wrap.querySelectorAll<HTMLElement>(".story-step"));
+      if (!rows.length) return;
+      const focus = window.innerHeight * 0.45;
+      let best = 0;
+      let bestDist = Infinity;
+      rows.forEach((r, i) => {
+        const rect = r.getBoundingClientRect();
+        const mid = rect.top + rect.height / 2;
+        const dist = Math.abs(mid - focus);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = i;
+        }
+      });
+      setActive(best);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(compute);
+    };
+    compute();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      cancelAnimationFrame(raf);
+      scroller.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [steps.length]);
+
+  return (
+    <div className="story" ref={wrapRef}>
+      {steps.map((s, i) => (
+        <div
+          key={i}
+          className={`story-step${i === active ? " active" : ""}`}
+          onMouseEnter={() => setActive(i)}
+        >
+          <span className="story-num">{String(i + 1).padStart(2, "0")}</span>
+          <div className="story-body">
+            <div className="story-head">
+              <span className="story-ic">
+                <OfficialIcon glyph={s.icon} size={18} />
+              </span>
+              <span className="story-title">{s.title}</span>
+            </div>
+            <p className="story-desc">{s.desc}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── About：01–04 步骤 + 联动的「堆叠景深」图片栈 ──
+// 左侧 01–04（实战赋能/产业赋能/商业闭环/国际布局）；右侧四张图片堆叠，当前 active
+// 的那张升到最前（scale 大、清晰、发光），其余按距离后退（缩小、位移、模糊、变暗）。
+// 鼠标移到某个步骤即把对应图片动到最前——纵深景深变化。图片缺位时优雅降级为蓝/紫
+// 渐变占位（文件路径 /solutions/about-1.jpg … about-4.jpg，稍后补图自动显示）。
+function StackCard({
+  index,
+  active,
+  total,
+  glyph,
+}: {
+  index: number;
+  active: number;
+  total: number;
+  glyph: string;
+}) {
+  const [ok, setOk] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const rank = (index - active + total) % total; // 0 = 最前
+  const tone = index % 2 ? "purple" : "blue";
+  const style: React.CSSProperties = {
+    zIndex: total - rank,
+    transform: `translate(${rank * 13}px, ${rank * 18}px) scale(${1 - rank * 0.07})`,
+    filter: rank ? `blur(${rank * 1.1}px)` : "none",
+    opacity: 1 - rank * 0.16,
+    pointerEvents: rank === 0 ? "auto" : "none",
+  };
+  const src = `/solutions/about-${index + 1}.jpg`;
+  return (
+    <div className={`stack-card ${tone}${rank === 0 ? " front" : ""}`} style={style}>
+      <span className="stack-ghost" aria-hidden>
+        <OfficialIcon glyph={glyph} size={46} />
+      </span>
+      {ok && (
+        // eslint-disable-next-line @next/next/no-img-element -- 本地静态图，缺图需 onError 降级
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className={loaded ? "loaded" : ""}
+          onLoad={() => setLoaded(true)}
+          onError={() => setOk(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+export function OfficialAbout({
+  steps,
+}: {
+  steps: { icon: string; title: string; desc: string }[];
+}) {
+  const [active, setActive] = useState(0);
+  return (
+    <div className="about-grid">
+      <div className="about-text reveal">
+        <div className="story">
+          {steps.map((s, i) => (
+            <div
+              key={i}
+              className={`story-step${i === active ? " active" : ""}`}
+              onMouseEnter={() => setActive(i)}
+              onFocus={() => setActive(i)}
+              tabIndex={0}
+            >
+              <span className="story-num">{String(i + 1).padStart(2, "0")}</span>
+              <div className="story-body">
+                <div className="story-head">
+                  <span className="story-ic">
+                    <OfficialIcon glyph={s.icon} size={18} />
+                  </span>
+                  <span className="story-title">{s.title}</span>
+                </div>
+                <p className="story-desc">{s.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="about-visual reveal">
+        <div className="about-stack">
+          {steps.map((s, i) => (
+            <StackCard key={i} index={i} active={active} total={steps.length} glyph={s.icon} />
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }

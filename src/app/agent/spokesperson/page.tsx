@@ -3,7 +3,7 @@
 // 口播数字人「一键复刻」向导 — 6-step wizard.
 //
 // Flow: ① 上传/来源 → ② 改写 → ③ 配音 → ④ 选数字人 → ⑤ 生成 → ⑥ 出片
-// Brand-locked: bg #0d0d1a / panel #111118 / card #1a1a2e / primary #6B4EFF /
+// Brand-locked: bg #0d0d1a / panel #111118 / card #1a1a2e / primary var(--et-accent) /
 // Noto Sans SC, inline styles, no component lib.
 //
 // Backbone is fully wired end-to-end TODAY via the manual path:
@@ -18,14 +18,14 @@ import { TTS_VOICES, DEFAULT_VOICE_ID } from "@/lib/tts-voices";
 
 // ── brand tokens (locked) ────────────────────────────────────────────────────
 const C = {
-  bg: "#0d0d1a",
-  panel: "#111118",
-  card: "#1a1a2e",
-  primary: "#6B4EFF",
-  text: "#ffffff",
-  sub: "rgba(255,255,255,0.55)",
-  faint: "rgba(255,255,255,0.35)",
-  border: "rgba(255,255,255,0.1)",
+  bg: "var(--et-bg)",
+  panel: "var(--et-surface)",
+  card: "var(--et-surface-3)",
+  primary: "var(--et-accent)",
+  text: "var(--et-text)",
+  sub: "var(--et-text-muted)",
+  faint: "var(--et-text-subtle)",
+  border: "var(--et-border)",
   danger: "#ff5470",
   ok: "#3ddc97",
 };
@@ -643,8 +643,8 @@ export default function SpokespersonPage() {
                           padding: "8px 14px",
                           borderRadius: 999,
                           border: `1px solid ${voiceId === v.id ? C.primary : C.border}`,
-                          background: voiceId === v.id ? "rgba(107,78,255,0.18)" : C.card,
-                          color: voiceId === v.id ? "#c4b5ff" : C.sub,
+                          background: voiceId === v.id ? "var(--et-accent-soft)" : C.card,
+                          color: voiceId === v.id ? "var(--et-accent)" : C.sub,
                           fontSize: 13,
                           cursor: "pointer",
                           fontFamily: FONT,
@@ -727,7 +727,7 @@ export default function SpokespersonPage() {
                     width: 56,
                     height: 72,
                     borderRadius: 8,
-                    background: "rgba(107,78,255,0.15)",
+                    background: "var(--et-accent-soft)",
                     border: `1px solid ${C.primary}`,
                     display: "flex",
                     alignItems: "center",
@@ -858,8 +858,8 @@ function Stepper({
                   justifyContent: "center",
                   fontSize: 12,
                   fontWeight: 700,
-                  background: active ? C.primary : reached ? "rgba(107,78,255,0.2)" : C.card,
-                  color: active ? "#fff" : reached ? "#c4b5ff" : C.faint,
+                  background: active ? C.primary : reached ? "var(--et-accent-soft)" : C.card,
+                  color: active ? "var(--et-text)" : reached ? "var(--et-accent)" : C.faint,
                   border: `1px solid ${active || reached ? C.primary : C.border}`,
                   flexShrink: 0,
                 }}
@@ -987,8 +987,8 @@ function TabRow({
             padding: "8px 14px",
             borderRadius: 8,
             border: `1px solid ${active === t.id ? C.primary : C.border}`,
-            background: active === t.id ? "rgba(107,78,255,0.18)" : "transparent",
-            color: active === t.id ? "#c4b5ff" : C.sub,
+            background: active === t.id ? "var(--et-accent-soft)" : "transparent",
+            color: active === t.id ? "var(--et-accent)" : C.sub,
             fontSize: 13,
             cursor: "pointer",
             fontFamily: FONT,
@@ -1069,10 +1069,10 @@ function PrimaryBtn({
       disabled={disabled}
       style={{
         padding: "11px 22px",
-        background: disabled ? "rgba(107,78,255,0.3)" : C.primary,
+        background: disabled ? "var(--et-accent-soft)" : C.primary,
         border: "none",
         borderRadius: 10,
-        color: "#fff",
+        color: "var(--et-text)",
         fontSize: 14,
         fontWeight: 700,
         cursor: disabled ? "not-allowed" : "pointer",

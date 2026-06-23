@@ -86,7 +86,7 @@ export default function NotificationsPage(): React.JSX.Element {
                 key={n.id}
                 style={{
                   background: tokens.card,
-                  border: `1px solid ${n.read ? tokens.borderAlpha(0.1) : "rgba(107,78,255,0.4)"}`,
+                  border: `1px solid ${n.read ? tokens.borderAlpha(0.1) : "var(--et-accent-soft)"}`,
                   borderRadius: 14,
                   padding: 16,
                   boxShadow:
@@ -97,7 +97,7 @@ export default function NotificationsPage(): React.JSX.Element {
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
                   {!n.read && (
-                    <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#6B4EFF", flexShrink: 0 }} />
+                    <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--et-accent)", flexShrink: 0 }} />
                   )}
                   <div style={{ fontSize: 14, fontWeight: 700, color: tokens.text }}>
                     {t(n.titleZh, n.titleEn)}

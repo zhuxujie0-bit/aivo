@@ -7,7 +7,7 @@ import { useState } from 'react';
  * 6 张横向滚动卡片，满铺底图 + 底部黑色渐隐压字 + 左下角图标/标题。
  *
  * hover 特效（对照 REPORT §3.11）：
- *  1. 卡片：border → rgba(255,255,255,.3) + box-shadow 0 8px 24px rgba(0,0,0,.3)
+ *  1. 卡片：border → rgba(var(--et-ink-rgb),.3) + box-shadow 0 8px 24px rgba(0,0,0,.3)
  *  2. 底图：opacity .5s 提亮（+轻微放大）
  *  3. 标题上移 + 隐藏描述行（默认 opacity0 + 下移）淡入上滑
  *  4. New 角标：::before 流光 linear-gradient 横扫，animation 3s 循环
@@ -102,7 +102,7 @@ const INJECTED_CSS = `
 }
 .aitg-scroll::-webkit-scrollbar { height: 6px; }
 .aitg-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255,255,255,.12);
+  background: rgba(var(--et-ink-rgb),.12);
   border-radius: 999px;
 }
 .aitg-scroll::-webkit-scrollbar-track { background: transparent; }
@@ -161,11 +161,11 @@ export default function AIToolGallery({ onToolClick }: Props) {
                 aspectRatio: '340 / 125',
                 minHeight: 125,
                 padding: '29px 19px 27.5px',
-                background: 'rgb(24,24,27)',
+                background: 'var(--et-surface-2)',
                 borderRadius: 16,
                 border: isHover
-                  ? '1px solid rgba(255,255,255,.3)'
-                  : '1px solid rgba(255,255,255,.1)',
+                  ? '1px solid rgba(var(--et-ink-rgb),.3)'
+                  : '1px solid rgba(var(--et-ink-rgb),.1)',
                 boxShadow: isHover ? '0 8px 24px rgba(0,0,0,.3)' : 'none',
                 overflow: 'hidden',
                 cursor: 'pointer',
@@ -213,7 +213,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
                     padding: '2px 8px',
                     borderRadius: 6,
                     background: 'rgba(0,0,0,.45)',
-                    color: 'rgba(255,255,255,.9)',
+                    color: 'rgba(var(--et-ink-rgb),.9)',
                     fontSize: 11,
                     fontWeight: 400,
                     lineHeight: 1.4,
@@ -258,7 +258,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
                       width: '60%',
                       height: '100%',
                       background:
-                        'linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent)',
+                        'linear-gradient(90deg, transparent, rgba(var(--et-ink-rgb),.35), transparent)',
                       animation:
                         'aitg-shimmer 3s cubic-bezier(.4,0,.2,1) infinite',
                     }}
@@ -305,7 +305,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
                   style={{
                     fontSize: 12,
                     fontWeight: 400,
-                    color: 'rgba(255,255,255,.8)',
+                    color: 'rgba(var(--et-ink-rgb),.8)',
                     lineHeight: 1.4,
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',

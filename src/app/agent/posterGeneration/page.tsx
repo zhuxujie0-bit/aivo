@@ -180,8 +180,8 @@ function PosterGenerationContent() {
                   padding: "7px 14px",
                   borderRadius: 999,
                   border: `1px solid ${tokens.borderAlpha(0.1)}`,
-                  background: btn.gradient ? "linear-gradient(135deg, #6B4EFF, #9B6BFF)" : tokens.card,
-                  color: btn.gradient ? "#fff" : tokens.text,
+                  background: btn.gradient ? "var(--et-accent)" : tokens.card,
+                  color: btn.gradient ? "var(--et-text)" : tokens.text,
                   fontSize: 12,
                   cursor: "pointer",
                 }}
@@ -231,13 +231,13 @@ function PosterGenerationContent() {
                     width: 36,
                     height: 36,
                     borderRadius: 8,
-                    background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                    background: "var(--et-accent)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                   }}
                 >
-                  <svg width="18" height="18" fill="none" stroke="#fff" strokeWidth="2.5" viewBox="0 0 24 24">
+                  <svg width="18" height="18" fill="none" stroke="#f4f4f5" strokeWidth="2.5" viewBox="0 0 24 24">
                     <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
                   </svg>
                 </div>
@@ -272,14 +272,14 @@ function PosterGenerationContent() {
                     <img src={toolUploadPreview} alt="product" style={{ width: "100%", maxHeight: 180, objectFit: "cover" }} />
                     {toolUploading && (
                       <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <span style={{ fontSize: 13, color: "#fff" }}>{t("上传中...", "Uploading...")}</span>
+                        <span style={{ fontSize: 13, color: "var(--et-text)" }}>{t("上传中...", "Uploading...")}</span>
                       </div>
                     )}
                   </>
                 ) : (
                   <>
-                    <div style={{ width: 36, height: 36, borderRadius: 8, background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <svg width="18" height="18" fill="none" stroke="#fff" strokeWidth="2.5" viewBox="0 0 24 24">
+                    <div style={{ width: 36, height: 36, borderRadius: 8, background: "var(--et-accent)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <svg width="18" height="18" fill="none" stroke="#f4f4f5" strokeWidth="2.5" viewBox="0 0 24 24">
                         <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
                       </svg>
                     </div>
@@ -304,7 +304,7 @@ function PosterGenerationContent() {
                       borderRadius: 999,
                       border: "none",
                       background: model === m ? tokens.accent : tokens.card,
-                      color: model === m ? "#fff" : tokens.text,
+                      color: model === m ? "var(--et-text)" : tokens.text,
                       fontSize: 11,
                       cursor: "pointer",
                       fontWeight: model === m ? "700" : "400",
@@ -349,8 +349,8 @@ function PosterGenerationContent() {
                       style={{
                         padding: "6px 4px",
                         borderRadius: 6,
-                        border: `1px solid ${ratio === r.label ? "rgba(107,78,255,0.6)" : tokens.borderAlpha(0.08)}`,
-                        background: ratio === r.label ? "rgba(107,78,255,0.2)" : tokens.card,
+                        border: `1px solid ${ratio === r.label ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`,
+                        background: ratio === r.label ? "var(--et-accent-soft)" : tokens.card,
                         cursor: "pointer",
                         display: "flex",
                         flexDirection: "column",
@@ -359,7 +359,7 @@ function PosterGenerationContent() {
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 24 }}>
-                        <div style={{ width: r.w * scale, height: r.h * scale, border: `1.5px solid ${ratio === r.label ? "#9B6BFF" : tokens.borderAlpha(0.3)}` }} />
+                        <div style={{ width: r.w * scale, height: r.h * scale, border: `1.5px solid ${ratio === r.label ? "var(--et-accent)" : tokens.borderAlpha(0.3)}` }} />
                       </div>
                       <span style={{ fontSize: 9, color: tokens.textAlpha(0.5) }}>{r.label}</span>
                     </button>
@@ -404,9 +404,9 @@ function PosterGenerationContent() {
                 width: "100%",
                 padding: "12px 0",
                 borderRadius: 999,
-                background: toolGenerating ? "#4a3a8a" : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                background: toolGenerating ? "var(--et-accent-soft)" : "var(--et-accent)",
                 border: "none",
-                color: "#fff",
+                color: "var(--et-text)",
                 fontSize: 14,
                 fontWeight: "600",
                 cursor: toolGenerating ? "not-allowed" : "pointer",
@@ -415,14 +415,14 @@ function PosterGenerationContent() {
                 justifyContent: "center",
                 gap: 8,
                 marginTop: "auto",
-                boxShadow: toolGenerating ? "none" : "0 4px 16px rgba(107,78,255,0.4)",
+                boxShadow: toolGenerating ? "none" : "0 4px 16px var(--et-accent-glow)",
               }}
             >
               <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                 <polygon points="5 3 19 12 5 21 5 3" fill="currentColor" />
               </svg>
               {toolGenerating ? t(`生成中... (${imageCount}张)`, `Generating... (${imageCount})`) : t("开始生成", "Generate")}
-              {!toolGenerating && <span style={{ fontSize: 11, color: "rgba(255,255,255,0.7)", fontWeight: "700" }}>{imageCount * 150}{t("算力", " credits")}</span>}
+              {!toolGenerating && <span style={{ fontSize: 11, color: "var(--et-text-muted)", fontWeight: "700" }}>{imageCount * 150}{t("算力", " credits")}</span>}
             </button>
           </div>
 
@@ -456,7 +456,7 @@ function PosterGenerationContent() {
                         href={url}
                         target="_blank"
                         rel="noreferrer"
-                        style={{ position: "absolute", bottom: 8, right: 8, background: tokens.accent, color: "#fff", fontSize: 11, padding: "4px 10px", borderRadius: 999, textDecoration: "none", fontWeight: "700" }}
+                        style={{ position: "absolute", bottom: 8, right: 8, background: tokens.accent, color: "var(--et-text)", fontSize: 11, padding: "4px 10px", borderRadius: 999, textDecoration: "none", fontWeight: "700" }}
                       >
                         {t("下载", "Download")}
                       </a>
@@ -563,12 +563,12 @@ function PosterGenerationContent() {
             <div
               style={{
                 maxWidth: "80%",
-                background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                background: "var(--et-surface-2)",
                 borderRadius: "16px 16px 4px 16px",
                 padding: "12px 14px",
               }}
             >
-              <p style={{ fontSize: 13, color: "#fff", lineHeight: 1.6 }}>
+              <p style={{ fontSize: 13, color: "var(--et-text)", lineHeight: 1.6 }}>
                 {t("Euhomy紧凑洗烘机，超大容量2合1，主打节省空间，适合小户型使用", "Euhomy compact washer-dryer, 2-in-1 large capacity, space-saving, ideal for small homes")}
               </p>
               <div
@@ -576,7 +576,7 @@ function PosterGenerationContent() {
                   width: 50,
                   height: 50,
                   borderRadius: 8,
-                  background: "rgba(255,255,255,0.15)",
+                  background: "var(--et-surface-3)",
                   marginTop: 8,
                   marginLeft: "auto",
                   display: "flex",
@@ -600,7 +600,7 @@ function PosterGenerationContent() {
                         width: 24,
                         height: 24,
                         borderRadius: "50%",
-                        background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                        background: "var(--et-accent)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
@@ -621,8 +621,8 @@ function PosterGenerationContent() {
                         disabled={selectedOption !== null}
                         style={{
                           padding: "12px 14px",
-                          background: selectedOption === opt.id ? "rgba(107,78,255,0.25)" : tokens.border,
-                          border: `1px solid ${selectedOption === opt.id ? "rgba(107,78,255,0.5)" : tokens.borderAlpha(0.06)}`,
+                          background: selectedOption === opt.id ? "var(--et-accent-soft)" : tokens.border,
+                          border: `1px solid ${selectedOption === opt.id ? "var(--et-accent)" : tokens.borderAlpha(0.06)}`,
                           borderRadius: 8,
                           cursor: selectedOption !== null ? "default" : "pointer",
                           textAlign: "left",
@@ -646,11 +646,11 @@ function PosterGenerationContent() {
                   <div
                     style={{
                       padding: "10px 14px",
-                      background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                      background: "var(--et-surface-2)",
                       borderRadius: "14px 14px 4px 14px",
                     }}
                   >
-                    <p style={{ fontSize: 13, color: "#fff" }}>{msg.content}</p>
+                    <p style={{ fontSize: 13, color: "var(--et-text)" }}>{msg.content}</p>
                   </div>
                 </div>
               );
@@ -664,7 +664,7 @@ function PosterGenerationContent() {
                         width: 24,
                         height: 24,
                         borderRadius: "50%",
-                        background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                        background: "var(--et-accent)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
@@ -692,7 +692,7 @@ function PosterGenerationContent() {
                         justifyContent: "center",
                       }}
                     >
-                      <span style={{ fontSize: 14, color: "rgba(255,255,255,0.4)" }}>{t("生成的图片将在此展示", "Generated images will appear here")}</span>
+                      <span style={{ fontSize: 14, color: "var(--et-text-subtle)" }}>{t("生成的图片将在此展示", "Generated images will appear here")}</span>
                     </div>
                   )}
                   <button
@@ -701,9 +701,9 @@ function PosterGenerationContent() {
                       marginTop: 12,
                       padding: "12px 0",
                       borderRadius: 999,
-                      background: "linear-gradient(135deg, #6B4EFF, #3B82F6)",
+                      background: "var(--et-accent)",
                       border: "none",
-                      color: "#fff",
+                      color: "var(--et-text)",
                       fontSize: 14,
                       fontWeight: "700",
                       cursor: "pointer",
@@ -725,7 +725,7 @@ function PosterGenerationContent() {
                     width: 24,
                     height: 24,
                     borderRadius: "50%",
-                    background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                    background: "var(--et-accent)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -799,7 +799,7 @@ function PosterGenerationContent() {
                   border: `1px solid ${tokens.borderAlpha(0.06)}`,
                 }}
               >
-                <span style={{ fontSize: 14, color: "rgba(255,255,255,0.3)" }}>{t("已生成图片预览", "Generated image preview")}</span>
+                <span style={{ fontSize: 14, color: "var(--et-text-subtle)" }}>{t("已生成图片预览", "Generated image preview")}</span>
               </div>
             )
           )}
@@ -829,7 +829,7 @@ function PosterGenerationContent() {
                   height: 90,
                   borderRadius: 6,
                   cursor: "pointer",
-                  border: i === 0 ? "1px solid rgba(107,78,255,0.5)" : "1px solid transparent",
+                  border: i === 0 ? "1px solid var(--et-accent)" : "1px solid transparent",
                   flexShrink: 0,
                   overflow: "hidden",
                 }}

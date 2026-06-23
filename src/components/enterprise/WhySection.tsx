@@ -25,7 +25,7 @@ export function WhySection() {
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          gap: 18,
+          gap: 24,
         }}
       >
         {WHY_STATS.map((s, i) => (
@@ -45,33 +45,39 @@ function StatCard({ stat }: { stat: WhyStat }) {
   return (
     <motion.div
       ref={ref}
-      whileHover={{ y: -3, borderColor: "rgba(107,78,255,0.36)" }}
+      whileHover={{ y: -3, borderColor: "rgba(var(--et-accent-rgb),0.36)" }}
       transition={{ duration: 0.25, ease: tokens.easeOut }}
       style={{
-        padding: 28,
+        padding: 32,
         borderRadius: 18,
-        background: "linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01))",
-        border: "1px solid rgba(255,255,255,0.07)",
+        background: tokens.card,
+        border: `1px solid ${tokens.border}`,
         height: "100%",
       }}
     >
-      <div
-        style={{
-          fontSize: "clamp(40px, 5vw, 56px)",
-          fontWeight: 900,
-          letterSpacing: "-0.04em",
-          background: "linear-gradient(180deg, #fff 30%, #b8a4ff)",
-          WebkitBackgroundClip: "text",
-          WebkitTextFillColor: "transparent",
-          backgroundClip: "text",
-          lineHeight: 1,
-          marginBottom: 16,
-        }}
-      >
-        {inView ? <Counter target={stat.numericTarget} suffix={stat.suffix} fallback={stat.value} /> : stat.value}
+      <div style={{ overflow: "hidden", marginBottom: 16 }}>
+        <motion.div
+          initial={{ y: 22, opacity: 0 }}
+          animate={inView ? { y: 0, opacity: 1 } : { y: 22, opacity: 0 }}
+          transition={{ duration: 0.7, ease: tokens.easeOut }}
+          style={{
+            fontSize: "clamp(40px, 5vw, 56px)",
+            fontWeight: 700,
+            letterSpacing: "-0.04em",
+            lineHeight: 1,
+            // 琉璃 blue→violet gradient number — the "alive, growing" stat.
+            background: "linear-gradient(135deg, var(--et-accent) 0%, var(--et-accent-soft) 100%)",
+            WebkitBackgroundClip: "text",
+            backgroundClip: "text",
+            WebkitTextFillColor: "transparent",
+            color: "transparent",
+          }}
+        >
+          {inView ? <Counter target={stat.numericTarget} suffix={stat.suffix} fallback={stat.value} /> : stat.value}
+        </motion.div>
       </div>
 
-      <div style={{ fontSize: 15, fontWeight: 700, color: tokens.text, marginBottom: 6 }}>
+      <div style={{ fontSize: 15, fontWeight: 600, color: tokens.text, marginBottom: 6, letterSpacing: "-0.02em" }}>
         {stat.label}
       </div>
       <div style={{ fontSize: 13, color: tokens.textSubtle, lineHeight: 1.6 }}>{stat.sub}</div>

@@ -8,8 +8,8 @@ interface CreateHeroProps {
 }
 
 const FONT = "'Noto Sans SC', sans-serif";
-const PURPLE = '#6B4EFF';
-const GRADIENT = 'linear-gradient(135deg,#6B4EFF,#9B6BFF)';
+const PURPLE = 'var(--et-accent)';
+const GRADIENT = 'linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))';
 
 const KEYFRAMES = `
 @keyframes heroRainbowDrift {
@@ -22,8 +22,8 @@ const KEYFRAMES = `
   50%      { opacity: 1;  transform: scale(1.1); }
 }
 @keyframes heroTabGlow {
-  0%, 100% { box-shadow: 0 0 24px rgba(107,78,255,.55), 0 0 8px rgba(155,107,255,.4); }
-  50%      { box-shadow: 0 0 34px rgba(107,78,255,.75), 0 0 14px rgba(155,107,255,.55); }
+  0%, 100% { box-shadow: 0 0 24px rgba(var(--et-accent-rgb),.55), 0 0 8px rgba(var(--et-accent-rgb),.4); }
+  50%      { box-shadow: 0 0 34px rgba(var(--et-accent-rgb),.75), 0 0 14px rgba(var(--et-accent-rgb),.55); }
 }
 @keyframes heroPromoSheen {
   0%   { transform: translateX(-120%); }
@@ -90,7 +90,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
               width: '40%',
               height: '100%',
               background:
-                'linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent)',
+                'linear-gradient(90deg,transparent,rgba(var(--et-ink-rgb),.35),transparent)',
               animation: 'heroPromoSheen 4s cubic-bezier(.4,0,.2,1) infinite',
               pointerEvents: 'none',
             }}
@@ -114,7 +114,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
               justifyContent: 'center',
               borderRadius: 999,
               border: 'none',
-              background: 'rgba(255,255,255,.18)',
+              background: 'rgba(var(--et-ink-rgb),.18)',
               color: '#fff',
               fontSize: 14,
               lineHeight: 1,
@@ -163,7 +163,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
             style={{
               fontSize: 44,
               fontWeight: 700,
-              color: '#fff',
+              color: 'var(--et-text)',
               letterSpacing: '1px',
             }}
           >
@@ -206,7 +206,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
                   fontSize: 16,
                   fontWeight: 300,
                   fontFamily: FONT,
-                  color: active ? '#fff' : 'rgba(255,255,255,.5)',
+                  color: active ? '#fff' : 'rgba(var(--et-ink-rgb),.5)',
                   background: active ? GRADIENT : 'transparent',
                   animation: active ? 'heroTabGlow 3s ease-in-out infinite' : 'none',
                   transition: 'color .2s ease',
@@ -246,7 +246,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
                       borderRadius: 4,
                       marginLeft: 1,
                       color: '#fff',
-                      background: active ? 'rgba(255,255,255,.22)' : PURPLE,
+                      background: active ? 'rgba(var(--et-ink-rgb),.22)' : PURPLE,
                     }}
                   >
                     beta
@@ -316,7 +316,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
                 height: s.size,
                 borderRadius: 999,
                 background: '#fff',
-                boxShadow: '0 0 6px rgba(255,255,255,.8)',
+                boxShadow: '0 0 6px rgba(var(--et-ink-rgb),.8)',
                 animation: `heroStarTwinkle 2.4s ease-in-out ${s.delay} infinite`,
               }}
             />

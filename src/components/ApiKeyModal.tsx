@@ -169,7 +169,7 @@ export default function ApiKeyModal({ onClose, onToast }: ApiKeyModalProps) {
             <div
               style={{
                 background: tokens.inset,
-                border: "1px solid rgba(107,78,255,0.18)",
+                border: "1px solid rgba(var(--et-accent-rgb),0.18)",
                 borderRadius: 10,
                 padding: "12px 14px",
                 display: "flex",
@@ -299,7 +299,7 @@ export default function ApiKeyModal({ onClose, onToast }: ApiKeyModalProps) {
           <div
             style={{
               background: tokens.inset,
-              border: "1px solid rgba(107,78,255,0.18)",
+              border: "1px solid rgba(var(--et-accent-rgb),0.18)",
               borderRadius: 10,
               padding: "24px 16px",
               display: "flex",

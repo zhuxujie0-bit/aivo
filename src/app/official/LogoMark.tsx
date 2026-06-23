@@ -1,6 +1,6 @@
 import type { SiteLogo } from "@/lib/site-content";
 
-// 硬编码官网 logo：橙色原子 + 白色 "Engintel" 字标，整段内联 SVG 由浏览器渲染
+// 硬编码官网 logo：橙色原子 + 石墨 "Engintel" 字标，整段内联 SVG 由浏览器渲染
 // （浏览器支持 textLength，字标永不被裁切）。不读 DB / c.logo。
 export function EngintelLogo({ height = 40 }: { height?: number }) {
   return (
@@ -17,7 +17,7 @@ export function EngintelLogo({ height = 40 }: { height?: number }) {
         <ellipse rx="150" ry="62" transform="rotate(120)" />
       </g>
       <text
-        x="410" y="250" fill="#ffffff" fontSize="220" fontWeight="700"
+        x="410" y="250" fill="#14161c" fontSize="220" fontWeight="700"
         textLength="850" lengthAdjust="spacingAndGlyphs"
         fontFamily="'Poppins','Montserrat','Causten','Helvetica Neue',Arial,sans-serif"
       >
@@ -56,7 +56,7 @@ function BrandSvg({ size }: { size: number }) {
       />
       <path
         d="M8 18.5L12 14.5L16 18.5L20 14.5"
-        stroke="rgba(255,255,255,.5)"
+        stroke="rgba(var(--et-ink-rgb),.5)"
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"

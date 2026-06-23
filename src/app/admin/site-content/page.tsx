@@ -304,7 +304,7 @@ export default function SiteContentPage() {
                 <Field label="头像首字" value={it.avatar} onChange={(v) => patch({ avatar: v.slice(0, 2) })} placeholder="女" />
                 <Field label="名称" value={it.name} onChange={(v) => patch({ name: v })} />
               </FieldGrid>
-              <Field label="角色 / 来源" value={it.role} onChange={(v) => patch({ role: v })} placeholder="SZYQ AI 用户" />
+              <Field label="角色 / 来源" value={it.role} onChange={(v) => patch({ role: v })} placeholder="AIVO 用户" />
             </div>
           )}
         />
@@ -319,8 +319,8 @@ export default function SiteContentPage() {
           <Field label="GEO 跳转地址" value={data.cta.geoHref} onChange={(v) => set("cta", { ...data.cta, geoHref: v })} placeholder="https://…" />
         </FieldGrid>
         <FieldGrid>
-          <Field label="SZYQ 按钮文案" value={data.cta.szyqLabel} onChange={(v) => set("cta", { ...data.cta, szyqLabel: v })} />
-          <Field label="SZYQ 跳转地址" value={data.cta.szyqHref} onChange={(v) => set("cta", { ...data.cta, szyqHref: v })} placeholder="https://…" />
+          <Field label="AIVO 按钮文案" value={data.cta.szyqLabel} onChange={(v) => set("cta", { ...data.cta, szyqLabel: v })} />
+          <Field label="AIVO 跳转地址" value={data.cta.szyqHref} onChange={(v) => set("cta", { ...data.cta, szyqHref: v })} placeholder="https://…" />
         </FieldGrid>
       </Section>
 
@@ -390,8 +390,8 @@ export default function SiteContentPage() {
 
 function selectStyle(): React.CSSProperties {
   return {
-    padding: "9px 12px", borderRadius: 9, background: BG, border: BORDER,
-    color: "#fff", fontSize: 13, fontFamily: FONT, outline: "none",
+    padding: "9px 12px", borderRadius: 9, background: "var(--et-surface-3)", border: BORDER,
+    color: "var(--et-text)", fontSize: 13, fontFamily: FONT, outline: "none",
   };
 }
 
@@ -414,7 +414,7 @@ function ThemeSelect({ value, onChange }: { value: Product["theme"]; onChange: (
     <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>主题配色</span>
       <select value={value} onChange={(e) => onChange(e.target.value as Product["theme"])} style={selectStyle()}>
-        <option value="szyq">SZYQ 紫</option>
+        <option value="szyq">AIVO 紫</option>
         <option value="geo">GEO 蓝</option>
       </select>
     </label>
@@ -475,13 +475,13 @@ function TagsEditor({ label, tags, onChange }: { label: string; tags: string[]; 
             style={{
               display: "inline-flex", alignItems: "center", gap: 6,
               padding: "5px 10px", borderRadius: 999, fontSize: 12,
-              background: "rgba(107,78,255,0.16)", color: PURPLE_LITE, fontWeight: 600,
+              background: "var(--et-surface-3)", color: "var(--et-text)", fontWeight: 600,
             }}
           >
             {t}
             <button
               onClick={() => onChange(tags.filter((_, j) => j !== i))}
-              style={{ background: "none", border: "none", color: PURPLE_LITE, cursor: "pointer", fontSize: 13, lineHeight: 1 }}
+              style={{ background: "none", border: "none", color: "var(--et-text-subtle)", cursor: "pointer", fontSize: 13, lineHeight: 1 }}
               aria-label="删除标签"
             >
               ×

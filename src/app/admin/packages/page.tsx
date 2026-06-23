@@ -109,7 +109,7 @@ export default function PackagesPage() {
           <PkgTable title="算力包 (topup)" rows={topup} onEdit={setEditing} onToggle={toggleActive} busy={busy} />
 
           <Card style={{ marginTop: 8 }}>
-            <h3 style={{ fontSize: 15, fontWeight: 700, color: "#fff", margin: "0 0 14px" }}>订阅订单</h3>
+            <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--et-text)", margin: "0 0 14px" }}>订阅订单</h3>
             {orders.length === 0 ? (
               <EmptyState title="暂无订阅订单" />
             ) : (
@@ -159,7 +159,7 @@ function PkgTable({
 }) {
   return (
     <Card style={{ marginBottom: 18 }}>
-      <h3 style={{ fontSize: 15, fontWeight: 700, color: "#fff", margin: "0 0 14px" }}>{title}</h3>
+      <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--et-text)", margin: "0 0 14px" }}>{title}</h3>
       {rows.length === 0 ? (
         <p style={{ color: MUTED_2, fontSize: 13, padding: "8px 0" }}>暂无套餐</p>
       ) : (
@@ -233,20 +233,20 @@ function PkgModal({
   };
 
   const inputStyle: React.CSSProperties = {
-    width: "100%", padding: "10px 12px", borderRadius: 10, background: BG,
-    border: BORDER, color: "#fff", fontSize: 14, fontFamily: FONT, outline: "none", boxSizing: "border-box",
+    width: "100%", padding: "10px 12px", borderRadius: 10, background: "var(--et-surface-3)",
+    border: BORDER, color: "var(--et-text)", fontSize: 14, fontFamily: FONT, outline: "none", boxSizing: "border-box",
   };
 
   return (
     <div
       onClick={onClose}
-      style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(5,5,12,0.72)", backdropFilter: "blur(3px)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONT, padding: 20 }}
+      style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(6,6,7,0.72)", backdropFilter: "blur(3px)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONT, padding: 20 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ width: "min(440px, 94vw)", background: "#1a1a2e", border: "1px solid rgba(107,78,255,0.25)", borderRadius: 18, padding: "26px 26px 28px" }}
+        style={{ width: "min(440px, 94vw)", background: "var(--et-surface)", border: "1px solid var(--et-border-strong)", borderRadius: 18, padding: "26px 26px 28px" }}
       >
-        <h2 style={{ fontSize: 18, fontWeight: 800, color: "#fff", margin: "0 0 20px" }}>
+        <h2 style={{ fontSize: 18, fontWeight: 800, color: "var(--et-text)", margin: "0 0 20px" }}>
           {isEdit ? "编辑套餐" : "新建套餐"}
         </h2>
 

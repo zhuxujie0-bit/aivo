@@ -16,7 +16,7 @@ export function PrimaryCTA({
   return (
     <motion.button
       onClick={onClick}
-      whileHover={{ y: -2, boxShadow: "0 16px 40px rgba(107,78,255,0.55)" }}
+      whileHover={{ y: -2, boxShadow: "0 16px 40px rgba(var(--et-accent-rgb),0.55)" }}
       whileTap={{ scale: 0.98 }}
       transition={{ duration: 0.2, ease: tokens.easeOut }}
       style={{
@@ -33,7 +33,7 @@ export function PrimaryCTA({
         letterSpacing: 0.2,
         cursor: "pointer",
         fontFamily: "inherit",
-        boxShadow: "0 10px 30px rgba(107,78,255,0.4)",
+        boxShadow: "0 10px 30px rgba(var(--et-accent-rgb),0.4)",
         ...style,
       }}
     >
@@ -57,7 +57,7 @@ export function SecondaryCTA({
   return (
     <motion.button
       onClick={onClick}
-      whileHover={{ y: -2, borderColor: "rgba(107,78,255,0.48)", background: "rgba(107,78,255,0.06)" }}
+      whileHover={{ y: -2, borderColor: "rgba(var(--et-accent-rgb),0.48)", background: "rgba(var(--et-accent-rgb),0.06)" }}
       whileTap={{ scale: 0.98 }}
       transition={{ duration: 0.2, ease: tokens.easeOut }}
       style={{
@@ -66,9 +66,9 @@ export function SecondaryCTA({
         gap: 10,
         padding: "16px 26px",
         borderRadius: 999,
-        background: "rgba(255,255,255,0.03)",
-        border: "1px solid rgba(255,255,255,0.14)",
-        color: "#fff",
+        background: "rgba(var(--et-ink-rgb),0.03)",
+        border: "1px solid rgba(var(--et-ink-rgb),0.14)",
+        color: "var(--et-text)",
         fontSize: 15,
         fontWeight: 500,
         letterSpacing: 0.2,

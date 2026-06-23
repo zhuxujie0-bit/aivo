@@ -2,33 +2,38 @@
 // Mirrors the LOCKED ENGINTEL brand from src/app/globals.css.
 // New components only — never imported by existing files.
 
+// Vectr-neutral edition: keys are unchanged so every enterprise/* component
+// updates in place — values now point at the CSS-variable design system in
+// globals.css (:root --et-*). Surfaces are graphite-neutral; purple is kept as
+// a sparing accent. Re-pointing this file restyles the whole landing at once.
 export const tokens = {
   // backgrounds
-  bg: "#060612",
-  bgDeeper: "#03030a",
-  card: "#1a1a2e",
-  cardSubtle: "rgba(255,255,255,0.04)",
-  sidebar: "#111118",
+  bg: "var(--et-bg)",
+  bgDeeper: "var(--et-bg-deep)",
+  card: "var(--et-surface)",
+  cardSubtle: "var(--et-surface-2)",
+  sidebar: "var(--et-surface)",
 
-  // purple system
-  purple: "#6B4EFF",
-  purpleSoft: "#9B6BFF",
-  purpleGlow: "rgba(107, 78, 255, 0.4)",
-  purpleGradient: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+  // accent system (purple — used sparingly)
+  purple: "var(--et-accent)",
+  purpleSoft: "var(--et-accent-soft)",
+  purpleGlow: "var(--et-accent-glow)",
+  purpleGradient: "var(--et-accent-gradient)",
 
-  // cyan accent (existing brand token)
-  cyan: "#5FDFDF",
-  blue: "#3B82F6",
+  // legacy secondary accents — retained for API compatibility, now muted toward
+  // the monochrome direction (cards no longer fan out into cyan/blue rainbows).
+  cyan: "var(--et-accent-soft)",
+  blue: "var(--et-accent)",
 
   // text
-  text: "#ffffff",
-  textMuted: "rgba(255,255,255,0.72)",
-  textSubtle: "rgba(255,255,255,0.5)",
-  textFaint: "rgba(255,255,255,0.32)",
+  text: "var(--et-text)",
+  textMuted: "var(--et-text-muted)",
+  textSubtle: "var(--et-text-subtle)",
+  textFaint: "var(--et-text-faint)",
 
   // borders
-  border: "rgba(255,255,255,0.08)",
-  borderHover: "rgba(107,78,255,0.36)",
+  border: "var(--et-border)",
+  borderHover: "var(--et-border-strong)",
 
   // motion
   ease: "cubic-bezier(0.22, 1, 0.36, 1)",

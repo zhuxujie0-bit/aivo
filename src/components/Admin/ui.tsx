@@ -3,16 +3,18 @@
 import React from "react";
 import { useEffect, useState } from "react";
 
-// ── Brand lock ──
-export const BG = "#0d0d1a";
-export const PANEL = "#111118";
-export const CARD = "#1a1a2e";
-export const PURPLE = "#6B4EFF";
-export const PURPLE_LITE = "#9B6BFF";
+// ── Vectr-neutral design tokens (mapped to globals.css :root vars) ──
+export const BG = "var(--et-bg)";
+export const PANEL = "var(--et-surface)";
+export const CARD = "var(--et-surface)";
+// These four feed inline SVG charts (fill=/stroke={...}) where CSS var() does
+// NOT resolve — keep them as literal values matching the --et-* tokens.
+export const PURPLE = "#6366f1";
+export const PURPLE_LITE = "#8f7cff";
+export const MUTED = "rgba(244,244,245,0.64)";
+export const MUTED_2 = "rgba(244,244,245,0.42)";
 export const FONT = "'Noto Sans SC', 'PingFang SC', sans-serif";
-export const BORDER = "1px solid rgba(255,255,255,0.08)";
-export const MUTED = "rgba(255,255,255,0.5)";
-export const MUTED_2 = "rgba(255,255,255,0.35)";
+export const BORDER = "1px solid var(--et-border)";
 
 export const fenToYuan = (fen: number): string => `¥${(fen / 100).toFixed(2)}`;
 
@@ -44,7 +46,7 @@ export function StatCard({ label, value, accent }: { label: string; value: strin
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <span style={{ fontSize: 13, color: MUTED }}>{label}</span>
-      <span style={{ fontSize: 28, fontWeight: 800, color: accent ? PURPLE_LITE : "#fff", lineHeight: 1.1 }}>
+      <span style={{ fontSize: 28, fontWeight: 800, color: accent ? PURPLE_LITE : "var(--et-text)", lineHeight: 1.1 }}>
         {value}
       </span>
     </Card>
@@ -68,14 +70,14 @@ export function Button({
 }) {
   const bg =
     variant === "primary"
-      ? "linear-gradient(135deg,#6B4EFF,#9B6BFF)"
+      ? "var(--et-accent)"
       : variant === "danger"
       ? "rgba(255,77,79,0.12)"
-      : "transparent";
-  const color = variant === "danger" ? "#ff6b6b" : "#fff";
+      : "var(--et-surface-3)";
+  const color = variant === "danger" ? "#ff6b6b" : variant === "ghost" ? "var(--et-text)" : "#fff";
   const border =
     variant === "ghost"
-      ? "1px solid rgba(255,255,255,0.16)"
+      ? "1px solid var(--et-border-strong)"
       : variant === "danger"
       ? "1px solid rgba(255,77,79,0.4)"
       : "none";
@@ -110,9 +112,9 @@ export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
       style={{
         padding: "9px 12px",
         borderRadius: 10,
-        background: BG,
+        background: "var(--et-surface-3)",
         border: BORDER,
-        color: "#fff",
+        color: "var(--et-text)",
         fontSize: 14,
         fontFamily: FONT,
         outline: "none",
@@ -124,10 +126,10 @@ export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
 
 export function Badge({ kind, children }: { kind: "ok" | "warn" | "bad" | "muted"; children: React.ReactNode }) {
   const map = {
-    ok: { bg: "rgba(107,78,255,0.16)", color: PURPLE_LITE },
+    ok: { bg: "var(--et-accent-glow)", color: PURPLE_LITE },
     warn: { bg: "rgba(255,176,32,0.14)", color: "#ffb020" },
     bad: { bg: "rgba(255,77,79,0.14)", color: "#ff6b6b" },
-    muted: { bg: "rgba(255,255,255,0.06)", color: MUTED },
+    muted: { bg: "var(--et-surface-3)", color: MUTED },
   }[kind];
   return (
     <span
@@ -182,8 +184,8 @@ export function Td({ children, style }: { children?: React.ReactNode; style?: Re
     <td
       style={{
         padding: "12px 14px",
-        color: "rgba(255,255,255,0.85)",
-        borderBottom: "1px solid rgba(255,255,255,0.05)",
+        color: "var(--et-text)",
+        borderBottom: "1px solid var(--et-border)",
         verticalAlign: "middle",
         ...style,
       }}
@@ -224,7 +226,7 @@ export function PageTitle({ title, subtitle, right }: { title: string; subtitle?
   return (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 22, gap: 16, flexWrap: "wrap" }}>
       <div>
-        <h1 style={{ fontSize: 24, fontWeight: 800, color: "#fff", margin: 0 }}>{title}</h1>
+        <h1 style={{ fontSize: 24, fontWeight: 800, color: "var(--et-text)", margin: 0 }}>{title}</h1>
         {subtitle && <p style={{ fontSize: 13, color: MUTED, margin: "6px 0 0" }}>{subtitle}</p>}
       </div>
       {right}
@@ -238,17 +240,17 @@ export function TableSkeleton({ rows = 6, cols = 5 }: { rows?: number; cols?: nu
     <div style={{ border: BORDER, borderRadius: 14, overflow: "hidden" }}>
       <div style={{ display: "flex", gap: 0, background: PANEL, padding: "12px 14px", borderBottom: BORDER }}>
         {Array.from({ length: cols }).map((_, i) => (
-          <div key={i} style={{ flex: 1, height: 11, margin: "0 8px", borderRadius: 4, background: "rgba(255,255,255,0.08)" }} />
+          <div key={i} style={{ flex: 1, height: 11, margin: "0 8px", borderRadius: 4, background: "var(--et-surface-3)" }} />
         ))}
       </div>
       {Array.from({ length: rows }).map((_, r) => (
-        <div key={r} style={{ display: "flex", padding: "13px 14px", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+        <div key={r} style={{ display: "flex", padding: "13px 14px", borderBottom: "1px solid var(--et-border)" }}>
           {Array.from({ length: cols }).map((_, c) => (
             <div key={c}
               style={{
                 flex: 1, height: 12, margin: "0 8px", borderRadius: 4,
                 width: `${60 + ((r + c) % 4) * 10}%`,
-                background: "linear-gradient(100deg, rgba(255,255,255,0.05) 30%, rgba(107,78,255,0.12) 50%, rgba(255,255,255,0.05) 70%)",
+                background: "linear-gradient(100deg, rgba(var(--et-ink-rgb),0.04) 30%, rgba(var(--et-ink-rgb),0.10) 50%, rgba(var(--et-ink-rgb),0.04) 70%)",
                 backgroundSize: "200% 100%",
                 animation: `adminShimmer 1.4s ease-in-out ${(r % 3) * 0.15}s infinite`,
               }} />
@@ -265,7 +267,7 @@ export function EmptyState({ icon = "∅", title, hint }: { icon?: string; title
   return (
     <div style={{ padding: "44px 20px", textAlign: "center" }}>
       <div style={{ fontSize: 30, color: MUTED_2, marginBottom: 10 }}>{icon}</div>
-      <div style={{ color: "rgba(255,255,255,0.7)", fontSize: 14, fontWeight: 600 }}>{title}</div>
+      <div style={{ color: "var(--et-text)", fontSize: 14, fontWeight: 600 }}>{title}</div>
       {hint && <div style={{ color: MUTED, fontSize: 12, marginTop: 6 }}>{hint}</div>}
     </div>
   );
@@ -314,7 +316,7 @@ export function Toast({ msg, kind }: { msg: string; kind: "ok" | "bad" }) {
         zIndex: 2000,
         padding: "12px 22px",
         borderRadius: 12,
-        background: kind === "ok" ? "rgba(107,78,255,0.95)" : "rgba(255,77,79,0.95)",
+        background: kind === "ok" ? "var(--et-accent)" : "rgba(255,77,79,0.95)",
         color: "#fff",
         fontSize: 14,
         fontWeight: 600,

@@ -40,7 +40,7 @@ export default function AdminLoginPage() {
       style={{
         minHeight: "100dvh",
         background: BG,
-        backgroundImage: "radial-gradient(50% 40% at 50% 25%, rgba(107,78,255,0.16), transparent 70%)",
+        backgroundImage: "radial-gradient(50% 40% at 50% 25%, var(--et-accent-glow), transparent 70%)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -53,7 +53,7 @@ export default function AdminLoginPage() {
         style={{
           width: "min(400px, 92vw)",
           background: CARD,
-          border: "1px solid rgba(107,78,255,0.22)",
+          border: "1px solid var(--et-border)",
           borderRadius: 22,
           padding: "38px 34px",
           boxShadow: "0 28px 80px rgba(0,0,0,0.55)",
@@ -65,7 +65,7 @@ export default function AdminLoginPage() {
               width: 40,
               height: 40,
               borderRadius: 11,
-              background: "linear-gradient(135deg,#6B4EFF,#9B6BFF)",
+              background: "var(--et-accent-gradient)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -77,7 +77,7 @@ export default function AdminLoginPage() {
             E
           </div>
           <div>
-            <h1 style={{ fontSize: 19, fontWeight: 800, color: "#fff", margin: 0 }}>ENGINTEL 控制台</h1>
+            <h1 style={{ fontSize: 19, fontWeight: 800, color: "var(--et-text)", margin: 0 }}>ENGINTEL 控制台</h1>
             <p style={{ fontSize: 12, color: MUTED, margin: "4px 0 0" }}>管理员登录</p>
           </div>
         </div>
@@ -91,9 +91,9 @@ export default function AdminLoginPage() {
             width: "100%",
             padding: "11px 13px",
             borderRadius: 11,
-            background: BG,
+            background: "var(--et-surface-3)",
             border: BORDER,
-            color: "#fff",
+            color: "var(--et-text)",
             fontSize: 14,
             fontFamily: FONT,
             outline: "none",
@@ -113,9 +113,9 @@ export default function AdminLoginPage() {
             width: "100%",
             padding: "11px 13px",
             borderRadius: 11,
-            background: BG,
+            background: "var(--et-surface-3)",
             border: BORDER,
-            color: "#fff",
+            color: "var(--et-text)",
             fontSize: 14,
             fontFamily: FONT,
             outline: "none",
@@ -136,8 +136,8 @@ export default function AdminLoginPage() {
             padding: 13,
             borderRadius: 12,
             border: "none",
-            background: loading || !password ? "rgba(107,78,255,0.4)" : "linear-gradient(135deg,#6B4EFF,#9B6BFF)",
-            color: "#fff",
+            background: loading || !password ? "var(--et-surface-3)" : "var(--et-accent)",
+            color: loading || !password ? "var(--et-text-subtle)" : "#fff",
             fontSize: 15,
             fontWeight: 700,
             fontFamily: FONT,
@@ -147,7 +147,7 @@ export default function AdminLoginPage() {
           {loading ? "登录中…" : "登录"}
         </button>
 
-        <p style={{ fontSize: 11, color: PURPLE_LITE, textAlign: "center", margin: "18px 0 0", opacity: 0.7 }}>
+        <p style={{ fontSize: 11, color: MUTED, textAlign: "center", margin: "18px 0 0", opacity: 0.7 }}>
           仅限授权管理员访问
         </p>
       </form>

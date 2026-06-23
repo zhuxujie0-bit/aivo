@@ -4,8 +4,7 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { tokens } from "./shared/tokens";
 import { COPY, HERO_TABS } from "./shared/data";
-import { PrimaryCTA } from "./shared/CTAButton";
-import { HeroVideoBackground } from "./HeroVideoBackground";
+import { PrimaryCTA, SecondaryCTA } from "./shared/CTAButton";
 import { useI18n } from "@/components/uiPrefs";
 import {
   CameraIcon,
@@ -40,42 +39,27 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
       id="hero"
       style={{
         position: "relative",
-        background: tokens.bg,
+        background: "transparent",
         padding: "clamp(120px, 14vh, 160px) 24px 32px",
         overflow: "hidden",
         minHeight: "100vh",
       }}
     >
-      {/* Ambient cinematic video backdrop */}
-      <HeroVideoBackground />
-
-      {/* Background dot grid */}
+      {/* Soft indigo wash behind the headline — kept subtle so it lifts the type
+          without muddying the 3D board that now renders behind the hero. */}
       <div
         aria-hidden
         style={{
           position: "absolute",
-          inset: 0,
-          zIndex: 1,
-          backgroundImage: "radial-gradient(rgba(255,255,255,0.05) 1px, transparent 1px)",
-          backgroundSize: "32px 32px",
-          maskImage: "radial-gradient(ellipse 90% 70% at 50% 40%, #000 30%, transparent 80%)",
-          WebkitMaskImage: "radial-gradient(ellipse 90% 70% at 50% 40%, #000 30%, transparent 80%)",
-        }}
-      />
-      {/* Purple glow */}
-      <div
-        aria-hidden
-        style={{
-          position: "absolute",
-          top: "5%",
+          top: "2%",
           left: "50%",
           transform: "translateX(-50%)",
-          width: 900,
-          height: 900,
+          width: 820,
+          height: 720,
           maxWidth: "120vw",
           zIndex: 1,
-          background: "radial-gradient(circle, rgba(107,78,255,0.28) 0%, transparent 60%)",
-          filter: "blur(20px)",
+          background: "radial-gradient(ellipse 60% 50% at 50% 40%, rgba(var(--et-accent-rgb),0.12) 0%, transparent 65%)",
+          filter: "blur(24px)",
           pointerEvents: "none",
         }}
       />
@@ -91,8 +75,8 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
             gap: 10,
             padding: "8px 16px",
             borderRadius: 999,
-            background: "rgba(107,78,255,0.10)",
-            border: "1px solid rgba(107,78,255,0.28)",
+            background: "rgba(var(--et-accent-rgb),0.10)",
+            border: "1px solid rgba(var(--et-accent-rgb),0.28)",
             color: tokens.purpleSoft,
             fontSize: 13,
             fontWeight: 500,
@@ -122,10 +106,10 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.45, ease: tokens.easeOut }}
             style={{
-              fontSize: "clamp(44px, 7vw, 92px)",
-              fontWeight: 900,
-              lineHeight: 1.05,
-              letterSpacing: "-0.025em",
+              fontSize: "clamp(44px, 7vw, 96px)",
+              fontWeight: 680,
+              lineHeight: 1.02,
+              letterSpacing: "-0.04em",
               margin: 0,
               color: tokens.text,
             }}
@@ -154,6 +138,30 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
             <SubFor tab={active.id} />
           </motion.p>
         </AnimatePresence>
+
+        {/* Primary CTA row — VectrFL-style prominent actions under the headline */}
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.55, delay: 0.28, ease: tokens.easeOut }}
+          style={{
+            marginTop: 36,
+            display: "flex",
+            gap: 14,
+            justifyContent: "center",
+            flexWrap: "wrap",
+          }}
+        >
+          <PrimaryCTA onClick={onPrimaryCTA}>{COPY.hero.primaryCTA}</PrimaryCTA>
+          <SecondaryCTA
+            onClick={() => {
+              const el = document.getElementById("services");
+              el?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          >
+            {COPY.hero.secondaryCTA}
+          </SecondaryCTA>
+        </motion.div>
 
         {/* Centered swapping mockup */}
         <motion.div
@@ -193,10 +201,11 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
               gap: 0,
               padding: 6,
               borderRadius: 999,
-              background: "rgba(20,20,38,0.78)",
-              border: "1px solid rgba(255,255,255,0.06)",
-              backdropFilter: "blur(12px)",
-              boxShadow: "0 10px 40px rgba(0,0,0,0.4)",
+              background: "rgba(255,255,255,0.6)",
+              border: "1px solid rgba(var(--et-ink-rgb),0.08)",
+              backdropFilter: "blur(16px) saturate(140%)",
+              WebkitBackdropFilter: "blur(16px) saturate(140%)",
+              boxShadow: "0 12px 40px -16px rgba(38,49,107,0.28), inset 0 1px 0 rgba(255,255,255,0.6)",
               maxWidth: "100%",
               overflowX: "auto",
               WebkitOverflowScrolling: "touch",
@@ -232,7 +241,7 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
                     whiteSpace: "nowrap",
                     transition: "all 0.25s",
                     fontFamily: "inherit",
-                    boxShadow: isActive ? "0 6px 18px rgba(107,78,255,0.4)" : "none",
+                    boxShadow: isActive ? "0 6px 18px rgba(var(--et-accent-rgb),0.4)" : "none",
                   }}
                 >
                   <Icon color={isActive ? "#fff" : tokens.textSubtle} />
@@ -273,7 +282,7 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
         .hero-tab-strip-fade {
           position: absolute; top: 0; right: 0; bottom: 0; width: 56px;
           pointer-events: none;
-          background: linear-gradient(90deg, rgba(20,20,38,0) 0%, rgba(20,20,38,0.95) 80%);
+          background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.9) 80%);
           border-radius: 0 999px 999px 0;
           display: none;
         }
@@ -370,7 +379,7 @@ function HeadlineFor({ tab }: { tab: string }) {
 function SubFor({ tab }: { tab: string }) {
   switch (tab) {
     case "hero-img":
-      return <>没有影棚，没有设计师，也能日产 100 套爆款电商素材。上传产品图，SZYQ AI 自动生成主图、详情页、短视频，覆盖全网主流平台。</>;
+      return <>没有影棚，没有设计师，也能日产 100 套爆款电商素材。上传产品图，AIVO 自动生成主图、详情页、短视频，覆盖全网主流平台。</>;
     case "detail":
       return <>把产品信息丢给 AI，自动产出符合平台规范的高转化详情页：八大版块、自动排版、卖点提炼、风格统一，分钟级出稿。</>;
     case "video":
@@ -380,7 +389,7 @@ function SubFor({ tab }: { tab: string }) {
     case "toolkit":
       return <>AI 抠图、超清放大、局部重绘、智能延展、场景替换、商品换色——12 款电商专属工具，按场景调用即可。</>;
     case "repurpose":
-      return <>主图改详情页、详情页拆短视频、短视频出种草笔记——SZYQ AI 一键打通内容形态，让每一份素材产生十倍价值。</>;
+      return <>主图改详情页、详情页拆短视频、短视频出种草笔记——AIVO 一键打通内容形态，让每一份素材产生十倍价值。</>;
     case "content-analyze":
       return <>AI 自动评估画面质量、主体清晰度、卖点突出度与平台合规性，让你在上架前就知道哪张图最有可能爆。</>;
     case "social-analyze":
@@ -484,15 +493,20 @@ function MockupFrame({
   return (
     <div
       className="mockup-frame"
+      // The hero product window stays a self-contained DARK island floating on the
+      // light page (the Linear/Vercel pattern). data-theme="dark" re-points every
+      // --et-* inside the frame to the dark palette, so the mockup's white text and
+      // graphite surfaces — all authored against dark tokens — render correctly.
+      data-theme="dark"
       style={{
         position: "relative",
         width: "min(720px, 100%)",
         aspectRatio: "16 / 11",
         borderRadius: 24,
-        background: "linear-gradient(180deg, rgba(26,26,46,0.95), rgba(12,12,28,0.95))",
-        border: "1px solid rgba(107,78,255,0.22)",
+        background: "linear-gradient(180deg, #161826, #0c0e18)",
+        border: "1px solid rgba(120,139,255,0.18)",
         padding: 28,
-        boxShadow: "0 32px 80px rgba(0,0,0,0.6), 0 0 0 1px rgba(107,78,255,0.06) inset",
+        boxShadow: "0 40px 90px -30px rgba(38,49,107,0.45), 0 18px 50px -24px rgba(20,21,26,0.35), 0 0 0 1px rgba(120,139,255,0.08) inset",
         overflow: "hidden",
       }}
     >
@@ -682,7 +696,7 @@ function StudioMockup({ onCTA }: { onCTA: () => void }) {
       }
       topRight={
         <>
-          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 主图引擎</div>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>AIVO · 主图引擎</div>
           <div>构图 · 光影 · 配色</div>
         </>
       }
@@ -764,7 +778,7 @@ function DetailPageMockup({ onCTA }: { onCTA: () => void }) {
       }
       topRight={
         <>
-          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 详情页引擎</div>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>AIVO · 详情页引擎</div>
           <div>八大版块 · 全自动</div>
         </>
       }
@@ -780,8 +794,8 @@ function DetailPageMockup({ onCTA }: { onCTA: () => void }) {
           width: "44%",
           maxHeight: "64%",
           borderRadius: 14,
-          background: "rgba(255,255,255,0.04)",
-          border: "1px solid rgba(255,255,255,0.07)",
+          background: "rgba(var(--et-ink-rgb),0.04)",
+          border: "1px solid rgba(var(--et-ink-rgb),0.07)",
           padding: 14,
           display: "flex",
           flexDirection: "column",
@@ -798,7 +812,7 @@ function DetailPageMockup({ onCTA }: { onCTA: () => void }) {
               gap: 10,
               padding: "8px 10px",
               borderRadius: 8,
-              background: s.state === "done" ? "rgba(127,225,155,0.06)" : "rgba(255,255,255,0.03)",
+              background: s.state === "done" ? "rgba(127,225,155,0.06)" : "rgba(var(--et-ink-rgb),0.03)",
               border: `1px solid ${s.color}22`,
             }}
           >
@@ -846,7 +860,7 @@ function VideoEditorMockup({ onCTA }: { onCTA: () => void }) {
       }
       topRight={
         <>
-          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 视频引擎</div>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>AIVO · 视频引擎</div>
           <div>SeedDance + Veo3</div>
         </>
       }
@@ -953,12 +967,12 @@ function VideoEditorMockup({ onCTA }: { onCTA: () => void }) {
             style={{
               padding: "8px 10px",
               borderRadius: 8,
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.05)",
+              background: "rgba(var(--et-ink-rgb),0.04)",
+              border: "1px solid rgba(var(--et-ink-rgb),0.05)",
             }}
           >
             <div className="clip-label" style={{ fontSize: 11, fontWeight: 600, color: tokens.text, marginBottom: 6 }}>{row.label}</div>
-            <div style={{ height: 3, borderRadius: 1.5, background: "rgba(255,255,255,0.08)" }}>
+            <div style={{ height: 3, borderRadius: 1.5, background: "rgba(var(--et-ink-rgb),0.08)" }}>
               <div style={{ width: row.w, height: "100%", background: row.c, borderRadius: 1.5 }} />
             </div>
           </div>
@@ -985,7 +999,7 @@ function VideoEditorMockup({ onCTA }: { onCTA: () => void }) {
             style={{
               flex: 1,
               borderRadius: 2,
-              background: i === 4 ? tokens.purple : i < 4 ? "rgba(155,107,255,0.5)" : "rgba(255,255,255,0.10)",
+              background: i === 4 ? tokens.purple : i < 4 ? "rgba(var(--et-accent-rgb),0.5)" : "rgba(var(--et-ink-rgb),0.10)",
               transform: `scaleY(${h})`,
             }}
           />
@@ -1025,7 +1039,7 @@ function TranslateMockup({ onCTA }: { onCTA: () => void }) {
       }
       topRight={
         <>
-          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 多语言</div>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>AIVO · 多语言</div>
           <div>本地化适配</div>
         </>
       }
@@ -1050,8 +1064,8 @@ function TranslateMockup({ onCTA }: { onCTA: () => void }) {
             key={l.code}
             style={{
               borderRadius: 12,
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.07)",
+              background: "rgba(var(--et-ink-rgb),0.04)",
+              border: "1px solid rgba(var(--et-ink-rgb),0.07)",
               padding: 12,
               display: "flex",
               flexDirection: "column",
@@ -1066,8 +1080,8 @@ function TranslateMockup({ onCTA }: { onCTA: () => void }) {
                   fontWeight: 700,
                   letterSpacing: 0.8,
                   color: tokens.purpleSoft,
-                  background: "rgba(107,78,255,0.14)",
-                  border: "1px solid rgba(107,78,255,0.28)",
+                  background: "rgba(var(--et-accent-rgb),0.14)",
+                  border: "1px solid rgba(var(--et-accent-rgb),0.28)",
                   padding: "2px 6px",
                   borderRadius: 4,
                 }}
@@ -1078,9 +1092,9 @@ function TranslateMockup({ onCTA }: { onCTA: () => void }) {
             </div>
             <div className="translate-card-label" style={{ fontSize: 11.5, fontWeight: 600, color: tokens.text, lineHeight: 1.4 }}>{l.label}</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }}>
-              <div style={{ height: 3, borderRadius: 1.5, background: "rgba(155,107,255,0.36)", width: "92%" }} />
-              <div style={{ height: 3, borderRadius: 1.5, background: "rgba(155,107,255,0.24)", width: "76%" }} />
-              <div style={{ height: 3, borderRadius: 1.5, background: "rgba(155,107,255,0.16)", width: "54%" }} />
+              <div style={{ height: 3, borderRadius: 1.5, background: "rgba(var(--et-accent-rgb),0.36)", width: "92%" }} />
+              <div style={{ height: 3, borderRadius: 1.5, background: "rgba(var(--et-accent-rgb),0.24)", width: "76%" }} />
+              <div style={{ height: 3, borderRadius: 1.5, background: "rgba(var(--et-accent-rgb),0.16)", width: "54%" }} />
             </div>
           </div>
         ))}
@@ -1125,7 +1139,7 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
       }
       topRight={
         <>
-          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 内容复用</div>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>AIVO · 内容复用</div>
           <div>一稿多形态</div>
         </>
       }
@@ -1197,8 +1211,8 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
             width: out.w,
             height: out.h,
             borderRadius: 10,
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(155,107,255,0.32)",
+            background: "rgba(var(--et-ink-rgb),0.04)",
+            border: "1px solid rgba(var(--et-accent-rgb),0.32)",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -1214,7 +1228,7 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
               width: 28,
               height: 28,
               borderRadius: 6,
-              border: "1px solid rgba(155,107,255,0.4)",
+              border: "1px solid rgba(var(--et-accent-rgb),0.4)",
               overflow: "hidden",
             }}
           >
@@ -1263,7 +1277,7 @@ function ContentAnalysisMockup({ onCTA }: { onCTA: () => void }) {
       }
       topRight={
         <>
-          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 内容分析</div>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>AIVO · 内容分析</div>
           <div>转化预测</div>
         </>
       }
@@ -1318,15 +1332,15 @@ function ContentAnalysisMockup({ onCTA }: { onCTA: () => void }) {
             style={{
               padding: "10px 12px",
               borderRadius: 10,
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.06)",
+              background: "rgba(var(--et-ink-rgb),0.04)",
+              border: "1px solid rgba(var(--et-ink-rgb),0.06)",
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
               <span className="content-score-label" style={{ fontSize: 11, color: tokens.textMuted, fontWeight: 500 }}>{s.label}</span>
               <span style={{ fontSize: 12, fontWeight: 700, color: s.color }}>{s.value}</span>
             </div>
-            <div style={{ height: 3, borderRadius: 1.5, background: "rgba(255,255,255,0.08)" }}>
+            <div style={{ height: 3, borderRadius: 1.5, background: "rgba(var(--et-ink-rgb),0.08)" }}>
               <div style={{ width: `${s.value}%`, height: "100%", background: s.color, borderRadius: 1.5 }} />
             </div>
           </div>
@@ -1366,7 +1380,7 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
       }
       topRight={
         <>
-          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 社媒洞察</div>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>AIVO · 社媒洞察</div>
           <div>实时数据</div>
         </>
       }
@@ -1383,8 +1397,8 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
           right: "10%",
           padding: "10px 14px",
           borderRadius: 10,
-          background: "rgba(255,255,255,0.04)",
-          border: "1px solid rgba(255,255,255,0.06)",
+          background: "rgba(var(--et-ink-rgb),0.04)",
+          border: "1px solid rgba(var(--et-ink-rgb),0.06)",
           display: "flex",
           alignItems: "center",
           gap: 12,
@@ -1395,7 +1409,7 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
           扫描中
         </div>
         {["小红书", "抖音", "TikTok", "微博"].map((p) => (
-          <span key={p} className="social-header-pill" style={{ fontSize: 10.5, color: tokens.textMuted, padding: "2px 8px", borderRadius: 999, background: "rgba(107,78,255,0.10)", border: "1px solid rgba(107,78,255,0.22)" }}>
+          <span key={p} className="social-header-pill" style={{ fontSize: 10.5, color: tokens.textMuted, padding: "2px 8px", borderRadius: 999, background: "rgba(var(--et-accent-rgb),0.10)", border: "1px solid rgba(var(--et-accent-rgb),0.22)" }}>
             {p}
           </span>
         ))}
@@ -1421,8 +1435,8 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
             style={{
               padding: "10px 12px",
               borderRadius: 10,
-              background: "linear-gradient(135deg, rgba(107,78,255,0.10), rgba(155,107,255,0.04))",
-              border: "1px solid rgba(107,78,255,0.22)",
+              background: "linear-gradient(135deg, rgba(var(--et-accent-rgb),0.10), rgba(var(--et-accent-rgb),0.04))",
+              border: "1px solid rgba(var(--et-accent-rgb),0.22)",
               display: "flex",
               flexDirection: "column",
               gap: 4,
@@ -1450,6 +1464,21 @@ function SocialAnalysisMockup({ onCTA }: { onCTA: () => void }) {
 
 // 9. Data Management — asset library with tags
 function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
+  // Cursor-following steel sheen — position stored as % of the frame, default centered.
+  const [glow, setGlow] = useState({ x: 50, y: 50 });
+  const [glowActive, setGlowActive] = useState(false);
+  const handleGlowMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setGlow({
+      x: ((e.clientX - r.left) / r.width) * 100,
+      y: ((e.clientY - r.top) / r.height) * 100,
+    });
+    if (!glowActive) setGlowActive(true);
+  };
+  const handleGlowLeave = () => {
+    setGlow({ x: 50, y: 50 });
+    setGlowActive(false);
+  };
   const folders = ["全部资产", "AI 主图", "短视频", "种草卡片"];
   const tags = ["#夏季新品", "#高转化", "#小红书", "#TikTok"];
   // Real marketing assets filling the library grid (8 tiles).
@@ -1474,13 +1503,32 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
       }
       topRight={
         <>
-          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 资产管理</div>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>AIVO · 资产管理</div>
           <div>AI 自动归档</div>
         </>
       }
       rightBadge="千级素材"
       rightBadgeColor={tokens.purpleSoft}
     >
+      {/* Cursor-following steel sheen — single layer carries both the visual glow and the
+          mouse capture. Sits below the frame CTA (a later sibling) so the button stays clickable. */}
+      <div
+        className="data-glow-overlay"
+        aria-hidden
+        onMouseMove={handleGlowMove}
+        onMouseLeave={handleGlowLeave}
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: 24,
+          zIndex: 3,
+          pointerEvents: "auto",
+          background: `radial-gradient(380px circle at ${glow.x}% ${glow.y}%, rgba(var(--et-accent-rgb),0.18), transparent 60%), radial-gradient(560px circle at ${glow.x}% ${glow.y}%, rgba(120,145,180,0.12), transparent 65%)`,
+          opacity: glowActive ? 1 : 0,
+          transition: "opacity 0.4s ease, background 0.12s ease-out",
+        }}
+      />
+
       {/* Search bar */}
       <div
         className="mockup-flow-block data-search"
@@ -1491,8 +1539,8 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
           right: "10%",
           padding: "10px 14px",
           borderRadius: 10,
-          background: "rgba(255,255,255,0.04)",
-          border: "1px solid rgba(255,255,255,0.06)",
+          background: "rgba(var(--et-ink-rgb),0.04)",
+          border: "1px solid rgba(var(--et-ink-rgb),0.06)",
           display: "flex",
           alignItems: "center",
           gap: 10,
@@ -1527,8 +1575,8 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
               style={{
                 padding: "7px 10px",
                 borderRadius: 7,
-                background: i === 0 ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.03)",
-                border: `1px solid ${i === 0 ? "rgba(107,78,255,0.32)" : "rgba(255,255,255,0.06)"}`,
+                background: i === 0 ? "rgba(var(--et-accent-rgb),0.18)" : "rgba(var(--et-ink-rgb),0.03)",
+                border: `1px solid ${i === 0 ? "rgba(var(--et-accent-rgb),0.32)" : "rgba(var(--et-ink-rgb),0.06)"}`,
                 fontSize: 10.5,
                 fontWeight: 600,
                 color: i === 0 ? tokens.purpleSoft : tokens.textMuted,
@@ -1547,8 +1595,8 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
                 style={{
                   padding: "3px 7px",
                   borderRadius: 999,
-                  background: "rgba(107,78,255,0.10)",
-                  border: "1px solid rgba(107,78,255,0.20)",
+                  background: "rgba(var(--et-accent-rgb),0.10)",
+                  border: "1px solid rgba(var(--et-accent-rgb),0.20)",
                   fontSize: 9,
                   color: tokens.purpleSoft,
                   fontWeight: 600,
@@ -1560,18 +1608,19 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
           </div>
         </div>
 
-        {/* Asset grid */}
-        <div className="data-asset-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+        {/* Asset grid — lifted above the sheen so tile hover stays interactive */}
+        <div className="data-asset-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, position: "relative", zIndex: 5 }}>
           {assetImages.map((src, i) => (
             <div
               key={i}
+              className="data-asset-tile"
               style={{
                 aspectRatio: "1 / 1",
                 borderRadius: 6,
                 backgroundImage: `linear-gradient(180deg, rgba(13,13,26,0) 55%, rgba(13,13,26,0.45) 100%), url(${src})`,
                 backgroundSize: "cover",
                 backgroundPosition: "center",
-                border: "1px solid rgba(255,255,255,0.08)",
+                border: "1px solid rgba(var(--et-ink-rgb),0.08)",
                 position: "relative",
               }}
             >
@@ -1594,6 +1643,19 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
         </div>
       </div>
       <style>{`
+        .data-asset-tile {
+          transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+        }
+        .data-asset-tile:hover {
+          border-color: rgba(var(--et-accent-rgb),0.55) !important;
+          box-shadow: 0 0 0 1px rgba(var(--et-accent-rgb),0.35), 0 6px 16px rgba(0,0,0,0.4);
+          transform: translateY(-1px);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .data-glow-overlay { transition: none !important; }
+          .data-asset-tile { transition: none !important; }
+          .data-asset-tile:hover { transform: none !important; }
+        }
         @media (max-width: 640px) {
           .data-search { width: auto !important; }
           .data-cols { width: auto !important; grid-template-columns: 1fr !important; gap: 10px !important; }
@@ -1641,7 +1703,7 @@ function ToolkitMockup({ onCTA }: { onCTA: () => void }) {
       }
       topRight={
         <>
-          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>SZYQ · 工具集</div>
+          <div style={{ color: tokens.purpleSoft, fontWeight: 600, letterSpacing: 1.5, marginBottom: 4 }}>AIVO · 工具集</div>
           <div>按需调用</div>
         </>
       }
@@ -1667,8 +1729,8 @@ function ToolkitMockup({ onCTA }: { onCTA: () => void }) {
             style={{
               aspectRatio: "1 / 1",
               borderRadius: 12,
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.07)",
+              background: "rgba(var(--et-ink-rgb),0.04)",
+              border: "1px solid rgba(var(--et-ink-rgb),0.07)",
               padding: 10,
               display: "flex",
               flexDirection: "column",
@@ -1693,7 +1755,7 @@ function ToolkitMockup({ onCTA }: { onCTA: () => void }) {
                 height: 36,
                 borderRadius: 8,
                 overflow: "hidden",
-                border: "1px solid rgba(107,78,255,0.36)",
+                border: "1px solid rgba(var(--et-accent-rgb),0.36)",
                 position: "relative",
                 zIndex: 1,
                 boxShadow: "0 4px 10px rgba(0,0,0,0.4)",

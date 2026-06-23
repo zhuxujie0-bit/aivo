@@ -63,9 +63,9 @@ const inputStyle: React.CSSProperties = {
   width: "100%",
   padding: "12px 14px",
   borderRadius: 10,
-  border: "1px solid rgba(255,255,255,0.12)",
-  background: "rgba(255,255,255,0.05)",
-  color: "#fff",
+  border: "1px solid var(--et-border)",
+  background: "var(--et-surface-3)",
+  color: "var(--et-text)",
   fontSize: 15,
   outline: "none",
   boxSizing: "border-box",
@@ -75,14 +75,14 @@ const inputStyle: React.CSSProperties = {
 
 const readOnlyStyle: React.CSSProperties = {
   ...inputStyle,
-  background: "rgba(255,255,255,0.03)",
-  color: "rgba(255,255,255,0.5)",
+  background: "var(--et-surface-2)",
+  color: "var(--et-text-muted)",
   cursor: "not-allowed",
 };
 
 const labelStyle: React.CSSProperties = {
   fontSize: 13,
-  color: "rgba(255,255,255,0.5)",
+  color: "var(--et-text-muted)",
   marginBottom: 6,
   fontWeight: 500,
 };
@@ -233,9 +233,9 @@ export default function UserCenterPage() {
   if (loading) {
     return (
       <div style={{
-        minHeight: "100dvh", background: "#0d0d1a",
+        minHeight: "100dvh", background: "var(--et-bg)",
         display: "flex", alignItems: "center", justifyContent: "center",
-        color: "rgba(255,255,255,0.5)", fontSize: 15,
+        color: "var(--et-text-muted)", fontSize: 15,
         fontFamily: "'Noto Sans SC', sans-serif",
       }}>
         加载中...
@@ -248,7 +248,7 @@ export default function UserCenterPage() {
 
   return (
     <div style={{
-      minHeight: "100dvh", background: "#0d0d1a",
+      minHeight: "100dvh", background: "var(--et-bg)",
       fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif",
       padding: "20px 20px 40px",
     }}>
@@ -262,36 +262,36 @@ export default function UserCenterPage() {
             onClick={() => router.back()}
             style={{
               width: 36, height: 36, borderRadius: 10,
-              border: "1px solid rgba(255,255,255,0.1)",
-              background: "rgba(255,255,255,0.05)",
-              color: "rgba(255,255,255,0.7)", cursor: "pointer",
+              border: "1px solid var(--et-border)",
+              background: "var(--et-surface-3)",
+              color: "var(--et-text-muted)", cursor: "pointer",
               display: "flex", alignItems: "center", justifyContent: "center",
               fontSize: 18,
             }}
           >
             ←
           </button>
-          <h1 style={{ fontSize: 22, fontWeight: 800, color: "#fff", margin: 0, letterSpacing: 1 }}>
+          <h1 style={{ fontSize: 22, fontWeight: 800, color: "var(--et-text)", margin: 0, letterSpacing: 1 }}>
             个人中心
           </h1>
         </div>
 
         {/* ── 算力余额卡片 ── */}
         <div style={{
-          background: "linear-gradient(135deg, rgba(107,78,255,0.22), rgba(107,78,255,0.06))",
-          border: "1px solid rgba(107,78,255,0.35)",
+          background: "var(--et-surface-2)",
+          border: "1px solid var(--et-border)",
           borderRadius: 16,
           padding: "20px 24px",
           marginBottom: 16,
           display: "flex", alignItems: "center", justifyContent: "space-between",
         }}>
           <div>
-            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginBottom: 4 }}>
+            <div style={{ fontSize: 12, color: "var(--et-text-muted)", marginBottom: 4 }}>
               算力余额
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-              <span style={{ fontSize: 13, color: "#9B6BFF" }}>✦</span>
-              <span style={{ fontSize: 30, fontWeight: 800, color: "#fff", lineHeight: 1 }}>
+              <span style={{ fontSize: 13, color: "var(--et-accent)" }}>✦</span>
+              <span style={{ fontSize: 30, fontWeight: 800, color: "var(--et-text)", lineHeight: 1 }}>
                 {profile?.credits ?? 0}
               </span>
             </div>
@@ -300,7 +300,7 @@ export default function UserCenterPage() {
             onClick={() => router.push("/agent/pricing")}
             style={{
               padding: "10px 20px", borderRadius: 12, border: "none",
-              background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+              background: "var(--et-accent)",
               color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer",
               fontFamily: "'Noto Sans SC', sans-serif",
               whiteSpace: "nowrap",
@@ -312,8 +312,8 @@ export default function UserCenterPage() {
 
         {/* ── 资料卡片 ── */}
         <div style={{
-          background: "#111118",
-          border: "1px solid rgba(255,255,255,0.08)",
+          background: "var(--et-surface)",
+          border: "1px solid var(--et-border)",
           borderRadius: 16,
           padding: "32px",
           display: "flex", flexDirection: "column", gap: 24,
@@ -326,9 +326,9 @@ export default function UserCenterPage() {
               position: "relative",
               background: selectedAvatar
                 ? `center/cover no-repeat url(${selectedAvatar})`
-                : "#1a1a2e",
+                : "var(--et-surface)",
               display: "flex", alignItems: "center", justifyContent: "center",
-              border: "3px solid rgba(107,78,255,0.35)",
+              border: "3px solid var(--et-accent)",
               overflow: "hidden",
             }}>
               {!selectedAvatar && (
@@ -337,9 +337,9 @@ export default function UserCenterPage() {
               {uploading && (
                 <div style={{
                   position: "absolute", inset: 0,
-                  background: "rgba(13,13,26,0.6)",
+                  background: "var(--et-bg)",
                   display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: 11, color: "#fff",
+                  fontSize: 11, color: "var(--et-text)",
                 }}>
                   上传中...
                 </div>
@@ -374,9 +374,9 @@ export default function UserCenterPage() {
                         overflow: "hidden",
                         background: `center/cover no-repeat url(${url})`,
                         border: isSelected
-                          ? "2px solid #6B4EFF"
-                          : "2px solid rgba(255,255,255,0.1)",
-                        boxShadow: isSelected ? "0 0 0 3px rgba(107,78,255,0.3)" : "none",
+                          ? "2px solid var(--et-accent)"
+                          : "2px solid var(--et-border)",
+                        boxShadow: isSelected ? "0 0 0 3px var(--et-accent-glow)" : "none",
                         transition: "border-color 0.15s, box-shadow 0.15s",
                       }}
                     >
@@ -384,10 +384,10 @@ export default function UserCenterPage() {
                         <span style={{
                           position: "absolute", right: 2, bottom: 2,
                           width: 18, height: 18, borderRadius: "50%",
-                          background: "#6B4EFF", color: "#fff",
+                          background: "var(--et-accent)", color: "#fff",
                           display: "flex", alignItems: "center", justifyContent: "center",
                           fontSize: 11, fontWeight: 700,
-                          border: "2px solid #111118",
+                          border: "2px solid var(--et-bg)",
                         }}>
                           ✓
                         </span>
@@ -413,9 +413,9 @@ export default function UserCenterPage() {
               style={{
                 padding: "9px 18px",
                 borderRadius: 10,
-                border: "1px solid rgba(107,78,255,0.4)",
-                background: "rgba(107,78,255,0.1)",
-                color: "#9B6BFF",
+                border: "1px solid var(--et-accent)",
+                background: "var(--et-accent-soft)",
+                color: "var(--et-accent)",
                 fontSize: 13, fontWeight: 600,
                 cursor: uploading ? "default" : "pointer",
                 opacity: uploading ? 0.6 : 1,
@@ -481,8 +481,8 @@ export default function UserCenterPage() {
               width: "100%", padding: "14px",
               borderRadius: 10, border: "none",
               background: saving
-                ? "rgba(107,78,255,0.3)"
-                : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                ? "var(--et-accent-soft)"
+                : "var(--et-accent)",
               color: "#fff", fontSize: 16, fontWeight: 700,
               cursor: saving ? "default" : "pointer",
               fontFamily: "'Noto Sans SC', sans-serif",
@@ -495,23 +495,23 @@ export default function UserCenterPage() {
 
         {/* ── 使用明细 ── */}
         <div style={{
-          background: "#111118",
-          border: "1px solid rgba(255,255,255,0.08)",
+          background: "var(--et-surface)",
+          border: "1px solid var(--et-border)",
           borderRadius: 16,
           padding: "24px",
           marginTop: 16,
         }}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16 }}>
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: "#fff", margin: 0 }}>使用明细</h2>
-            <span style={{ fontSize: 12, color: "rgba(255,255,255,0.35)" }}>充值 / 扣费记录</span>
+            <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--et-text)", margin: 0 }}>使用明细</h2>
+            <span style={{ fontSize: 12, color: "var(--et-text-subtle)" }}>充值 / 扣费记录</span>
           </div>
 
           {ledgerLoading ? (
-            <p style={{ fontSize: 13, color: "rgba(255,255,255,0.4)", textAlign: "center", padding: "20px 0", margin: 0 }}>
+            <p style={{ fontSize: 13, color: "var(--et-text-subtle)", textAlign: "center", padding: "20px 0", margin: 0 }}>
               加载中...
             </p>
           ) : ledger.length === 0 ? (
-            <p style={{ fontSize: 13, color: "rgba(255,255,255,0.4)", textAlign: "center", padding: "28px 0", margin: 0 }}>
+            <p style={{ fontSize: 13, color: "var(--et-text-subtle)", textAlign: "center", padding: "28px 0", margin: 0 }}>
               暂无算力变动记录
             </p>
           ) : (
@@ -524,25 +524,25 @@ export default function UserCenterPage() {
                     style={{
                       display: "flex", alignItems: "center", justifyContent: "space-between",
                       padding: "12px 0",
-                      borderTop: i === 0 ? "none" : "1px solid rgba(255,255,255,0.06)",
+                      borderTop: i === 0 ? "none" : "1px solid var(--et-border)",
                     }}
                   >
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-                      <span style={{ fontSize: 14, color: "#fff", fontWeight: 500 }}>
+                      <span style={{ fontSize: 14, color: "var(--et-text)", fontWeight: 500 }}>
                         {reasonLabel(e.reason)}
                       </span>
-                      <span style={{ fontSize: 12, color: "rgba(255,255,255,0.4)" }}>
+                      <span style={{ fontSize: 12, color: "var(--et-text-subtle)" }}>
                         {formatDateTime(e.created_at)}
                       </span>
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, flexShrink: 0 }}>
                       <span style={{
                         fontSize: 15, fontWeight: 700,
-                        color: isIncome ? "#4ade80" : "#9B6BFF",
+                        color: isIncome ? "#4ade80" : "var(--et-accent)",
                       }}>
                         {isIncome ? "+" : ""}{e.delta} 算力
                       </span>
-                      <span style={{ fontSize: 11, color: "rgba(255,255,255,0.3)" }}>
+                      <span style={{ fontSize: 11, color: "var(--et-text-subtle)" }}>
                         余额 {e.balance_after}
                       </span>
                     </div>

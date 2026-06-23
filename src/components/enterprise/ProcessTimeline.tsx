@@ -27,7 +27,7 @@ export function ProcessTimeline() {
             left: "5%",
             right: "5%",
             height: 1,
-            background: "rgba(255,255,255,0.08)",
+            background: tokens.border,
           }}
           className="process-line"
         />
@@ -64,22 +64,21 @@ export function ProcessTimeline() {
                     height: 56,
                     margin: "0 auto 20px",
                     borderRadius: "50%",
-                    background: "linear-gradient(135deg, #1a1a2e, #14142a)",
-                    border: `2px solid ${tokens.purple}`,
+                    background: tokens.cardSubtle,
+                    border: `1px solid ${tokens.borderHover}`,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     fontSize: 15,
-                    fontWeight: 700,
+                    fontWeight: 600,
                     color: tokens.text,
-                    boxShadow: `0 8px 24px ${tokens.purpleGlow}`,
                     position: "relative",
                     zIndex: 1,
                   }}
                 >
                   {i + 1}
                 </div>
-                <div style={{ fontSize: 16, fontWeight: 700, color: tokens.text, marginBottom: 8 }}>
+                <div style={{ fontSize: 16, fontWeight: 600, color: tokens.text, marginBottom: 8, letterSpacing: "-0.02em" }}>
                   {step.label}
                 </div>
                 <div style={{ fontSize: 13, color: tokens.textSubtle, lineHeight: 1.65 }}>{step.description}</div>

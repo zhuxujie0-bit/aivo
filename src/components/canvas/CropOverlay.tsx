@@ -23,7 +23,7 @@ interface CropOverlayProps {
   onCancel: () => void;
 }
 
-const PURPLE = '#6B4EFF';
+const PURPLE = 'var(--et-accent)';
 const MIN_SIZE = 24; // minimum crop size in px
 
 const clamp = (v: number, min: number, max: number) =>
@@ -196,7 +196,7 @@ export default function CropOverlay({ rect, onConfirm, onCancel }: CropOverlayPr
           cursor: 'move',
           // subtle thirds-grid for composition feel
           backgroundImage:
-            'linear-gradient(rgba(255,255,255,.18) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.18) 1px, transparent 1px)',
+            'linear-gradient(rgba(var(--et-ink-rgb),.18) 1px, transparent 1px), linear-gradient(90deg, rgba(var(--et-ink-rgb),.18) 1px, transparent 1px)',
           backgroundSize: `${crop.width / 3}px ${crop.height / 3}px`,
         }}
       >
@@ -230,8 +230,8 @@ export default function CropOverlay({ rect, onConfirm, onCancel }: CropOverlayPr
           gap: 8,
           alignItems: 'center',
           padding: '8px 10px',
-          background: '#1a1a2e',
-          border: '1px solid rgba(255,255,255,.1)',
+          background: 'var(--et-surface)',
+          border: '1px solid rgba(var(--et-ink-rgb),.1)',
           borderRadius: 10,
           boxShadow: '0 6px 24px rgba(0,0,0,.5)',
         }}
@@ -243,7 +243,7 @@ export default function CropOverlay({ rect, onConfirm, onCancel }: CropOverlayPr
             fontSize: 13,
             color: '#cfcfe6',
             background: 'transparent',
-            border: '1px solid rgba(255,255,255,.18)',
+            border: '1px solid rgba(var(--et-ink-rgb),.18)',
             borderRadius: 8,
             cursor: 'pointer',
           }}

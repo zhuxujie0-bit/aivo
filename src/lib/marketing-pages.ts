@@ -33,7 +33,7 @@ export const MARKETING_PAGES: Record<string, MarketingPage> = {
     sections: [
       {
         heading: "我们是谁",
-        body: "SZYQ AI 是一家专注于电商内容生产的人工智能公司。我们用生成式 AI 帮助商家把一张产品照片，快速变成可直接上架的主图、详情页、营销视频与多平台文案。",
+        body: "AIVO 是一家专注于电商内容生产的人工智能公司。我们用生成式 AI 帮助商家把一张产品照片，快速变成可直接上架的主图、详情页、营销视频与多平台文案。",
       },
       {
         heading: "我们的使命",
@@ -69,7 +69,7 @@ export const MARKETING_PAGES: Record<string, MarketingPage> = {
     sections: [
       {
         heading: "媒体合作",
-        body: "我们欢迎媒体朋友报道 SZYQ AI 的产品进展与行业观点。如需采访、品牌素材或高管交流，请通过下方邮箱与我们联系。",
+        body: "我们欢迎媒体朋友报道 AIVO 的产品进展与行业观点。如需采访、品牌素材或高管交流，请通过下方邮箱与我们联系。",
       },
       {
         heading: "品牌素材",
@@ -141,7 +141,7 @@ export const MARKETING_PAGES: Record<string, MarketingPage> = {
     sections: [
       {
         heading: "运行状态",
-        body: "SZYQ AI 的图片与视频生成服务正常运行。我们会持续监控各项服务的可用性与生成质量。",
+        body: "AIVO 的图片与视频生成服务正常运行。我们会持续监控各项服务的可用性与生成质量。",
       },
       {
         heading: "维护与公告",
@@ -159,7 +159,7 @@ export const MARKETING_PAGES: Record<string, MarketingPage> = {
     sections: [
       {
         heading: "条款概述",
-        body: "在使用 SZYQ AI 的产品与服务前，请阅读并同意本服务条款。使用本服务即视为你已接受这些条款。本页面为概要说明，完整条款以应用内正式版本为准。",
+        body: "在使用 AIVO 的产品与服务前，请阅读并同意本服务条款。使用本服务即视为你已接受这些条款。本页面为概要说明，完整条款以应用内正式版本为准。",
       },
       {
         heading: "使用规范",
@@ -177,7 +177,7 @@ export const MARKETING_PAGES: Record<string, MarketingPage> = {
     sections: [
       {
         heading: "我们如何对待你的数据",
-        body: "我们重视你的隐私。本政策说明我们在你使用 SZYQ AI 时如何收集、使用与保护信息。本页面为概要说明，完整政策以应用内正式版本为准。",
+        body: "我们重视你的隐私。本政策说明我们在你使用 AIVO 时如何收集、使用与保护信息。本页面为概要说明，完整政策以应用内正式版本为准。",
       },
       {
         heading: "信息的收集与使用",
@@ -195,7 +195,7 @@ export const MARKETING_PAGES: Record<string, MarketingPage> = {
     sections: [
       {
         heading: "合规承诺",
-        body: "SZYQ AI 由中国境内注册的公司运营，依法持有营业执照。我们在数据处理、内容生成与平台合作中，遵循适用的法律法规与平台规范。",
+        body: "AIVO 由中国境内注册的公司运营，依法持有营业执照。我们在数据处理、内容生成与平台合作中，遵循适用的法律法规与平台规范。",
       },
       {
         heading: "内容合规",

@@ -5,7 +5,7 @@ import { DEFAULT_SHOWCASE, type ShowcaseCard } from '@/lib/showcase-content';
 
 /* ── tokens ── */
 const FONT = "'Noto Sans SC', sans-serif";
-const PURPLE = '#6B4EFF';
+const PURPLE = 'var(--et-accent)';
 
 type FilterKind = 'image' | 'video';
 
@@ -200,13 +200,13 @@ export default function MasonryShowcase() {
           font-weight: 400;
           padding: 7px 18px;
           border-radius: 999px;
-          color: rgba(255,255,255,.5);
+          color: rgba(var(--et-ink-rgb),.5);
           transition: color .2s ease, background .2s ease;
         }
         .ms-tab:hover { color: #fff; }
         .ms-tab--active {
           color: #fff;
-          background: rgba(255,255,255,.1);
+          background: rgba(var(--et-ink-rgb),.1);
         }
       `}</style>
 

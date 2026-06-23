@@ -29,9 +29,9 @@ export function Field({
         style={{
           padding: "9px 12px",
           borderRadius: 9,
-          background: BG,
+          background: "var(--et-surface-3)",
           border: BORDER,
-          color: "#fff",
+          color: "var(--et-text)",
           fontSize: 13,
           fontFamily: FONT,
           outline: "none",
@@ -68,9 +68,9 @@ export function TextArea({
         style={{
           padding: "9px 12px",
           borderRadius: 9,
-          background: BG,
+          background: "var(--et-surface-3)",
           border: BORDER,
-          color: "#fff",
+          color: "var(--et-text)",
           fontSize: 13,
           fontFamily: FONT,
           outline: "none",
@@ -105,7 +105,7 @@ export function Section({
   return (
     <div
       style={{
-        background: "#1a1a2e",
+        background: "var(--et-surface)",
         border: BORDER,
         borderRadius: 16,
         padding: 20,
@@ -113,7 +113,7 @@ export function Section({
       }}
     >
       <div style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: 16, fontWeight: 800, color: "#fff", margin: 0 }}>{title}</h2>
+        <h2 style={{ fontSize: 16, fontWeight: 800, color: "var(--et-text)", margin: 0 }}>{title}</h2>
         {desc && <p style={{ fontSize: 12, color: MUTED, margin: "5px 0 0" }}>{desc}</p>}
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>{children}</div>
@@ -162,7 +162,7 @@ export function ArrayEditor<T>({
             border: BORDER,
             borderRadius: 12,
             padding: 14,
-            background: BG,
+            background: "var(--et-surface-2)",
           }}
         >
           <div

@@ -40,7 +40,7 @@ function CaseCard({
 }) {
   return (
     <motion.article
-      whileHover={{ borderColor: "rgba(107,78,255,0.32)" }}
+      whileHover={{ borderColor: "rgba(var(--et-accent-rgb),0.32)" }}
       transition={{ duration: 0.25, ease: tokens.easeOut }}
       style={{
         position: "relative",
@@ -57,7 +57,7 @@ function CaseCard({
         style={{
           position: "absolute",
           inset: 0,
-          background: "radial-gradient(circle at 95% 0%, rgba(107,78,255,0.08) 0%, transparent 50%)",
+          background: "radial-gradient(circle at 95% 0%, rgba(var(--et-accent-rgb),0.08) 0%, transparent 50%)",
           pointerEvents: "none",
         }}
       />
@@ -73,7 +73,7 @@ function CaseCard({
               fontWeight: 900,
               lineHeight: 1,
               letterSpacing: "-0.04em",
-              color: "rgba(107,78,255,0.10)",
+              color: "rgba(var(--et-accent-rgb),0.10)",
               marginBottom: 12,
             }}
           >

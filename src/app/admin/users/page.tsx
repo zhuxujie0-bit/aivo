@@ -227,14 +227,14 @@ function UserDrawer({
   return (
     <div
       onClick={onClose}
-      style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(5,5,12,0.7)", backdropFilter: "blur(3px)", display: "flex", justifyContent: "flex-end", fontFamily: FONT }}
+      style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(6,6,7,0.7)", backdropFilter: "blur(3px)", display: "flex", justifyContent: "flex-end", fontFamily: FONT }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ width: "min(560px, 96vw)", height: "100%", background: BG, borderLeft: "1px solid rgba(107,78,255,0.2)", overflowY: "auto", padding: "26px 28px" }}
+        style={{ width: "min(560px, 96vw)", height: "100%", background: "var(--et-bg)", borderLeft: "1px solid var(--et-border-strong)", overflowY: "auto", padding: "26px 28px" }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-          <h2 style={{ fontSize: 19, fontWeight: 800, color: "#fff", margin: 0 }}>用户详情</h2>
+          <h2 style={{ fontSize: 19, fontWeight: 800, color: "var(--et-text)", margin: 0 }}>用户详情</h2>
           <button onClick={onClose} aria-label="关闭" style={{ background: "none", border: "none", color: MUTED, fontSize: 24, cursor: "pointer" }}>×</button>
         </div>
 
@@ -263,7 +263,7 @@ function UserDrawer({
 
             {/* 调整算力 */}
             <Card style={{ marginBottom: 18 }}>
-              <h3 style={{ fontSize: 14, fontWeight: 700, color: "#fff", margin: "0 0 12px" }}>调整算力</h3>
+              <h3 style={{ fontSize: 14, fontWeight: 700, color: "var(--et-text)", margin: "0 0 12px" }}>调整算力</h3>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <Input type="number" placeholder="数量 (正充值 / 负扣减)" value={delta} onChange={(e) => setDelta(e.target.value)} style={{ width: 180 }} />
                 <Input placeholder="原因（可选）" value={reason} onChange={(e) => setReason(e.target.value)} style={{ flex: 1, minWidth: 140 }} />
@@ -279,7 +279,7 @@ function UserDrawer({
             </Button>
 
             {/* 算力流水 */}
-            <h3 style={{ fontSize: 14, fontWeight: 700, color: "#fff", margin: "26px 0 12px" }}>算力流水</h3>
+            <h3 style={{ fontSize: 14, fontWeight: 700, color: "var(--et-text)", margin: "26px 0 12px" }}>算力流水</h3>
             {ledger.length === 0 ? (
               <p style={{ color: MUTED, fontSize: 13 }}>暂无流水</p>
             ) : (
@@ -303,7 +303,7 @@ function UserDrawer({
             )}
 
             {/* 订单 */}
-            <h3 style={{ fontSize: 14, fontWeight: 700, color: "#fff", margin: "26px 0 12px" }}>订单</h3>
+            <h3 style={{ fontSize: 14, fontWeight: 700, color: "var(--et-text)", margin: "26px 0 12px" }}>订单</h3>
             {orders.length === 0 ? (
               <p style={{ color: MUTED, fontSize: 13 }}>暂无订单</p>
             ) : (
@@ -334,7 +334,7 @@ function Field({ label, value, accent, mono }: { label: string; value: string; a
   return (
     <div>
       <div style={{ fontSize: 11, color: MUTED, marginBottom: 4 }}>{label}</div>
-      <div style={{ color: accent ? PURPLE_LITE : "#fff", fontWeight: accent ? 700 : 500, fontFamily: mono ? "monospace" : FONT, fontSize: mono ? 11 : 13, wordBreak: "break-all" }}>
+      <div style={{ color: accent ? PURPLE_LITE : "var(--et-text)", fontWeight: accent ? 700 : 500, fontFamily: mono ? "monospace" : FONT, fontSize: mono ? 11 : 13, wordBreak: "break-all" }}>
         {value}
       </div>
     </div>

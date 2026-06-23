@@ -36,10 +36,10 @@ export default function LogoutPill() {
         alignItems: "center",
         justifyContent: "center",
         borderRadius: "50%",
-        background: "rgba(16,16,26,0.94)",
-        border: "1px solid rgba(255,255,255,0.09)",
+        background: "var(--et-surface)",
+        border: "1px solid var(--et-border)",
         backdropFilter: "blur(10px)",
-        color: "rgba(255,255,255,0.6)",
+        color: "var(--et-text-muted)",
         cursor: loading ? "wait" : "pointer",
         boxShadow: "0 4px 16px rgba(0,0,0,0.4)",
         opacity: loading ? 0.6 : 1,
@@ -47,14 +47,14 @@ export default function LogoutPill() {
       }}
       onMouseEnter={(e) => {
         if (loading) return;
-        (e.currentTarget as HTMLButtonElement).style.background = "rgba(107,78,255,0.22)";
-        (e.currentTarget as HTMLButtonElement).style.color = "#c4b5ff";
+        (e.currentTarget as HTMLButtonElement).style.background = "var(--et-accent)";
+        (e.currentTarget as HTMLButtonElement).style.color = "var(--et-text)";
         (e.currentTarget as HTMLButtonElement).style.transform = "translateY(-1px)";
-        (e.currentTarget as HTMLButtonElement).style.boxShadow = "0 6px 22px rgba(107,78,255,0.35)";
+        (e.currentTarget as HTMLButtonElement).style.boxShadow = "0 6px 22px var(--et-accent-glow)";
       }}
       onMouseLeave={(e) => {
-        (e.currentTarget as HTMLButtonElement).style.background = "rgba(16,16,26,0.94)";
-        (e.currentTarget as HTMLButtonElement).style.color = "rgba(255,255,255,0.6)";
+        (e.currentTarget as HTMLButtonElement).style.background = "var(--et-surface)";
+        (e.currentTarget as HTMLButtonElement).style.color = "var(--et-text-muted)";
         (e.currentTarget as HTMLButtonElement).style.transform = "translateY(0)";
         (e.currentTarget as HTMLButtonElement).style.boxShadow = "0 4px 16px rgba(0,0,0,0.4)";
       }}

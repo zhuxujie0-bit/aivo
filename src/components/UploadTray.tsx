@@ -18,7 +18,7 @@ const KIND_LABEL: Record<UploadKind, string> = {
  * - video: shows the thumbnail (poster frame via <video>) with a play glyph
  * - audio: shows a waveform-ish chip with the file name
  * Each item has a per-item remove ✕ and a per-kind counter is shown at the end.
- * Brand-locked palette only (cards #1a1a2e, purple #6B4EFF).
+ * Brand-locked palette only (cards #1a1a2e, purple var(--et-accent)).
  */
 export default function UploadTray({
   files,
@@ -57,8 +57,8 @@ export default function UploadTray({
             flexShrink: 0,
             borderRadius: 8,
             overflow: "hidden",
-            background: "rgba(255,255,255,0.05)",
-            border: "1px solid rgba(255,255,255,0.1)",
+            background: "rgba(var(--et-ink-rgb),0.05)",
+            border: "1px solid rgba(var(--et-ink-rgb),0.1)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -118,7 +118,7 @@ export default function UploadTray({
               <span
                 style={{
                   fontSize: 10,
-                  color: "rgba(255,255,255,0.6)",
+                  color: "rgba(var(--et-ink-rgb),0.6)",
                   fontFamily: FONT,
                   whiteSpace: "nowrap",
                   overflow: "hidden",
@@ -147,7 +147,7 @@ export default function UploadTray({
                 style={{
                   width: 12,
                   height: 12,
-                  border: "1.5px solid rgba(255,255,255,0.3)",
+                  border: "1.5px solid rgba(var(--et-ink-rgb),0.3)",
                   borderTopColor: "#fff",
                   borderRadius: "50%",
                   animation: "spin 0.7s linear infinite",
@@ -195,9 +195,9 @@ export default function UploadTray({
             key={k}
             style={{
               fontSize: 9,
-              color: "rgba(255,255,255,0.4)",
-              background: "rgba(255,255,255,0.05)",
-              border: "1px solid rgba(255,255,255,0.08)",
+              color: "rgba(var(--et-ink-rgb),0.4)",
+              background: "rgba(var(--et-ink-rgb),0.05)",
+              border: "1px solid rgba(var(--et-ink-rgb),0.08)",
               borderRadius: 999,
               padding: "2px 7px",
               fontFamily: FONT,

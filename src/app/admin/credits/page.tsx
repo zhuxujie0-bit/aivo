@@ -90,7 +90,7 @@ export default function CreditsPage() {
       </div>
 
       <Card style={{ marginBottom: 18 }}>
-        <h3 style={{ fontSize: 14, fontWeight: 700, color: "#fff", margin: "0 0 14px" }}>流水筛选</h3>
+        <h3 style={{ fontSize: 14, fontWeight: 700, color: "var(--et-text)", margin: "0 0 14px" }}>流水筛选</h3>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <Input placeholder="用户 ID" value={fUser} onChange={(e) => setFUser(e.target.value)} style={{ width: 220 }} />
           <Input placeholder="原因（模糊）" value={fReason} onChange={(e) => setFReason(e.target.value)} style={{ width: 180 }} />

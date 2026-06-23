@@ -53,7 +53,7 @@ function ComingSoonModal({ onClose }: { onClose: () => void }) {
             minHeight: 44,
             borderRadius: 999,
             border: "none",
-            background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+            background: "var(--et-accent)",
             color: "#fff",
             fontSize: 14,
             fontWeight: 700,
@@ -96,8 +96,8 @@ export default function BrandPage() {
             width: "min(360px, 100%)",
             height: 380,
             borderRadius: 20,
-            background: "linear-gradient(160deg, #1a0a50 0%, #0d1a4a 100%)",
-            border: "1px solid rgba(107,78,255,0.2)",
+            background: "var(--et-surface-2)",
+            border: "1px solid var(--et-border)",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -109,7 +109,7 @@ export default function BrandPage() {
           }}
           onMouseEnter={(e) => {
             (e.currentTarget as HTMLDivElement).style.transform = "translateY(-4px)";
-            (e.currentTarget as HTMLDivElement).style.boxShadow = "0 16px 40px rgba(107,78,255,0.3)";
+            (e.currentTarget as HTMLDivElement).style.boxShadow = "0 16px 40px var(--et-accent-glow)";
           }}
           onMouseLeave={(e) => {
             (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)";
@@ -117,8 +117,8 @@ export default function BrandPage() {
           }}
         >
           {/* Background decoration */}
-          <div style={{ position: "absolute", top: -40, right: -40, width: 160, height: 160, borderRadius: "50%", background: "rgba(107,78,255,0.1)" }} />
-          <div style={{ position: "absolute", bottom: -30, left: -30, width: 120, height: 120, borderRadius: "50%", background: "rgba(155,107,255,0.08)" }} />
+          <div style={{ position: "absolute", top: -40, right: -40, width: 160, height: 160, borderRadius: "50%", background: "var(--et-surface-3)" }} />
+          <div style={{ position: "absolute", bottom: -30, left: -30, width: 120, height: 120, borderRadius: "50%", background: "var(--et-surface-3)" }} />
 
           {/* Sparkle particles */}
           {[...Array(6)].map((_, i) => (
@@ -129,7 +129,7 @@ export default function BrandPage() {
                 width: 4,
                 height: 4,
                 borderRadius: "50%",
-                background: "#9B6BFF",
+                background: "var(--et-accent)",
                 opacity: 0.6,
                 top: `${20 + i * 12}%`,
                 left: `${10 + i * 14}%`,
@@ -144,17 +144,17 @@ export default function BrandPage() {
               alignItems: "center",
               justifyContent: "center",
               marginBottom: 24,
-              filter: "drop-shadow(0 0 30px rgba(107,78,255,0.5))",
+              filter: "drop-shadow(0 0 30px var(--et-accent-glow))",
             }}
           >
             <LogoMark size={96} />
           </div>
 
-          <h2 style={{ fontSize: 22, fontWeight: "700", color: "#fff", marginBottom: 12, textAlign: "center" }}>{t("品牌模型", "Brand Model")}</h2>
+          <h2 style={{ fontSize: 22, fontWeight: "700", color: "var(--et-text)", marginBottom: 12, textAlign: "center" }}>{t("品牌模型", "Brand Model")}</h2>
           <p
             style={{
               fontSize: 13,
-              color: "rgba(255,255,255,0.55)",
+              color: "var(--et-text-muted)",
               textAlign: "center",
               lineHeight: 1.7,
               maxWidth: 260,
@@ -171,7 +171,7 @@ export default function BrandPage() {
               padding: "12px 28px",
               minHeight: 44,
               borderRadius: 999,
-              background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+              background: "var(--et-accent)",
               border: "none",
               color: "#fff",
               fontSize: 14,
@@ -220,7 +220,7 @@ export default function BrandPage() {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                filter: "drop-shadow(0 0 30px rgba(107,78,255,0.45))",
+                filter: "drop-shadow(0 0 30px var(--et-accent-glow))",
               }}
             >
               <LogoMark size={96} />
@@ -235,7 +235,7 @@ export default function BrandPage() {
                   height: 32,
                   borderRadius: 6,
                   background: `linear-gradient(135deg, hsl(${180 + i * 30}, 60%, 30%), hsl(${210 + i * 30}, 60%, 20%))`,
-                  border: "1px solid rgba(255,255,255,0.1)",
+                  border: "1px solid var(--et-border)",
                   top: `${i * 20}%`,
                   right: i % 2 === 0 ? -50 : -40,
                   transform: `rotate(${-10 + i * 5}deg)`,
@@ -244,11 +244,11 @@ export default function BrandPage() {
             ))}
           </div>
 
-          <h2 style={{ fontSize: 22, fontWeight: "700", color: "#fff", marginBottom: 12, textAlign: "center" }}>{t("品牌模版", "Brand Templates")}</h2>
+          <h2 style={{ fontSize: 22, fontWeight: "700", color: "var(--et-text)", marginBottom: 12, textAlign: "center" }}>{t("品牌模版", "Brand Templates")}</h2>
           <p
             style={{
               fontSize: 13,
-              color: "rgba(255,255,255,0.55)",
+              color: "var(--et-text-muted)",
               textAlign: "center",
               lineHeight: 1.7,
               maxWidth: 260,

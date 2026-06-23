@@ -5,8 +5,8 @@ import QRCode from "qrcode";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
-const PURPLE = "#6B4EFF";
-const BG = "#0d0d1a";
+const PURPLE = "var(--et-accent)";
+const BG = "var(--et-bg)";
 const FONT = "'Noto Sans SC', sans-serif";
 
 const PLANS = [
@@ -19,7 +19,7 @@ const PLANS = [
     price: 1980,
     credits: 25000,
     originalPrice: 2500,
-    accentColor: "#9B6BFF",
+    accentColor: "var(--et-accent-soft)",
     popular: false,
     features: [
       ["获得 25,000 算力", "25,000 compute credits"],
@@ -40,7 +40,7 @@ const PLANS = [
     price: 4980,
     credits: 65500,
     originalPrice: 6550,
-    accentColor: "#6B4EFF",
+    accentColor: "var(--et-accent)",
     popular: true,
     features: [
       ["获得 65,500 算力", "65,500 compute credits"],
@@ -61,7 +61,7 @@ const PLANS = [
     price: 9980,
     credits: 144600,
     originalPrice: 14460,
-    accentColor: "#6B4EFF",
+    accentColor: "var(--et-accent)",
     popular: false,
     features: [
       ["获得 144,600 算力", "144,600 compute credits"],
@@ -253,7 +253,7 @@ function PaymentModal({
         </button>
 
         <h3 style={{ fontSize: 20, fontWeight: 800, margin: "0 0 6px" }}>{t(plan.name, plan.nameEn)}</h3>
-        <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13, lineHeight: 1.6, margin: "0 0 20px" }}>
+        <p style={{ color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 13, lineHeight: 1.6, margin: "0 0 20px" }}>
           ¥{plan.price.toLocaleString()} / 年 · {plan.credits.toLocaleString()} 算力
         </p>
 
@@ -263,19 +263,19 @@ function PaymentModal({
               style={{
                 borderRadius: 12,
                 background: BG,
-                border: "1px solid rgba(255,255,255,0.08)",
+                border: "1px solid rgba(var(--et-ink-rgb),0.08)",
                 padding: "14px 16px",
                 marginBottom: 16,
                 textAlign: "left",
               }}
             >
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", margin: "0 0 5px" }}>到账算力</p>
+              <p style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.45)", margin: "0 0 5px" }}>到账算力</p>
               <p style={{ fontSize: 20, color: "#fff", fontWeight: 800, margin: 0 }}>
                 {(pkg?.credits ?? plan.credits).toLocaleString()} 算力
               </p>
             </div>
             {!packagesLoaded && (
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", margin: "0 0 14px" }}>正在读取套餐目录…</p>
+              <p style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.45)", margin: "0 0 14px" }}>正在读取套餐目录…</p>
             )}
             {packagesLoaded && !pkg?.packageId && (
               <p style={{ fontSize: 12, color: "#ff6b6b", margin: "0 0 14px", lineHeight: 1.6 }}>
@@ -290,7 +290,7 @@ function PaymentModal({
                 padding: "13px",
                 borderRadius: 12,
                 border: "none",
-                background: pkg?.packageId ? PURPLE : "rgba(107,78,255,0.35)",
+                background: pkg?.packageId ? PURPLE : "rgba(var(--et-accent-rgb),0.35)",
                 color: "#fff",
                 fontSize: 15,
                 fontWeight: 700,
@@ -304,7 +304,7 @@ function PaymentModal({
         )}
 
         {phase === "creating" && (
-          <div style={{ padding: "38px 0", color: "rgba(255,255,255,0.55)", fontSize: 14 }}>正在生成支付宝二维码…</div>
+          <div style={{ padding: "38px 0", color: "rgba(var(--et-ink-rgb),0.55)", fontSize: 14 }}>正在生成支付宝二维码…</div>
         )}
 
         {phase === "polling" && (
@@ -319,7 +319,7 @@ function PaymentModal({
             </div>
             <div>
               <p style={{ fontSize: 14, color: "#fff", fontWeight: 700, margin: "0 0 4px" }}>请用支付宝扫码支付</p>
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", margin: 0 }}>
+              <p style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.45)", margin: 0 }}>
                 支付成功后将自动到账
               </p>
             </div>
@@ -333,7 +333,7 @@ function PaymentModal({
                 width: 56,
                 height: 56,
                 borderRadius: "50%",
-                background: "rgba(107,78,255,0.15)",
+                background: "rgba(var(--et-accent-rgb),0.15)",
                 border: `2px solid ${PURPLE}`,
                 display: "flex",
                 alignItems: "center",
@@ -346,7 +346,7 @@ function PaymentModal({
             </div>
             <p style={{ fontSize: 17, fontWeight: 700, color: "#fff", margin: 0 }}>支付成功</p>
             {paidBalance !== null && (
-              <p style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", margin: 0 }}>
+              <p style={{ fontSize: 13, color: "rgba(var(--et-ink-rgb),0.6)", margin: 0 }}>
                 当前算力余额：<span style={{ color: PURPLE, fontWeight: 700 }}>{paidBalance.toLocaleString()}</span>
               </p>
             )}
@@ -358,7 +358,7 @@ function PaymentModal({
             <p style={{ fontSize: 15, color: "#fff", fontWeight: 700, margin: "0 0 8px" }}>
               {phase === "expired" ? "二维码已过期" : "支付未完成"}
             </p>
-            <p style={{ fontSize: 12, color: phase === "error" ? "#ff6b6b" : "rgba(255,255,255,0.45)", margin: "0 0 18px", lineHeight: 1.6 }}>
+            <p style={{ fontSize: 12, color: phase === "error" ? "#ff6b6b" : "rgba(var(--et-ink-rgb),0.45)", margin: "0 0 18px", lineHeight: 1.6 }}>
               {errMsg || "请重新发起支付"}
             </p>
             <button
@@ -369,7 +369,7 @@ function PaymentModal({
                 padding: "13px",
                 borderRadius: 12,
                 border: "none",
-                background: pkg?.packageId ? PURPLE : "rgba(107,78,255,0.35)",
+                background: pkg?.packageId ? PURPLE : "rgba(var(--et-accent-rgb),0.35)",
                 color: "#fff",
                 fontSize: 15,
                 fontWeight: 700,
@@ -440,9 +440,9 @@ export default function PricingInner() {
               key={plan.id}
               style={{
                 background: plan.popular
-                  ? "linear-gradient(135deg, rgba(107,78,255,0.12), rgba(107,78,255,0.04))"
+                  ? "linear-gradient(135deg, rgba(var(--et-accent-rgb),0.12), rgba(var(--et-accent-rgb),0.04))"
                   : tokens.textAlpha(0.02),
-                border: `1px solid ${plan.popular ? "rgba(107,78,255,0.45)" : tokens.borderAlpha(0.08)}`,
+                border: `1px solid ${plan.popular ? "rgba(var(--et-accent-rgb),0.45)" : tokens.borderAlpha(0.08)}`,
                 borderRadius: 18,
                 padding: isMobile ? "26px 22px" : "28px 24px",
                 display: "flex",
@@ -494,8 +494,8 @@ export default function PricingInner() {
                   padding: "13px",
                   borderRadius: 10,
                   boxSizing: "border-box",
-                  border: plan.popular ? "none" : "1px solid rgba(107,78,255,0.35)",
-                  background: plan.popular ? "linear-gradient(135deg, #6B4EFF, #9B6BFF)" : "transparent",
+                  border: plan.popular ? "none" : "1px solid rgba(var(--et-accent-rgb),0.35)",
+                  background: plan.popular ? "linear-gradient(135deg, var(--et-accent), var(--et-accent-soft))" : "transparent",
                   color: plan.popular ? "#fff" : tokens.text,
                   fontSize: 14,
                   fontWeight: 700,

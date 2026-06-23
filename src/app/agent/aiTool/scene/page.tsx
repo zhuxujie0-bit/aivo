@@ -116,8 +116,8 @@ export default function ScenePage() {
               <img src={preview} alt="upload preview" style={{ width: "100%", height: 200, objectFit: "contain", display: "block" }} />
             ) : (
               <>
-                <div style={{ width: 48, height: 48, borderRadius: "50%", background: "rgba(107,78,255,0.12)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
-                  <svg width="22" height="22" fill="none" stroke="#6B4EFF" strokeWidth="2" viewBox="0 0 24 24">
+                <div style={{ width: 48, height: 48, borderRadius: "50%", background: "var(--et-accent-soft)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
+                  <svg width="22" height="22" fill="none" stroke="#6366f1" strokeWidth="2" viewBox="0 0 24 24">
                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
                   </svg>
                 </div>
@@ -154,7 +154,7 @@ export default function ScenePage() {
                   <button
                     key={p.zh}
                     onClick={() => setPrompt(text)}
-                    style={{ padding: isMobile ? "9px 12px" : "5px 10px", background: prompt === text ? "rgba(107,78,255,0.2)" : tokens.textAlpha(0.05), border: `1px solid ${prompt === text ? "rgba(107,78,255,0.5)" : tokens.borderAlpha(0.08)}`, borderRadius: 6, color: prompt === text ? tokens.accentSoft : tokens.textAlpha(0.5), fontSize: 12, cursor: "pointer", textAlign: "left", ...FONT }}
+                    style={{ padding: isMobile ? "9px 12px" : "5px 10px", background: prompt === text ? "var(--et-accent-soft)" : tokens.textAlpha(0.05), border: `1px solid ${prompt === text ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, borderRadius: 6, color: prompt === text ? tokens.accentSoft : tokens.textAlpha(0.5), fontSize: 12, cursor: "pointer", textAlign: "left", ...FONT }}
                   >
                     {text}
                   </button>
@@ -163,13 +163,13 @@ export default function ScenePage() {
             </div>
           </div>
 
-          {uploading && <div style={{ fontSize: 12, color: "rgba(107,78,255,0.8)", textAlign: "center" }}>{t("上传中...", "Uploading...")}</div>}
+          {uploading && <div style={{ fontSize: 12, color: "var(--et-accent)", textAlign: "center" }}>{t("上传中...", "Uploading...")}</div>}
           {error && <div style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", borderRadius: 8, padding: "8px 12px" }}>{error}</div>}
 
           <button
             onClick={handleGenerate}
             disabled={!imageUrl || !prompt.trim() || loading || uploading}
-            style={{ padding: "12px 0", background: (!imageUrl || !prompt.trim() || loading || uploading) ? "rgba(107,78,255,0.2)" : "#6B4EFF", border: "none", borderRadius: 10, color: (!imageUrl || !prompt.trim() || loading || uploading) ? tokens.textAlpha(0.35) : "#fff", fontSize: 14, fontWeight: 700, cursor: (!imageUrl || !prompt.trim() || loading || uploading) ? "not-allowed" : "pointer", ...FONT }}
+            style={{ padding: "12px 0", background: (!imageUrl || !prompt.trim() || loading || uploading) ? "var(--et-accent-soft)" : "var(--et-accent)", border: "none", borderRadius: 10, color: (!imageUrl || !prompt.trim() || loading || uploading) ? tokens.textAlpha(0.35) : "var(--et-text)", fontSize: 14, fontWeight: 700, cursor: (!imageUrl || !prompt.trim() || loading || uploading) ? "not-allowed" : "pointer", ...FONT }}
           >
             {loading ? t("替换中...", "Swapping...") : t("开始替换场景", "Start Scene Swap")}
           </button>
@@ -178,7 +178,7 @@ export default function ScenePage() {
         <div style={{ ...CARD, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", height: isMobile ? 380 : undefined }}>
           {loading ? (
             <div style={{ textAlign: "center" }}>
-              <div style={{ width: 48, height: 48, border: "3px solid rgba(107,78,255,0.2)", borderTopColor: "#6B4EFF", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 16px" }} />
+              <div style={{ width: 48, height: 48, border: "3px solid var(--et-accent-soft)", borderTopColor: "var(--et-accent)", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 16px" }} />
               <p style={{ color: tokens.textAlpha(0.5), fontSize: 13 }}>{t("AI 正在生成新场景...", "AI is generating the new scene...")}</p>
               <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
             </div>
@@ -194,7 +194,7 @@ export default function ScenePage() {
                 </button>
                 <button
                   onClick={handleDownload}
-                  style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "#6B4EFF", border: "none", borderRadius: 8, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}
+                  style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "var(--et-accent)", border: "none", borderRadius: 8, color: "var(--et-text)", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}
                 >
                   <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
                   {t("下载图片", "Download Image")}
@@ -203,8 +203,8 @@ export default function ScenePage() {
             </>
           ) : (
             <div style={{ textAlign: "center" }}>
-              <div style={{ width: 80, height: 80, borderRadius: "50%", background: "rgba(107,78,255,0.08)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
-                <svg width="36" height="36" fill="none" stroke="rgba(107,78,255,0.5)" strokeWidth="1.5" viewBox="0 0 24 24">
+              <div style={{ width: 80, height: 80, borderRadius: "50%", background: "var(--et-accent-soft)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
+                <svg width="36" height="36" fill="none" stroke="#6366f1" strokeWidth="1.5" viewBox="0 0 24 24">
                   <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" />
                 </svg>
               </div>

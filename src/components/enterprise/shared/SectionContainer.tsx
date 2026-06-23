@@ -1,23 +1,27 @@
 "use client";
 
-import { ReactNode, CSSProperties } from "react";
-import { motion } from "framer-motion";
+import { ReactNode, CSSProperties, useRef } from "react";
+import { motion, useScroll, useTransform, useReducedMotion, MotionValue } from "framer-motion";
 import { tokens, containerMax, sectionPaddingY, sectionPaddingYMobile } from "./tokens";
 
 export type Theme = "dark" | "light";
 
 export const themeStyles = {
   dark: {
+    // "dark" is the DEFAULT-theme variant — all values flow through --et-*.
+    // Opaque base (not transparent): middle content sections must NOT reveal the
+    // 3D board behind them, or the bright ceramic washes them grey mid-scroll.
+    // Only the Hero (top) and FinalCTA (bottom) stay transparent to show the 3D.
     bg: tokens.bg,
     text: tokens.text,
     textMuted: tokens.textMuted,
     textSubtle: tokens.textSubtle,
     textFaint: tokens.textFaint,
-    cardBg: "linear-gradient(180deg, rgba(26,26,46,0.70), rgba(18,18,36,0.70))",
-    cardBorder: "rgba(255,255,255,0.07)",
-    cardBorderHover: "rgba(107,78,255,0.36)",
-    eyebrowBg: "rgba(107,78,255,0.10)",
-    eyebrowBorder: "rgba(107,78,255,0.28)",
+    cardBg: tokens.card,
+    cardBorder: "rgba(var(--et-ink-rgb),0.07)",
+    cardBorderHover: "rgba(var(--et-accent-rgb),0.36)",
+    eyebrowBg: "rgba(var(--et-accent-rgb),0.10)",
+    eyebrowBorder: "rgba(var(--et-accent-rgb),0.28)",
     eyebrowColor: tokens.purpleSoft,
   },
   light: {
@@ -28,12 +32,44 @@ export const themeStyles = {
     textFaint: "rgba(10,10,20,0.35)",
     cardBg: "#ffffff",
     cardBorder: "rgba(10,10,20,0.07)",
-    cardBorderHover: "rgba(107,78,255,0.36)",
-    eyebrowBg: "rgba(107,78,255,0.08)",
-    eyebrowBorder: "rgba(107,78,255,0.22)",
+    cardBorderHover: "rgba(var(--et-accent-rgb),0.36)",
+    eyebrowBg: "rgba(var(--et-accent-rgb),0.08)",
+    eyebrowBorder: "rgba(var(--et-accent-rgb),0.22)",
     eyebrowColor: tokens.purple,
   },
 } as const;
+
+/**
+ * Scroll-linked reveal hook (Apple/Linear-style chapter entrance).
+ *
+ * Tracks a target element's progress through the viewport and maps the *entry*
+ * portion (["start end","start center"] — i.e. from when the top edge first
+ * appears until it reaches the vertical center) onto subtle opacity / y / scale
+ * curves. Everything is transform + opacity only, so it stays on the compositor.
+ *
+ * When `prefers-reduced-motion` is set (or `enabled` is false) the hook returns
+ * `active: false` and the consumers render fully-visible, untransformed content.
+ */
+function useScrollReveal(
+  target: React.RefObject<HTMLElement | null>,
+  enabled: boolean,
+) {
+  const prefersReduced = useReducedMotion();
+  const active = enabled && !prefersReduced;
+
+  const { scrollYProgress } = useScroll({
+    target,
+    // Entry window: from "top edge enters bottom of viewport" to
+    // "top edge reaches the vertical center of the viewport".
+    offset: ["start end", "start center"],
+  });
+
+  const opacity = useTransform(scrollYProgress, [0, 1], [0.4, 1]);
+  const y = useTransform(scrollYProgress, [0, 1], [40, 0]);
+  const scale = useTransform(scrollYProgress, [0, 1], [0.97, 1]);
+
+  return { active, opacity, y, scale, scrollYProgress };
+}
 
 export function SectionContainer({
   children,
@@ -41,31 +77,54 @@ export function SectionContainer({
   theme = "dark",
   style,
   paddingY,
+  scrollReveal = true,
 }: {
   children: ReactNode;
   id?: string;
   theme?: Theme;
   style?: CSSProperties;
   paddingY?: number;
+  /** Scroll-linked chapter reveal on the inner container. Default on. */
+  scrollReveal?: boolean;
 }) {
   const t = themeStyles[theme];
+  const ref = useRef<HTMLElement | null>(null);
+  const { active, opacity, y, scale } = useScrollReveal(ref, scrollReveal);
+
   return (
     <section
+      ref={ref}
       id={id}
       style={{
         position: "relative",
         background: t.bg,
         color: t.text,
-        padding: `clamp(${sectionPaddingYMobile}px, 10vw, ${paddingY ?? sectionPaddingY}px) 24px`,
+        // Generous Apple-rhythm vertical breathing room. Mobile floor bumped a
+        // touch so each "chapter" gets air on small screens too.
+        padding: `clamp(${sectionPaddingYMobile}px, 11vw, ${paddingY ?? sectionPaddingY}px) 24px`,
         overflow: "hidden",
         // 锚点平滑滚动时为固定导航栏（~74px）留出空隙，避免标题被遮挡（与 /official 一致）。
         scrollMarginTop: 88,
         ...style,
       }}
     >
-      <div style={{ maxWidth: containerMax, margin: "0 auto", position: "relative" }}>
+      <motion.div
+        style={
+          active
+            ? {
+                maxWidth: containerMax,
+                margin: "0 auto",
+                position: "relative",
+                opacity,
+                y,
+                scale,
+                willChange: "transform, opacity",
+              }
+            : { maxWidth: containerMax, margin: "0 auto", position: "relative" }
+        }
+      >
         {children}
-      </div>
+      </motion.div>
     </section>
   );
 }
@@ -132,6 +191,58 @@ export function EyebrowPill({ children, theme = "dark" }: { children: ReactNode;
   );
 }
 
+/**
+ * Inner heading wrapper that follows the parent section's reveal style.
+ *
+ * Uses the SAME scroll-linked entry curve as SectionContainer so the heading
+ * "settles" with its chapter instead of firing a separate whileInView fade.
+ * The eyebrow keeps its original FadeUp (it's a short pill, no double-up jar).
+ * Falls back to a plain div when reduced motion is requested.
+ */
+function HeadingReveal({
+  children,
+  scaleOff = false,
+  style,
+}: {
+  children: ReactNode;
+  /** Headings don't scale (avoids text reflow shimmer); sub-copy may. */
+  scaleOff?: boolean;
+  style?: CSSProperties;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const prefersReduced = useReducedMotion();
+  const { scrollYProgress } = useScroll({
+    target: ref,
+    offset: ["start end", "start center"],
+  });
+  const opacity = useTransform(scrollYProgress, [0, 1], [0.4, 1]);
+  const y = useTransform(scrollYProgress, [0, 1], [28, 0]);
+  const scaleMv: MotionValue<number> = useTransform(scrollYProgress, [0, 1], [0.98, 1]);
+
+  if (prefersReduced) {
+    return (
+      <div ref={ref} style={style}>
+        {children}
+      </div>
+    );
+  }
+
+  return (
+    <motion.div
+      ref={ref}
+      style={{
+        ...style,
+        opacity,
+        y,
+        ...(scaleOff ? {} : { scale: scaleMv }),
+        willChange: "transform, opacity",
+      }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 export function SectionHeading({
   eyebrow,
   title,
@@ -153,7 +264,7 @@ export function SectionHeading({
           <EyebrowPill theme={theme}>{eyebrow}</EyebrowPill>
         </div>
       )}
-      <FadeUp delay={0.05}>
+      <HeadingReveal scaleOff>
         <h2
           style={{
             fontSize: "clamp(36px, 5.4vw, 60px)",
@@ -166,9 +277,9 @@ export function SectionHeading({
         >
           {title}
         </h2>
-      </FadeUp>
+      </HeadingReveal>
       {sub && (
-        <FadeUp delay={0.15}>
+        <HeadingReveal>
           <p
             style={{
               marginTop: 18,
@@ -181,7 +292,7 @@ export function SectionHeading({
           >
             {sub}
           </p>
-        </FadeUp>
+        </HeadingReveal>
       )}
     </div>
   );

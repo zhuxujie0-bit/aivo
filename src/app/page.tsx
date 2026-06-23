@@ -30,13 +30,17 @@ export default async function Home() {
 
   return (
     <div
-      // Light VectrFL landing. No data-theme override → the root :root tokens
-      // (globals.css light edition) apply: soft-grey canvas, near-black ink,
-      // indigo accent. Background stays transparent so the global light aurora
-      // (body::before) and the fixed 3D "AI motherboard world" canvas show
-      // through behind the hero. The final CTA opts itself into a dark island.
+      // ENGINTEL brand is locked to a DARK canvas (#0d0d1a family) — the AIVO
+      // product landing renders dark, not the Vectr light edition. `data-theme="dark"`
+      // re-points every --et-* token to the dark palette for this whole subtree, and
+      // the opaque dark background (var(--et-bg) now resolves dark) covers the global
+      // light aurora (body::before) / html fallback so nothing bleeds through the
+      // transparent hero. The fixed circuit canvas still shows (it's a descendant,
+      // painted above this background). Scoped here → other routes (/official, /login,
+      // /admin) keep their own themes untouched.
+      data-theme="dark"
       style={{
-        background: "transparent",
+        background: "var(--et-bg)",
         color: "var(--et-text)",
         fontFamily: "var(--et-font)",
         minHeight: "100vh",

@@ -9,7 +9,8 @@ import {
 import { resolveAnchorUrl, buildAnchoredEditPrompt } from "@/lib/product-anchor";
 import { applyCompliance, resolveIsFood, type Evidence, type ComplianceIssue } from "@/lib/compliance-guard";
 import { compileCopyPolicy, buildCopyPolicyBlock } from "@/lib/copy-policy";
-import { generateImages, editImageOnce } from "@/lib/openai-image";
+import { generateImages, editImageOnce, editImagesFromBytes } from "@/lib/openai-image";
+import { groundProductFromWeb, shouldGroundFromWeb } from "@/lib/image-grounding";
 import {
   resolveUserId,
   chargeForGeneration,
@@ -297,6 +298,9 @@ export async function POST(req: NextRequest) {
           section: { title: string; prompt: string },
           idx: number,
           anchorUrl: string | null,
+          // Web-grounding for the hero (no photo): real reference photo bytes +
+          // image-verified appearance, used to render the ACTUAL product.
+          groundRef?: { bytes?: Buffer; mime?: string; appearance: string } | null,
         ): Promise<string | undefined> => {
           // Compliance scans the SECTION CONTENT only — never the
           // PRODUCT_PRESERVE_CLAUSE, whose anti-fabrication wording (e.g.
@@ -317,6 +321,18 @@ export async function POST(req: NextRequest) {
             throw new BlockedSectionError(guard.errorMessage ?? "内容存在合规风险，已跳过该 section。");
           }
           const safeSection = guard.text;
+
+          // Web-grounded hero (no photo): prefix the image-verified true appearance
+          // and, when a real reference photo survived the filter, render the hero
+          // image-to-image off it — so the hero is the ACTUAL product, not the icon.
+          if (!anchorUrl && groundRef) {
+            const gp = `【产品真实外观，以此为准（来自真实图片核对）】${groundRef.appearance}\n\n${safeSection} Portrait orientation. Premium Chinese e-commerce detail page section.`;
+            console.log("[detail-page] section %d web-grounded (ref=%s)", idx, !!groundRef.bytes);
+            return groundRef.bytes
+              ? (await editImagesFromBytes({ prompt: gp, imageBytes: groundRef.bytes, mimeType: groundRef.mime || "image/jpeg", size: "1024x1536", quality: imageQuality, n: 1, outputFormat: "jpeg" }))[0]
+              : (await generateImages({ prompt: gp, size: "1024x1536", quality: imageQuality, n: 1, outputFormat: "jpeg" }))[0];
+          }
+
           const sectionPrompt = anchorUrl
             ? buildAnchoredEditPrompt(safeSection, productDescription || undefined)
             : `${safeSection} Portrait orientation. Premium Chinese e-commerce detail page section.`;
@@ -417,11 +433,27 @@ export async function POST(req: NextRequest) {
           // Photo uploaded → it anchors every section. All sections run in parallel.
           await runRest(0, uploadedAnchor);
         } else {
-          // No photo → derive the anchor from the hero (section 0), then run 1..N.
+          // No photo → web-ground the product so the HERO (section 0) shows the ACTUAL
+          // product (not the category icon), then derive every other section from it.
+          let groundRef: { bytes?: Buffer; mime?: string; appearance: string } | null = null;
+          if (shouldGroundFromWeb({ hasUserPhoto: false, productName: productDesc, deliverable: "详情图" })) {
+            send({ event: "grounding", status: "searching" });
+            const g = await groundProductFromWeb(productDesc);
+            if (g) {
+              groundRef = {
+                appearance: g.appearance,
+                bytes: g.refImageBase64 ? Buffer.from(g.refImageBase64, "base64") : undefined,
+                mime: g.refImageMime ?? "image/jpeg",
+              };
+              send({ event: "grounding", status: "done", confidence: g.confidence, hasRef: !!groundRef.bytes });
+            } else {
+              send({ event: "grounding", status: "skipped" });
+            }
+          }
           const hero = sections[0];
           let heroUrl: string | undefined;
           try {
-            heroUrl = await renderSection(hero, 0, null); // text-to-image hero
+            heroUrl = await renderSection(hero, 0, null, groundRef); // web-grounded hero (text→img / img→img)
           } catch (err) {
             throw new Error(`详情图首图生成失败：${String(err)}`);
           }

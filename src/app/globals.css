@@ -517,6 +517,32 @@ input[type='range']::-webkit-slider-thumb {
   [data-login-bg] * { animation: none !important; }
 }
 
+/* ── Login motion-bg · DARK brand tuning ────────────────────────────────────
+   The layers above were authored for the LIGHT edition: a white frosted-glass
+   veil (rgba(255,255,255,.05/.02)), a white specular sheen, and lavender glows
+   over light grey. The login page is forced onto the SOLID brand-dark canvas, where
+   those whites wash the deep #0d0d1a background out to grey ("不够深"). Under
+   data-theme='dark', strip the white veil to near-nothing and dim the sheen/glows so
+   the area behind the card stays a deep, on-brand dark — keeping only a faint purple
+   drift + whisper of sheen so it still subtly moves. */
+[data-theme='dark'] .login-glass {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.016) 0%, transparent 36%),
+    transparent;
+}
+[data-theme='dark'] .login-glow-a {
+  background: radial-gradient(circle at 28% 26%, rgba(107, 78, 255, 0.05) 0%, transparent 58%);
+}
+[data-theme='dark'] .login-glow-b {
+  background: radial-gradient(circle at 76% 74%, rgba(107, 78, 255, 0.04) 0%, transparent 56%);
+}
+[data-theme='dark'] .login-lines-a {
+  filter: drop-shadow(0 0 5px rgba(107, 78, 255, 0.30));
+}
+[data-theme='dark'] .login-sheen {
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.028) 50%, transparent 60%);
+}
+
 /* Engintel sidebar mark: subtle purple-only hover (locked palette) */
 .engintel-sidebar-mark {
   border-radius: 10px;

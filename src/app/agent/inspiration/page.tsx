@@ -3056,6 +3056,10 @@ export default function InspirationPage() {
           // + gallery grouping the old client-side save used to set.
           promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280),
           context,
+          // The user's ORIGINAL product text + deliverable — lets the server web-search
+          // the product's true appearance (anti-hallucination) when no photo was uploaded.
+          productName: lastUserTextRef.current || undefined,
+          deliverable: wf.deliverable,
         }),
       });
       if (!res.body) throw new Error("No response body");

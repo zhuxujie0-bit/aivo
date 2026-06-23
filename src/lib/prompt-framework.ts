@@ -1,6 +1,41 @@
 // Structured prompt engineering framework for e-commerce image/video generation
 // Architecture: Platform → Market → Conversion → Scene → Product Consistency → Style → Output
 
+import { PRODUCT_PRESERVE_CLAUSE } from "@/lib/product-anchor";
+
+// ── Compliance (中国广告法) — shared, injected into every image system prompt ──
+// Forbids fabricating trust signals and 极限词. The compliance-guard
+// (src/lib/compliance-guard.ts) is the runtime backstop; this keeps the LLM from
+// generating the violations in the first place. Food-efficacy ban is appended
+// only for the no-reference image path's generic text (callers that know the
+// category can also pass isFood to the guard).
+const COMPLIANCE_RULES = `━━ COMPLIANCE — 中国广告法 (MANDATORY) ━━
+Use ONLY product-true facts and information the user explicitly provided. NEVER fabricate:
+- sales/user/review numbers (e.g. "50000+用户", "已售10万+"), ratings or 好评率 (e.g. "4.9★", "97%好评率")
+- certifications, authority seals, award/association badges (认证/CERTIFIED) unless the user provided real proof
+- refund/return promises (e.g. "30天无条件退款", "假一赔十") unless the user provided the real terms
+- named competitors or 竞品A/竞品B comparisons — compare only against a generic category baseline ("市售普通[品类]") unless the user supplied a real competitor list
+- 极限词 forbidden by 广告法: 最/第一/顶级/国家级/100%/纯天然/绝对/唯一/全网最低 and similar absolutes
+If a trust signal was not provided by the user, DO NOT render it. Describe the real product instead.`;
+
+const FOOD_EFFICACY_RULE = `━━ FOOD CATEGORY — FORBIDDEN CLAIMS ━━
+If the product is a food or beverage, NEVER state or imply health/medical efficacy. Forbidden: 抗氧化, 提高免疫力, 增强免疫力, 治疗, 降糖, 降血压, 减肥, 瘦身, 排毒, 养生, 防癌, 抗衰老, 功效 and any similar health/medical claim. Describe taste, ingredients, texture, origin, and usage occasion only.`;
+
+// ── Approved in-image copy (LAYERED copy policy) ──────────────────────────────
+// When the caller supplies a whitelist of copy DERIVED from the user's real selling
+// points, this block ALLOWS the model to render that copy as clear in-image text —
+// the deliberate counter to over-suppression. COMPLIANCE_RULES still forbids
+// FABRICATING anything outside the list, so the two layer cleanly: render the
+// approved copy, invent nothing else. Absent whitelist → block is empty (no change).
+function buildApprovedCopyRule(approvedCopy?: string[]): string {
+  const list = (approvedCopy ?? []).filter((s) => s && s.trim());
+  if (!list.length) return "";
+  return `━━ ALLOWED IN-IMAGE COPY (render these clearly) ━━
+The user provided these real selling points. You ARE allowed — and for detail/marketing layouts ENCOURAGED — to render them as clear, legible in-image text (headlines, callouts, labels), quoted exactly:
+${list.map((p) => `「${p}」`).join("、")}
+Render ONLY copy from this list. Do NOT invent any other text, number, certification, rating, sales figure, or refund promise. Keep a 主图/hero text-light (at most one short phrase); a 详情图/detail panel SHOULD render the relevant phrases prominently rather than staying near-empty.`;
+}
+
 export const CHINA_PLATFORMS = new Set(["淘宝", "京东", "拼多多", "1688", "小红书", "抖音"]);
 
 export function getMarket(platform?: string): "China" | "Western" {
@@ -76,6 +111,12 @@ export interface COTParams {
   // Human-readable manifest of prior generated images the user can refer to,
   // numbered 图1, 图2 … in chronological order. One short line each.
   assetManifest?: string;
+  // ── Approved in-image copy (LAYERED copy policy, see src/lib/copy-policy.ts) ──
+  // Short Chinese callout phrases DERIVED from the user's selling points that the
+  // image model IS ALLOWED to render. When present, the compliance block stops
+  // reading as "render no text" and instead says "render THESE clearly, invent
+  // nothing else". Empty/absent → legacy behavior (no whitelisted copy injected).
+  approvedCopy?: string[];
 }
 
 // ── Continuation / reference-resolution preamble ──────────────────────────────
@@ -106,7 +147,8 @@ EDIT_TARGET 行只允许在确实要编辑某张已生成图片时出现，绝�
 }
 
 export function buildCOTSystemPrompt(params: COTParams): string {
-  const { platform, deliverable, style, mood, audience, hasReferenceImage, ratio, ecomType, isContinuation, assetManifest, promptLang } = params;
+  const { platform, deliverable, style, mood, audience, hasReferenceImage, ratio, ecomType, isContinuation, assetManifest, promptLang, approvedCopy } = params;
+  const approvedCopyRule = buildApprovedCopyRule(approvedCopy);
   // ecomType "domestic" forces China market rules; otherwise fall back to platform detection
   const market = ecomType === "domestic" ? "China" : ecomType === "international" ? "Western" : getMarket(platform);
   const marketRule = MARKET_RULES[market];
@@ -144,8 +186,15 @@ Study the uploaded image carefully:
 [STYLE & MOOD] ${[style, mood, audience].filter(Boolean).join(" | ") || "Professional e-commerce aesthetic."}
 ${ratioComposition ? `[COMPOSITION] ${ratioComposition}` : ""}
 
+━━ PRODUCT CONSISTENCY (MANDATORY) ━━
+${PRODUCT_PRESERVE_CLAUSE}
+
+${COMPLIANCE_RULES}
+
+${FOOD_EFFICACY_RULE}
+${approvedCopyRule ? `\n${approvedCopyRule}\n` : ""}
 ━━ STEP 3: WRITE THE PROMPT ━━
-Structure: "Keep the [precise product description] exactly as-is. [Describe the new background, lighting, staging, props, camera angle, atmosphere.]"
+Begin the prompt by restating the product-preservation requirement above for the specific product you see, then describe the new background, lighting, staging, props, camera angle, and atmosphere.
 
 - Be specific about colors, materials, light direction
 - Length: 60-100 words
@@ -169,6 +218,10 @@ Use this structured Chain of Thought process:
 
 [STYLE & MOOD] ${[style, mood, audience].filter(Boolean).join(" | ") || "Professional e-commerce aesthetic."}
 
+${COMPLIANCE_RULES}
+
+${FOOD_EFFICACY_RULE}
+${approvedCopyRule ? `\n${approvedCopyRule}\n` : ""}
 ━━ STEP 2: SYNTHESIZE ━━
 Write the final Nano Banana 2 prompt.
 

@@ -30,6 +30,7 @@ import OpenAI from "openai";
 import type {
   ChatCompletion,
   ChatCompletionCreateParamsNonStreaming,
+  ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
 import { listResolvedProviders, type ResolvedProvider } from "@/lib/llm-config";
 
@@ -78,6 +79,68 @@ function isRetryableTransport(err: unknown): boolean {
 
 function statusOf(err: unknown): number | undefined {
   return err instanceof OpenAI.APIError && typeof err.status === "number" ? err.status : undefined;
+}
+
+// ── Vision graceful-degrade ──────────────────────────────────────────────────
+// Some configured providers are TEXT-ONLY (e.g. a gpt-5.4 text endpoint). The app
+// sometimes sends MULTIMODAL messages (an uploaded product photo and/or prior
+// generated images carried as conversational context) whose `content` is an array
+// of parts including `{ type: "image_url", ... }`. A text-only provider rejects
+// that with a 400 like:
+//   "Failed to deserialize the JSON body … unknown variant `image_url`, expected `text`"
+// The IMAGE itself still reaches the fal image model independently (the routes pass
+// imageUrl → fal "gpt-image-2/edit") — the LLM seeing it is only a nice-to-have for
+// describing the product. So when a provider can't do vision we DEGRADE the LLM call
+// to text-only (strip image_url parts) rather than failing the whole request.
+
+// Does this message array contain any `image_url` (or other non-text) content part?
+// Only then is a text-only retry meaningful; otherwise a 400 is a genuine error.
+function messagesHaveImageParts(messages: ChatCompletionMessageParam[]): boolean {
+  return messages.some(
+    (m) =>
+      Array.isArray(m.content) &&
+      m.content.some((part) => part.type !== "text"),
+  );
+}
+
+// Return a copy of `messages` reduced to text-only: any array `content` keeps only
+// its `text` parts (joined with newlines); string content passes through unchanged.
+// A message whose array had ONLY image parts becomes "" (still a valid text message).
+function sanitizeMessagesToTextOnly(
+  messages: ChatCompletionMessageParam[],
+): ChatCompletionMessageParam[] {
+  return messages.map((m) => {
+    if (!Array.isArray(m.content)) return m;
+    const text = m.content
+      .filter(
+        (part): part is Extract<typeof part, { type: "text" }> =>
+          part.type === "text",
+      )
+      .map((part) => part.text)
+      .join("\n");
+    // Reconstruct with a plain string content, preserving the discriminated role
+    // (each message variant's content accepts a string).
+    return { ...m, content: text } as ChatCompletionMessageParam;
+  });
+}
+
+// Is this a 4xx that specifically means "this provider can't handle the image_url
+// content part" (vs an auth/rate/other 400)? Match the known serde + capability
+// phrasings so we only retry-as-text-only on a true vision-unsupported error.
+function isVisionUnsupportedError(err: unknown): boolean {
+  const status = statusOf(err);
+  if (status === undefined || status < 400 || status >= 500) return false;
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes("image_url") ||
+    msg.includes("unknown variant") ||
+    msg.includes("expected `text`") ||
+    msg.includes("expected 'text'") ||
+    msg.includes("expected \"text\"") ||
+    msg.includes("does not support image") ||
+    msg.includes("no support for image") ||
+    msg.includes("image input")
+  );
 }
 
 /**
@@ -131,14 +194,49 @@ export async function chatCompletionWithFallback(
         const { max_completion_tokens, ...rest } = sendParams;
         sendParams = { ...rest, max_tokens: max_completion_tokens };
       }
-      const res = await client.chat.completions.create({
-        ...sendParams,
-        model: p.model,
-        stream: false,
-      });
-      // Non-streaming create → ChatCompletion. (stream:false is pinned above so
-      // the union narrows; callers never request streaming through this helper.)
-      return res as ChatCompletion;
+
+      // Vision graceful-degrade. If this provider is EXPLICITLY text-only
+      // (supportsVision === false) and the messages carry image parts, strip them
+      // up front to skip a guaranteed 400 round-trip. Otherwise send as-is and let
+      // the catch below retry text-only only if the provider actually rejects vision.
+      const hadImageParts = messagesHaveImageParts(sendParams.messages);
+      if (p.supportsVision === false && hadImageParts) {
+        sendParams = { ...sendParams, messages: sanitizeMessagesToTextOnly(sendParams.messages) };
+        console.warn(
+          `[llm] provider "${p.label}" (${p.model}) marked text-only (supportsVision:false) — sending image-stripped messages`,
+        );
+      }
+
+      try {
+        const res = await client.chat.completions.create({
+          ...sendParams,
+          model: p.model,
+          stream: false,
+        });
+        // Non-streaming create → ChatCompletion. (stream:false is pinned above so
+        // the union narrows; callers never request streaming through this helper.)
+        return res as ChatCompletion;
+      } catch (innerErr) {
+        // A text-only provider rejecting our image_url part? Retry this SAME
+        // provider ONCE with image parts stripped — vision degrades to text. Only
+        // when (a) it's a vision-unsupported 4xx and (b) we actually sent images
+        // (if we already stripped them, hadImageParts is true but sendParams is
+        // clean, so the retry would be identical → guard on the current payload).
+        if (isVisionUnsupportedError(innerErr) && messagesHaveImageParts(sendParams.messages)) {
+          console.warn(
+            `[llm] provider "${p.label}" (${p.model}) rejected image_url (vision unsupported) → retrying text-only:`,
+            (innerErr as Error).message,
+          );
+          const res = await client.chat.completions.create({
+            ...sendParams,
+            messages: sanitizeMessagesToTextOnly(sendParams.messages),
+            model: p.model,
+            stream: false,
+          });
+          return res as ChatCompletion;
+        }
+        throw innerErr;
+      }
     } catch (err) {
       lastError = err;
       if (isRetryableTransport(err)) {

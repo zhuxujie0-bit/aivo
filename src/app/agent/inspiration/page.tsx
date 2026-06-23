@@ -848,6 +848,14 @@ export default function InspirationPage() {
   // 图内文字语言默认跟随默认电商类型(ecomType 初始为 international)→ 默认英文,
   // 否则选了 Amazon 却出一堆中文字的产品图。切换电商类型时联动(见「电商类型」按钮)。
   const [outputLang, setOutputLang] = useState("English");
+  // Whether the user has EXPLICITLY picked these pills. The underlying value
+  // always carries a market-derived default (so generation has a sane value),
+  // but the pill renders an UNSELECTED placeholder ("语言"/"画质"/…) until the
+  // user actually chooses — matching 类型/平台 (whose value is null until picked).
+  const [langChosen, setLangChosen] = useState(false);
+  const [qualityChosen, setQualityChosen] = useState(false);
+  const [videoLangChosen, setVideoLangChosen] = useState(false);
+  const [resolutionChosen, setResolutionChosen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<DropdownId | null>(null);
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [showVersionModal, setShowVersionModal] = useState(false);
@@ -1190,9 +1198,11 @@ export default function InspirationPage() {
       wf.setEngine(m === "video" ? "视频生成" : "图片生成");
     }
     if (typeof payload.deliverable === "string") wf.setDeliverable(payload.deliverable as Deliverable);
-    // carry the 创意 composer's 图片质量 selection (low/medium/high)
+    // carry the 创意 composer's 图片质量 selection (low/medium/high) — an explicit
+    // choice there, so reflect it as a SELECTED pill (like 平台 carried below).
     if (payload.imageQuality === "low" || payload.imageQuality === "medium" || payload.imageQuality === "high") {
       setImageQuality(payload.imageQuality);
+      setQualityChosen(true);
     }
     if (typeof payload.platform === "string" && ALL_PLATFORMS.includes(payload.platform as Platform)) {
       wf.setPlatform(payload.platform as Platform);
@@ -1200,12 +1210,15 @@ export default function InspirationPage() {
     if (typeof payload.ecomType === "string") {
       const intl = payload.ecomType === "跨境设计" || payload.ecomType === "国际电商";
       setEcomType(intl ? "international" : "domestic");
-      // language: prefer the composer's explicit 语言 selection, else market default
-      setOutputLang(
-        typeof payload.language === "string" && payload.language
-          ? payload.language
-          : intl ? "English" : "中文",
-      );
+      // language: prefer the composer's explicit 语言 selection, else market default.
+      // Only an explicit composer choice flips the pill to SELECTED; the market
+      // fallback stays an unselected placeholder (same as the on-load default).
+      if (typeof payload.language === "string" && payload.language) {
+        setOutputLang(payload.language);
+        setLangChosen(true);
+      } else {
+        setOutputLang(intl ? "English" : "中文");
+      }
     }
     // carried reference material (uploaded product image(s) → image-to-image).
     // Seed the multi-modal tray (the new source of truth); the anchor effect
@@ -2640,6 +2653,20 @@ export default function InspirationPage() {
         ...prev,
         { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
       ]);
+      // 详情图 has no single-image equivalent — even on the direct (no-card) path it
+      // must hit the multi-section detail-page endpoint, never /api/generate-stream.
+      // Same current-deliverable-authoritative guard as the prompt-select card.
+      if (!isVideoMode && wf.deliverable === "详情图") {
+        console.log("[gen-route]", {
+          currentDeliverable: wf.deliverable,
+          msgIsDetail: undefined,
+          decision: "detail-page",
+          endpoint: "/api/generate-detail-page",
+          via: "direct",
+        });
+        handleGenerateDetailPage(userText);
+        return;
+      }
       const rawPrompt = buildCommercialPrompt(userText, orchestration.hiddenPromptTemplate);
       handleGenerateWithPrompt(rawPrompt, isVideoMode, context, effectiveRatio, false);
       return;
@@ -4476,7 +4503,20 @@ export default function InspirationPage() {
                             // generating (isCollapsed keys off chosenStyle).
                             setMessages((prev) => prev.map((mm, idx) =>
                               idx === i && mm.type === "prompt-select" ? { ...mm, chosenStyle: promptTab } : mm));
-                            if (msg.isDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt);
+                            // Route to detail-page on the CURRENT deliverable, not just the card's
+                            // stale isDetail snapshot. The card's isDetail is fixed at creation time
+                            // (wf.deliverable === "详情图" then); if the user switched deliverables
+                            // after this card was made, that flag is stale. The live wf.deliverable is
+                            // authoritative and can FORCE detail-page on — guaranteeing 详情图 never
+                            // mis-routes to the single-image /api/generate-stream path.
+                            const routeDetail = wf.deliverable === "详情图" || !!msg.isDetail;
+                            console.log("[gen-route]", {
+                              currentDeliverable: wf.deliverable,
+                              msgIsDetail: msg.isDetail,
+                              decision: routeDetail ? "detail-page" : "single-image",
+                              endpoint: routeDetail ? "/api/generate-detail-page" : "/api/generate-stream",
+                            });
+                            if (routeDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt);
                             else handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2);
                           }}
                           disabled={isGenerating || !customIsReady}
@@ -5451,19 +5491,27 @@ export default function InspirationPage() {
                   <>
                     <DropdownPill
                       label="语言"
-                      selectedValue={outputLang}
+                      selectedValue={langChosen ? outputLang : null}
                       options={imageLangOptions}
-                      onChange={(v) => setOutputLang(v ?? "中文")}
+                      onChange={(v) => {
+                        // Clear (v === null) → back to placeholder but keep a sane
+                        // under-the-hood default for generation (market-derived).
+                        setLangChosen(v !== null);
+                        setOutputLang(v ?? (ecomType === "international" ? "English" : "中文"));
+                      }}
                       isOpen={openDropdown === "language"}
                       onToggle={() => toggleDropdown("language")}
                       alignRight
                     />
                     <DropdownPill
                       label="画质"
-                      selectedValue={imageQuality}
-                      selectedLabel={imageQuality === "low" ? "快速" : imageQuality === "medium" ? "标准" : "精细"}
+                      selectedValue={qualityChosen ? imageQuality : null}
+                      selectedLabel={qualityChosen ? (imageQuality === "low" ? "快速" : imageQuality === "medium" ? "标准" : "精细") : null}
                       options={qualityOptions}
-                      onChange={(v) => setImageQuality((v as "low" | "medium" | "high") ?? "high")}
+                      onChange={(v) => {
+                        setQualityChosen(v !== null);
+                        setImageQuality((v as "low" | "medium" | "high") ?? "high");
+                      }}
                       isOpen={openDropdown === "quality"}
                       onToggle={() => toggleDropdown("quality")}
                       alignRight
@@ -5473,9 +5521,10 @@ export default function InspirationPage() {
                   <>
                     <DropdownPill
                       label="语言"
-                      selectedValue={videoLang}
+                      selectedValue={videoLangChosen ? videoLang : null}
                       options={videoLangOptions}
                       onChange={(v) => {
+                        setVideoLangChosen(v !== null);
                         const val = v ?? "中文";
                         setVideoLang(val);
                         const langMap: Record<string, string> = { "英文": "English", "中文": "中文", "日文": "日本語", "韩文": "한국어" };
@@ -5496,9 +5545,12 @@ export default function InspirationPage() {
                     />
                     <DropdownPill
                       label="分辨率"
-                      selectedValue={resolution}
+                      selectedValue={resolutionChosen ? resolution : null}
                       options={resolutionOptions}
-                      onChange={(v) => setResolution(v ?? "720P")}
+                      onChange={(v) => {
+                        setResolutionChosen(v !== null);
+                        setResolution(v ?? "720P");
+                      }}
                       isOpen={openDropdown === "resolution"}
                       onToggle={() => toggleDropdown("resolution")}
                       alignRight

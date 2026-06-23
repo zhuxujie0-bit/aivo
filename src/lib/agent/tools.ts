@@ -39,6 +39,8 @@ import {
   VEO3_COST,
   SEEDANCE_COST,
 } from "@/lib/credit-costs";
+import { resolveAnchorUrl, buildAnchoredEditPrompt } from "@/lib/product-anchor";
+import { applyCompliance, resolveIsFood, type Evidence } from "@/lib/compliance-guard";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -90,6 +92,10 @@ function clampQuality(q?: string): "low" | "medium" | "high" {
   return q === "high" ? "high" : q === "low" ? "low" : "medium";
 }
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+// Seller-proof bag (the compliance ALLOW tier). Empty in v1; the planner/frontend
+// may thread it later. Read identically across every billable tool.
+const evidenceOf = (input: Record<string, unknown>): Evidence | undefined =>
+  (input.evidence && typeof input.evidence === "object" ? (input.evidence as Evidence) : undefined);
 
 // ── Tool: expand_prompt ──────────────────────────────────────────────────────
 // Wraps /api/expand-prompt. LLM-only → costs 0 算力 in MVP (design spec §2.2 ¹).
@@ -181,8 +187,18 @@ async function* generateImage(
   input: Record<string, unknown>,
   ctx: ToolContext,
 ): AsyncGenerator<ToolEvent> {
-  const prompt = str(input.prompt);
-  if (!prompt) throw new Error("Prompt is required");
+  const rawPrompt = str(input.prompt);
+  if (!rawPrompt) throw new Error("Prompt is required");
+  // Preflight compliance (local, no network), THREE-TIER: BLOCK medical/food-efficacy/
+  // illegal-exaggeration; STRIP unverified 认证/评分/销量/退款/竞品/100%; ALLOW when
+  // matching evidence is present. Food flag auto-detected from the prompt + category
+  // (input.isFood is an override that can only force it ON).
+  const guard = applyCompliance(rawPrompt, {
+    isFood: resolveIsFood(rawPrompt, str(input.category), input.isFood),
+    evidence: evidenceOf(input),
+  });
+  if (!guard.ok) throw new Error(guard.errorMessage ?? "内容存在合规风险，已停止生成。");
+  const prompt = guard.text;
   const ratio = str(input.ratio) ?? "1:1";
   const imageUrl = str(input.imageUrl) ?? ctx.referenceImageUrl;
   const count = Math.min(Math.max(1, Number(input.numImages) || 1), 4);
@@ -386,73 +402,109 @@ async function* generateDetailPage(
   yield { type: "progress", note: `规划完成，共 ${sections.length} 张` };
 
   const completed: Array<{ index: number; title: string; url: string }> = [];
-  // Generate sections in parallel (like the route) but surface each as it lands.
-  // Each section settles INDEPENDENTLY — it resolves to {ok} or {err}, NEVER
-  // rejects — so one flaky section can't (a) reject the race and throw away the
-  // sibling images, (b) trigger a full-step refund + re-charge of all 8 sections,
-  // or (c) leave the other promises as unhandled rejections. This matches the
-  // shipped /api/generate-detail-page route's partial-failure tolerance (§7).
+  // Food flag resolved ONCE from the product description + optional category
+  // (input.isFood is an override that can only force it ON) and threaded into every
+  // per-section guard so all sections share the same value.
+  const isFood = resolveIsFood(productDesc, str(input.category), input.isFood);
+  const evidence = evidenceOf(input);
+
+  // Render one section. `anchorUrl` null → text-to-image (only the hero, when no
+  // photo was uploaded); set → gpt-image-2/edit off that anchor with the shared
+  // PRODUCT_PRESERVE_CLAUSE so the product stays identical. Compliance guard runs
+  // on the prompt BEFORE the fal call (strip in-image violations; a hard block
+  // skips the section). Settles INDEPENDENTLY — resolves {ok}|{err}, never rejects
+  // — preserving the route's partial-failure tolerance (§7).
   type SectionResult =
     | { ok: true; index: number; title: string; url: string }
     | { ok: false; index: number };
-  const pending: Array<Promise<SectionResult>> = sections.map(async (section, idx): Promise<SectionResult> => {
+  const renderOne = async (
+    section: { title: string; prompt: string },
+    idx: number,
+    anchorUrl: string | null,
+  ): Promise<SectionResult> => {
     try {
-      let url: string | undefined;
-      if (hasReferenceImage && imageUrl) {
-        const sectionPrompt = productDescription
-          ? `Keep the product (${productDescription}) exactly as-is. ${section.prompt}`
-          : section.prompt;
-        const result = await fal.subscribe("openai/gpt-image-2/edit", {
-          input: {
-            prompt: sectionPrompt,
-            image_urls: [imageUrl],
-            image_size: { width: 1024, height: 1536 },
-            quality,
-            num_images: 1,
-            output_format: "jpeg",
-          },
-        });
-        url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
-      } else {
-        const sectionPrompt = `${section.prompt} Portrait orientation. Premium Chinese e-commerce detail page section.`;
-        const result = await fal.subscribe("openai/gpt-image-2", {
-          input: {
-            prompt: sectionPrompt,
-            image_size: { width: 1024, height: 1536 },
-            quality,
-            num_images: 1,
-            output_format: "jpeg",
-          },
-        });
-        url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
+      // Scan the SECTION CONTENT only — never the PRODUCT_PRESERVE_CLAUSE, whose
+      // anti-fabrication wording ("certification" …) would trip the guard on its
+      // own instruction and block every section. Scan first, then prepend the clause.
+      const guard = applyCompliance(section.prompt, { isFood, evidence });
+      if (!guard.ok) {
+        console.warn("[agent] detail section %d BLOCKED: %s", idx, guard.blocked.map((v) => v.type).join(","));
+        return { ok: false, index: idx };
       }
+      const safeSection = guard.text;
+      const sectionPrompt = anchorUrl
+        ? buildAnchoredEditPrompt(safeSection, productDescription || undefined)
+        : `${safeSection} Portrait orientation. Premium Chinese e-commerce detail page section.`;
+      const result = anchorUrl
+        ? await fal.subscribe("openai/gpt-image-2/edit", {
+            input: {
+              prompt: sectionPrompt,
+              image_urls: [anchorUrl],
+              image_size: { width: 1024, height: 1536 },
+              quality,
+              num_images: 1,
+              output_format: "jpeg",
+            },
+          })
+        : await fal.subscribe("openai/gpt-image-2", {
+            input: {
+              prompt: sectionPrompt,
+              image_size: { width: 1024, height: 1536 },
+              quality,
+              num_images: 1,
+              output_format: "jpeg",
+            },
+          });
+      const url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
       if (!url) return { ok: false, index: idx };
       return { ok: true, index: idx, title: section.title, url };
     } catch (err) {
       console.error("[agent] detail section %d failed:", idx, String(err));
       return { ok: false, index: idx };
     }
-  });
+  };
 
-  // Race-and-yield: settle sections as they finish, emit each success as an asset.
-  const remaining = new Map(pending.map((p, i) => [i, p] as const));
-  while (remaining.size) {
-    const entries = [...remaining.entries()];
-    const winner = await Promise.race(entries.map(([key, p]) => p.then((res) => ({ key, res }))));
-    remaining.delete(winner.key);
-    if (!winner.res.ok) continue; // skip a failed section; keep the rest (partial-OK)
-    completed.push({ index: winner.res.index, title: winner.res.title, url: winner.res.url });
+  const emitAsset = function* (res: { index: number; title: string; url: string }): Generator<ToolEvent> {
+    completed.push(res);
     yield {
       type: "asset",
       kind: "detail",
-      url: winner.res.url,
-      meta: {
-        sectionIndex: winner.res.index,
-        sectionTitle: winner.res.title,
-        totalSections: sections.length,
-        brandColor,
-      },
+      url: res.url,
+      meta: { sectionIndex: res.index, sectionTitle: res.title, totalSections: sections.length, brandColor },
     };
+  };
+
+  // Race-and-yield over a set of in-flight section promises, emitting each success.
+  async function* raceYield(promises: Map<number, Promise<SectionResult>>): AsyncGenerator<ToolEvent> {
+    while (promises.size) {
+      const entries = [...promises.entries()];
+      const winner = await Promise.race(entries.map(([key, p]) => p.then((res) => ({ key, res }))));
+      promises.delete(winner.key);
+      if (!winner.res.ok) continue; // skip a failed section; keep the rest (partial-OK)
+      yield* emitAsset(winner.res);
+    }
+  }
+
+  // ── Anchoring (mirrors /api/generate-detail-page) ───────────────────────────
+  const uploadedAnchor = resolveAnchorUrl(imageUrl);
+  if (uploadedAnchor) {
+    // Uploaded photo anchors every section → run all in parallel off it.
+    const pending = new Map(sections.map((s, idx) => [idx, renderOne(s, idx, uploadedAnchor)] as const));
+    yield* raceYield(pending);
+  } else {
+    // No photo → hero-derive: generate section 0 (hero) FIRST, then edit 1..N off it.
+    const heroRes = await renderOne(sections[0], 0, null);
+    if (!heroRes.ok) throw new Error("详情图首图生成失败，无法作为后续锁定基准。");
+    yield* emitAsset(heroRes);
+    if (sections.length > 1) {
+      const pending = new Map(
+        sections.slice(1).map((s, off) => {
+          const idx = off + 1;
+          return [idx, renderOne(s, idx, heroRes.url)] as const;
+        }),
+      );
+      yield* raceYield(pending);
+    }
   }
 
   // Only fail the whole step if EVERY section failed — then the loop's heuristic
@@ -495,8 +547,18 @@ async function* generateVideo(
   input: Record<string, unknown>,
   ctx: ToolContext,
 ): AsyncGenerator<ToolEvent> {
-  const prompt = str(input.prompt);
-  if (!prompt) throw new Error("Prompt is required");
+  const rawPrompt = str(input.prompt);
+  if (!rawPrompt) throw new Error("Prompt is required");
+  // Preflight compliance (local, no network), THREE-TIER: BLOCK medical/food-efficacy/
+  // illegal-exaggeration; STRIP unverified 认证/评分/销量/退款/竞品/100%; ALLOW when
+  // matching evidence is present. Food flag auto-detected from the prompt + category
+  // (input.isFood is an override that can only force it ON).
+  const vGuard = applyCompliance(rawPrompt, {
+    isFood: resolveIsFood(rawPrompt, str(input.category), input.isFood),
+    evidence: evidenceOf(input),
+  });
+  if (!vGuard.ok) throw new Error(vGuard.errorMessage ?? "内容存在合规风险，已停止生成。");
+  const prompt = vGuard.text;
   const model = (str(input.model) ?? "seeddance").toLowerCase();
   const isVeo3 = model === "veo3";
   const duration = Number(input.duration) || (isVeo3 ? 8 : 5);

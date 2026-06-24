@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { randomUUID } from "crypto";
-import { generateImages, editImages, editImagesFromBytes, toImageSize, type ImageQuality } from "@/lib/openai-image";
+import { generateImages, editImages, editImagesFromBytes, editImagesMulti, toImageSize, type ImageQuality } from "@/lib/openai-image";
 import { groundProductFromWeb, shouldGroundFromWeb } from "@/lib/image-grounding";
 import {
   resolveUserId,
@@ -74,6 +74,13 @@ export async function POST(req: NextRequest) {
     productName?: string;
     deliverable?: string;
   };
+
+  // 用户上传的全部参考图(多图优先,回退单张 imageUrl)。多图时所有变体都吃全部参考图,
+  // 模型按提示词灵活取角度,而不是锁死第一张。编辑单张生成图时 imageUrls 为空 → 单图路径。
+  const refImageUrls: string[] = Array.isArray((body as { imageUrls?: unknown }).imageUrls)
+    ? ((body as { imageUrls?: unknown[] }).imageUrls as unknown[]).filter((u): u is string => typeof u === "string" && !!u)
+    : [];
+  const userRefs: string[] = refImageUrls.length ? refImageUrls : imageUrl ? [imageUrl] : [];
 
   // Resolve the food flag SERVER-SIDE (food-efficacy ban defaults ON): auto-detect
   // from the prompt + optional category; body.isFood can only force it ON. This is
@@ -198,7 +205,11 @@ export async function POST(req: NextRequest) {
         // Priority: user photo edit → web-grounded image-to-image (real ref) → plain text gen.
         // `genPrompt` is the compliance-guarded prompt, prefixed with the web-verified
         // appearance when grounding fired.
-        const imageUrls: string[] = imageUrl
+        const MULTI_REF_HINT =
+          "[Multiple reference photos] You are given several photos of the SAME product from different angles / states (some may have text or overlays baked in). Reproduce ONLY the real product's true appearance, choosing the angle / state most relevant to the requested image; ignore any text, badges, or graphics in the references. ";
+        const imageUrls: string[] = userRefs.length > 1
+          ? await editImagesMulti({ prompt: MULTI_REF_HINT + safePrompt, imageUrls: userRefs, size, quality, n: count })
+          : imageUrl
           ? await editImages({ prompt: safePrompt, imageUrl, size, quality, n: count })
           : groundRefBytes
           ? await editImagesFromBytes({ prompt: genPrompt, imageBytes: groundRefBytes, mimeType: groundRefMime, size, quality, n: count })

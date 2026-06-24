@@ -112,7 +112,7 @@ type Message =
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
-  | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
+  | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string; label?: string }
   | { type: "assistant"; text: string }
   | { type: "error"; text: string };
 
@@ -158,7 +158,7 @@ function buildChatHistory(messages: Message[]): { history: HistoryTurn[]; assetM
         }));
         turns.push({
           role: "assistant",
-          text: `生成了详情图共${imageRefs.length}张（${snippet(m.productName, 40)}）`,
+          text: `生成了${m.label ?? "详情图"}共${imageRefs.length}张（${snippet(m.productName, 40)}）`,
           imageRefs,
         });
         break;
@@ -3396,7 +3396,7 @@ export default function InspirationPage() {
               const without = prev.filter((m) => m.type !== "loading");
               return [
                 ...without,
-                { type: "detail-sections", sections: [...accumulated], productName: productDesc },
+                { type: "detail-sections", sections: [...accumulated], productName: productDesc, label: opts?.taobaoMode === "main" ? "主图套图" : "详情图" },
               ];
             });
           }
@@ -4921,7 +4921,7 @@ export default function InspirationPage() {
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    详情图 · {msg.sections.length} 张
+                    {msg.label ?? "详情图"} · {msg.sections.length} 张
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, maxWidth: 290 }}>
                     {msg.sections.map((s, si) => (

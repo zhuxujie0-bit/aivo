@@ -160,8 +160,8 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   nav: {
     links: [
       { label: "关于我们", target: "/official/about" },
-      { label: "宸域GEO · AI搜索优化", target: "/chenyu-geo.html" },
-      { label: "AIVO · 电商内容生成", target: "https://engintel.szyqai.com" },
+      { label: "宸域GEO · AI搜索优化", target: "https://geoveris.szyqai.com" },
+      { label: "AIVO · 电商内容生成", target: "https://aivo.szyqai.com" },
       { label: "解决方案", target: "solutions" },
       { label: "客户评价", target: "testimonials" },
     ],
@@ -219,7 +219,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         ],
         tags: ["Studio", "Page", "Cut", "Live", "Lingo"],
         ctaLabel: "进入 AIVO →",
-        href: "https://engintel.szyqai.com",
+        href: "https://aivo.szyqai.com",
       },
       {
         theme: "geo",
@@ -235,7 +235,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         ],
         tags: ["豆包", "DeepSeek", "通义千问", "Kimi", "文心一言"],
         ctaLabel: "进入宸域 GEO →",
-        href: "/chenyu-geo.html",
+        href: "https://geoveris.szyqai.com",
       },
     ],
   },
@@ -269,9 +269,9 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     heading: "准备好用AI重塑企业生产力了吗？",
     sub: "选择产品，开启AI内容生产与品牌曝光之旅",
     geoLabel: "进入宸域 GEO →",
-    geoHref: "/chenyu-geo.html",
+    geoHref: "https://geoveris.szyqai.com",
     szyqLabel: "进入 AIVO →",
-    szyqHref: "https://engintel.szyqai.com",
+    szyqHref: "https://aivo.szyqai.com",
   },
   footer: {
     brandTagline: "宁波引擎数智人工智能有限公司\n深耕AI实体场景落地，主打实战赋能与商业闭环。",
@@ -279,8 +279,8 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       {
         title: "产品",
         links: [
-          { label: "AIVO", target: "https://engintel.szyqai.com" },
-          { label: "宸域GEO", target: "/chenyu-geo.html" },
+          { label: "AIVO", target: "https://aivo.szyqai.com" },
+          { label: "宸域GEO", target: "https://geoveris.szyqai.com" },
           { label: "GEO 商家端", target: "https://console.geo.yntianyun.com/" },
         ],
       },

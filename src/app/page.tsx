@@ -16,8 +16,8 @@ export const metadata: Metadata = {
 // 根路由按「域名」分流（同一套 Next 应用挂在多个域名上）：
 //  · 已登录用户            → 进入应用 /agent/inspiration（原行为不变）
 //  · 裸营销域 szyqai.com   → 重定向到母公司官网首页 /official（Veldara 改版）
-//  · 其余域（engintel.szyqai.com 等）→ 保留 SZYQ-AI 产品落地页 <EnterpriseHome />。
-//    关键：「进入 AIVO →」按钮指向 https://engintel.szyqai.com，其根路由必须仍是
+//  · 其余域（aivo.szyqai.com / engintel.szyqai.com 等）→ 保留 SZYQ-AI 产品落地页 <EnterpriseHome />。
+//    关键：「进入 AIVO →」按钮指向 https://aivo.szyqai.com，其根路由必须仍是
 //    AIVO 产品页，绝不能跟着裸域一起跳去 /official（否则按钮会绕回官网）。
 export default async function Home() {
   const cookieStore = await cookies();

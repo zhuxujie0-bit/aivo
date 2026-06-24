@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
-import { OfficialNav } from "../OfficialClient";
+import { OfficialBackdrop, OfficialNav } from "../OfficialClient";
 import { OfficialFooter } from "../Footer";
 import "../site.css";
 
@@ -79,11 +79,10 @@ export default async function OfficialAboutPage() {
   );
 
   return (
-    <div className="official-root ab-dark-page">
-      {/* ── 深色主题全局内联样式 ── */}
+    <div className="official-root">
       <style>{`
-        /* ===== 深色 Hero 区域 ===== */
-        .official-root.ab-dark-page .ab-dark-hero {
+        /* ===== 深色 Hero 区域（模仿 WebBridge 顶部深色星空） ===== */
+        .official-root .ab-dark-hero {
           position: relative;
           min-height: 100vh;
           display: flex;
@@ -93,7 +92,7 @@ export default async function OfficialAboutPage() {
           padding: 120px 0 80px;
           background: linear-gradient(180deg, #020510 0%, #060b1a 25%, #0a1428 65%, #0d1a3a 100%);
         }
-        .official-root.ab-dark-page .ab-dark-hero::before {
+        .official-root .ab-dark-hero::before {
           content: "";
           position: absolute;
           top: 0; left: 0; right: 0; bottom: 0;
@@ -104,64 +103,14 @@ export default async function OfficialAboutPage() {
           pointer-events: none;
           z-index: 1;
         }
-
-        /* 3D 粒子星空 Canvas */
         #ab-starfield {
-          position: fixed;
+          position: absolute;
           inset: 0;
           width: 100%;
           height: 100%;
           z-index: 0;
-          pointer-events: none;
         }
-
-        /* ===== CSS 3D 旋转立方体 ===== */
-        .official-root.ab-dark-page .ab-cube-scene {
-          width: 100px;
-          height: 100px;
-          perspective: 600px;
-          margin: 0 auto 40px;
-          position: relative;
-          z-index: 2;
-        }
-        .official-root.ab-dark-page .ab-cube {
-          width: 100%;
-          height: 100%;
-          position: relative;
-          transform-style: preserve-3d;
-          animation: abCubeSpin 14s infinite linear;
-        }
-        @keyframes abCubeSpin {
-          from { transform: rotateX(-12deg) rotateY(0deg); }
-          to { transform: rotateX(-12deg) rotateY(360deg); }
-        }
-        .official-root.ab-dark-page .ab-cube-face {
-          position: absolute;
-          width: 100px;
-          height: 100px;
-          background: rgba(58, 91, 255, 0.1);
-          border: 1px solid rgba(58, 91, 255, 0.35);
-          backdrop-filter: blur(6px);
-          -webkit-backdrop-filter: blur(6px);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 18px;
-          font-weight: 700;
-          color: rgba(255, 255, 255, 0.85);
-          border-radius: 14px;
-          box-shadow: 0 0 30px rgba(58, 91, 255, 0.15);
-          text-shadow: 0 0 10px rgba(58, 91, 255, 0.5);
-        }
-        .official-root.ab-dark-page .ab-cube-front  { transform: translateZ(50px); background: rgba(58, 91, 255, 0.15); }
-        .official-root.ab-dark-page .ab-cube-back   { transform: translateZ(-50px) rotateY(180deg); background: rgba(107, 78, 255, 0.12); }
-        .official-root.ab-dark-page .ab-cube-left   { transform: translateX(-50px) rotateY(-90deg); background: rgba(58, 91, 255, 0.1); }
-        .official-root.ab-dark-page .ab-cube-right  { transform: translateX(50px) rotateY(90deg); background: rgba(107, 78, 255, 0.1); }
-        .official-root.ab-dark-page .ab-cube-top    { transform: translateY(-50px) rotateX(90deg); background: rgba(58, 91, 255, 0.13); }
-        .official-root.ab-dark-page .ab-cube-bottom { transform: translateY(50px) rotateX(-90deg); background: rgba(107, 78, 255, 0.13); }
-
-        /* ===== Hero 文字 ===== */
-        .official-root.ab-dark-page .ab-dark-hero-inner {
+        .official-root .ab-dark-hero-inner {
           position: relative;
           z-index: 2;
           text-align: center;
@@ -169,7 +118,7 @@ export default async function OfficialAboutPage() {
           margin: 0 auto;
           padding: 0 32px;
         }
-        .official-root.ab-dark-page .ab-dark-title {
+        .official-root .ab-dark-title {
           font-family: "Inter", "Noto Sans SC", sans-serif;
           font-size: clamp(40px, 7vw, 84px);
           font-weight: 800;
@@ -179,7 +128,7 @@ export default async function OfficialAboutPage() {
           margin-bottom: 22px;
           text-shadow: 0 0 60px rgba(58, 91, 255, 0.5), 0 0 120px rgba(107, 78, 255, 0.25);
         }
-        .official-root.ab-dark-page .ab-dark-subtitle {
+        .official-root .ab-dark-subtitle {
           font-size: clamp(15px, 2.2vw, 21px);
           color: rgba(180, 200, 240, 0.85);
           line-height: 1.6;
@@ -188,62 +137,84 @@ export default async function OfficialAboutPage() {
           margin-left: auto;
           margin-right: auto;
         }
-        .official-root.ab-dark-page .ab-dark-tagline {
+        .official-root .ab-dark-tagline {
           font-size: 13px;
           color: rgba(140, 165, 210, 0.65);
           letter-spacing: 0.12em;
           font-weight: 600;
           text-transform: uppercase;
         }
-
-        /* ===== 深色 Section 通用 ===== */
-        .official-root.ab-dark-page main {
-          background: linear-gradient(180deg, #0d1a3a 0%, #0f1f3a 50%, #0a1428 100%);
-          color: #fff;
+        .official-root .ab-dark-bounce {
+          position: absolute;
+          left: 0; right: 0;
+          bottom: 24px;
+          display: flex;
+          justify-content: center;
+          z-index: 2;
+          pointer-events: none;
         }
-        .official-root.ab-dark-page .ab-dark-section {
-          padding: 100px 0;
+        .official-root .ab-dark-bounce svg {
+          width: 24px; height: 24px;
+          color: rgba(255,255,255,0.3);
+          animation: abDarkBounce 1.6s infinite;
+        }
+        @keyframes abDarkBounce {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-26%); }
+        }
+
+        /* ===== 3D 旋转立方体（无文字） ===== */
+        .official-root .ab-cube-scene {
+          width: 100px; height: 100px;
+          perspective: 600px;
+          margin: 0 auto 40px;
           position: relative;
-          z-index: 1;
+          z-index: 2;
         }
-        .official-root.ab-dark-page .ab-dark-section .section-header h2 {
-          color: #fff;
+        .official-root .ab-cube {
+          width: 100%; height: 100%;
+          position: relative;
+          transform-style: preserve-3d;
+          animation: abCubeSpin 14s infinite linear;
         }
-        .official-root.ab-dark-page .ab-dark-section .section-header p {
-          color: rgba(170, 195, 235, 0.75);
+        @keyframes abCubeSpin {
+          from { transform: rotateX(-12deg) rotateY(0deg); }
+          to { transform: rotateX(-12deg) rotateY(360deg); }
         }
-        .official-root.ab-dark-page .ab-dark-section .label {
-          color: #5a7dff;
+        .official-root .ab-cube-face {
+          position: absolute;
+          width: 100px; height: 100px;
+          border: 1px solid rgba(58, 91, 255, 0.35);
+          backdrop-filter: blur(6px);
+          -webkit-backdrop-filter: blur(6px);
+          border-radius: 14px;
+          box-shadow: 0 0 30px rgba(58, 91, 255, 0.15);
         }
-        .official-root.ab-dark-page .ab-dark-section .label::before {
-          background: #5a7dff;
-        }
-        .official-root.ab-dark-page .ab-lead p {
-          color: rgba(170, 195, 235, 0.8);
-          font-size: 16px;
-          line-height: 1.85;
-          margin-bottom: 18px;
-        }
-        .official-root.ab-dark-page .ab-lead p:last-child { margin-bottom: 0; }
+        .official-root .ab-cube-front  { transform: translateZ(50px); background: rgba(58, 91, 255, 0.15); }
+        .official-root .ab-cube-back   { transform: translateZ(-50px) rotateY(180deg); background: rgba(107, 78, 255, 0.12); }
+        .official-root .ab-cube-left   { transform: translateX(-50px) rotateY(-90deg); background: rgba(58, 91, 255, 0.1); }
+        .official-root .ab-cube-right  { transform: translateX(50px) rotateY(90deg); background: rgba(107, 78, 255, 0.1); }
+        .official-root .ab-cube-top    { transform: translateY(-50px) rotateX(90deg); background: rgba(58, 91, 255, 0.13); }
+        .official-root .ab-cube-bottom { transform: translateY(50px) rotateX(-90deg); background: rgba(107, 78, 255, 0.13); }
 
-        /* ===== 步骤卡片（模仿 WebBridge Install flow）===== */
-        .official-root.ab-dark-page .ab-dark-steps {
+        /* ===== 步骤卡片（模仿 WebBridge Install flow） ===== */
+        .official-root .ab-steps {
           display: flex;
           flex-direction: column;
           gap: 0;
           max-width: 800px;
           margin: 0 auto;
         }
-        .official-root.ab-dark-page .ab-dark-step {
+        .official-root .ab-step {
           display: grid;
           grid-template-columns: 56px 1fr;
           gap: 20px;
           padding: 24px 0;
-          border-top: 1px solid rgba(255, 255, 255, 0.07);
+          border-top: 1px solid rgba(14, 22, 38, 0.08);
           transition: background 0.3s, padding-left 0.3s;
         }
-        .official-root.ab-dark-page .ab-dark-step:hover {
-          background: rgba(58, 91, 255, 0.04);
+        .official-root .ab-step:hover {
+          background: rgba(58, 91, 255, 0.03);
           padding-left: 12px;
           margin-left: -12px;
           margin-right: -12px;
@@ -251,59 +222,57 @@ export default async function OfficialAboutPage() {
           border-radius: 14px;
           border-top-color: transparent;
         }
-        .official-root.ab-dark-page .ab-dark-step:hover + .ab-dark-step { border-top-color: transparent; }
-        .official-root.ab-dark-page .ab-dark-step:last-child {
-          border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        .official-root .ab-step:hover + .ab-step { border-top-color: transparent; }
+        .official-root .ab-step:last-child {
+          border-bottom: 1px solid rgba(14, 22, 38, 0.08);
         }
-        .official-root.ab-dark-page .ab-step-num {
-          width: 48px;
-          height: 48px;
+        .official-root .ab-step-num {
+          width: 48px; height: 48px;
           border-radius: 50%;
-          background: rgba(58, 91, 255, 0.12);
-          border: 1px solid rgba(58, 91, 255, 0.25);
+          background: rgba(58, 91, 255, 0.08);
+          border: 1px solid rgba(58, 91, 255, 0.18);
           display: flex;
           align-items: center;
           justify-content: center;
           font-family: "Inter", sans-serif;
           font-size: 16px;
           font-weight: 700;
-          color: #5a7dff;
+          color: var(--primary);
           flex-shrink: 0;
           transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-          box-shadow: 0 0 20px rgba(58, 91, 255, 0.1);
         }
-        .official-root.ab-dark-page .ab-dark-step:hover .ab-step-num {
+        .official-root .ab-step:hover .ab-step-num {
           background: linear-gradient(135deg, #3a5bff, #6b4eff);
           color: #fff;
           border-color: transparent;
           box-shadow: 0 8px 24px -6px rgba(58, 91, 255, 0.5);
           transform: scale(1.1);
         }
-        .official-root.ab-dark-page .ab-step-body h3 {
-          font-family: "Inter", "Noto Sans SC", sans-serif;
+        .official-root .ab-step-body h3 {
+          font-family: var(--font-heading);
           font-size: 20px;
           font-weight: 700;
-          color: #fff;
+          color: var(--ink);
           margin-bottom: 8px;
           letter-spacing: -0.02em;
         }
-        .official-root.ab-dark-page .ab-step-body p {
+        .official-root .ab-step-body p {
           font-size: 15px;
           line-height: 1.7;
-          color: rgba(170, 195, 235, 0.72);
+          color: var(--ink-soft);
         }
 
-        /* ===== 四大业务卡片（3D hover 倾斜）===== */
-        .official-root.ab-dark-page .ab-dark-biz-grid {
+        /* ===== 3D hover 业务卡片 ===== */
+        .official-root .ab-biz-grid {
           display: grid;
           grid-template-columns: repeat(2, 1fr);
           gap: 20px;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card {
+        .official-root .ab-biz-card {
           padding: 28px 28px 24px;
           border-radius: 20px;
-          background: rgba(255, 255, 255, 0.03);
-          border: 1px solid rgba(255, 255, 255, 0.07);
+          background: var(--glass);
+          border: 1px solid var(--glass-border);
           backdrop-filter: blur(16px);
           -webkit-backdrop-filter: blur(16px);
           transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.5s, border-color 0.5s;
@@ -311,18 +280,16 @@ export default async function OfficialAboutPage() {
           overflow: hidden;
           transform-style: preserve-3d;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card::before {
+        .official-root .ab-biz-card::before {
           content: "";
           position: absolute;
-          top: 0;
-          left: 0;
-          right: 0;
+          top: 0; left: 0; right: 0;
           height: 2px;
           background: linear-gradient(90deg, rgba(58, 91, 255, 0.5), rgba(107, 78, 255, 0.5));
           opacity: 0.5;
           transition: opacity 0.4s;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card::after {
+        .official-root .ab-biz-card::after {
           content: "";
           position: absolute;
           inset: 0;
@@ -331,28 +298,27 @@ export default async function OfficialAboutPage() {
           opacity: 0;
           transition: opacity 0.4s;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card:hover {
+        .official-root .ab-biz-card:hover {
           transform: translateY(-8px) rotateX(3deg) rotateY(-2deg);
           border-color: rgba(58, 91, 255, 0.18);
-          box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.5), 0 0 50px rgba(58, 91, 255, 0.08);
+          box-shadow: 0 24px 60px -16px rgba(16, 24, 40, 0.18), 0 0 50px rgba(58, 91, 255, 0.08);
         }
-        .official-root.ab-dark-page .ab-dark-biz-card:hover::before { opacity: 1; }
-        .official-root.ab-dark-page .ab-dark-biz-card:hover::after { opacity: 1; }
-        .official-root.ab-dark-page .ab-dark-biz-card .ab-biz-head {
+        .official-root .ab-biz-card:hover::before { opacity: 1; }
+        .official-root .ab-biz-card:hover::after { opacity: 1; }
+        .official-root .ab-biz-card .ab-biz-head {
           display: flex;
           align-items: center;
           gap: 14px;
           margin-bottom: 14px;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card .ab-biz-tag {
+        .official-root .ab-biz-card .ab-biz-tag {
           flex-shrink: 0;
-          width: 44px;
-          height: 44px;
+          width: 44px; height: 44px;
           display: flex;
           align-items: center;
           justify-content: center;
           border-radius: 12px;
-          font-family: "Inter", sans-serif;
+          font-family: var(--font-heading);
           font-size: 15px;
           font-weight: 800;
           color: #fff;
@@ -360,341 +326,275 @@ export default async function OfficialAboutPage() {
           box-shadow: 0 8px 20px -8px rgba(58, 91, 255, 0.4);
           transition: transform 0.4s, box-shadow 0.4s;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card:hover .ab-biz-tag {
+        .official-root .ab-biz-card:hover .ab-biz-tag {
           transform: scale(1.1) translateZ(20px);
           box-shadow: 0 12px 30px -8px rgba(58, 91, 255, 0.6);
         }
-        .official-root.ab-dark-page .ab-dark-biz-card h3 {
-          font-family: "Inter", "Noto Sans SC", sans-serif;
+        .official-root .ab-biz-card h3 {
+          font-family: var(--font-heading);
           font-size: 18px;
           font-weight: 700;
-          color: #fff;
+          color: var(--ink);
           letter-spacing: -0.02em;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card .ab-biz-en {
+        .official-root .ab-biz-card .ab-biz-en {
           font-size: 11px;
           font-weight: 600;
-          color: rgba(140, 165, 210, 0.55);
+          color: var(--ink-faint);
           letter-spacing: 0.04em;
           text-transform: uppercase;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card .ab-biz-desc {
+        .official-root .ab-biz-card .ab-biz-desc {
           font-size: 14px;
           line-height: 1.7;
-          color: rgba(160, 185, 225, 0.68);
+          color: var(--ink-mute);
           margin-bottom: 16px;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card .ab-chips {
+        .official-root .ab-biz-card .ab-chips {
           display: flex;
           flex-wrap: wrap;
           gap: 7px;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card .ab-chip {
+        .official-root .ab-biz-card .ab-chip {
           font-size: 11px;
           font-weight: 600;
-          color: rgba(160, 185, 255, 0.85);
-          background: rgba(58, 91, 255, 0.1);
-          border: 1px solid rgba(58, 91, 255, 0.18);
+          color: var(--primary);
+          background: rgba(58, 91, 255, 0.08);
+          border: 1px solid rgba(58, 91, 255, 0.16);
           border-radius: 999px;
           padding: 4px 10px;
           transition: all 0.3s;
         }
-        .official-root.ab-dark-page .ab-dark-biz-card:hover .ab-chip {
-          background: rgba(58, 91, 255, 0.15);
-          border-color: rgba(58, 91, 255, 0.3);
+        .official-root .ab-biz-card:hover .ab-chip {
+          background: rgba(58, 91, 255, 0.12);
+          border-color: rgba(58, 91, 255, 0.25);
         }
 
         /* ===== 团队卡片 ===== */
-        .official-root.ab-dark-page .ab-dark-team {
+        .official-root .ab-team {
           display: grid;
           grid-template-columns: repeat(2, 1fr);
           gap: 20px;
         }
-        .official-root.ab-dark-page .ab-dark-team-card {
+        .official-root .ab-team-card {
           padding: 26px 28px;
           border-radius: 20px;
-          background: rgba(255, 255, 255, 0.03);
-          border: 1px solid rgba(255, 255, 255, 0.07);
+          background: var(--glass);
+          border: 1px solid var(--glass-border);
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
           transition: transform 0.4s, border-color 0.4s, box-shadow 0.4s;
         }
-        .official-root.ab-dark-page .ab-dark-team-card:hover {
+        .official-root .ab-team-card:hover {
           transform: translateY(-4px);
           border-color: rgba(58, 91, 255, 0.15);
-          box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.4);
+          box-shadow: var(--shadow-md);
         }
-        .official-root.ab-dark-page .ab-dark-team-card.lead {
+        .official-root .ab-team-card.lead {
           grid-column: 1 / -1;
-          background: rgba(58, 91, 255, 0.05);
-          border: 1px solid rgba(58, 91, 255, 0.12);
+          background: linear-gradient(135deg, rgba(58,91,255,0.06), rgba(107,78,255,0.05));
         }
-        .official-root.ab-dark-page .ab-dark-team-card .ab-role {
+        .official-root .ab-team-card .ab-role {
           font-size: 12px;
           font-weight: 700;
-          color: #5a7dff;
+          color: var(--primary);
           letter-spacing: 0.06em;
           text-transform: uppercase;
           margin-bottom: 8px;
         }
-        .official-root.ab-dark-page .ab-dark-team-card.lead h3 {
-          font-family: "Inter", "Noto Sans SC", sans-serif;
+        .official-root .ab-team-card.lead h3 {
+          font-family: var(--font-heading);
           font-size: 20px;
           font-weight: 800;
-          color: #fff;
+          color: var(--ink);
           margin-bottom: 12px;
           letter-spacing: -0.02em;
         }
-        .official-root.ab-dark-page .ab-dark-team-card h4 {
-          font-family: "Inter", "Noto Sans SC", sans-serif;
+        .official-root .ab-team-card h4 {
+          font-family: var(--font-heading);
           font-size: 16px;
           font-weight: 700;
-          color: #fff;
+          color: var(--ink);
           margin-bottom: 10px;
         }
-        .official-root.ab-dark-page .ab-dark-team-card p {
+        .official-root .ab-team-card p {
           font-size: 14px;
           line-height: 1.8;
-          color: rgba(160, 185, 225, 0.68);
+          color: var(--ink-mute);
         }
 
         /* ===== 核心竞争力 ===== */
-        .official-root.ab-dark-page .ab-dark-points {
+        .official-root .ab-points {
           display: grid;
           grid-template-columns: repeat(2, 1fr);
           gap: 16px 28px;
         }
-        .official-root.ab-dark-page .ab-dark-point {
+        .official-root .ab-point {
           display: grid;
           grid-template-columns: 44px 1fr;
           gap: 14px;
           align-items: start;
           padding: 16px 20px;
           border-radius: 16px;
-          background: rgba(255, 255, 255, 0.02);
-          border: 1px solid rgba(255, 255, 255, 0.05);
+          background: rgba(255, 255, 255, 0.5);
+          border: 1px solid rgba(14, 22, 38, 0.06);
           transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
         }
-        .official-root.ab-dark-page .ab-dark-point:hover {
-          background: rgba(58, 91, 255, 0.05);
-          border-color: rgba(58, 91, 255, 0.15);
+        .official-root .ab-point:hover {
+          background: rgba(58, 91, 255, 0.04);
+          border-color: rgba(58, 91, 255, 0.12);
           transform: translateY(-3px);
-          box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.3);
+          box-shadow: 0 12px 30px -8px rgba(16, 24, 40, 0.1);
         }
-        .official-root.ab-dark-page .ab-dark-point-num {
-          font-family: "Inter", sans-serif;
+        .official-root .ab-point-num {
+          font-family: var(--font-heading);
           font-size: 22px;
           font-weight: 800;
-          background: linear-gradient(135deg, #5a7dff, #9b7bff);
+          background: linear-gradient(135deg, var(--blue), var(--purple));
           -webkit-background-clip: text;
           background-clip: text;
           -webkit-text-fill-color: transparent;
           line-height: 1;
         }
-        .official-root.ab-dark-page .ab-dark-point h4 {
-          font-family: "Inter", "Noto Sans SC", sans-serif;
+        .official-root .ab-point h4 {
+          font-family: var(--font-heading);
           font-size: 16px;
           font-weight: 700;
-          color: #fff;
+          color: var(--ink);
           margin-bottom: 5px;
         }
-        .official-root.ab-dark-page .ab-dark-point p {
+        .official-root .ab-point p {
           font-size: 14px;
           line-height: 1.7;
-          color: rgba(160, 185, 225, 0.65);
+          color: var(--ink-mute);
         }
 
         /* ===== 战略规划 ===== */
-        .official-root.ab-dark-page .ab-dark-roadmap {
+        .official-root .ab-roadmap {
           display: grid;
           grid-template-columns: repeat(3, 1fr);
           gap: 20px;
         }
-        .official-root.ab-dark-page .ab-dark-phase {
+        .official-root .ab-phase {
           padding: 24px 24px 22px;
           border-radius: 20px;
-          background: rgba(255, 255, 255, 0.03);
-          border: 1px solid rgba(255, 255, 255, 0.07);
+          background: var(--glass);
+          border: 1px solid var(--glass-border);
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
           position: relative;
           transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
           overflow: hidden;
         }
-        .official-root.ab-dark-page .ab-dark-phase::before {
+        .official-root .ab-phase::before {
           content: "";
           position: absolute;
-          top: 0;
-          left: 0;
-          right: 0;
+          top: 0; left: 0; right: 0;
           height: 2px;
           background: linear-gradient(90deg, rgba(58, 91, 255, 0.5), rgba(107, 78, 255, 0.5));
           opacity: 0.4;
           transition: opacity 0.4s;
         }
-        .official-root.ab-dark-page .ab-dark-phase:hover {
+        .official-root .ab-phase:hover {
           transform: translateY(-6px);
           border-color: rgba(58, 91, 255, 0.15);
-          box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.4);
+          box-shadow: var(--shadow-lg);
         }
-        .official-root.ab-dark-page .ab-dark-phase:hover::before { opacity: 1; }
-        .official-root.ab-dark-page .ab-dark-phase-tag {
+        .official-root .ab-phase:hover::before { opacity: 1; }
+        .official-root .ab-phase-tag {
           display: inline-block;
           font-size: 12px;
           font-weight: 700;
           color: #fff;
-          background: linear-gradient(135deg, rgba(58, 91, 255, 0.7), rgba(107, 78, 255, 0.7));
+          background: linear-gradient(135deg, var(--blue), var(--purple));
           border-radius: 999px;
           padding: 4px 12px;
           margin-bottom: 12px;
         }
-        .official-root.ab-dark-page .ab-dark-phase h4 {
-          font-family: "Inter", "Noto Sans SC", sans-serif;
+        .official-root .ab-phase h4 {
+          font-family: var(--font-heading);
           font-size: 17px;
           font-weight: 800;
-          color: #fff;
+          color: var(--ink);
           margin-bottom: 8px;
           letter-spacing: -0.02em;
         }
-        .official-root.ab-dark-page .ab-dark-phase p {
+        .official-root .ab-phase p {
           font-size: 13.5px;
           line-height: 1.7;
-          color: rgba(160, 185, 225, 0.65);
+          color: var(--ink-mute);
         }
 
         /* ===== CTA ===== */
-        .official-root.ab-dark-page .ab-dark-cta {
+        .official-root .ab-cta {
           padding: 100px 0;
           position: relative;
           z-index: 1;
         }
-        .official-root.ab-dark-page .ab-dark-cta .container {
+        .official-root .ab-cta .container {
           text-align: center;
           padding: 60px 40px;
           border-radius: 32px;
           background:
-            radial-gradient(72% 100% at 18% -10%, rgba(58, 91, 255, 0.12), transparent 60%),
-            radial-gradient(72% 100% at 92% 110%, rgba(107, 78, 255, 0.14), transparent 60%),
-            rgba(255, 255, 255, 0.03);
-          border: 1px solid rgba(58, 91, 255, 0.12);
+            radial-gradient(72% 100% at 18% -10%, var(--primary-glow), transparent 60%),
+            radial-gradient(72% 100% at 92% 110%, var(--accent-glow), transparent 60%),
+            linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.62) 100%);
+          border: 1px solid rgba(255, 255, 255, 0.75);
+          box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.85);
           backdrop-filter: blur(22px) saturate(1.2);
           -webkit-backdrop-filter: blur(22px) saturate(1.2);
           position: relative;
           overflow: hidden;
         }
-        .official-root.ab-dark-page .ab-dark-cta .container::before {
+        .official-root .ab-cta .container::before {
           content: "";
           position: absolute;
           inset: 0;
-          background: radial-gradient(120% 60% at 50% -20%, rgba(255, 255, 255, 0.04), transparent 60%);
+          background: radial-gradient(120% 60% at 50% -20%, rgba(255, 255, 255, 0.7), transparent 60%);
           pointer-events: none;
         }
-        .official-root.ab-dark-page .ab-dark-cta h2 {
-          font-family: "Inter", "Noto Sans SC", sans-serif;
+        .official-root .ab-cta h2 {
+          font-family: var(--font-heading);
           font-size: clamp(26px, 4vw, 42px);
           font-weight: 800;
-          color: #fff;
+          color: var(--ink);
           margin-bottom: 14px;
           letter-spacing: -0.03em;
           position: relative;
           z-index: 1;
         }
-        .official-root.ab-dark-page .ab-dark-cta p {
-          color: rgba(170, 195, 235, 0.75);
+        .official-root .ab-cta p {
+          color: var(--ink-soft);
           font-size: 16px;
           margin-bottom: 32px;
           position: relative;
           z-index: 1;
         }
 
-        /* 下弹箭头 */
-        .official-root.ab-dark-page .ab-dark-bounce {
-          position: absolute;
-          left: 0;
-          right: 0;
-          bottom: 24px;
-          display: flex;
-          justify-content: center;
-          z-index: 2;
-          pointer-events: none;
-        }
-        .official-root.ab-dark-page .ab-dark-bounce svg {
-          width: 24px;
-          height: 24px;
-          color: rgba(255, 255, 255, 0.3);
-          animation: abDarkBounce 1.6s infinite;
-        }
-        @keyframes abDarkBounce {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-26%); }
-        }
-
-        /* 响应式 */
         @media (max-width: 900px) {
-          .official-root.ab-dark-page .ab-dark-biz-grid,
-          .official-root.ab-dark-page .ab-dark-team,
-          .official-root.ab-dark-page .ab-dark-points,
-          .official-root.ab-dark-page .ab-dark-roadmap {
+          .official-root .ab-biz-grid,
+          .official-root .ab-team,
+          .official-root .ab-points,
+          .official-root .ab-roadmap {
             grid-template-columns: 1fr;
           }
-          .official-root.ab-dark-page .ab-dark-cta .container { padding: 40px 24px; }
-          .official-root.ab-dark-page .ab-dark-hero { padding: 140px 0 80px; }
-          .official-root.ab-dark-page .ab-cube-scene { transform: scale(0.8); }
+          .official-root .ab-cta .container { padding: 40px 24px; }
+          .official-root .ab-dark-hero { padding: 140px 0 80px; }
+          .official-root .ab-cube-scene { transform: scale(0.8); }
         }
         @media (max-width: 640px) {
-          .official-root.ab-dark-page .ab-dark-hero-inner { padding: 0 20px; }
+          .official-root .ab-dark-hero-inner { padding: 0 20px; }
         }
-
-        /* ===== 可读性强化（覆盖在最后，优先级胜出）===== */
-        /* 所有卡片背景统一为 CTA 同款（蓝紫径向柔光 + 更清晰描边），让卡片与正文更分明。 */
-        .official-root.ab-dark-page .ab-dark-biz-card,
-        .official-root.ab-dark-page .ab-dark-team-card,
-        .official-root.ab-dark-page .ab-dark-point,
-        .official-root.ab-dark-page .ab-dark-phase {
-          background:
-            radial-gradient(72% 100% at 18% -10%, rgba(58, 91, 255, 0.14), transparent 60%),
-            radial-gradient(72% 100% at 92% 110%, rgba(107, 78, 255, 0.16), transparent 60%),
-            rgba(255, 255, 255, 0.05);
-          border-color: rgba(58, 91, 255, 0.18);
-        }
-        /* 卡片/区块里偏小的灰字，全部改为清晰白字。 */
-        .official-root.ab-dark-page .ab-dark-subtitle,
-        .official-root.ab-dark-page .section-header p,
-        .official-root.ab-dark-page .ab-lead p,
-        .official-root.ab-dark-page .ab-step-body p,
-        .official-root.ab-dark-page .ab-dark-biz-card .ab-biz-desc,
-        .official-root.ab-dark-page .ab-dark-biz-card .ab-biz-en,
-        .official-root.ab-dark-page .ab-dark-team-card p,
-        .official-root.ab-dark-page .ab-dark-point p,
-        .official-root.ab-dark-page .ab-dark-phase p,
-        .official-root.ab-dark-page .ab-dark-cta p {
-          color: rgba(255, 255, 255, 0.92);
-        }
-        .official-root.ab-dark-page .ab-chip {
-          color: #fff;
-          background: rgba(58, 91, 255, 0.2);
-          border-color: rgba(120, 150, 255, 0.4);
-        }
-
-        /* 整页深色底 + 区块透明：让固定动态星空铺满全页（替代浅色「城市沙盘/电路板」背景）。 */
-        .official-root.ab-dark-page {
-          background: linear-gradient(180deg, #020510 0%, #060b1a 30%, #0a1428 65%, #0d1a3a 100%);
-          background-attachment: fixed;
-        }
-        .official-root.ab-dark-page .ab-dark-hero { background: transparent; }
-        .official-root.ab-dark-page main { background: transparent; }
       `}</style>
 
-      {/* 深色动态星空铺满整页（替代浅色「城市沙盘/电路板」背景）。固定全屏，置于内容之下。 */}
-      <canvas id="ab-starfield" />
-      {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图 */}
+      <OfficialBackdrop />
       <OfficialNav brand={<img src="/solutions/logo.jpg" alt="引擎数智" className="nav-logo-img" />} links={navLinks} />
 
       <main>
-        {/* ===== 全屏深色 Hero — 3D 粒子星空 + CSS 旋转立方体 ===== */}
+        {/* ===== 深色 Hero — 3D 粒子星空 + 无字立方体 ===== */}
         <section className="ab-dark-hero" id="top">
+          <canvas id="ab-starfield" />
           <div className="ab-dark-hero-inner">
-            {/* 3D 旋转立方体（代表企业智脑） */}
             <div className="ab-cube-scene">
               <div className="ab-cube">
                 <div className="ab-cube-face ab-cube-front" />
@@ -718,29 +618,31 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
-        {/* ===== 核心定位 — 步骤卡片（模仿 WebBridge Install flow） ===== */}
-        <section className="ab-dark-section">
+        {/* ===== 以下浅色区域（黑白分明，模仿 WebBridge 下方白色页面） ===== */}
+
+        {/* 品牌核心定位 */}
+        <section className="section">
           <div className="container">
             <div className="section-header reveal">
               <p className="label">POSITIONING</p>
               <h2>品牌核心定位</h2>
             </div>
-            <div className="ab-dark-steps reveal">
-              <div className="ab-dark-step">
+            <div className="ab-steps reveal">
+              <div className="ab-step">
                 <div className="ab-step-num">01</div>
                 <div className="ab-step-body">
                   <h3>企业使命</h3>
                   <p>让 AI 真正进入企业经营现场，助力中国企业完成智能化转型与全球化增长。</p>
                 </div>
               </div>
-              <div className="ab-dark-step">
+              <div className="ab-step">
                 <div className="ab-step-num">02</div>
                 <div className="ab-step-body">
                   <h3>企业愿景</h3>
                   <p>成为中国企业 AI 化转型的首选经营伙伴，助力更多中国企业赢得全球市场话语权。</p>
                 </div>
               </div>
-              <div className="ab-dark-step">
+              <div className="ab-step">
                 <div className="ab-step-num">03</div>
                 <div className="ab-step-body">
                   <h3>核心主张</h3>
@@ -751,8 +653,8 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
-        {/* ===== 企业总览 ===== */}
-        <section className="ab-dark-section">
+        {/* 企业总览 */}
+        <section className="section">
           <div className="container">
             <div className="section-header reveal">
               <p className="label">ABOUT US</p>
@@ -773,17 +675,17 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
-        {/* ===== 四大核心业务 ===== */}
-        <section className="ab-dark-section">
+        {/* 四大核心业务 */}
+        <section className="section">
           <div className="container">
             <div className="section-header reveal">
               <p className="label">BUSINESS</p>
               <h2>四大核心业务板块</h2>
               <p>围绕企业用好 AI 的真实需求，各司其职、相互支撑</p>
             </div>
-            <div className="ab-dark-biz-grid reveal">
+            <div className="ab-biz-grid reveal">
               {BIZ.map((b, i) => (
-                <div className="ab-dark-biz-card" key={i}>
+                <div className="ab-biz-card" key={i}>
                   <div className="ab-biz-head">
                     <span className="ab-biz-tag">{b.tag}</span>
                     <div>
@@ -803,8 +705,8 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
-        {/* ===== 时代洞察 ===== */}
-        <section className="ab-dark-section">
+        {/* 时代洞察 */}
+        <section className="section">
           <div className="container">
             <div className="section-header reveal">
               <p className="label">WHY NOW</p>
@@ -825,27 +727,27 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
-        {/* ===== 核心团队 ===== */}
-        <section className="ab-dark-section">
+        {/* 核心团队 */}
+        <section className="section">
           <div className="container">
             <div className="section-header reveal">
               <p className="label">TEAM</p>
               <h2>全球前沿视野 × 中国产业落地基因</h2>
               <p>以「双基因」构建核心技术壁垒</p>
             </div>
-            <div className="ab-dark-team reveal">
-              <div className="ab-dark-team-card lead">
+            <div className="ab-team reveal">
+              <div className="ab-team-card lead">
                 <p className="ab-role">核心技术合伙人 · CTO</p>
                 <h3>苏思瀚　Winston Su</h3>
                 <p>
                   技术驱动型管理者，主导技术方向、研发管理与跨团队协作。曾作为核心技术合伙人参与创建一家区块链金融科技公司并主导其从 0 到 1 成长直至战略退出（被并购）；深耕人工智能、区块链与金融科技多年，具备全球化视野，本科就读于滑铁卢大学与劳里埃大学双学位项目。
                 </p>
               </div>
-              <div className="ab-dark-team-card">
+              <div className="ab-team-card">
                 <h4>国际前沿技术基因</h4>
                 <p>核心团队拥有来自美国 OpenAI 的资深工程师，亲历全球顶尖 AI 技术的迭代与产品落地，确保方案始终接轨国际前沿。</p>
               </div>
-              <div className="ab-dark-team-card">
+              <div className="ab-team-card">
                 <h4>中国产业落地基因</h4>
                 <p>团队汇聚从国内制造业一线走出的实战派——真正懂车间、懂供应链、懂中国制造的痛点，让前沿技术精准「落地生根」。</p>
               </div>
@@ -853,17 +755,17 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
-        {/* ===== 核心竞争力 ===== */}
-        <section className="ab-dark-section">
+        {/* 核心竞争力 */}
+        <section className="section">
           <div className="container">
             <div className="section-header reveal">
               <p className="label">WHY US</p>
               <h2>五大核心竞争力</h2>
             </div>
-            <div className="ab-dark-points reveal">
+            <div className="ab-points reveal">
               {POINTS.map((p, i) => (
-                <div className="ab-dark-point" key={i}>
-                  <span className="ab-dark-point-num">{String(i + 1).padStart(2, "0")}</span>
+                <div className="ab-point" key={i}>
+                  <span className="ab-point-num">{String(i + 1).padStart(2, "0")}</span>
                   <div>
                     <h4>{p.t}</h4>
                     <p>{p.d}</p>
@@ -874,17 +776,17 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
-        {/* ===== 战略规划 ===== */}
-        <section className="ab-dark-section">
+        {/* 战略规划 */}
+        <section className="section">
           <div className="container">
             <div className="section-header reveal">
               <p className="label">ROADMAP</p>
               <h2>企业战略规划</h2>
             </div>
-            <div className="ab-dark-roadmap reveal">
+            <div className="ab-roadmap reveal">
               {ROADMAP.map((r, i) => (
-                <div className="ab-dark-phase" key={i}>
-                  <span className="ab-dark-phase-tag">{r.phase}</span>
+                <div className="ab-phase" key={i}>
+                  <span className="ab-phase-tag">{r.phase}</span>
                   <h4>{r.theme}</h4>
                   <p>{r.detail}</p>
                 </div>
@@ -893,8 +795,8 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
-        {/* ===== 结语 + CTA ===== */}
-        <section className="ab-dark-cta">
+        {/* 结语 + CTA */}
+        <section className="ab-cta">
           <div className="container reveal">
             <h2>赢在 AI 起点，胜在长期迭代</h2>
             <p>立足产业刚需、紧跟技术趋势，与广大企业共生共长，共赢 AI 新未来。</p>
@@ -909,7 +811,7 @@ export default async function OfficialAboutPage() {
 
       <OfficialFooter footer={c.footer} />
 
-      {/* ===== 3D 粒子星空 + 流星 初始化脚本 ===== */}
+      {/* 3D 粒子星空 + 流星 */}
       <script dangerouslySetInnerHTML={{ __html: `
         (function() {
           const canvas = document.getElementById('ab-starfield');
@@ -969,11 +871,8 @@ export default async function OfficialAboutPage() {
             const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
 
             const projected = particles.map(p => {
-              p.x += p.vx;
-              p.y += p.vy;
-              p.z += p.vz;
+              p.x += p.vx; p.y += p.vy; p.z += p.vz;
               p.twinkle += p.twinkleSpeed;
-
               if (Math.abs(p.x) > 1000) p.vx *= -1;
               if (Math.abs(p.y) > 1000) p.vy *= -1;
               if (Math.abs(p.z) > 1000) p.vz *= -1;

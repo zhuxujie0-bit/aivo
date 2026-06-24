@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { applyCompliance, resolveIsFood, type Evidence, type ComplianceIssue } from "@/lib/compliance-guard";
 import { generateImages, editImageOnce, editImagesFromBytes } from "@/lib/openai-image";
-import { groundProductFromWeb, shouldGroundFromWeb } from "@/lib/image-grounding";
+import { groundProductFromWeb, shouldGroundFromWeb, classifyReferenceImages, pickRefForRole, type RefKind } from "@/lib/image-grounding";
 import { getPlatformConfig } from "@/lib/platform-templates";
 import { type PlatformCtx } from "@/lib/platform-templates/_shared";
 import {
@@ -17,6 +17,11 @@ import { getModelCost } from "@/lib/model-configs";
 export const maxDuration = 300;
 const SSE_HEADERS = { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" };
 
+// 用户上传多张参考图时,先按角色挑最贴切的那张(分类见 image-grounding),这段提示再叮嘱模型:
+// 只还原产品本体真实外观,忽略参考图里烧死的文字/角标/水印(上传素材常带详情页文字)。
+const REF_HINT =
+  "Reproduce ONLY the real product's true appearance (shape / color / texture) from the reference image; ignore any text, badges, watermarks, or graphics baked into it. ";
+
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return new Response(`data: ${JSON.stringify({ event: "error", message: "bad json" })}\n\n`, { status: 400, headers: SSE_HEADERS }); }
@@ -24,6 +29,11 @@ export async function POST(req: NextRequest) {
   const platform = String(body.platform ?? "").trim();
   const productName = String(body.productName ?? body.userInput ?? "").trim();
   const imageUrl = typeof body.imageUrl === "string" && body.imageUrl ? body.imageUrl : undefined;
+  // 用户上传的全部参考图(多图优先,回退到单张 imageUrl)。多图时每个角色都吃全部,模型灵活取角度。
+  const imageUrls: string[] = Array.isArray(body.imageUrls)
+    ? (body.imageUrls as unknown[]).filter((u): u is string => typeof u === "string" && !!u)
+    : [];
+  const userRefs: string[] = imageUrls.length ? imageUrls : imageUrl ? [imageUrl] : [];
   const q = body.imageQuality;
   const imageQuality: "low" | "medium" | "high" = q === "high" ? "high" : q === "low" ? "low" : "medium";
   const category = typeof body.category === "string" ? body.category : undefined;
@@ -76,13 +86,27 @@ export async function POST(req: NextRequest) {
         }
         const ctx: PlatformCtx = { productName, appearance, isFood, hook };
 
+        // 多张上传参考图 → 先分类(整参/切面/生活/细节…),renderRole 按角色挑最贴切的那张。
+        // 单图编辑可靠;直接全部喂会被"更完整/更强势"的那张盖过(实测验证)。失败 fail-soft。
+        let refKinds: RefKind[] = [];
+        if (userRefs.length > 1) {
+          send({ event: "classifying-refs", count: userRefs.length });
+          refKinds = await classifyReferenceImages(userRefs);
+          send({ event: "refs-classified", kinds: refKinds });
+        }
+
         const renderRole = async (idx: number, anchorUrl: string | null): Promise<string | undefined> => {
           const role = roles[idx];
           const guard = applyCompliance(role.buildPrompt(ctx), { isFood, evidence });
           if (guard.issues.length) collect(guard.issues);
           if (!guard.ok) throw new Error(guard.errorMessage ?? "内容存在合规风险,已停止。");
           const safe = guard.text;
-          const ref = anchorUrl ?? imageUrl ?? null;
+          // 用户上传了多张参考图 → 按本角色挑最贴切的那张(场景→生活图、细节→切面…),单图编辑。
+          if (userRefs.length > 1) {
+            const best = pickRefForRole(roles[idx].key, userRefs, refKinds);
+            return (await editImageOnce({ prompt: REF_HINT + safe, imageUrl: best, size: cfg.mainSize, quality: imageQuality, outputFormat: "jpeg" })) ?? undefined;
+          }
+          const ref = anchorUrl ?? userRefs[0] ?? null;
           if (ref) return (await editImageOnce({ prompt: safe, imageUrl: ref, size: cfg.mainSize, quality: imageQuality, outputFormat: "jpeg" })) ?? undefined;
           if (groundRefBytes) return (await editImagesFromBytes({ prompt: safe, imageBytes: groundRefBytes, mimeType: groundRefMime, size: cfg.mainSize, quality: imageQuality, n: 1, outputFormat: "jpeg" }))[0];
           return (await generateImages({ prompt: safe, size: cfg.mainSize, quality: imageQuality, n: 1, outputFormat: "jpeg" }))[0];

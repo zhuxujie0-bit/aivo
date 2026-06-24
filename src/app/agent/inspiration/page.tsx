@@ -3081,6 +3081,9 @@ export default function InspirationPage() {
         body: JSON.stringify({
           prompt: finalPrompt,
           imageUrl: sourceImageUrl,
+          // 用户上传多张参考图时,全部传过去(图生图吃全部,不止第一张);
+          // 编辑单张生成图(editSourceUrl)时 readyImages 为空,自动回退单图。
+          imageUrls: readyImages.map((f) => f.url).filter((u): u is string => !!u),
           ratio,
           numImages: effectiveNumImages,
           imageQuality,
@@ -3329,7 +3332,14 @@ export default function InspirationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           platformMode
-            ? { platform: wf.platform ?? "", productName: productDesc, imageUrl: uploadedImageUrl ?? undefined, imageQuality }
+            ? {
+                platform: wf.platform ?? "",
+                productName: productDesc,
+                imageUrl: uploadedImageUrl ?? undefined,
+                // 传全部已上传参考图(不止第一张),引擎每个角色都吃,模型灵活取角度。
+                imageUrls: readyImages.map((f) => f.url).filter((u): u is string => !!u),
+                imageQuality,
+              }
             : { productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLang, imageQuality, ecomType },
         ),
       });

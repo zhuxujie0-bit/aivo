@@ -170,6 +170,73 @@ function parseVision(text: string): VisionVerdict | null {
   }
 }
 
+// ── 多参考图分类 + 角色配图(图生图:不同角色用不同的上传参考图)──────────────────────
+export type RefKind = "whole" | "cut" | "lifestyle" | "detail" | "packaging" | "other";
+const REF_KINDS: RefKind[] = ["whole", "cut", "lifestyle", "detail", "packaging", "other"];
+
+/**
+ * 把用户上传的多张参考图各自分类(整体/切面/生活场景/细节/包装),供路由按角色挑最贴切那张。
+ * 一次 vision 调用,按输入顺序等长返回标签;任何失败 fail-soft → 全 "other"(调用方回退首图)。
+ */
+export async function classifyReferenceImages(imageUrls: string[]): Promise<RefKind[]> {
+  const urls = imageUrls.filter((u) => typeof u === "string" && !!u).slice(0, 8);
+  if (urls.length === 0) return [];
+  try {
+    const imgs = await Promise.all(urls.map((u) => fetchImage(u)));
+    const content: OpenAI.Chat.ChatCompletionContentPart[] = [
+      {
+        type: "text",
+        text:
+          "下面按顺序给到多张【同一产品】的参考图。给每张图打一个最贴切的类别:\n" +
+          "whole=完整产品整体(未切开/未剖面);cut=切开/剖面/横截面露出内部;" +
+          "lifestyle=生活方式场景摆拍(道具/餐桌/手持/布景);detail=极致材质纹理局部特写;" +
+          "packaging=包装/礼盒/配件清单;other=以上都不是。\n" +
+          `共 ${urls.length} 张,严格按顺序、数量一致。只输出 JSON:{"kinds":["whole","cut",...]}`,
+      },
+      ...imgs.map((d, i): OpenAI.Chat.ChatCompletionContentPart =>
+        d
+          ? { type: "image_url", image_url: { url: `data:${d.mime};base64,${d.b64}` } }
+          : { type: "text", text: `(第${i + 1}张无法下载,记为 other)` },
+      ),
+    ];
+    const resp = await visionClient().chat.completions.create({
+      model: VISION_MODEL,
+      messages: [{ role: "user", content }],
+      max_completion_tokens: 200,
+    });
+    const text = resp.choices[0]?.message?.content ?? "";
+    const m = text.match(/\{[\s\S]*\}/);
+    const kinds = m ? (JSON.parse(m[0]) as { kinds?: unknown }).kinds : null;
+    if (Array.isArray(kinds)) {
+      return urls.map((_, i) => (REF_KINDS.includes(kinds[i] as RefKind) ? (kinds[i] as RefKind) : "other"));
+    }
+  } catch (e) {
+    console.warn("[classifyRefs] failed, fallback all-other:", String(e));
+  }
+  return urls.map(() => "other");
+}
+
+// 角色 key/标题 → 偏好的参考图类别(按优先级)。匹配不到回退首图。
+function preferredKinds(roleKey: string): RefKind[] {
+  const k = roleKey.toLowerCase();
+  if (/scene|lifestyle|ugc|gift|cover|种草|场景|生活|送礼/.test(k)) return ["lifestyle", "whole", "other"];
+  if (/detail|material|texture|细节|材质|质感|纹理|做工/.test(k)) return ["detail", "cut", "whole", "other"];
+  if (/selling|benefit|compare|pain|effect|proof|test|卖点|对比|痛点|举证|功能/.test(k)) return ["cut", "detail", "whole", "other"];
+  if (/pack|set|sku|配件|包装|套装|清单|规格/.test(k)) return ["packaging", "whole", "other"];
+  // white / hero / search / size / structure / angle / trust / factory / service / kv …
+  return ["whole", "lifestyle", "other"];
+}
+
+/** 按角色从已分类的参考图里挑最贴切的一张 URL;挑不到回退第一张。 */
+export function pickRefForRole(roleKey: string, urls: string[], kinds: RefKind[]): string {
+  if (urls.length <= 1) return urls[0] ?? "";
+  for (const want of preferredKinds(roleKey)) {
+    const idx = kinds.findIndex((kk) => kk === want);
+    if (idx >= 0 && urls[idx]) return urls[idx];
+  }
+  return urls[0];
+}
+
 /**
  * Look a product up by image search and return image-grounded truth: a precise
  * appearance description + the single best authentic reference photo (base64) for

@@ -162,6 +162,69 @@ export async function editImages(input: EditImagesInput): Promise<string[]> {
   });
 }
 
+// Shared MULTI-reference edit core: hand ALL reference images to a single edit
+// call so the model can pull the most relevant angle/state per role — fixes the
+// bug where only the first uploaded reference was ever used. gpt-image's edit
+// endpoint accepts an array of input images.
+const MAX_EDIT_REFS = 6;
+async function runEditMulti(
+  refs: { bytes: Buffer; contentType: string }[],
+  input: { prompt: string; size: ImageSize; quality: ImageQuality; n: number; format: ImageFormat; inputFidelity?: "high" | "low" },
+): Promise<string[]> {
+  const count = Math.min(Math.max(1, input.n), 4);
+  const results = await Promise.all(
+    Array.from({ length: count }, async () => {
+      const files = await Promise.all(
+        refs.map((r, i) => toFile(new Uint8Array(r.bytes), `reference-${i}.png`, { type: r.contentType || "image/png" })),
+      );
+      const res = await getOpenAI().images.edit({
+        model: OPENAI_IMAGE_MODEL,
+        prompt: input.prompt,
+        image: files, // multiple reference images
+        size: input.size,
+        quality: input.quality,
+        ...(SUPPORTS_INPUT_FIDELITY ? { input_fidelity: input.inputFidelity ?? "high" } : {}),
+        n: 1,
+        output_format: input.format,
+      });
+      return uploadB64ToFal(res.data, input.format);
+    }),
+  );
+  return results.flat().filter(Boolean);
+}
+
+/**
+ * Image-to-image from MULTIPLE reference URLs — every reference is passed to each
+ * edit call so the model sees all the user's uploaded angles (cross-section, whole
+ * product, lifestyle…) and renders the angle most relevant to the role's prompt,
+ * instead of being locked to the first image. Single-url input falls back to the
+ * normal editImages path.
+ */
+export async function editImagesMulti(input: {
+  prompt: string;
+  imageUrls: string[];
+  size: ImageSize;
+  quality: ImageQuality;
+  n: number;
+  outputFormat?: ImageFormat;
+  inputFidelity?: "high" | "low";
+}): Promise<string[]> {
+  const format = input.outputFormat ?? "jpeg";
+  const urls = input.imageUrls.filter((u) => typeof u === "string" && !!u).slice(0, MAX_EDIT_REFS);
+  if (urls.length === 0) return [];
+  if (urls.length === 1) {
+    return editImages({ prompt: input.prompt, imageUrl: urls[0], size: input.size, quality: input.quality, n: input.n, outputFormat: format, inputFidelity: input.inputFidelity });
+  }
+  const refs = await Promise.all(
+    urls.map(async (u) => {
+      const r = await fetch(u);
+      if (!r.ok) throw new Error(`Failed to fetch reference image: ${r.status}`);
+      return { bytes: Buffer.from(await r.arrayBuffer()), contentType: r.headers.get("content-type") || "image/png" };
+    }),
+  );
+  return runEditMulti(refs, { prompt: input.prompt, size: input.size, quality: input.quality, n: input.n, format, inputFidelity: input.inputFidelity });
+}
+
 /**
  * Image-to-image from RAW bytes already in memory (e.g. a web-grounding reference
  * photo) — skips the URL fetch the URL path needs, so it works when the reference is

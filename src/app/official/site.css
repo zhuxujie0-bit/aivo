@@ -780,11 +780,20 @@
   transition: transform 0.25s, box-shadow 0.25s;
   font-family: var(--font-body);
   text-decoration: none;
+  margin-top: auto; /* 三张卡等高，按钮统一贴底、同一水平线 */
+  align-self: flex-start;
 }
 .official-root .product-entry-card.geo .card-btn { background: var(--geo-gradient); color: #fff; box-shadow: 0 8px 22px -6px var(--geo-blue-glow); }
 .official-root .product-entry-card.geo .card-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -8px var(--geo-blue-glow); }
 .official-root .product-entry-card.szyq .card-btn { background: var(--szyq-gradient); color: #fff; box-shadow: 0 8px 22px -6px var(--szyq-purple-glow); }
 .official-root .product-entry-card.szyq .card-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -8px var(--szyq-purple-glow); }
+/* Synix 主题（青 → 蓝渐变，与 AIVO/GEO 卡同一套风格）。 */
+.official-root .product-entry-card.synix::before { background: linear-gradient(135deg, #0bb39a 0%, #3a5bff 100%); }
+.official-root .product-entry-card.synix .card-logo-icon { background: rgba(11, 179, 154, 0.12); color: #0bb39a; }
+.official-root .product-entry-card.synix .card-metric .val { color: #0a9e88; }
+.official-root .product-entry-card.synix .card-tag { border-color: rgba(11, 179, 154, 0.26); color: #0a9e88; background: rgba(11, 179, 154, 0.08); }
+.official-root .product-entry-card.synix .card-btn { background: linear-gradient(135deg, #0bb39a 0%, #3a5bff 100%); color: #fff; box-shadow: 0 8px 22px -6px rgba(11, 179, 154, 0.4); }
+.official-root .product-entry-card.synix .card-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -8px rgba(11, 179, 154, 0.5); }
 
 /* ── Tags（About 视觉卡内）── */
 .official-root .tags { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
@@ -861,6 +870,50 @@
 .official-root .solution-overlay .solution-target { font-size: 12.5px; font-weight: 600; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.82); }
 .official-root .solution-overlay .solution-headline { font-family: var(--font-heading); font-size: 16px; font-weight: 800; line-height: 1.4; letter-spacing: -0.01em; color: #fff; }
 .official-root .solution-overlay .solution-tools { margin-top: 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.01em; color: rgba(255, 255, 255, 0.74); }
+
+/* ── 四大业务详解（图文混排，紧凑）── */
+.official-root .seg-list { display: flex; flex-direction: column; gap: 28px; }
+.official-root .seg-block {
+  padding: 30px 32px;
+  border-radius: var(--radius-lg);
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-sm);
+}
+.official-root .seg-block.media { display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 30px; align-items: center; }
+.official-root .seg-media .solution-card { width: 100%; }
+.official-root .seg-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.official-root .seg-num {
+  flex-shrink: 0;
+  width: 44px; height: 44px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 12px;
+  font-family: var(--font-heading); font-size: 16px; font-weight: 800; color: #fff;
+}
+.official-root .seg-num.blue { background: linear-gradient(135deg, var(--blue), var(--purple)); }
+.official-root .seg-num.purple { background: linear-gradient(135deg, var(--purple), var(--blue)); }
+.official-root .seg-num.teal { background: linear-gradient(135deg, #0bb39a, var(--blue)); }
+.official-root .seg-num.dark { background: var(--graphite); }
+.official-root .seg-titles h3 { font-family: var(--font-heading); font-size: 21px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
+.official-root .seg-en { font-size: 12.5px; font-weight: 600; color: var(--ink-mute); }
+.official-root .seg-lead { font-size: 14.5px; line-height: 1.75; color: var(--ink-soft); margin-bottom: 18px; }
+.official-root .seg-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.official-root .seg-cols.two { grid-template-columns: repeat(2, 1fr); }
+.official-root .seg-col h4 { font-family: var(--font-heading); font-size: 14.5px; font-weight: 800; color: var(--ink); margin-bottom: 7px; }
+.official-root .seg-col p { font-size: 13.5px; line-height: 1.7; color: var(--ink-mute); }
+.official-root .seg-ul { list-style: none; display: flex; flex-direction: column; gap: 9px; margin-bottom: 18px; }
+.official-root .seg-ul li { position: relative; padding-left: 22px; font-size: 14px; line-height: 1.55; color: var(--ink-soft); }
+.official-root .seg-ul li::before { content: "✓"; position: absolute; left: 0; color: var(--primary); font-weight: 800; }
+.official-root .seg-stats { display: flex; flex-wrap: wrap; gap: 12px 28px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.official-root .seg-stats span { font-size: 13px; color: var(--ink-mute); }
+.official-root .seg-stats b { font-family: var(--font-heading); font-size: 18px; font-weight: 800; color: var(--primary); margin-right: 4px; }
+.official-root .seg-img-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+
+@media (max-width: 860px) {
+  .official-root .seg-block.media { grid-template-columns: 1fr; }
+  .official-root .seg-cols, .official-root .seg-cols.two, .official-root .seg-img-grid { grid-template-columns: 1fr; }
+}
 
 /* ── CTA 公众号二维码弹窗（浅色苹果风）── */
 .official-root .qr-overlay {

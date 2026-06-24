@@ -32,6 +32,17 @@ export async function register(): Promise<void> {
   if (started) return;
   started = true;
 
+  // ── 全局兜底:任何逃逸的拒绝/异常都不许杀进程(否则 pm2 重启 → 全部活跃连接掉线 →
+  // 浏览器 "TypeError: network error")。典型来源:SSE 客户端中途断开 → ReadableStream 被
+  // cancel → finally 里的 controller.close() 在已关闭的流上抛 TypeError。这层把"进程退出"
+  // 变成"记一条日志、继续服务"。`started` 守卫保证 HMR/双 register 不会重复挂监听。
+  process.on("unhandledRejection", (reason) => {
+    console.error("[unhandledRejection]", reason instanceof Error ? (reason.stack ?? reason.message) : String(reason));
+  });
+  process.on("uncaughtException", (err) => {
+    console.error("[uncaughtException]", err instanceof Error ? (err.stack ?? err.message) : String(err));
+  });
+
   // Defer the heavy imports (pg, fal client) to runtime so they never land in an
   // edge bundle. Resolved once; the closures below reuse them.
   const { findPending } = await import("@/lib/generated-assets");

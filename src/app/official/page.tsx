@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
-import { OfficialBackdrop, OfficialNav, AnchorLink, OfficialAbout, CountUpStat, SolutionImage, OfficialContactCTA } from "./OfficialClient";
+import { OfficialBackdrop, OfficialNav, OfficialProductCTA, OfficialAbout, CountUpStat, SolutionImage, OfficialContactCTA } from "./OfficialClient";
 import { OfficialFooter } from "./Footer";
 import { OfficialIcon } from "./Icon";
 import "./site.css";
@@ -81,10 +81,7 @@ export default async function OfficialPage() {
                 <p>成为中国企业 AI 化转型的首选经营伙伴，助力更多中国企业赢得全球市场话语权。</p>
               </div>
               <div className="hero-ctas">
-                <AnchorLink target="products" className="btn-hero-cta">
-                  <span>{c.hero.ctaSecondaryLabel}</span>
-                  <span className="cta-arrow" aria-hidden>→</span>
-                </AnchorLink>
+                <OfficialProductCTA label={c.hero.ctaSecondaryLabel} />
               </div>
               <div className="hero-stats">
                 {c.hero.stats.map((s, i) => (

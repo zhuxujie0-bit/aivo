@@ -1170,6 +1170,103 @@
 .official-root .contact-qr .cq-name { font-size: 13px; font-weight: 600; color: var(--ink); }
 .official-root .contact-qr .cq-sub { font-size: 11.5px; color: var(--ink-mute); }
 
+/* ── 了解产品 → 线索收集表单弹窗 ── */
+.official-root .lead-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(14, 22, 38, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: qrFade 0.25s ease;
+}
+.official-root .lead-modal {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 42px 40px 34px;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: var(--shadow-lg);
+  animation: qrPop 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.official-root .lead-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: 34px;
+  height: 34px;
+  border: none;
+  background: rgba(14, 22, 38, 0.05);
+  border-radius: 50%;
+  color: var(--ink-mute);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.official-root .lead-close:hover { background: rgba(14, 22, 38, 0.1); color: var(--ink); }
+.official-root .lead-title { font-family: var(--font-heading); font-size: 26px; font-weight: 800; text-align: center; color: var(--ink); margin-bottom: 12px; }
+.official-root .lead-title .hl-grad { background: linear-gradient(135deg, #0bb39a, var(--blue), var(--purple)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.official-root .lead-sub { text-align: center; font-size: 14px; color: var(--ink-mute); line-height: 1.7; margin-bottom: 26px; }
+.official-root .lead-form { display: flex; flex-direction: column; gap: 16px; }
+.official-root .lead-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.official-root .lead-form label { display: flex; flex-direction: column; gap: 8px; font-size: 14px; font-weight: 700; color: var(--ink); }
+.official-root .lead-form label i { color: #e5484d; font-style: normal; }
+.official-root .lead-form label em { color: #e5484d; font-style: normal; font-weight: 600; font-size: 12px; }
+.official-root .lead-form input,
+.official-root .lead-form textarea {
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--ink);
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  background: rgba(14, 22, 38, 0.03);
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+  resize: vertical;
+}
+.official-root .lead-form input::placeholder,
+.official-root .lead-form textarea::placeholder { color: var(--ink-faint); }
+.official-root .lead-form input:focus,
+.official-root .lead-form textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(58, 91, 255, 0.12); background: #fff; }
+.official-root .lead-err { color: #e5484d; font-size: 13px; margin: -4px 0 0; }
+.official-root .lead-submit {
+  margin-top: 6px;
+  padding: 14px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--blue), var(--purple));
+  color: #fff;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+  transition: transform 0.25s, box-shadow 0.25s, opacity 0.2s;
+  box-shadow: 0 12px 30px -10px rgba(58, 91, 255, 0.5);
+}
+.official-root .lead-submit:hover { transform: translateY(-2px); }
+.official-root .lead-submit:disabled { opacity: 0.6; cursor: default; transform: none; }
+.official-root .lead-done { text-align: center; padding: 22px 8px; }
+.official-root .lead-done-icon { width: 60px; height: 60px; border-radius: 50%; margin: 0 auto 18px; display: flex; align-items: center; justify-content: center; font-size: 30px; color: #fff; background: linear-gradient(135deg, #0bb39a, var(--blue)); }
+.official-root .lead-done h3 { font-family: var(--font-heading); font-size: 22px; font-weight: 800; color: var(--ink); margin-bottom: 10px; }
+.official-root .lead-done p { font-size: 14px; color: var(--ink-mute); line-height: 1.7; }
+
+@media (max-width: 560px) {
+  .official-root .lead-row { grid-template-columns: 1fr; }
+  .official-root .lead-modal { padding: 34px 24px 28px; }
+}
+
 @media (max-width: 760px) {
   .official-root .tt-grid { grid-template-columns: 1fr; }
   .official-root .tt-vs { margin: 4px auto; }

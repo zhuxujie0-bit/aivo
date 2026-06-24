@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { applyCompliance, resolveIsFood, type Evidence, type ComplianceIssue } from "@/lib/compliance-guard";
 import { generateImages, editImageOnce, editImagesFromBytes } from "@/lib/openai-image";
-import { groundProductFromWeb, shouldGroundFromWeb, classifyReferenceImages, pickRefForRole, type RefKind } from "@/lib/image-grounding";
+import { groundProductFromWeb, shouldGroundFromWeb, analyzeReferenceImages, assignRefsForRoles, type RefKind } from "@/lib/image-grounding";
 import { getPlatformConfig } from "@/lib/platform-templates";
 import { type PlatformCtx } from "@/lib/platform-templates/_shared";
 import {
@@ -84,26 +84,33 @@ export async function POST(req: NextRequest) {
             send({ event: "grounding", status: "done", confidence: g.confidence, hasRef: !!groundRefBytes });
           } else send({ event: "grounding", status: "skipped" });
         }
-        const ctx: PlatformCtx = { productName, appearance, isFood, hook };
-
-        // 多张上传参考图 → 先分类(整参/切面/生活/细节…),renderRole 按角色挑最贴切的那张。
-        // 单图编辑可靠;直接全部喂会被"更完整/更强势"的那张盖过(实测验证)。失败 fail-soft。
+        // 多张上传参考图 → GPT 智能提取:真实外观(grounding)+ 客观卖点 + 每张分类;再按角色配最贴切
+        // 的那张(同类轮换)。单图编辑可靠;直接全部喂会被"更完整/更强势"的那张盖过(实测)。失败 fail-soft。
         let refKinds: RefKind[] = [];
+        let refAssign: string[] = [];
+        let sellingHint = "";
         if (userRefs.length > 1) {
-          send({ event: "classifying-refs", count: userRefs.length });
-          refKinds = await classifyReferenceImages(userRefs);
-          send({ event: "refs-classified", kinds: refKinds });
+          send({ event: "analyzing-refs", count: userRefs.length });
+          const a = await analyzeReferenceImages(userRefs);
+          refKinds = a.kinds;
+          if (a.appearance) appearance = a.appearance; // 上传图提取的真实外观,作为 grounding 锚定
+          if (a.selling.length) sellingHint = ` 本品客观卖点参考(只用真实事实,不编造数字/功效):${a.selling.join("、")}。`;
+          refAssign = assignRefsForRoles(roles.map((r) => r.key), userRefs, refKinds);
+          send({ event: "refs-analyzed", kinds: refKinds });
         }
+        const ctx: PlatformCtx = { productName, appearance, isFood, hook };
 
         const renderRole = async (idx: number, anchorUrl: string | null): Promise<string | undefined> => {
           const role = roles[idx];
-          const guard = applyCompliance(role.buildPrompt(ctx), { isFood, evidence });
+          // 卖点/对比/细节角色注入提取到的客观卖点(平台配置是通用模板,本品卖点由此补足)。
+          const wantsSelling = /selling|benefit|compare|detail|卖点|对比|细节/.test(role.key);
+          const guard = applyCompliance(role.buildPrompt(ctx) + (wantsSelling ? sellingHint : ""), { isFood, evidence });
           if (guard.issues.length) collect(guard.issues);
           if (!guard.ok) throw new Error(guard.errorMessage ?? "内容存在合规风险,已停止。");
           const safe = guard.text;
-          // 用户上传了多张参考图 → 按本角色挑最贴切的那张(场景→生活图、细节→切面…),单图编辑。
+          // 用户上传了多张参考图 → 用为本角色分配好的那张(同类轮换),单图编辑。
           if (userRefs.length > 1) {
-            const best = pickRefForRole(roles[idx].key, userRefs, refKinds);
+            const best = refAssign[idx] || userRefs[0];
             return (await editImageOnce({ prompt: REF_HINT + safe, imageUrl: best, size: cfg.mainSize, quality: imageQuality, outputFormat: "jpeg" })) ?? undefined;
           }
           const ref = anchorUrl ?? userRefs[0] ?? null;

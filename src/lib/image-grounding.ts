@@ -170,28 +170,40 @@ function parseVision(text: string): VisionVerdict | null {
   }
 }
 
-// ── 多参考图分类 + 角色配图(图生图:不同角色用不同的上传参考图)──────────────────────
-export type RefKind = "whole" | "cut" | "lifestyle" | "detail" | "packaging" | "other";
-const REF_KINDS: RefKind[] = ["whole", "cut", "lifestyle", "detail", "packaging", "other"];
+// ── 多参考图智能分析 + 角色配图(图生图:GPT 提取全部图内容 + 不同角色用不同参考图)────────
+export type RefKind = "whole" | "cut" | "lifestyle" | "detail" | "packaging" | "cooked" | "other";
+const REF_KINDS: RefKind[] = ["whole", "cut", "lifestyle", "detail", "packaging", "cooked", "other"];
+
+export interface RefAnalysis {
+  /** 每张图的类别,与输入等长。 */
+  kinds: RefKind[];
+  /** 综合所有图提炼的产品真实外观(中文),喂进 grounding;空=未提取。 */
+  appearance: string;
+  /** 客观结构/工艺类卖点(不含营养功效与数字);供卖点/细节角色注入。 */
+  selling: string[];
+}
 
 /**
- * 把用户上传的多张参考图各自分类(整体/切面/生活场景/细节/包装),供路由按角色挑最贴切那张。
- * 一次 vision 调用,按输入顺序等长返回标签;任何失败 fail-soft → 全 "other"(调用方回退首图)。
+ * 「智能提取」用户上传的全部参考图(一次 vision 调用):① 每张分类(按角色配图);
+ * ② 综合产品真实外观(grounding);③ 客观卖点。任何失败 fail-soft → 空分析(调用方回退)。
  */
-export async function classifyReferenceImages(imageUrls: string[]): Promise<RefKind[]> {
-  const urls = imageUrls.filter((u) => typeof u === "string" && !!u).slice(0, 8);
-  if (urls.length === 0) return [];
+export async function analyzeReferenceImages(imageUrls: string[]): Promise<RefAnalysis> {
+  const urls = imageUrls.filter((u) => typeof u === "string" && !!u).slice(0, 9);
+  if (urls.length === 0) return { kinds: [], appearance: "", selling: [] };
   try {
     const imgs = await Promise.all(urls.map((u) => fetchImage(u)));
     const content: OpenAI.Chat.ChatCompletionContentPart[] = [
       {
         type: "text",
         text:
-          "下面按顺序给到多张【同一产品】的参考图。给每张图打一个最贴切的类别:\n" +
-          "whole=完整产品整体(未切开/未剖面);cut=切开/剖面/横截面露出内部;" +
-          "lifestyle=生活方式场景摆拍(道具/餐桌/手持/布景);detail=极致材质纹理局部特写;" +
-          "packaging=包装/礼盒/配件清单;other=以上都不是。\n" +
-          `共 ${urls.length} 张,严格按顺序、数量一致。只输出 JSON:{"kinds":["whole","cut",...]}`,
+          "下面按顺序给到同一产品的多张参考图。请综合所有图:\n" +
+          "1) 提炼该产品【真实外观】一段(形状/颜色/表面质感/切面内部/使用或泡发后样子),用于AI出图锚定,中文;\n" +
+          "2) 提炼【客观卖点】(只要结构/工艺/形态类事实;不要营养健康功效与具体数字,如蛋白含量/氨基酸/胆固醇/无污染);\n" +
+          "3) 给每张图分类(按顺序、数量一致):whole=完整产品整体;cut=切开/剖面露内部;" +
+          "lifestyle=场景摆拍(道具/木盘/手持);cooked=烹饪/泡发/即食/摆盘食用态;detail=极致材质纹理特写;" +
+          "packaging=包装/礼盒/配件;other。\n" +
+          `共 ${urls.length} 张。只输出 JSON:` +
+          '{"appearance":"...","selling":["..."],"kinds":["whole","cut",...]}',
       },
       ...imgs.map((d, i): OpenAI.Chat.ChatCompletionContentPart =>
         d
@@ -202,24 +214,35 @@ export async function classifyReferenceImages(imageUrls: string[]): Promise<RefK
     const resp = await visionClient().chat.completions.create({
       model: VISION_MODEL,
       messages: [{ role: "user", content }],
-      max_completion_tokens: 200,
+      max_completion_tokens: 700,
     });
     const text = resp.choices[0]?.message?.content ?? "";
     const m = text.match(/\{[\s\S]*\}/);
-    const kinds = m ? (JSON.parse(m[0]) as { kinds?: unknown }).kinds : null;
-    if (Array.isArray(kinds)) {
-      return urls.map((_, i) => (REF_KINDS.includes(kinds[i] as RefKind) ? (kinds[i] as RefKind) : "other"));
+    const obj = m ? (JSON.parse(m[0]) as { kinds?: unknown; appearance?: unknown; selling?: unknown }) : null;
+    if (obj) {
+      const kindsArr = Array.isArray(obj.kinds) ? obj.kinds : null;
+      const kinds = kindsArr
+        ? urls.map((_, i) => (REF_KINDS.includes(kindsArr[i] as RefKind) ? (kindsArr[i] as RefKind) : "other"))
+        : urls.map(() => "other" as RefKind);
+      const appearance = typeof obj.appearance === "string" ? obj.appearance.trim() : "";
+      const selling = Array.isArray(obj.selling) ? obj.selling.filter((s): s is string => typeof s === "string").slice(0, 8) : [];
+      return { kinds, appearance, selling };
     }
   } catch (e) {
-    console.warn("[classifyRefs] failed, fallback all-other:", String(e));
+    console.warn("[analyzeRefs] failed, fallback empty:", String(e));
   }
-  return urls.map(() => "other");
+  return { kinds: urls.map(() => "other"), appearance: "", selling: [] };
+}
+
+/** 兼容旧调用:仅要分类。 */
+export async function classifyReferenceImages(imageUrls: string[]): Promise<RefKind[]> {
+  return (await analyzeReferenceImages(imageUrls)).kinds;
 }
 
 // 角色 key/标题 → 偏好的参考图类别(按优先级)。匹配不到回退首图。
 function preferredKinds(roleKey: string): RefKind[] {
   const k = roleKey.toLowerCase();
-  if (/scene|lifestyle|ugc|gift|cover|种草|场景|生活|送礼/.test(k)) return ["lifestyle", "whole", "other"];
+  if (/scene|lifestyle|usage|ugc|gift|cover|种草|场景|生活|使用|送礼/.test(k)) return ["cooked", "lifestyle", "whole", "other"];
   if (/detail|material|texture|细节|材质|质感|纹理|做工/.test(k)) return ["detail", "cut", "whole", "other"];
   if (/selling|benefit|compare|pain|effect|proof|test|卖点|对比|痛点|举证|功能/.test(k)) return ["cut", "detail", "whole", "other"];
   if (/pack|set|sku|配件|包装|套装|清单|规格/.test(k)) return ["packaging", "whole", "other"];
@@ -235,6 +258,26 @@ export function pickRefForRole(roleKey: string, urls: string[], kinds: RefKind[]
     if (idx >= 0 && urls[idx]) return urls[idx];
   }
   return urls[0];
+}
+
+/**
+ * 给一组角色按顺序分配参考图:每个角色取其偏好类别里的图,且【同类轮换】——多个角色想要同一类别时,
+ * 依次用该类别的不同图(卖点用切面A、细节用切面B),增加套图内部多样性。返回与 roleKeys 等长的 URL 数组。
+ */
+export function assignRefsForRoles(roleKeys: string[], urls: string[], kinds: RefKind[]): string[] {
+  if (urls.length <= 1) return roleKeys.map(() => urls[0] ?? "");
+  const usedByKind: Record<string, number> = {};
+  return roleKeys.map((key) => {
+    for (const want of preferredKinds(key)) {
+      const idxs = kinds.map((kk, i) => (kk === want && urls[i] ? i : -1)).filter((i) => i >= 0);
+      if (idxs.length) {
+        const n = usedByKind[want] ?? 0;
+        usedByKind[want] = n + 1;
+        return urls[idxs[n % idxs.length]];
+      }
+    }
+    return urls[0];
+  });
 }
 
 /**

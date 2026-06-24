@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { fal } from "@fal-ai/client";
 import { applyCompliance, resolveIsFood, type Evidence, type ComplianceIssue } from "@/lib/compliance-guard";
 import { generateImages, editImageOnce, editImagesFromBytes } from "@/lib/openai-image";
-import { groundProductFromWeb, shouldGroundFromWeb, classifyReferenceImages, pickRefForRole, type RefKind } from "@/lib/image-grounding";
+import { groundProductFromWeb, shouldGroundFromWeb, analyzeReferenceImages, assignRefsForRoles, type RefKind } from "@/lib/image-grounding";
 import { getPlatformConfig } from "@/lib/platform-templates";
 import { type PlatformCtx } from "@/lib/platform-templates/_shared";
 import {
@@ -93,27 +93,34 @@ export async function POST(req: NextRequest) {
             send({ event: "grounding", status: "done", confidence: g.confidence, hasRef: !!groundRefBytes });
           } else send({ event: "grounding", status: "skipped" });
         }
-        const ctx: PlatformCtx = { productName, appearance, isFood, specs, faqs };
-
-        // 多张上传参考图 → 先分类,renderModule 按模块挑最贴切的那张(单图编辑可靠)。失败 fail-soft。
+        // 多张上传参考图 → GPT 智能提取:真实外观(grounding)+ 客观卖点 + 每张分类;再按模块配最贴切
+        // 的那张(同类轮换)。单图编辑可靠;直接全部喂会被强势图盖过(实测)。失败 fail-soft。
         let refKinds: RefKind[] = [];
+        let refAssign: string[] = [];
+        let sellingHint = "";
         if (userRefs.length > 1) {
-          send({ event: "classifying-refs", count: userRefs.length });
-          refKinds = await classifyReferenceImages(userRefs);
-          send({ event: "refs-classified", kinds: refKinds });
+          send({ event: "analyzing-refs", count: userRefs.length });
+          const a = await analyzeReferenceImages(userRefs);
+          refKinds = a.kinds;
+          if (a.appearance) appearance = a.appearance; // 上传图提取的真实外观,作为 grounding 锚定
+          if (a.selling.length) sellingHint = ` 本品客观卖点参考(只用真实事实,不编造数字/功效):${a.selling.join("、")}。`;
+          refAssign = assignRefsForRoles(modules.map((m) => m.key), userRefs, refKinds);
+          send({ event: "refs-analyzed", kinds: refKinds });
         }
+        const ctx: PlatformCtx = { productName, appearance, isFood, specs, faqs };
 
         const renderModule = async (idx: number, anchorUrl: string | null): Promise<string | undefined> => {
           const m = modules[idx];
           if (m.kind === "text" && m.buildSvg) return renderTextModuleToUrl(m.buildSvg(ctx, cfg.palette));
           if (!m.buildPrompt) return undefined;
-          const guard = applyCompliance(m.buildPrompt(ctx), { isFood, evidence });
+          const wantsSelling = /selling|benefit|compare|detail|kv|卖点|对比|细节/.test(m.key);
+          const guard = applyCompliance(m.buildPrompt(ctx) + (wantsSelling ? sellingHint : ""), { isFood, evidence });
           if (guard.issues.length) collect(guard.issues);
           if (!guard.ok) throw new Error(guard.errorMessage ?? "内容存在合规风险,已停止。");
           const safe = guard.text;
-          // 用户上传了多张参考图 → 按本模块挑最贴切的那张(场景→生活图、细节→切面…),单图编辑。
+          // 用户上传了多张参考图 → 用为本模块分配好的那张(同类轮换),单图编辑。
           if (userRefs.length > 1) {
-            const best = pickRefForRole(modules[idx].key, userRefs, refKinds);
+            const best = refAssign[idx] || userRefs[0];
             return (await editImageOnce({ prompt: REF_HINT + safe, imageUrl: best, size: cfg.detailSize, quality: imageQuality, outputFormat: "jpeg" })) ?? undefined;
           }
           const ref = anchorUrl ?? userRefs[0] ?? null;

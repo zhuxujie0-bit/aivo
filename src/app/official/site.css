@@ -797,8 +797,22 @@
 .official-root .product-entry-card.geo .card-metric .val { color: var(--geo-blue); }
 .official-root .product-entry-card.szyq .card-metric .val { color: var(--szyq-purple); }
 .official-root .product-entry-card .card-metric .lbl { font-size: 11px; color: var(--ink-mute); margin-top: 3px; }
-.official-root .product-entry-card .card-tags { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 30px; }
+.official-root .product-entry-card .card-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 30px; align-items: center; }
 .official-root .product-entry-card .card-tag { padding: 5px 11px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 600; border: 1px solid; }
+/* AI 模型品牌图标（真实 SVG，替代文字标签）。 */
+.official-root .brand-chip {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--glass-border);
+}
+.official-root .brand-chip img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .official-root .product-entry-card.geo .card-tag { border-color: rgba(47, 111, 235, 0.22); color: var(--geo-blue); background: rgba(47, 111, 235, 0.07); }
 .official-root .product-entry-card.szyq .card-tag { border-color: rgba(107, 78, 255, 0.22); color: var(--szyq-purple); background: rgba(107, 78, 255, 0.07); }
 .official-root .product-entry-card .card-btn {
@@ -815,7 +829,7 @@
   font-family: var(--font-body);
   text-decoration: none;
   margin-top: auto; /* 三张卡等高，按钮统一贴底、同一水平线 */
-  align-self: flex-start;
+  align-self: flex-end; /* 按钮在各自卡片靠右 */
 }
 .official-root .product-entry-card.geo .card-btn { background: var(--geo-gradient); color: #fff; box-shadow: 0 8px 22px -6px var(--geo-blue-glow); }
 .official-root .product-entry-card.geo .card-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -8px var(--geo-blue-glow); }
@@ -1333,8 +1347,26 @@
   .official-root .nav-inner { padding: 0 20px; }
   .official-root .hero-ctas { flex-direction: column; width: 100%; }
   .official-root .hero-ctas .btn { width: 100%; }
+  /* 手机端：四个指标 2×2（$670亿/$150亿 一行，38%/3.5× 一行）。 */
+  .official-root .hero-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 16px; }
   .official-root .solutions-grid { grid-template-columns: 1fr; }
   .official-root .testimonials-grid { grid-template-columns: 1fr; }
+  /* 使命/愿景两句：桌面单行不换行，手机端必须换行否则溢出（scrollW≈475 > 视口）。 */
+  .official-root .hero-lines { margin: -8px auto 28px; gap: 10px; padding: 0 4px; }
+  .official-root .hero-lines p { white-space: normal; max-width: 30em; margin: 0 auto; }
+  /* 收紧手机端 hero 与各区块的过大留白，避免「太空」。 */
+  .official-root .hero { padding: 120px 0 72px; }
+  .official-root .section-header { margin-bottom: 40px; }
+  /* About 左列：桌面右对齐贴中缝，手机端恢复正常对齐、撑满宽度。 */
+  .official-root .about-text { align-items: stretch; }
+  .official-root .about-text .story { max-width: none; }
+  .official-root .about-visual { min-height: 0; }
+  /* 四大业务块：手机端收窄内边距，减少左右大留白。 */
+  .official-root .seg-block { padding: 26px 20px; }
+  .official-root .seg-block.media { padding: 22px 18px; gap: 22px; }
+  /* 产品卡按钮：手机端不再靠右悬空，改为整宽居中。 */
+  .official-root .product-entry-card .card-btn { align-self: stretch; justify-content: center; }
+  .official-root .product-entry-card { padding: 32px 24px; }
   .official-root .reveal-mask {
     -webkit-mask-image: linear-gradient(to bottom, #000 var(--maskpos), rgba(0, 0, 0, 0) calc(var(--maskpos) + 20%));
     mask-image: linear-gradient(to bottom, #000 var(--maskpos), rgba(0, 0, 0, 0) calc(var(--maskpos) + 20%));

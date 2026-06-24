@@ -41,6 +41,21 @@ function glassKeywords(text: string, keywords: string[]) {
   return text.split(re).map((p, i) => (ks.includes(p) ? <span key={i} className="hl-glass">{p}</span> : p));
 }
 
+// AI 模型品牌图标（public/brands/*.svg，来自 iconfont）。文字标签 → 真实 logo。
+// 想换某个图标：替换对应 public/brands/<file> 即可，无需改代码。
+const BRAND_ICONS: Record<string, string> = {
+  OpenAI: "openai.svg",
+  Claude: "claude.svg",
+  Gemini: "gemini.svg",
+  DeepSeek: "deepseek.svg",
+  通义千问: "qwen.svg",
+  豆包: "doubao.svg",
+  Kimi: "kimi.svg",
+  文心一言: "ernie.svg",
+  腾讯元宝: "yuanbao.svg",
+  "百度 AI": "baidu.svg",
+};
+
 export default async function OfficialPage() {
   const c = await getSiteContent();
 
@@ -168,11 +183,19 @@ export default async function OfficialPage() {
                     ))}
                   </div>
                   <div className="card-tags">
-                    {p.tags.map((t, j) => (
-                      <span className="card-tag" key={j}>
-                        {t}
-                      </span>
-                    ))}
+                    {p.tags.map((t, j) => {
+                      const icon = BRAND_ICONS[t];
+                      return icon ? (
+                        <span className="brand-chip" key={j} title={t}>
+                          {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图标 */}
+                          <img src={`/brands/${icon}`} alt={t} />
+                        </span>
+                      ) : (
+                        <span className="card-tag" key={j}>
+                          {t}
+                        </span>
+                      );
+                    })}
                   </div>
                   <span className="card-btn">{p.ctaLabel}</span>
                 </a>

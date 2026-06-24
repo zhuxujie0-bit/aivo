@@ -1464,6 +1464,26 @@ export default function InspirationPage() {
   // Same dedup guard for resumed IMAGE jobs (Bug 4): keyed by the loading bubble id.
   const activeImageJobsRef = useRef<Set<string>>(new Set());
   const lastUserTextRef = useRef("");
+  // The last REAL product the user worked on (e.g. 加拿大海参), so a follow-up ACTION
+  // like "生成详情图" / "出主图" continues with that product instead of being taken
+  // literally as the product (which made the detail page render crab, not sea cucumber).
+  const lastProductRef = useRef("");
+  // Resolve the actual PRODUCT for a Tmall/Taobao generation: strip action/deliverable
+  // tokens; if a real product noun remains → that's the product (remember it); if the
+  // input was a pure action (nothing left) → reuse the last product worked on.
+  const resolveTaobaoProduct = (raw: string): string => {
+    const ACTION_TOKENS = [
+      "重新生成一张", "重新生成", "再生成一张", "再生成", "再来一张", "再来一组", "帮我生成", "帮我做", "给我生成",
+      "产品详情图", "商品详情图", "产品主图", "商品主图", "详情页", "详情图", "主图", "套图", "海报", "长图", "图片",
+      "生成", "制作", "做一张", "做一组", "做", "出一张", "出一组", "出", "搞", "整", "帮我", "给我", "来一张", "来一组",
+      "这个", "那个", "当前", "该", "此", "产品", "商品",
+    ];
+    let s = (raw || "").trim();
+    for (const tok of ACTION_TOKENS) s = s.split(tok).join("");
+    s = s.replace(/[，,。.、!！?？\s]/g, "").replace(/^的+|的+$/g, "").trim();
+    if (s.length >= 2) { lastProductRef.current = s; return s; }
+    return lastProductRef.current || (raw || "").trim();
+  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -2789,12 +2809,12 @@ export default function InspirationPage() {
       // Tmall/Taobao 主图 → 5-image set; 详情图 → 10-module set (direct path too).
       if (!isVideoMode && wf.platform === "淘宝" && wf.deliverable === "产品主图") {
         console.log("[gen-route]", { currentDeliverable: wf.deliverable, platform: wf.platform, decision: "taobao-main-5set", via: "direct" });
-        handleGenerateDetailPage(userText, { taobaoMode: "main" });
+        handleGenerateDetailPage(resolveTaobaoProduct(userText), { taobaoMode: "main" });
         return;
       }
       if (!isVideoMode && wf.platform === "淘宝" && wf.deliverable === "详情图") {
         console.log("[gen-route]", { currentDeliverable: wf.deliverable, platform: wf.platform, decision: "taobao-detail-10mod", via: "direct" });
-        handleGenerateDetailPage(userText, { taobaoMode: "detail" });
+        handleGenerateDetailPage(resolveTaobaoProduct(userText), { taobaoMode: "detail" });
         return;
       }
       // 详情图 has no single-image equivalent — even on the direct (no-card) path it
@@ -4688,8 +4708,8 @@ export default function InspirationPage() {
                               msgIsDetail: msg.isDetail,
                               decision: routeTaobaoMain ? "taobao-main-5set" : routeTaobaoDetail ? "taobao-detail-10mod" : routeDetail ? "detail-page" : "single-image",
                             });
-                            if (routeTaobaoMain) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt, { taobaoMode: "main" });
-                            else if (routeTaobaoDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt, { taobaoMode: "detail" });
+                            if (routeTaobaoMain) handleGenerateDetailPage(resolveTaobaoProduct(lastUserTextRef.current || chosenPrompt), { taobaoMode: "main" });
+                            else if (routeTaobaoDetail) handleGenerateDetailPage(resolveTaobaoProduct(lastUserTextRef.current || chosenPrompt), { taobaoMode: "detail" });
                             else if (routeDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt);
                             else handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2);
                           }}

@@ -41,19 +41,19 @@ function glassKeywords(text: string, keywords: string[]) {
   return text.split(re).map((p, i) => (ks.includes(p) ? <span key={i} className="hl-glass">{p}</span> : p));
 }
 
-// AI 模型品牌「图标」：用品牌色 + 字符的单色徽标替代原文字标签（如 Kimi = 黑底白 K）。
-// 想换成真实 logo：把 SVG 放 public/brands/<key>.svg，再把 brand-chip 换成 <img> 即可。
-const BRAND_CHIPS: Record<string, { c: string; bg: string }> = {
-  OpenAI: { c: "O", bg: "#10a37f" },
-  Claude: { c: "C", bg: "#d97757" },
-  Gemini: { c: "G", bg: "#4285f4" },
-  DeepSeek: { c: "D", bg: "#4d6bfe" },
-  通义千问: { c: "通", bg: "#615ced" },
-  豆包: { c: "豆", bg: "#1c64ff" },
-  Kimi: { c: "K", bg: "#0b0b0b" },
-  文心一言: { c: "文", bg: "#2932e1" },
-  腾讯元宝: { c: "元", bg: "#0a84ff" },
-  "百度 AI": { c: "百", bg: "#2932e1" },
+// AI 模型品牌图标（public/brands/*.svg，来自 iconfont）。文字标签 → 真实 logo。
+// 想换某个图标：替换对应 public/brands/<file> 即可，无需改代码。
+const BRAND_ICONS: Record<string, string> = {
+  OpenAI: "openai.svg",
+  Claude: "claude.svg",
+  Gemini: "gemini.svg",
+  DeepSeek: "deepseek.svg",
+  通义千问: "qwen.svg",
+  豆包: "doubao.svg",
+  Kimi: "kimi.svg",
+  文心一言: "ernie.svg",
+  腾讯元宝: "yuanbao.svg",
+  "百度 AI": "baidu.svg",
 };
 
 export default async function OfficialPage() {
@@ -184,10 +184,11 @@ export default async function OfficialPage() {
                   </div>
                   <div className="card-tags">
                     {p.tags.map((t, j) => {
-                      const b = BRAND_CHIPS[t];
-                      return b ? (
-                        <span className="brand-chip" key={j} style={{ background: b.bg }} title={t} aria-label={t}>
-                          {b.c}
+                      const icon = BRAND_ICONS[t];
+                      return icon ? (
+                        <span className="brand-chip" key={j} title={t}>
+                          {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图标 */}
+                          <img src={`/brands/${icon}`} alt={t} />
                         </span>
                       ) : (
                         <span className="card-tag" key={j}>

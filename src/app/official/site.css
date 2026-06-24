@@ -799,7 +799,7 @@
 .official-root .product-entry-card .card-metric .lbl { font-size: 11px; color: var(--ink-mute); margin-top: 3px; }
 .official-root .product-entry-card .card-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 30px; align-items: center; }
 .official-root .product-entry-card .card-tag { padding: 5px 11px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 600; border: 1px solid; }
-/* AI 模型品牌徽标（替代文字标签）。 */
+/* AI 模型品牌图标（真实 SVG，替代文字标签）。 */
 .official-root .brand-chip {
   width: 30px;
   height: 30px;
@@ -808,13 +808,11 @@
   align-items: center;
   justify-content: center;
   border-radius: 9px;
-  color: #fff;
-  font-family: var(--font-heading);
-  font-weight: 800;
-  font-size: 14px;
-  line-height: 1;
-  box-shadow: 0 2px 7px -1px rgba(16, 24, 40, 0.28);
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--glass-border);
 }
+.official-root .brand-chip img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .official-root .product-entry-card.geo .card-tag { border-color: rgba(47, 111, 235, 0.22); color: var(--geo-blue); background: rgba(47, 111, 235, 0.07); }
 .official-root .product-entry-card.szyq .card-tag { border-color: rgba(107, 78, 255, 0.22); color: var(--szyq-purple); background: rgba(107, 78, 255, 0.07); }
 .official-root .product-entry-card .card-btn {

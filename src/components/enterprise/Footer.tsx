@@ -29,21 +29,16 @@ export function Footer() {
         >
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
-              <div
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 8,
-                  background: tokens.purpleGradient,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff">
-                  <path d="M12 2L2 7v10l10 5 10-5V7L12 2z" />
-                </svg>
-              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                className="aivo-mark"
+                src="/brand/aivo-mark.png"
+                alt="AIVO"
+                width={28}
+                height={32}
+                draggable={false}
+                style={{ display: "block", height: 32, width: "auto" }}
+              />
               <span style={{ fontSize: 17, fontWeight: 700, color: tokens.text, letterSpacing: "-0.01em" }}>
                 AIVO
               </span>

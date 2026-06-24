@@ -587,3 +587,10 @@ input[type='range']::-webkit-slider-thumb {
     row-gap: 6px !important;
   }
 }
+
+/* AIVO brand mark (white-glass PNG, used in the enterprise nav + footer).
+   The marketing site defaults to light, so invert the mark to a dark version on
+   light surfaces; keep it pristine white in dark mode and over the always-dark
+   hero. */
+.aivo-mark { filter: invert(0.92); }
+[data-theme='dark'] .aivo-mark { filter: none; }

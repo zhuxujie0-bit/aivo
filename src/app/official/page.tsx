@@ -237,8 +237,8 @@ export default async function OfficialPage() {
             <h2>{c.cta.heading}</h2>
             <p>{c.cta.sub}</p>
             <div className="cta-actions">
-              {/* 原两个跳转按钮已撤掉，改成单个「加入我们」→ 弹出公众号二维码弹窗。 */}
-              <OfficialContactCTA label="加入我们" />
+              {/* 删掉「加入我们」按钮与弹窗，直接内嵌公众号二维码卡。 */}
+              <OfficialContactCTA />
             </div>
           </div>
         </section>

@@ -782,9 +782,9 @@ export function OfficialAbout({
 // 每个账号一个二维码 + 平台名 + 账号信息。缺图时显示「上传到 public/solutions/<file>」占位。
 const CONTACTS = [
   { label: "微信公众号", name: "引擎数智 AI", sub: "扫码关注公众号", file: "WeChat.png" },
-  { label: "抖音", name: "@引擎数智 AI", sub: "抖音号 95400438041", file: "douyin.png" },
-  { label: "小红书", name: "数智引擎 AI", sub: "小红书号 94185133723", file: "xiaohongshu.png" },
-  { label: "微信", name: "引擎数智 AI", sub: "扫码加好友", file: "wechat-add.png" },
+  { label: "抖音", name: "@引擎数智 AI", sub: "抖音号 95400438041", file: "douyin.jpg" },
+  { label: "小红书", name: "数智引擎 AI", sub: "小红书号 94185133723", file: "xhs.jpg" },
+  { label: "微信", name: "引擎数智 AI", sub: "扫码加好友", file: "wx.jpg" },
 ];
 
 function ContactQr({ label, name, sub, file }: { label: string; name: string; sub: string; file: string }) {

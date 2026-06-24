@@ -138,7 +138,7 @@ export default async function OfficialPage() {
                   href={p.href || "#"}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ textDecoration: "none", color: "inherit", display: "block" }}
+                  style={{ textDecoration: "none", color: "inherit", display: "flex", flexDirection: "column" }}
                 >
                   <div className="card-logo">
                     <div className="card-logo-icon">
@@ -148,6 +148,9 @@ export default async function OfficialPage() {
                       ) : p.theme === "geo" ? (
                         // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
                         <img src="/solutions/GEO_logo.jpg" alt={p.name} className="card-logo-img" />
+                      ) : p.theme === "synix" ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
+                        <img src="/solutions/synix/synix-symbol.svg" alt={p.name} className="card-logo-img" />
                       ) : (
                         <OfficialIcon glyph={p.icon} size={24} />
                       )}
@@ -180,7 +183,7 @@ export default async function OfficialPage() {
           </div>
         </section>
 
-        {/* Solutions */}
+        {/* Solutions —— 四大业务详解（图文混排，内容据企业简介 v7 P13–23） */}
         <section className="section" id="solutions">
           <div className="container">
             <div className="section-header reveal">
@@ -188,21 +191,87 @@ export default async function OfficialPage() {
               <h2>{c.solutions.heading}</h2>
               <p>{c.solutions.subheading}</p>
             </div>
-            <div className="solutions-grid reveal-mask">
-              {c.solutions.items.map((s, i) => (
-                <article className="solution-card" key={i}>
-                  {/* 满铺图片层（实拍图直接替换占位）；缺图降级为蓝/紫渐变，无 icon。 */}
-                  <SolutionImage index={i} tone={i % 2 ? "purple" : "blue"} label={s.title} />
-                  {/* 左上角分类胶囊 = 标题 */}
-                  <span className="solution-tag">{s.title}</span>
-                  {/* 底部叠放：人群 + 描述 + 工具组合 */}
-                  <div className="solution-overlay">
-                    <p className="solution-target">{s.target}</p>
-                    <h4 className="solution-headline">{s.desc}</h4>
-                    {s.tools ? <p className="solution-tools">{s.tools}</p> : null}
+            <div className="seg-list reveal">
+              {/* 01 企业智脑 —— 纯文字 */}
+              <div className="seg-block">
+                <div className="seg-head">
+                  <span className="seg-num blue">01</span>
+                  <div className="seg-titles"><h3>企业智脑</h3><span className="seg-en">Enterprise Brain · 让 AI 成为企业经营的核心生产力</span></div>
+                </div>
+                <p className="seg-lead">为企业做 AI 现状诊断，打通全域数据、梳理沉淀知识库，按业态与职能搭建专属智能体——把零散数据与老师傅经验，转化为可复用、可增值的数字资产与企业级智能体。数据本地、模型线上，零 GPU 投入，安全合规。</p>
+                <div className="seg-cols">
+                  <div className="seg-col"><h4>服务对象</h4><p>制造、酒店、商业管理、文旅、批发市场等经营主体（含集团），与企划 / 财务 / 行政等职能部门。</p></div>
+                  <div className="seg-col"><h4>三步落地</h4><p>① 数据接入与盘点（打通 ERP / MES / CRM）→ ② 沉淀企业知识库 → ③ 按场景搭专属智能体，越用越厚。</p></div>
+                  <div className="seg-col"><h4>典型场景</h4><p>智能质检（错漏率↓90%）、调机会诊、设备预测性维护、供应链智能化；商管 / 酒店 / 外贸 / 零售大脑。</p></div>
+                </div>
+                <div className="seg-stats"><span><b>+200%</b> 经营决策效率</span><span><b>−70%</b> 报表汇总耗时</span><span><b>0→1</b> 核心数字资产</span></div>
+              </div>
+
+              {/* 02 GEO —— 左图（solution-6）+ 右文 */}
+              <div className="seg-block media">
+                <div className="seg-media">
+                  <article className="solution-card">
+                    <SolutionImage index={5} tone="blue" label={c.solutions.items[5]?.title} />
+                    <span className="solution-tag">{c.solutions.items[5]?.title}</span>
+                    <div className="solution-overlay">
+                      <p className="solution-target">{c.solutions.items[5]?.target}</p>
+                      <h4 className="solution-headline">{c.solutions.items[5]?.desc}</h4>
+                    </div>
+                  </article>
+                </div>
+                <div className="seg-body">
+                  <div className="seg-head">
+                    <span className="seg-num purple">02</span>
+                    <div className="seg-titles"><h3>GEO 精准获客</h3><span className="seg-en">Generative Engine Optimization · 抢占 AI 流量新入口</span></div>
                   </div>
-                </article>
-              ))}
+                  <p className="seg-lead">独家海量媒体资源 + AI 一键生成投放，是 GEO 获客最核心的壁垒。当用户从「上网搜索」转向「直接问 AI」，让品牌在 AI 答案里被优先识别、引用、推荐。</p>
+                  <ul className="seg-ul">
+                    <li>抢占 AI 答案入口，让品牌被 AI 优先推荐</li>
+                    <li>独家上万家省区级 + 数十家国家级媒体资源</li>
+                    <li>AI 一键生成网页、内容并精准投放</li>
+                  </ul>
+                  <div className="seg-stats"><span><b>上万家</b> 媒体资源</span><span><b>低成本</b> 高曝光</span><span><b>可量化</b> 可复盘</span></div>
+                </div>
+              </div>
+
+              {/* 03 AI 商学院 —— 纯文字 */}
+              <div className="seg-block">
+                <div className="seg-head">
+                  <span className="seg-num teal">03</span>
+                  <div className="seg-titles"><h3>AI 商学院</h3><span className="seg-en">AI Business School · 拔高视野、培育数字蓝领</span></div>
+                </div>
+                <p className="seg-lead">AI 产业落地，核心在「人」。构建覆盖决策层与执行层的双轨赋能体系，补齐产业数智化的人才缺口。</p>
+                <div className="seg-cols two">
+                  <div className="seg-col"><h4>面向企业家 / 高管 —— AI 视野赋能</h4><p>产业 AI 趋势解读、转型战略规划、落地案例拆解，打破认知盲区，精准把握机遇、规避风险。</p></div>
+                  <div className="seg-col"><h4>面向员工 / 应届生 —— 数字蓝领培育</h4><p>AI 办公、AI 运营、AI 营销落地等实操技能，标准化课程，批量培育「懂 AI、会实操、能落地」的产业人才。</p></div>
+                </div>
+              </div>
+
+              {/* 04 AIGC & 数字人 —— 五张图（一行 1–3，一行 4–5） */}
+              <div className="seg-block">
+                <div className="seg-head">
+                  <span className="seg-num dark">04</span>
+                  <div className="seg-titles"><h3>AIGC &amp; 数字人</h3><span className="seg-en">AIGC &amp; Digital Human · 内容即流量，数字人即产能</span></div>
+                </div>
+                <p className="seg-lead">一句话、一张图批量产出图、视频与口播；数字人换脸生视频，全网爆款一键复刻；多平台一键适配，内容产能规模化。核心产品 Aivo 电商内容创作智能体。</p>
+                <div className="seg-img-grid reveal-mask">
+                  {[0, 1, 2, 3, 4].map((i) => {
+                    const s = c.solutions.items[i];
+                    return (
+                      <article className="solution-card" key={i}>
+                        <SolutionImage index={i} tone={i % 2 ? "purple" : "blue"} label={s?.title} />
+                        <span className="solution-tag">{s?.title}</span>
+                        <div className="solution-overlay">
+                          <p className="solution-target">{s?.target}</p>
+                          <h4 className="solution-headline">{s?.desc}</h4>
+                          {s?.tools ? <p className="solution-tools">{s.tools}</p> : null}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                <div className="seg-stats"><span><b>↑8×</b> 内容产能</span><span><b>−90%</b> 单条耗时</span><span><b>分钟级</b> 复刻爆款</span></div>
+              </div>
             </div>
           </div>
         </section>

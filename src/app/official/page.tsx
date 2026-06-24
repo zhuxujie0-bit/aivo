@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
 import { OfficialBackdrop, OfficialNav, AnchorLink, OfficialAbout, CountUpStat, SolutionImage, OfficialContactCTA } from "./OfficialClient";
-import { EngintelLogo } from "./LogoMark";
+import { OfficialFooter } from "./Footer";
 import { OfficialIcon } from "./Icon";
 import "./site.css";
 
@@ -244,53 +244,8 @@ export default async function OfficialPage() {
         </section>
       </main>
 
-      {/* Footer */}
-      <footer>
-        <div className="container">
-          <div className="footer-grid">
-            <div className="footer-brand">
-              <a className="nav-logo" style={{ fontSize: 17 }}>
-                <EngintelLogo height={34} />
-              </a>
-              <p>{c.footer.brandTagline}</p>
-            </div>
-            {c.footer.columns.map((col, i) => (
-              <div key={i}>
-                <p className="footer-col-title">{col.title}</p>
-                <ul className="footer-links">
-                  {col.links.map((l, j) => (
-                    <li key={j}>
-                      <FooterLinkEl link={l} />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-          <div className="footer-bottom">
-            <span>{c.footer.copyright}</span>
-            <span>{c.footer.icp}</span>
-          </div>
-        </div>
-      </footer>
+      {/* Footer（共享组件，与「关于我们」页复用） */}
+      <OfficialFooter footer={c.footer} />
     </div>
-  );
-}
-
-// 页脚链接：http(s)/mailto 外链与站内绝对路径（如 /chenyu-geo.html）都用 <a> 直接跳；
-// 其余（裸 id）才当站内锚点用 AnchorLink 平滑滚动。
-function FooterLinkEl({ link }: { link: { label: string; target: string } }) {
-  if (/^(https?:|mailto:|\/)/i.test(link.target)) {
-    const external = link.target.startsWith("http");
-    return (
-      <a href={link.target} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined}>
-        {link.label}
-      </a>
-    );
-  }
-  return (
-    <AnchorLink target={link.target} className="">
-      {link.label}
-    </AnchorLink>
   );
 }

@@ -499,10 +499,12 @@
 .official-root .about-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 32px; /* 收窄列间距，让右侧视频栈靠近左侧四步文案 */
-  align-items: stretch; /* 两列等高：右侧 mac 窗口与左侧四行步骤一样高 */
+  gap: 20px; /* 进一步收窄列间距，让 01–04 文案贴近右侧 1:1 视频 */
+  align-items: center;
 }
-.official-root .about-text { display: flex; flex-direction: column; justify-content: center; }
+/* 左侧文案右对齐、限宽 → 步骤的右边缘贴近中缝/视频。 */
+.official-root .about-text { display: flex; flex-direction: column; justify-content: center; align-items: flex-end; }
+.official-root .about-text .story { width: 100%; max-width: 460px; }
 
 /* 编号叙事步骤（01–04），类 Vectr 左侧步骤列表。*/
 .official-root .story { margin-top: 32px; display: flex; flex-direction: column; }
@@ -584,8 +586,8 @@
 .official-root .about-stack {
   position: relative;
   width: 100%;
-  max-width: none; /* 填满右列，消除右侧留白 */
-  aspect-ratio: 4 / 3;
+  max-width: 480px; /* 1:1 视频，限宽避免过大；靠左贴近左侧文案 */
+  aspect-ratio: 1 / 1;
   margin: 0;
 }
 .official-root .stack-card {
@@ -633,6 +635,19 @@
 }
 .official-root .stack-card.blue .stack-ghost { color: var(--blue); }
 .official-root .stack-card.purple .stack-ghost { color: var(--purple); }
+/* 最前一张卡的白字案例文案，叠在 1:1 视频底部留白处（底部渐变压暗保证可读）。 */
+.official-root .stack-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  padding: 22px 24px 24px;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 0%, rgba(8, 13, 26, 0.5) 50%, rgba(8, 13, 26, 0.88) 100%);
+}
+.official-root .stack-caption h4 { font-family: var(--font-heading); font-size: 16.5px; font-weight: 800; line-height: 1.4; letter-spacing: -0.01em; color: #fff; margin-bottom: 7px; }
+.official-root .stack-caption p { font-size: 12.5px; line-height: 1.65; color: rgba(255, 255, 255, 0.85); }
 .official-root .about-orb { position: absolute; border-radius: 50%; filter: blur(70px); pointer-events: none; }
 .official-root .about-orb-1 { width: 240px; height: 240px; background: rgba(58, 91, 255, 0.16); top: 6%; left: 4%; animation: off-float 9s infinite; }
 .official-root .about-orb-2 { width: 180px; height: 180px; background: rgba(107, 78, 255, 0.16); bottom: 6%; right: 6%; animation: off-float 11s infinite 2s; }
@@ -1120,3 +1135,86 @@
   .official-root .about-orb,
   .official-root .about-center .big-icon { animation: none; }
 }
+
+/* ── 「关于我们」企业介绍页（/official/about）── */
+.official-root .ab-names { margin-top: 18px; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; color: var(--ink-mute); }
+/* 正文段落块：居中可读宽度 */
+.official-root .ab-lead { max-width: 880px; margin: 0 auto; }
+.official-root .ab-lead p { font-size: 16px; line-height: 1.85; color: var(--ink-soft); margin-bottom: 18px; }
+.official-root .ab-lead p:last-child { margin-bottom: 0; }
+
+/* 四大业务卡（2×2） */
+.official-root .ab-biz-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; }
+.official-root .ab-biz-card {
+  padding: 30px 30px 26px;
+  border-radius: var(--radius-lg);
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s, border-color 0.35s;
+}
+.official-root .ab-biz-card:hover { transform: translateY(-6px); box-shadow: var(--shadow-lg); border-color: rgba(14, 22, 38, 0.12); }
+.official-root .ab-biz-head { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+.official-root .ab-biz-tag {
+  flex-shrink: 0;
+  width: 46px; height: 46px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 13px;
+  font-family: var(--font-heading); font-size: 16px; font-weight: 800; color: #fff;
+  background: linear-gradient(135deg, var(--blue) 0%, var(--purple) 100%);
+  box-shadow: 0 10px 22px -10px rgba(58, 91, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.official-root .ab-biz-card:nth-child(even) .ab-biz-tag { background: linear-gradient(135deg, var(--purple) 0%, var(--blue) 100%); }
+.official-root .ab-biz-head h3 { font-family: var(--font-heading); font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
+.official-root .ab-biz-en { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--ink-faint); text-transform: uppercase; }
+.official-root .ab-biz-desc { font-size: 14.5px; line-height: 1.75; color: var(--ink-mute); margin-bottom: 18px; }
+.official-root .ab-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.official-root .ab-chip { font-size: 12px; font-weight: 600; color: var(--primary); background: rgba(58, 91, 255, 0.08); border: 1px solid rgba(58, 91, 255, 0.16); border-radius: 999px; padding: 5px 11px; }
+.official-root .ab-biz-card:nth-child(even) .ab-chip { color: var(--accent); background: rgba(107, 78, 255, 0.08); border-color: rgba(107, 78, 255, 0.16); }
+
+/* 团队：宽卡 + 两张双基因卡 */
+.official-root .ab-team { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; }
+.official-root .ab-team-card {
+  padding: 28px 30px;
+  border-radius: var(--radius-lg);
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-sm);
+}
+.official-root .ab-team-card.lead { grid-column: 1 / -1; background: linear-gradient(135deg, rgba(58,91,255,0.06), rgba(107,78,255,0.05)); }
+.official-root .ab-role { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: var(--primary); text-transform: uppercase; margin-bottom: 8px; }
+.official-root .ab-team-card.lead h3 { font-family: var(--font-heading); font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); margin-bottom: 12px; }
+.official-root .ab-team-card h4 { font-family: var(--font-heading); font-size: 17px; font-weight: 800; color: var(--ink); margin-bottom: 10px; }
+.official-root .ab-team-card p { font-size: 14.5px; line-height: 1.8; color: var(--ink-mute); }
+
+/* 核心竞争力：编号点 */
+.official-root .ab-points { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px 32px; }
+.official-root .ab-point { display: grid; grid-template-columns: 48px 1fr; gap: 16px; align-items: start; }
+.official-root .ab-point-num { font-family: var(--font-heading); font-size: 22px; font-weight: 800; background: linear-gradient(135deg, var(--blue), var(--purple)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.official-root .ab-point h4 { font-family: var(--font-heading); font-size: 16px; font-weight: 800; color: var(--ink); margin-bottom: 5px; }
+.official-root .ab-point p { font-size: 14px; line-height: 1.7; color: var(--ink-mute); }
+
+/* 战略规划：三阶段 */
+.official-root .ab-roadmap { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.official-root .ab-phase {
+  padding: 26px 26px 24px;
+  border-radius: var(--radius-lg);
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-sm);
+  position: relative;
+}
+.official-root .ab-phase-tag { display: inline-block; font-size: 12px; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--blue), var(--purple)); border-radius: 999px; padding: 4px 13px; margin-bottom: 14px; }
+.official-root .ab-phase h4 { font-family: var(--font-heading); font-size: 18px; font-weight: 800; color: var(--ink); margin-bottom: 9px; }
+.official-root .ab-phase p { font-size: 13.5px; line-height: 1.7; color: var(--ink-mute); }
+
+@media (max-width: 900px) {
+  .official-root .ab-biz-grid,
+  .official-root .ab-team,
+  .official-root .ab-points,
+  .official-root .ab-roadmap { grid-template-columns: 1fr; }
+}
+

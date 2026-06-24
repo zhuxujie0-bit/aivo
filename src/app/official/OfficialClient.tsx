@@ -656,16 +656,39 @@ export function OfficialStory({
 // 的那张升到最前（scale 大、清晰、发光），其余按距离后退（缩小、位移、模糊、变暗）。
 // 鼠标移到某个步骤即把对应视频动到最前——纵深景深变化。视频缺位时优雅降级为蓝/紫
 // 渐变占位（文件路径 /solutions/about-1.mp4 … about-4.mp4，稍后补视频自动显示）。
+// about 叠加视频卡上的「白字案例」文案，与 about-1..4.mp4 一一对应。视频为 1:1、上下留负
+// 空间，白字由 UI 叠在卡片底部（仅最前一张显示），与「覆盖全场景的AI赋能方案」图片同款。
+const STACK_COPY = [
+  {
+    title: "制造业 · 智能排产 / 质检 / 调机会诊",
+    sub: "为注塑、模具与机械加工企业落地生产智能体，把老师傅的工艺 Know-how 沉淀为可复用的数字资产——让生产从「经验驱动」走向「数据智能驱动」。",
+  },
+  {
+    title: "把前沿 AI「种」进车间、门店与酒店",
+    sub: "从家电、五金、纺织到星级酒店智慧大脑，深入浙江产业带的「毛细血管」，让深厚的产业根基，长出全新的数智竞争力。",
+  },
+  {
+    title: "GEO 精准获客 · 投入产出看得见",
+    sub: "在 AI 答案时代抢占「被推荐」的稀缺位置——获客成本更低、转化链路更短，效果可量化、数据可复盘。",
+  },
+  {
+    title: "全球技术 × 本土落地",
+    sub: "源自 OpenAI 的国际前沿技术基因 × 中国制造一线落地经验；Synix 一站直连全球顶尖大模型，让世界最强 AI，落到中国产业现场。",
+  },
+];
+
 function StackCard({
   index,
   active,
   total,
   glyph,
+  copy,
 }: {
   index: number;
   active: number;
   total: number;
   glyph: string;
+  copy?: { title: string; sub: string };
 }) {
   const [ok, setOk] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -678,8 +701,8 @@ function StackCard({
     opacity: 1 - rank * 0.16,
     pointerEvents: rank === 0 ? "auto" : "none",
   };
-  // 四个叠加块为循环视频（about-1.mp4 … about-4.mp4）；缺片时降级为蓝/紫渐变占位 + 浅图标，
-  // 绝不破版。视频自动播放、静音、循环、内联（移动端不全屏）。
+  // 四个叠加块为 1:1 循环视频（about-1.mp4 … about-4.mp4）；缺片时降级为蓝/紫渐变占位 + 浅
+  // 图标，绝不破版。视频自动播放、静音、循环、内联（移动端不全屏）。
   const src = `/solutions/about-${index + 1}.mp4`;
   return (
     <div className={`stack-card ${tone}${rank === 0 ? " front" : ""}`} style={style}>
@@ -699,6 +722,12 @@ function StackCard({
           onLoadedData={() => setLoaded(true)}
           onError={() => setOk(false)}
         />
+      )}
+      {rank === 0 && copy && (
+        <div className="stack-caption">
+          <h4>{copy.title}</h4>
+          <p>{copy.sub}</p>
+        </div>
       )}
     </div>
   );
@@ -739,7 +768,7 @@ export function OfficialAbout({
       <div className="about-visual reveal">
         <div className="about-stack">
           {steps.map((s, i) => (
-            <StackCard key={i} index={i} active={active} total={steps.length} glyph={s.icon} />
+            <StackCard key={i} index={i} active={active} total={steps.length} glyph={s.icon} copy={STACK_COPY[i]} />
           ))}
         </div>
       </div>

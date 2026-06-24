@@ -159,7 +159,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   },
   nav: {
     links: [
-      { label: "关于我们", target: "about" },
+      { label: "关于我们", target: "/official/about" },
       { label: "宸域GEO · AI搜索优化", target: "/chenyu-geo.html" },
       { label: "AIVO · 电商内容生成", target: "https://engintel.szyqai.com" },
       { label: "解决方案", target: "solutions" },
@@ -296,7 +296,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       {
         title: "公司",
         links: [
-          { label: "关于我们", target: "about" },
+          { label: "关于我们", target: "/official/about" },
           { label: "客户评价", target: "testimonials" },
           { label: "联系我们", target: "mailto:contact@yqsz.ai" },
         ],

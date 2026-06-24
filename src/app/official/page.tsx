@@ -33,6 +33,14 @@ function glassKeyword(text: string, keyword: string) {
   );
 }
 
+// 同上，但可同时高亮多个关键词（如 hero 副标题里的「AI」「效率」）。命中不到则原样返回。
+function glassKeywords(text: string, keywords: string[]) {
+  const ks = keywords.filter((k) => text.includes(k));
+  if (!ks.length) return text;
+  const re = new RegExp(`(${ks.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+  return text.split(re).map((p, i) => (ks.includes(p) ? <span key={i} className="hl-glass">{p}</span> : p));
+}
+
 export default async function OfficialPage() {
   const c = await getSiteContent();
 
@@ -64,7 +72,12 @@ export default async function OfficialPage() {
                 <br />
                 {glassKeyword(c.hero.titleLine2, "实战落地")}
               </h1>
-              <p className="hero-sub">{c.hero.sub}</p>
+              <p className="hero-sub">{glassKeywords(c.hero.sub, ["AI", "效率"])}</p>
+              {/* 企业使命 / 愿景：居中、各自一行不换行 */}
+              <div className="hero-lines">
+                <p>让 AI 真正进入企业经营现场，助力中国企业完成智能化转型与全球化增长。</p>
+                <p>成为中国企业 AI 化转型的首选经营伙伴，助力更多中国企业赢得全球市场话语权。</p>
+              </div>
               <div className="hero-ctas">
                 <AnchorLink target="products" className="btn btn-primary btn-lg btn-arrow">
                   {c.hero.ctaSecondaryLabel}
@@ -231,15 +244,39 @@ export default async function OfficialPage() {
           </div>
         </section>
 
-        {/* CTA */}
+        {/* CTA —— 现在，只有两种企业（观望者 vs 行动者）+ 多账号二维码 */}
         <section className="cta-section">
           <div className="container reveal">
-            <h2>{c.cta.heading}</h2>
-            <p>{c.cta.sub}</p>
-            <div className="cta-actions">
-              {/* 删掉「加入我们」按钮与弹窗，直接内嵌公众号二维码卡。 */}
-              <OfficialContactCTA />
+            <div className="twotypes">
+              <p className="tt-label">TWO TYPES OF ENTERPRISES</p>
+              <h2>现在，只有两种企业</h2>
+              <p className="tt-sub">今天的选择，决定 3 年后的位置</p>
+              <div className="tt-grid">
+                <div className="tt-card watch">
+                  <h3>观望者</h3>
+                  <ul>
+                    <li>认为 AI 是大公司的游戏，跟自己无关</li>
+                    <li>等别人先试，确认有效再跟进</li>
+                    <li>担心投入成本，持续观望</li>
+                    <li>3 年后被迫转型，但成本翻倍</li>
+                    <li>错过最低价格进入 AI 的窗口期</li>
+                  </ul>
+                </div>
+                <div className="tt-vs">VS</div>
+                <div className="tt-card act">
+                  <h3>行动者</h3>
+                  <ul>
+                    <li>今天找到 1 个 AI 切入场景，开始试点</li>
+                    <li>用小成本验证，快速迭代复制</li>
+                    <li>AI 先行建立效率优势，压低对手利润空间</li>
+                    <li>成为宁波行业的 AI 标杆，吸引更好客户</li>
+                    <li>享受先发 3-5 年的竞争红利期</li>
+                  </ul>
+                </div>
+              </div>
+              <p className="tt-foot">你属于哪种？ —— 引擎数智，陪你找到第一个 AI 切入点，赢在 AI 起点</p>
             </div>
+            <OfficialContactCTA />
           </div>
         </section>
       </main>

@@ -660,20 +660,20 @@ export function OfficialStory({
 // 空间，白字由 UI 叠在卡片底部（仅最前一张显示），与「覆盖全场景的AI赋能方案」图片同款。
 const STACK_COPY = [
   {
-    title: "制造业 · 智能排产 / 质检 / 调机会诊",
-    sub: "为注塑、模具与机械加工企业落地生产智能体，把老师傅的工艺 Know-how 沉淀为可复用的数字资产——让生产从「经验驱动」走向「数据智能驱动」。",
+    title: "企业智脑 · Enterprise Brain",
+    sub: "让 AI 成为企业经营的核心生产力——打通全域数据、沉淀数字资产，辅助工作、思考与经营决策。",
   },
   {
-    title: "把前沿 AI「种」进车间、门店与酒店",
-    sub: "从家电、五金、纺织到星级酒店智慧大脑，深入浙江产业带的「毛细血管」，让深厚的产业根基，长出全新的数智竞争力。",
+    title: "GEO 精准获客 · 抢占 AI 流量入口",
+    sub: "独家海量媒体资源 + AI 一键生成投放，抢占 AI 答案入口，低成本、高曝光、精准获客。",
   },
   {
-    title: "GEO 精准获客 · 投入产出看得见",
-    sub: "在 AI 答案时代抢占「被推荐」的稀缺位置——获客成本更低、转化链路更短，效果可量化、数据可复盘。",
+    title: "AI 商学院 · 认知 + 人才",
+    sub: "为企业家与中高管提升 AI 认知，为应届生培养职场技能与 AI 实操能力，补齐产业数智化人才缺口。",
   },
   {
-    title: "全球技术 × 本土落地",
-    sub: "源自 OpenAI 的国际前沿技术基因 × 中国制造一线落地经验；Synix 一站直连全球顶尖大模型，让世界最强 AI，落到中国产业现场。",
+    title: "AIGC & 数字人 · 内容即增长",
+    sub: "用 AI 批量生产营销内容、用数字人换脸复刻全网爆款，把内容变成可规模化的增长引擎。",
   },
 ];
 
@@ -736,7 +736,7 @@ function StackCard({
 export function OfficialAbout({
   steps,
 }: {
-  steps: { icon: string; title: string; desc: string }[];
+  steps: { icon: string; title: string; desc: string; en?: string; tag?: string }[];
 }) {
   const [active, setActive] = useState(0);
   return (
@@ -759,7 +759,9 @@ export function OfficialAbout({
                   </span>
                   <span className="story-title">{s.title}</span>
                 </div>
+                {s.en && <span className="story-en">{s.en}</span>}
                 <p className="story-desc">{s.desc}</p>
+                {s.tag && <p className="story-tag">{s.tag}</p>}
               </div>
             </div>
           ))}
@@ -776,32 +778,44 @@ export function OfficialAbout({
   );
 }
 
-// ── CTA 公众号二维码（内嵌，不再用「加入我们」按钮 + 弹窗）──
-// 直接在 CTA 区展示：徽标 + 标题 + 说明 + 二维码（WeChat.png）+ 扫码提示。缺图显示上传占位。
-export function OfficialContactCTA() {
-  const [imgOk, setImgOk] = useState(true);
+// ── CTA 多账号二维码（公众号 / 抖音 / 小红书 / 微信，一行展示）──
+// 每个账号一个二维码 + 平台名 + 账号信息。缺图时显示「上传到 public/solutions/<file>」占位。
+const CONTACTS = [
+  { label: "微信公众号", name: "引擎数智 AI", sub: "扫码关注公众号", file: "WeChat.png" },
+  { label: "抖音", name: "@引擎数智 AI", sub: "抖音号 95400438041", file: "douyin.png" },
+  { label: "小红书", name: "数智引擎 AI", sub: "小红书号 94185133723", file: "xiaohongshu.png" },
+  { label: "微信", name: "引擎数智 AI", sub: "扫码加好友", file: "wechat-add.png" },
+];
+
+function ContactQr({ label, name, sub, file }: { label: string; name: string; sub: string; file: string }) {
+  const [ok, setOk] = useState(true);
   return (
-    <div className="contact-inline">
-      <div className="qr-badge">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="#fff" aria-hidden>
-          <path d="M9.5 4C5.36 4 2 6.69 2 10c0 1.89 1.08 3.56 2.78 4.66l-.74 2.34 2.62-1.45c.74.21 1.52.34 2.34.36-.13-.5-.2-1.02-.2-1.56 0-3.31 3.36-6 7.5-6 .26 0 .51.02.76.04C16.4 5.66 13.27 4 9.5 4zm-3 3a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm6 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM22 14.5c0-2.76-2.91-5-6.5-5s-6.5 2.24-6.5 5 2.91 5 6.5 5c.59 0 1.16-.06 1.7-.18l1.95 1.18-.54-1.74C20.39 17.69 22 16.21 22 14.5zm-9 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5zm5 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5z" />
-        </svg>
-      </div>
-      <h3>关注公众号，了解更多</h3>
-      <p>扫描下方二维码关注 AIVO 公众号，获取 AI 内容生产与品牌曝光方案。</p>
+    <div className="contact-qr">
+      <span className="cq-label">{label}</span>
       <div className="qr-img">
-        {imgOk ? (
+        {ok ? (
           // eslint-disable-next-line @next/next/no-img-element -- 本地静态二维码图
-          <img src="/solutions/WeChat.png" alt="引擎数智 公众号二维码" onError={() => setImgOk(false)} />
+          <img src={`/solutions/${file}`} alt={`${label}二维码`} onError={() => setOk(false)} />
         ) : (
           <div className="qr-fallback">
-            请上传公众号二维码至
+            上传至
             <br />
-            public/solutions/WeChat.png
+            public/solutions/{file}
           </div>
         )}
       </div>
-      <div className="qr-note">微信扫一扫 · 关注公众号</div>
+      <span className="cq-name">{name}</span>
+      <span className="cq-sub">{sub}</span>
+    </div>
+  );
+}
+
+export function OfficialContactCTA() {
+  return (
+    <div className="contacts-row">
+      {CONTACTS.map((c, i) => (
+        <ContactQr key={i} {...c} />
+      ))}
     </div>
   );
 }

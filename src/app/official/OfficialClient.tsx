@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { OfficialIcon } from "./Icon";
 
 // 官网客户端交互层（浅色「Vectr」改版）：
@@ -660,20 +661,20 @@ export function OfficialStory({
 // 空间，白字由 UI 叠在卡片底部（仅最前一张显示），与「覆盖全场景的AI赋能方案」图片同款。
 const STACK_COPY = [
   {
-    title: "制造业 · 智能排产 / 质检 / 调机会诊",
-    sub: "为注塑、模具与机械加工企业落地生产智能体，把老师傅的工艺 Know-how 沉淀为可复用的数字资产——让生产从「经验驱动」走向「数据智能驱动」。",
+    title: "企业智脑 · Enterprise Brain",
+    sub: "让 AI 成为企业经营的核心生产力——打通全域数据、沉淀数字资产，辅助工作、思考与经营决策。",
   },
   {
-    title: "把前沿 AI「种」进车间、门店与酒店",
-    sub: "从家电、五金、纺织到星级酒店智慧大脑，深入浙江产业带的「毛细血管」，让深厚的产业根基，长出全新的数智竞争力。",
+    title: "GEO 精准获客 · 抢占 AI 流量入口",
+    sub: "独家海量媒体资源 + AI 一键生成投放，抢占 AI 答案入口，低成本、高曝光、精准获客。",
   },
   {
-    title: "GEO 精准获客 · 投入产出看得见",
-    sub: "在 AI 答案时代抢占「被推荐」的稀缺位置——获客成本更低、转化链路更短，效果可量化、数据可复盘。",
+    title: "AI 商学院 · 认知 + 人才",
+    sub: "为企业家与中高管提升 AI 认知，为应届生培养职场技能与 AI 实操能力，补齐产业数智化人才缺口。",
   },
   {
-    title: "全球技术 × 本土落地",
-    sub: "源自 OpenAI 的国际前沿技术基因 × 中国制造一线落地经验；Synix 一站直连全球顶尖大模型，让世界最强 AI，落到中国产业现场。",
+    title: "AIGC & 数字人 · 内容即增长",
+    sub: "用 AI 批量生产营销内容、用数字人换脸复刻全网爆款，把内容变成可规模化的增长引擎。",
   },
 ];
 
@@ -736,7 +737,7 @@ function StackCard({
 export function OfficialAbout({
   steps,
 }: {
-  steps: { icon: string; title: string; desc: string }[];
+  steps: { icon: string; title: string; desc: string; en?: string; tag?: string }[];
 }) {
   const [active, setActive] = useState(0);
   return (
@@ -759,7 +760,9 @@ export function OfficialAbout({
                   </span>
                   <span className="story-title">{s.title}</span>
                 </div>
+                {s.en && <span className="story-en">{s.en}</span>}
                 <p className="story-desc">{s.desc}</p>
+                {s.tag && <p className="story-tag">{s.tag}</p>}
               </div>
             </div>
           ))}
@@ -776,32 +779,148 @@ export function OfficialAbout({
   );
 }
 
-// ── CTA 公众号二维码（内嵌，不再用「加入我们」按钮 + 弹窗）──
-// 直接在 CTA 区展示：徽标 + 标题 + 说明 + 二维码（WeChat.png）+ 扫码提示。缺图显示上传占位。
-export function OfficialContactCTA() {
-  const [imgOk, setImgOk] = useState(true);
+// ── CTA 多账号二维码（公众号 / 抖音 / 小红书 / 微信，一行展示）──
+// 每个账号一个二维码 + 平台名 + 账号信息。缺图时显示「上传到 public/solutions/<file>」占位。
+const CONTACTS = [
+  { label: "微信公众号", name: "引擎数智 AI", sub: "扫码关注公众号", file: "WeChat.png" },
+  { label: "抖音", name: "@引擎数智 AI", sub: "抖音号 95400438041", file: "douyin.jpg" },
+  { label: "小红书", name: "数智引擎 AI", sub: "小红书号 94185133723", file: "xhs.jpg" },
+  { label: "微信", name: "引擎数智 AI", sub: "扫码加好友", file: "wx.jpg" },
+];
+
+function ContactQr({ label, name, sub, file }: { label: string; name: string; sub: string; file: string }) {
+  const [ok, setOk] = useState(true);
   return (
-    <div className="contact-inline">
-      <div className="qr-badge">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="#fff" aria-hidden>
-          <path d="M9.5 4C5.36 4 2 6.69 2 10c0 1.89 1.08 3.56 2.78 4.66l-.74 2.34 2.62-1.45c.74.21 1.52.34 2.34.36-.13-.5-.2-1.02-.2-1.56 0-3.31 3.36-6 7.5-6 .26 0 .51.02.76.04C16.4 5.66 13.27 4 9.5 4zm-3 3a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm6 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM22 14.5c0-2.76-2.91-5-6.5-5s-6.5 2.24-6.5 5 2.91 5 6.5 5c.59 0 1.16-.06 1.7-.18l1.95 1.18-.54-1.74C20.39 17.69 22 16.21 22 14.5zm-9 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5zm5 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5z" />
-        </svg>
-      </div>
-      <h3>关注公众号，了解更多</h3>
-      <p>扫描下方二维码关注 AIVO 公众号，获取 AI 内容生产与品牌曝光方案。</p>
+    <div className="contact-qr">
+      <span className="cq-label">{label}</span>
       <div className="qr-img">
-        {imgOk ? (
+        {ok ? (
           // eslint-disable-next-line @next/next/no-img-element -- 本地静态二维码图
-          <img src="/solutions/WeChat.png" alt="引擎数智 公众号二维码" onError={() => setImgOk(false)} />
+          <img src={`/solutions/${file}`} alt={`${label}二维码`} onError={() => setOk(false)} />
         ) : (
           <div className="qr-fallback">
-            请上传公众号二维码至
+            上传至
             <br />
-            public/solutions/WeChat.png
+            public/solutions/{file}
           </div>
         )}
       </div>
-      <div className="qr-note">微信扫一扫 · 关注公众号</div>
+      <span className="cq-name">{name}</span>
+      <span className="cq-sub">{sub}</span>
     </div>
+  );
+}
+
+export function OfficialContactCTA() {
+  return (
+    <div className="contacts-row">
+      {CONTACTS.map((c, i) => (
+        <ContactQr key={i} {...c} />
+      ))}
+    </div>
+  );
+}
+
+// ── Hero「了解产品」→ 线索收集表单弹窗 ──
+// 点击按钮弹出表单，提交 POST /api/official/lead 写入 official_leads 表（建表 SQL 见
+// sql/official_leads.sql）。DATABASE_URL 未配置时后端返回 503，前端提示扫码联系。
+export function OfficialProductCTA({ label }: { label: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="btn-hero-cta" onClick={() => setOpen(true)}>
+        <span>{label}</span>
+        <span className="cta-arrow" aria-hidden>→</span>
+      </button>
+      <OfficialLeadModal open={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+const LEAD_INIT = { name: "", phone: "", company: "", title: "", industry: "", email: "", need: "" };
+
+function OfficialLeadModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [form, setForm] = useState(LEAD_INIT);
+  const [status, setStatus] = useState<"idle" | "submitting" | "done">("idle");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [open, onClose]);
+
+  if (!open || typeof document === "undefined") return null;
+
+  const set = (k: keyof typeof LEAD_INIT) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    if (!form.name.trim() || !form.phone.trim() || !form.company.trim() || !form.title.trim() || !form.industry.trim() || !form.need.trim()) {
+      setErr("请填写所有必填项");
+      return;
+    }
+    if (!/^1[3-9]\d{9}$/.test(form.phone.trim())) {
+      setErr("请输入有效的手机号");
+      return;
+    }
+    setStatus("submitting");
+    try {
+      const res = await fetch("/api/official/lead", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) {
+        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(d.error || "提交失败，请稍后再试");
+      }
+      setStatus("done");
+    } catch (e2) {
+      setStatus("idle");
+      setErr((e2 as Error).message || "提交失败，请稍后再试");
+    }
+  };
+
+  const host = document.querySelector(".official-root") ?? document.body;
+  return createPortal(
+    <div className="lead-overlay" onClick={onClose}>
+      <div className="lead-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="lead-close" aria-label="关闭" onClick={onClose}>×</button>
+        {status === "done" ? (
+          <div className="lead-done">
+            <div className="lead-done-icon" aria-hidden>✓</div>
+            <h3>提交成功</h3>
+            <p>我们已收到您的信息，顾问会尽快与您联系。也欢迎扫码添加微信，即时沟通。</p>
+          </div>
+        ) : (
+          <>
+            <h3 className="lead-title">预约 <span className="hl-grad">AI 落地方案</span></h3>
+            <p className="lead-sub">填写信息，引擎数智为您定制产业 AI 落地方案。我们承诺严格保密您的信息，仅用于服务沟通。</p>
+            <form className="lead-form" onSubmit={submit} noValidate>
+              <div className="lead-row">
+                <label><span>姓名 <i>*</i></span><input value={form.name} onChange={set("name")} placeholder="请输入您的姓名" /></label>
+                <label><span>手机 <i>*</i></span><input value={form.phone} onChange={set("phone")} placeholder="请输入有效手机号" inputMode="tel" /></label>
+              </div>
+              <label><span>公司 <i>*</i></span><input value={form.company} onChange={set("company")} placeholder="请填写公司名称" /></label>
+              <div className="lead-row">
+                <label><span>职位 <i>*</i></span><input value={form.title} onChange={set("title")} placeholder="请填写您的职位，便于匹配" /></label>
+                <label><span>公司行业 <i>*</i></span><input value={form.industry} onChange={set("industry")} placeholder="如教育、汽车、金融等" /></label>
+              </div>
+              <label><span>企业邮箱 <em>（选填）</em></span><input value={form.email} onChange={set("email")} placeholder="如需接收数字版方案，请填写企业邮箱" inputMode="email" /></label>
+              <label><span>企业主管业务 <i>*</i></span><textarea value={form.need} onChange={set("need")} placeholder="请简述您的核心业务或需求" rows={3} /></label>
+              {err && <p className="lead-err">{err}</p>}
+              <button type="submit" className="lead-submit" disabled={status === "submitting"}>
+                {status === "submitting" ? "提交中…" : "立即提交 →"}
+              </button>
+            </form>
+          </>
+        )}
+      </div>
+    </div>,
+    host,
   );
 }

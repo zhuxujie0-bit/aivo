@@ -82,22 +82,16 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
           }}
           style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}
         >
-          <div
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              background: tokens.purpleGradient,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              boxShadow: `0 6px 18px ${tokens.purpleGlow}`,
-            }}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff">
-              <path d="M12 2L2 7v10l10 5 10-5V7L12 2zm0 2.18L19.5 8 12 11.82 4.5 8 12 4.18zM4 9.84l7 3.62v8.04l-7-3.62V9.84zm9 11.66v-8.04l7-3.62v8.04l-7 3.62z" />
-            </svg>
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            className="aivo-mark"
+            src="/brand/aivo-mark.png"
+            alt="AIVO"
+            width={28}
+            height={32}
+            draggable={false}
+            style={{ display: "block", height: 32, width: "auto" }}
+          />
           <span
             style={{
               fontSize: 17,

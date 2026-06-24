@@ -14,7 +14,7 @@ const NAV: { href: string; label: string; icon: string }[] = [
   { href: "/admin/model-health", label: "模型健康", icon: "♥" },
   { href: "/admin/api-keys", label: "接入方式", icon: "⚿" },
   { href: "/admin/packages", label: "订阅情况", icon: "▤" },
-  { href: "/admin/site-content", label: "官网内容", icon: "❖" },
+  // 「官网内容」编辑已停用（官网内容改由代码内置维护）——入口下线;恢复见 git 历史。
   { href: "/admin/showcase", label: "展示画廊", icon: "▩" },
 ];
 

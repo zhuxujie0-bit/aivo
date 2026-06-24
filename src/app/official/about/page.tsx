@@ -41,8 +41,8 @@ const BIZ = [
     tag: "04",
     name: "AIGC & 数字人",
     en: "Content & Digital Human",
-    desc: "以 AIGC + 数字人技术搭建低成本、可规模化的内容生产与品牌表达体系；核心产品 Aivo 电商内容智能体，把商品图、营销视频与数字人直播压缩为「一句话、一张图」即可批量产出。",
-    tags: ["文生图 · 图生视频", "7×24 数字人直播", "多平台分发", "Aivo 智能体"],
+    desc: "以 AIGC + 数字人技术搭建低成本、可规模化的内容生产与品牌表达体系；核心产品 AIGC & 数字人 电商内容智能体，把商品图、营销视频与数字人直播压缩为「一句话、一张图」即可批量产出。",
+    tags: ["文生图 · 图生视频", "7×24 数字人直播", "多平台分发", "AIGC & 数字人 智能体"],
   },
 ];
 
@@ -143,6 +143,33 @@ export default async function OfficialAboutPage() {
           letter-spacing: 0.12em;
           font-weight: 600;
           text-transform: uppercase;
+        }
+        /* 首屏数据指标带 */
+        .official-root .ab-hero-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px 52px; margin-top: 40px; }
+        .official-root .ab-hstat { text-align: center; }
+        .official-root .ab-hstat .v {
+          display: block;
+          font-family: "Inter", sans-serif;
+          font-size: clamp(26px, 3.4vw, 40px);
+          font-weight: 800;
+          line-height: 1.1;
+          background: linear-gradient(135deg, #5a7dff, #9b7bff);
+          -webkit-background-clip: text;
+          background-clip: text;
+          -webkit-text-fill-color: transparent;
+        }
+        .official-root .ab-hstat .l { display: block; margin-top: 7px; font-size: 13px; color: rgba(180, 200, 240, 0.82); letter-spacing: 0.02em; }
+        /* 企业使命 / 愿景两句：居中、各自一行不换行 */
+        .official-root .ab-steps .ab-step:nth-child(-n+2) .ab-step-body p { text-align: center; white-space: nowrap; }
+        /* 企业总览小标题 */
+        .official-root .ab-lead-heading {
+          font-family: "Inter", "Noto Sans SC", sans-serif;
+          font-size: clamp(20px, 2.6vw, 28px);
+          font-weight: 800;
+          letter-spacing: -0.02em;
+          color: var(--ink);
+          text-align: center;
+          margin-bottom: 16px;
         }
         .official-root .ab-dark-bounce {
           position: absolute;
@@ -605,11 +632,17 @@ export default async function OfficialAboutPage() {
                 <div className="ab-cube-face ab-cube-bottom" />
               </div>
             </div>
-            <h1 className="ab-dark-title">宁波引擎数智</h1>
+            <h1 className="ab-dark-title">引擎数智AI</h1>
             <p className="ab-dark-subtitle">
-              产业 AI 落地型服务商 · 一站式企业数智化增长解决方案提供商
+              用 <span className="hl-glass">AI</span> 重构企业经营，用<span className="hl-glass">效率</span>重塑行业利润
             </p>
-            <p className="ab-dark-tagline">拒绝滞后转型 · 赢在 AI 起点</p>
+            <p className="ab-dark-tagline">AI 之道 · 所念即所达</p>
+            <div className="ab-hero-stats">
+              <div className="ab-hstat"><span className="v">$670 亿</span><span className="l">美国 AI 投资总额</span></div>
+              <div className="ab-hstat"><span className="v">$150 亿</span><span className="l">中国 AI 投资总额</span></div>
+              <div className="ab-hstat"><span className="v">38%</span><span className="l">制造业引入 AI 工具</span></div>
+              <div className="ab-hstat"><span className="v">3.5×</span><span className="l">AI 效率提升</span></div>
+            </div>
           </div>
           <div className="ab-dark-bounce">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -657,19 +690,14 @@ export default async function OfficialAboutPage() {
         <section className="section">
           <div className="container">
             <div className="section-header reveal">
-              <p className="label">ABOUT US</p>
-              <h2>专注产业 AI 落地的科技服务企业</h2>
-              <p>立足宁波、深耕长三角、辐射全国</p>
+              <p className="label">COMPANY PROFILE</p>
+              <h2>企业总览</h2>
+              <p>产业 AI 场景化落地服务商 · 用 AI 重构企业的效率与增长</p>
             </div>
             <div className="ab-lead reveal">
+              <h3 className="ab-lead-heading">企业增长的AI引擎，让数智化真正长进产业</h3>
               <p>
-                我们紧扣人工智能产业迭代的关键风口，摒弃传统数字化「重形式、轻落地、无回报」的行业积弊，以「技术落地、增长实效、人才赋能」为核心主线，构建企业智脑、GEO 精准获客、AI 商学院、AIGC &amp; 数字人四大核心业务板块。
-              </p>
-              <p>
-                我们深度聚焦中国制造业与实体产业数智化的核心痛点，精准匹配不同体量企业的转型与增长刚需——为制造企业与多业态商管集团搭建智能经营体系、沉淀核心数字资产；为中小企业开拓低成本、高精准的全新获客渠道与品牌内容能力；为全行业补齐「决策层 AI 认知不足、执行层数字技能缺失」的人才短板。
-              </p>
-              <p>
-                我们不只是 AI 技术的提供方，更是实体企业 AI 转型的战略陪跑者、增长赋能者与人才培育者——帮助每一家企业把握 AI 产业变革的窗口期，构建可持续的数智化竞争壁垒，实现从「被动跟风」到「主动领跑」的跨越。
+                宁波引擎数智人工智能有限公司，是一家专注产业 AI 落地、聚焦企业全生命周期数智化升级的科技服务企业。我们立足宁波、深耕长三角、辐射全国，做实体企业 AI 转型的战略陪跑者、增长赋能者与人才培育者，让 AI 真正在企业经营现场创造价值。
               </p>
             </div>
           </div>
@@ -732,7 +760,9 @@ export default async function OfficialAboutPage() {
           <div className="container">
             <div className="section-header reveal">
               <p className="label">TEAM</p>
-              <h2>全球前沿视野 × 中国产业落地基因</h2>
+              <h2>全球前沿视野</h2>
+              <h2>×</h2> 
+              <h2>中国产业落地基因</h2>
               <p>以「双基因」构建核心技术壁垒</p>
             </div>
             <div className="ab-team reveal">

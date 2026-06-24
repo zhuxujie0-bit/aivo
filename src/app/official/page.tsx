@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
-import { OfficialBackdrop, OfficialNav, AnchorLink, OfficialAbout, CountUpStat, SolutionImage, OfficialContactCTA } from "./OfficialClient";
+import { OfficialBackdrop, OfficialNav, OfficialProductCTA, OfficialAbout, CountUpStat, SolutionImage, OfficialContactCTA } from "./OfficialClient";
 import { OfficialFooter } from "./Footer";
 import { OfficialIcon } from "./Icon";
 import "./site.css";
@@ -32,6 +32,29 @@ function glassKeyword(text: string, keyword: string) {
     </>
   );
 }
+
+// 同上，但可同时高亮多个关键词（如 hero 副标题里的「AI」「效率」）。命中不到则原样返回。
+function glassKeywords(text: string, keywords: string[]) {
+  const ks = keywords.filter((k) => text.includes(k));
+  if (!ks.length) return text;
+  const re = new RegExp(`(${ks.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+  return text.split(re).map((p, i) => (ks.includes(p) ? <span key={i} className="hl-glass">{p}</span> : p));
+}
+
+// AI 模型品牌图标（public/brands/*.svg，来自 iconfont）。文字标签 → 真实 logo。
+// 想换某个图标：替换对应 public/brands/<file> 即可，无需改代码。
+const BRAND_ICONS: Record<string, string> = {
+  OpenAI: "openai.svg",
+  Claude: "claude.svg",
+  Gemini: "gemini.svg",
+  DeepSeek: "deepseek.svg",
+  通义千问: "qwen.svg",
+  豆包: "doubao.svg",
+  Kimi: "kimi.svg",
+  文心一言: "ernie.svg",
+  腾讯元宝: "yuanbao.svg",
+  "百度 AI": "baidu.svg",
+};
 
 export default async function OfficialPage() {
   const c = await getSiteContent();
@@ -66,11 +89,14 @@ export default async function OfficialPage() {
                 <br />
                 {glassKeyword(c.hero.titleLine2, "实战落地")}
               </h1>
-              <p className="hero-sub">{c.hero.sub}</p>
+              <p className="hero-sub">{glassKeywords(c.hero.sub, ["AI", "效率"])}</p>
+              {/* 企业使命 / 愿景：居中、各自一行不换行 */}
+              <div className="hero-lines">
+                <p>让 AI 真正进入企业经营现场，助力中国企业完成智能化转型与全球化增长。</p>
+                <p>成为中国企业 AI 化转型的首选经营伙伴，助力更多中国企业赢得全球市场话语权。</p>
+              </div>
               <div className="hero-ctas">
-                <AnchorLink target="products" className="btn btn-primary btn-lg btn-arrow">
-                  {c.hero.ctaSecondaryLabel}
-                </AnchorLink>
+                <OfficialProductCTA label={c.hero.ctaSecondaryLabel} />
               </div>
               <div className="hero-stats">
                 {c.hero.stats.map((s, i) => (
@@ -125,7 +151,7 @@ export default async function OfficialPage() {
                   href={p.href || "#"}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ textDecoration: "none", color: "inherit", display: "block" }}
+                  style={{ textDecoration: "none", color: "inherit", display: "flex", flexDirection: "column" }}
                 >
                   <div className="card-logo">
                     <div className="card-logo-icon">
@@ -135,6 +161,9 @@ export default async function OfficialPage() {
                       ) : p.theme === "geo" ? (
                         // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
                         <img src="/solutions/GEO_logo.jpg" alt={p.name} className="card-logo-img" />
+                      ) : p.theme === "synix" ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
+                        <img src="/solutions/synix/synix-symbol.svg" alt={p.name} className="card-logo-img" />
                       ) : (
                         <OfficialIcon glyph={p.icon} size={24} />
                       )}
@@ -154,11 +183,19 @@ export default async function OfficialPage() {
                     ))}
                   </div>
                   <div className="card-tags">
-                    {p.tags.map((t, j) => (
-                      <span className="card-tag" key={j}>
-                        {t}
-                      </span>
-                    ))}
+                    {p.tags.map((t, j) => {
+                      const icon = BRAND_ICONS[t];
+                      return icon ? (
+                        <span className="brand-chip" key={j} title={t}>
+                          {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图标 */}
+                          <img src={`/brands/${icon}`} alt={t} />
+                        </span>
+                      ) : (
+                        <span className="card-tag" key={j}>
+                          {t}
+                        </span>
+                      );
+                    })}
                   </div>
                   <span className="card-btn">{p.ctaLabel}</span>
                 </a>
@@ -167,7 +204,7 @@ export default async function OfficialPage() {
           </div>
         </section>
 
-        {/* Solutions */}
+        {/* Solutions —— 四大业务详解（图文混排，内容据企业简介 v7 P13–23） */}
         <section className="section" id="solutions">
           <div className="container">
             <div className="section-header reveal">
@@ -175,21 +212,87 @@ export default async function OfficialPage() {
               <h2>{c.solutions.heading}</h2>
               <p>{c.solutions.subheading}</p>
             </div>
-            <div className="solutions-grid reveal-mask">
-              {c.solutions.items.map((s, i) => (
-                <article className="solution-card" key={i}>
-                  {/* 满铺图片层（实拍图直接替换占位）；缺图降级为蓝/紫渐变，无 icon。 */}
-                  <SolutionImage index={i} tone={i % 2 ? "purple" : "blue"} label={s.title} />
-                  {/* 左上角分类胶囊 = 标题 */}
-                  <span className="solution-tag">{s.title}</span>
-                  {/* 底部叠放：人群 + 描述 + 工具组合 */}
-                  <div className="solution-overlay">
-                    <p className="solution-target">{s.target}</p>
-                    <h4 className="solution-headline">{s.desc}</h4>
-                    {s.tools ? <p className="solution-tools">{s.tools}</p> : null}
+            <div className="seg-list reveal">
+              {/* 01 企业智脑 —— 纯文字 */}
+              <div className="seg-block">
+                <div className="seg-head">
+                  <span className="seg-num blue">01</span>
+                  <div className="seg-titles"><h3>企业智脑</h3><span className="seg-en">Enterprise Brain · 让 AI 成为企业经营的核心生产力</span></div>
+                </div>
+                <p className="seg-lead">为企业做 AI 现状诊断，打通全域数据、梳理沉淀知识库，按业态与职能搭建专属智能体——把零散数据与老师傅经验，转化为可复用、可增值的数字资产与企业级智能体。数据本地、模型线上，零 GPU 投入，安全合规。</p>
+                <div className="seg-cols">
+                  <div className="seg-col"><h4>服务对象</h4><p>制造、酒店、商业管理、文旅、批发市场等经营主体（含集团），与企划 / 财务 / 行政等职能部门。</p></div>
+                  <div className="seg-col"><h4>三步落地</h4><p>① 数据接入与盘点（打通 ERP / MES / CRM）→ ② 沉淀企业知识库 → ③ 按场景搭专属智能体，越用越厚。</p></div>
+                  <div className="seg-col"><h4>典型场景</h4><p>智能质检（错漏率↓90%）、调机会诊、设备预测性维护、供应链智能化；商管 / 酒店 / 外贸 / 零售大脑。</p></div>
+                </div>
+                <div className="seg-stats"><span><b>+200%</b> 经营决策效率</span><span><b>−70%</b> 报表汇总耗时</span><span><b>0→1</b> 核心数字资产</span></div>
+              </div>
+
+              {/* 02 GEO —— 左图（solution-6）+ 右文 */}
+              <div className="seg-block media">
+                <div className="seg-media">
+                  <article className="solution-card">
+                    <SolutionImage index={5} tone="blue" label={c.solutions.items[5]?.title} />
+                    <span className="solution-tag">{c.solutions.items[5]?.title}</span>
+                    <div className="solution-overlay">
+                      <p className="solution-target">{c.solutions.items[5]?.target}</p>
+                      <h4 className="solution-headline">{c.solutions.items[5]?.desc}</h4>
+                    </div>
+                  </article>
+                </div>
+                <div className="seg-body">
+                  <div className="seg-head">
+                    <span className="seg-num purple">02</span>
+                    <div className="seg-titles"><h3>GEO 精准获客</h3><span className="seg-en">Generative Engine Optimization · 抢占 AI 流量新入口</span></div>
                   </div>
-                </article>
-              ))}
+                  <p className="seg-lead">独家海量媒体资源 + AI 一键生成投放，是 GEO 获客最核心的壁垒。当用户从「上网搜索」转向「直接问 AI」，让品牌在 AI 答案里被优先识别、引用、推荐。</p>
+                  <ul className="seg-ul">
+                    <li>抢占 AI 答案入口，让品牌被 AI 优先推荐</li>
+                    <li>独家上万家省区级 + 数十家国家级媒体资源</li>
+                    <li>AI 一键生成网页、内容并精准投放</li>
+                  </ul>
+                  <div className="seg-stats"><span><b>上万家</b> 媒体资源</span><span><b>低成本</b> 高曝光</span><span><b>可量化</b> 可复盘</span></div>
+                </div>
+              </div>
+
+              {/* 03 AI 商学院 —— 纯文字 */}
+              <div className="seg-block">
+                <div className="seg-head">
+                  <span className="seg-num teal">03</span>
+                  <div className="seg-titles"><h3>AI 商学院</h3><span className="seg-en">AI Business School · 拔高视野、培育数字蓝领</span></div>
+                </div>
+                <p className="seg-lead">AI 产业落地，核心在「人」。构建覆盖决策层与执行层的双轨赋能体系，补齐产业数智化的人才缺口。</p>
+                <div className="seg-cols two">
+                  <div className="seg-col"><h4>面向企业家 / 高管 —— AI 视野赋能</h4><p>产业 AI 趋势解读、转型战略规划、落地案例拆解，打破认知盲区，精准把握机遇、规避风险。</p></div>
+                  <div className="seg-col"><h4>面向员工 / 应届生 —— 数字蓝领培育</h4><p>AI 办公、AI 运营、AI 营销落地等实操技能，标准化课程，批量培育「懂 AI、会实操、能落地」的产业人才。</p></div>
+                </div>
+              </div>
+
+              {/* 04 AIGC & 数字人 —— 五张图（一行 1–3，一行 4–5） */}
+              <div className="seg-block">
+                <div className="seg-head">
+                  <span className="seg-num dark">04</span>
+                  <div className="seg-titles"><h3>AIGC &amp; 数字人</h3><span className="seg-en">AIGC &amp; Digital Human · 内容即流量，数字人即产能</span></div>
+                </div>
+                <p className="seg-lead">一句话、一张图批量产出图、视频与口播；数字人换脸生视频，全网爆款一键复刻；多平台一键适配，内容产能规模化。核心产品 AIGC & 数字人 电商内容创作智能体。</p>
+                <div className="seg-img-grid reveal-mask">
+                  {[0, 1, 2, 3, 4].map((i) => {
+                    const s = c.solutions.items[i];
+                    return (
+                      <article className="solution-card" key={i}>
+                        <SolutionImage index={i} tone={i % 2 ? "purple" : "blue"} label={s?.title} />
+                        <span className="solution-tag">{s?.title}</span>
+                        <div className="solution-overlay">
+                          <p className="solution-target">{s?.target}</p>
+                          <h4 className="solution-headline">{s?.desc}</h4>
+                          {s?.tools ? <p className="solution-tools">{s.tools}</p> : null}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                <div className="seg-stats"><span><b>↑8×</b> 内容产能</span><span><b>−90%</b> 单条耗时</span><span><b>分钟级</b> 复刻爆款</span></div>
+              </div>
             </div>
           </div>
         </section>
@@ -233,15 +336,39 @@ export default async function OfficialPage() {
           </div>
         </section>
 
-        {/* CTA */}
+        {/* CTA —— 现在，只有两种企业（观望者 vs 行动者）+ 多账号二维码 */}
         <section className="cta-section">
           <div className="container reveal">
-            <h2>{c.cta.heading}</h2>
-            <p>{c.cta.sub}</p>
-            <div className="cta-actions">
-              {/* 删掉「加入我们」按钮与弹窗，直接内嵌公众号二维码卡。 */}
-              <OfficialContactCTA />
+            <div className="twotypes">
+              <p className="tt-label">TWO TYPES OF ENTERPRISES</p>
+              <h2>现在，只有两种企业</h2>
+              <p className="tt-sub">今天的选择，决定 3 年后的位置</p>
+              <div className="tt-grid">
+                <div className="tt-card watch">
+                  <h3>观望者</h3>
+                  <ul>
+                    <li>认为 AI 是大公司的游戏，跟自己无关</li>
+                    <li>等别人先试，确认有效再跟进</li>
+                    <li>担心投入成本，持续观望</li>
+                    <li>3 年后被迫转型，但成本翻倍</li>
+                    <li>错过最低价格进入 AI 的窗口期</li>
+                  </ul>
+                </div>
+                <div className="tt-vs">VS</div>
+                <div className="tt-card act">
+                  <h3>行动者</h3>
+                  <ul>
+                    <li>今天找到 1 个 AI 切入场景，开始试点</li>
+                    <li>用小成本验证，快速迭代复制</li>
+                    <li>AI 先行建立效率优势，压低对手利润空间</li>
+                    <li>成为宁波行业的 AI 标杆，吸引更好客户</li>
+                    <li>享受先发 3-5 年的竞争红利期</li>
+                  </ul>
+                </div>
+              </div>
+              <p className="tt-foot">你属于哪种？ —— 引擎数智，陪你找到第一个 AI 切入点，赢在 AI 起点</p>
             </div>
+            <OfficialContactCTA />
           </div>
         </section>
       </main>

@@ -1353,6 +1353,22 @@
   .official-root .hero-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 16px; }
   .official-root .solutions-grid { grid-template-columns: 1fr; }
   .official-root .testimonials-grid { grid-template-columns: 1fr; }
+  /* 使命/愿景两句：桌面单行不换行，手机端必须换行否则溢出（scrollW≈475 > 视口）。 */
+  .official-root .hero-lines { margin: -8px auto 28px; gap: 10px; padding: 0 4px; }
+  .official-root .hero-lines p { white-space: normal; max-width: 30em; margin: 0 auto; }
+  /* 收紧手机端 hero 与各区块的过大留白，避免「太空」。 */
+  .official-root .hero { padding: 120px 0 72px; }
+  .official-root .section-header { margin-bottom: 40px; }
+  /* About 左列：桌面右对齐贴中缝，手机端恢复正常对齐、撑满宽度。 */
+  .official-root .about-text { align-items: stretch; }
+  .official-root .about-text .story { max-width: none; }
+  .official-root .about-visual { min-height: 0; }
+  /* 四大业务块：手机端收窄内边距，减少左右大留白。 */
+  .official-root .seg-block { padding: 26px 20px; }
+  .official-root .seg-block.media { padding: 22px 18px; gap: 22px; }
+  /* 产品卡按钮：手机端不再靠右悬空，改为整宽居中。 */
+  .official-root .product-entry-card .card-btn { align-self: stretch; justify-content: center; }
+  .official-root .product-entry-card { padding: 32px 24px; }
   .official-root .reveal-mask {
     -webkit-mask-image: linear-gradient(to bottom, #000 var(--maskpos), rgba(0, 0, 0, 0) calc(var(--maskpos) + 20%));
     mask-image: linear-gradient(to bottom, #000 var(--maskpos), rgba(0, 0, 0, 0) calc(var(--maskpos) + 20%));

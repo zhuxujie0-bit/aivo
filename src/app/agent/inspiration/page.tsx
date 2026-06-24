@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch, type SetStateAction } from "react";
 import { listProjectsLocal, getProjectLocal, fetchProjects, fetchProject, pushProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectData, type ProjectMeta } from "@/lib/projects";
 import type { SaveGenerationInput } from "@/lib/generations";
+import { isSupportedPlatform } from "@/lib/platform-templates";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import AgentTimeline, { type UIStep, type UIRunStatus } from "@/components/Agent/AgentTimeline";
@@ -2807,14 +2808,14 @@ export default function InspirationPage() {
         { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
       ]);
       // Tmall/Taobao 主图 → 5-image set; 详情图 → 10-module set (direct path too).
-      if (!isVideoMode && wf.platform === "淘宝" && wf.deliverable === "产品主图") {
+      if (!isVideoMode && isSupportedPlatform(wf.platform) && wf.deliverable === "产品主图") {
         console.log("[gen-route]", { currentDeliverable: wf.deliverable, platform: wf.platform, decision: "taobao-main-5set", via: "direct" });
-        handleGenerateDetailPage(resolveTaobaoProduct(userText), { taobaoMode: "main" });
+        handleGenerateDetailPage(resolveTaobaoProduct(userText), { platformMode: "main" });
         return;
       }
-      if (!isVideoMode && wf.platform === "淘宝" && wf.deliverable === "详情图") {
+      if (!isVideoMode && isSupportedPlatform(wf.platform) && wf.deliverable === "详情图") {
         console.log("[gen-route]", { currentDeliverable: wf.deliverable, platform: wf.platform, decision: "taobao-detail-10mod", via: "direct" });
-        handleGenerateDetailPage(resolveTaobaoProduct(userText), { taobaoMode: "detail" });
+        handleGenerateDetailPage(resolveTaobaoProduct(userText), { platformMode: "detail" });
         return;
       }
       // 详情图 has no single-image equivalent — even on the direct (no-card) path it
@@ -3293,7 +3294,7 @@ export default function InspirationPage() {
   };
 
   // ── 详情图 generation ────────────────────────────────────────────────────────
-  const handleGenerateDetailPage = async (productDesc: string, opts?: { taobaoMode?: "main" | "detail" }) => {
+  const handleGenerateDetailPage = async (productDesc: string, opts?: { platformMode?: "main" | "detail" }) => {
     setDetailSections([]);
     setDetailProductName(productDesc);
     setIsDetailGenerating(true);
@@ -3318,17 +3319,17 @@ export default function InspirationPage() {
     try {
       // Tmall/Taobao: 主图 → 5-image set route, 详情图 → 10-module route; else → generic detail-page.
       // All speak the SAME SSE protocol (planning/plan/section/done) so the loop below is shared.
-      const taobaoMode = opts?.taobaoMode;
+      const platformMode = opts?.platformMode;
       const endpoint =
-        taobaoMode === "main" ? "/api/generate-taobao-main"
-        : taobaoMode === "detail" ? "/api/generate-taobao-detail"
+        platformMode === "main" ? "/api/generate-platform-main"
+        : platformMode === "detail" ? "/api/generate-platform-detail"
         : "/api/generate-detail-page";
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          taobaoMode
-            ? { productName: productDesc, imageUrl: uploadedImageUrl ?? undefined, imageQuality }
+          platformMode
+            ? { platform: wf.platform ?? "", productName: productDesc, imageUrl: uploadedImageUrl ?? undefined, imageQuality }
             : { productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLang, imageQuality, ecomType },
         ),
       });
@@ -3377,7 +3378,7 @@ export default function InspirationPage() {
               const cx = (-off.x + rect.width / 2) / zoom;
               const cy = (-off.y + rect.height / 2) / zoom;
               const SLOT_W = 360;
-              const SLOT_H = opts?.taobaoMode === "main" ? 360 : 540; // taobao 主图 1:1 square, else portrait
+              const SLOT_H = opts?.platformMode === "main" ? 360 : 540; // taobao 主图 1:1 square, else portrait
               const GAP = 20;
               const numSections = ecomType === "domestic" ? 8 : 6;
               const totalH = numSections * (SLOT_H + GAP) - GAP;
@@ -3396,7 +3397,7 @@ export default function InspirationPage() {
               const without = prev.filter((m) => m.type !== "loading");
               return [
                 ...without,
-                { type: "detail-sections", sections: [...accumulated], productName: productDesc, label: opts?.taobaoMode === "main" ? "主图套图" : "详情图" },
+                { type: "detail-sections", sections: [...accumulated], productName: productDesc, label: opts?.platformMode === "main" ? "主图套图" : "详情图" },
               ];
             });
           }
@@ -4699,8 +4700,8 @@ export default function InspirationPage() {
                             // authoritative and can FORCE detail-page on — guaranteeing 详情图 never
                             // mis-routes to the single-image /api/generate-stream path.
                             // Tmall/Taobao: 产品主图 → 5-image set, 详情图 → 10-module set; else generic.
-                            const routeTaobaoMain = wf.platform === "淘宝" && wf.deliverable === "产品主图" && !msg.isVideo;
-                            const routeTaobaoDetail = wf.platform === "淘宝" && wf.deliverable === "详情图";
+                            const routeTaobaoMain = isSupportedPlatform(wf.platform) && wf.deliverable === "产品主图" && !msg.isVideo;
+                            const routeTaobaoDetail = isSupportedPlatform(wf.platform) && wf.deliverable === "详情图";
                             const routeDetail = wf.deliverable === "详情图" || !!msg.isDetail;
                             console.log("[gen-route]", {
                               currentDeliverable: wf.deliverable,
@@ -4708,8 +4709,8 @@ export default function InspirationPage() {
                               msgIsDetail: msg.isDetail,
                               decision: routeTaobaoMain ? "taobao-main-5set" : routeTaobaoDetail ? "taobao-detail-10mod" : routeDetail ? "detail-page" : "single-image",
                             });
-                            if (routeTaobaoMain) handleGenerateDetailPage(resolveTaobaoProduct(lastUserTextRef.current || chosenPrompt), { taobaoMode: "main" });
-                            else if (routeTaobaoDetail) handleGenerateDetailPage(resolveTaobaoProduct(lastUserTextRef.current || chosenPrompt), { taobaoMode: "detail" });
+                            if (routeTaobaoMain) handleGenerateDetailPage(resolveTaobaoProduct(lastUserTextRef.current || chosenPrompt), { platformMode: "main" });
+                            else if (routeTaobaoDetail) handleGenerateDetailPage(resolveTaobaoProduct(lastUserTextRef.current || chosenPrompt), { platformMode: "detail" });
                             else if (routeDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt);
                             else handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2);
                           }}

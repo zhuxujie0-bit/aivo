@@ -584,7 +584,7 @@
 .official-root .about-stack {
   position: relative;
   width: 100%;
-  max-width: none; /* 放大填满右列，消除右侧留白（仍 4:3） */
+  max-width: none; /* 填满右列，消除右侧留白 */
   aspect-ratio: 4 / 3;
   margin: 0;
 }
@@ -930,6 +930,11 @@
   padding: 10px;
 }
 .official-root .qr-note { font-size: 12px; color: var(--ink-mute); letter-spacing: 0.02em; }
+
+/* CTA 内嵌公众号二维码卡（替代原「加入我们」按钮+弹窗）：徽标+标题+说明+二维码+提示，居中。 */
+.official-root .contact-inline { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.official-root .contact-inline h3 { font-family: var(--font-heading); font-size: 21px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); margin-bottom: 8px; }
+.official-root .contact-inline p { font-size: 14px; color: var(--ink-mute); line-height: 1.7; margin-bottom: 22px; max-width: 380px; }
 
 /* 旧版「图上文下 + 渐变图标」卡片样式已下线（改为参考截图的满铺图块叠字卡，见上方 Solutions 区）。 */
 

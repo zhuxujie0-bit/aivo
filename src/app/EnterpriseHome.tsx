@@ -34,7 +34,7 @@ export default function EnterpriseHome() {
         <Nav onCTAClick={goToLogin} />
         <main>
           <Hero onPrimaryCTA={goToLogin} />
-          <ProductShowcase onCTAClick={openModal} />
+          <ProductShowcase onCTAClick={goToLogin} />
           <SolutionsGrid />
           <CapabilitiesGrid />
           <TrustSection />

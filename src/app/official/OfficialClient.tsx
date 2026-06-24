@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { OfficialIcon } from "./Icon";
 
 // 官网客户端交互层（浅色「Vectr」改版）：
@@ -817,5 +818,109 @@ export function OfficialContactCTA() {
         <ContactQr key={i} {...c} />
       ))}
     </div>
+  );
+}
+
+// ── Hero「了解产品」→ 线索收集表单弹窗 ──
+// 点击按钮弹出表单，提交 POST /api/official/lead 写入 official_leads 表（建表 SQL 见
+// sql/official_leads.sql）。DATABASE_URL 未配置时后端返回 503，前端提示扫码联系。
+export function OfficialProductCTA({ label }: { label: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="btn-hero-cta" onClick={() => setOpen(true)}>
+        <span>{label}</span>
+        <span className="cta-arrow" aria-hidden>→</span>
+      </button>
+      <OfficialLeadModal open={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+const LEAD_INIT = { name: "", phone: "", company: "", title: "", industry: "", email: "", need: "" };
+
+function OfficialLeadModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [form, setForm] = useState(LEAD_INIT);
+  const [status, setStatus] = useState<"idle" | "submitting" | "done">("idle");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [open, onClose]);
+
+  if (!open || typeof document === "undefined") return null;
+
+  const set = (k: keyof typeof LEAD_INIT) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    if (!form.name.trim() || !form.phone.trim() || !form.company.trim() || !form.title.trim() || !form.industry.trim() || !form.need.trim()) {
+      setErr("请填写所有必填项");
+      return;
+    }
+    if (!/^1[3-9]\d{9}$/.test(form.phone.trim())) {
+      setErr("请输入有效的手机号");
+      return;
+    }
+    setStatus("submitting");
+    try {
+      const res = await fetch("/api/official/lead", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) {
+        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(d.error || "提交失败，请稍后再试");
+      }
+      setStatus("done");
+    } catch (e2) {
+      setStatus("idle");
+      setErr((e2 as Error).message || "提交失败，请稍后再试");
+    }
+  };
+
+  const host = document.querySelector(".official-root") ?? document.body;
+  return createPortal(
+    <div className="lead-overlay" onClick={onClose}>
+      <div className="lead-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="lead-close" aria-label="关闭" onClick={onClose}>×</button>
+        {status === "done" ? (
+          <div className="lead-done">
+            <div className="lead-done-icon" aria-hidden>✓</div>
+            <h3>提交成功</h3>
+            <p>我们已收到您的信息，顾问会尽快与您联系。也欢迎扫码添加微信，即时沟通。</p>
+          </div>
+        ) : (
+          <>
+            <h3 className="lead-title">预约 <span className="hl-grad">AI 落地方案</span></h3>
+            <p className="lead-sub">填写信息，引擎数智为您定制产业 AI 落地方案。我们承诺严格保密您的信息，仅用于服务沟通。</p>
+            <form className="lead-form" onSubmit={submit} noValidate>
+              <div className="lead-row">
+                <label><span>姓名 <i>*</i></span><input value={form.name} onChange={set("name")} placeholder="请输入您的姓名" /></label>
+                <label><span>手机 <i>*</i></span><input value={form.phone} onChange={set("phone")} placeholder="请输入有效手机号" inputMode="tel" /></label>
+              </div>
+              <label><span>公司 <i>*</i></span><input value={form.company} onChange={set("company")} placeholder="请填写公司名称" /></label>
+              <div className="lead-row">
+                <label><span>职位 <i>*</i></span><input value={form.title} onChange={set("title")} placeholder="请填写您的职位，便于匹配" /></label>
+                <label><span>公司行业 <i>*</i></span><input value={form.industry} onChange={set("industry")} placeholder="如教育、汽车、金融等" /></label>
+              </div>
+              <label><span>企业邮箱 <em>（选填）</em></span><input value={form.email} onChange={set("email")} placeholder="如需接收数字版方案，请填写企业邮箱" inputMode="email" /></label>
+              <label><span>企业主管业务 <i>*</i></span><textarea value={form.need} onChange={set("need")} placeholder="请简述您的核心业务或需求" rows={3} /></label>
+              {err && <p className="lead-err">{err}</p>}
+              <button type="submit" className="lead-submit" disabled={status === "submitting"}>
+                {status === "submitting" ? "提交中…" : "立即提交 →"}
+              </button>
+            </form>
+          </>
+        )}
+      </div>
+    </div>,
+    host,
   );
 }

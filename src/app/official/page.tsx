@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
-import { OfficialBackdrop, OfficialNav, AnchorLink, OfficialAbout, CountUpStat, SolutionImage, SolutionIcon } from "./OfficialClient";
+import { OfficialBackdrop, OfficialNav, AnchorLink, OfficialAbout, CountUpStat, SolutionImage, OfficialContactCTA } from "./OfficialClient";
 import { EngintelLogo } from "./LogoMark";
 import { OfficialIcon } from "./Icon";
 import "./site.css";
@@ -175,17 +175,18 @@ export default async function OfficialPage() {
             </div>
             <div className="solutions-grid reveal-mask">
               {c.solutions.items.map((s, i) => (
-                <div className="solution-card" key={i}>
-                  {/* 顶部场景配图（缺图自动降级为蓝/紫渐变占位）。 */}
-                  <SolutionImage index={i} tone={i % 2 ? "purple" : "blue"} glyph={s.icon} />
-                  <div className="solution-body">
-                    <SolutionIcon index={i} glyph={s.icon} />
-                    <h4>{s.title}</h4>
-                    <p className="target">{s.target}</p>
-                    <p>{s.desc}</p>
-                    <p className="tools">{s.tools}</p>
+                <article className="solution-card" key={i}>
+                  {/* 满铺图片层（实拍图直接替换占位）；缺图降级为蓝/紫渐变，无 icon。 */}
+                  <SolutionImage index={i} tone={i % 2 ? "purple" : "blue"} label={s.title} />
+                  {/* 左上角分类胶囊 = 标题 */}
+                  <span className="solution-tag">{s.title}</span>
+                  {/* 底部叠放：人群 + 描述 + 工具组合 */}
+                  <div className="solution-overlay">
+                    <p className="solution-target">{s.target}</p>
+                    <h4 className="solution-headline">{s.desc}</h4>
+                    {s.tools ? <p className="solution-tools">{s.tools}</p> : null}
                   </div>
-                </div>
+                </article>
               ))}
             </div>
           </div>
@@ -236,12 +237,8 @@ export default async function OfficialPage() {
             <h2>{c.cta.heading}</h2>
             <p>{c.cta.sub}</p>
             <div className="cta-actions">
-              <a className="btn btn-geo btn-lg" href={c.cta.geoHref} target="_blank" rel="noopener noreferrer">
-                {c.cta.geoLabel}
-              </a>
-              <a className="btn btn-szyq btn-lg" href={c.cta.szyqHref} target="_blank" rel="noopener noreferrer">
-                {c.cta.szyqLabel}
-              </a>
+              {/* 原两个跳转按钮已撤掉，改成单个「加入我们」→ 弹出公众号二维码弹窗。 */}
+              <OfficialContactCTA label="加入我们" />
             </div>
           </div>
         </section>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { OfficialIcon } from "./Icon";
 
 // 官网客户端交互层（浅色「Vectr」改版）：
@@ -349,6 +350,11 @@ export function scrollToSection(target: string) {
     window.open(target, target.startsWith("mailto:") ? "_self" : "_blank");
     return;
   }
+  // 站内绝对路径（如 /chenyu-geo.html）→ 本标签页直接跳转，非页内锚点。
+  if (target.startsWith("/")) {
+    window.location.href = target;
+    return;
+  }
   const el = document.getElementById(target);
   if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -517,30 +523,27 @@ export function CountUpStat({ value }: { value: string }) {
 }
 
 // ── 解决方案卡片顶图 ──
-// 渲染 /solutions/solution-{index+1}.jpg；图未就绪/加载失败时优雅降级为蓝/紫渐变
-// 占位 + 浅图标（绝不破版、绝不空白）。图片就位后自动覆盖占位显示真实场景照。
+// 渲染 /solutions/solution-{index+1}.png；图未就绪/加载失败时优雅降级为蓝/紫渐变
+// 占位（无 icon，绝不破版、绝不空白）。图片就位后淡入覆盖占位显示真实场景照。
 export function SolutionImage({
   index,
   tone,
-  glyph,
+  label,
 }: {
   index: number;
   tone: "blue" | "purple";
-  glyph: string;
+  label?: string;
 }) {
   const [ok, setOk] = useState(true);
   const [loaded, setLoaded] = useState(false);
-  const src = `/solutions/solution-${index + 1}.jpg`;
+  const src = `/solutions/solution-${index + 1}.png`;
   return (
     <div className={`solution-media ${tone}`}>
-      <span className="solution-media-ghost" aria-hidden>
-        <OfficialIcon glyph={glyph} size={52} />
-      </span>
       {ok && (
         // eslint-disable-next-line @next/next/no-img-element -- 本地静态图，缺图需 onError 降级
         <img
           src={src}
-          alt=""
+          alt={label ?? ""}
           loading="lazy"
           className={loaded ? "loaded" : ""}
           onLoad={() => setLoaded(true)}
@@ -652,8 +655,8 @@ export function OfficialStory({
 // ── About：01–04 步骤 + 联动的「堆叠景深」图片栈 ──
 // 左侧 01–04（实战赋能/产业赋能/商业闭环/国际布局）；右侧四张图片堆叠，当前 active
 // 的那张升到最前（scale 大、清晰、发光），其余按距离后退（缩小、位移、模糊、变暗）。
-// 鼠标移到某个步骤即把对应图片动到最前——纵深景深变化。图片缺位时优雅降级为蓝/紫
-// 渐变占位（文件路径 /solutions/about-1.jpg … about-4.jpg，稍后补图自动显示）。
+// 鼠标移到某个步骤即把对应视频动到最前——纵深景深变化。视频缺位时优雅降级为蓝/紫
+// 渐变占位（文件路径 /solutions/about-1.mp4 … about-4.mp4，稍后补视频自动显示）。
 function StackCard({
   index,
   active,
@@ -676,20 +679,25 @@ function StackCard({
     opacity: 1 - rank * 0.16,
     pointerEvents: rank === 0 ? "auto" : "none",
   };
-  const src = `/solutions/about-${index + 1}.jpg`;
+  // 四个叠加块改为循环视频（about-1.mp4 … about-4.mp4，稍后生成补入）；缺片时降级为
+  // 蓝/紫渐变占位 + 浅图标，绝不破版。视频自动播放、静音、循环、内联（移动端不全屏）。
+  const src = `/solutions/about-${index + 1}.mp4`;
   return (
     <div className={`stack-card ${tone}${rank === 0 ? " front" : ""}`} style={style}>
       <span className="stack-ghost" aria-hidden>
         <OfficialIcon glyph={glyph} size={46} />
       </span>
       {ok && (
-        // eslint-disable-next-line @next/next/no-img-element -- 本地静态图，缺图需 onError 降级
-        <img
+        <video
           src={src}
-          alt=""
-          loading="lazy"
           className={loaded ? "loaded" : ""}
-          onLoad={() => setLoaded(true)}
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="metadata"
+          aria-hidden
+          onLoadedData={() => setLoaded(true)}
           onError={() => setOk(false)}
         />
       )}
@@ -737,5 +745,65 @@ export function OfficialAbout({
         </div>
       </div>
     </div>
+  );
+}
+
+// ── CTA「了解更多」→ 公众号二维码弹窗 ──
+// 替代原来的两个跳转按钮。点击弹出浅色苹果风弹窗，展示公众号二维码（扫码关注）。
+// 二维码图片放 public/solutions/gongzhong-qr.png；缺图时显示上传提示占位。
+function OfficialQrModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [imgOk, setImgOk] = useState(true);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [open, onClose]);
+  if (!open || typeof document === "undefined") return null;
+  // CTA 容器带 backdrop-filter（为 fixed 创建包含块）+ overflow:hidden，会把弹窗困在框内
+  // 并裁掉文字。用 Portal 挂到 .official-root（无 transform/filter，不构成包含块，且保留
+  // .official-root .qr-* 样式选择器），让遮罩相对视口铺满、内容完整可见。
+  const host = document.querySelector(".official-root") ?? document.body;
+  return createPortal(
+    <div className="qr-overlay" onClick={onClose}>
+      <div className="qr-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="qr-close" aria-label="关闭" onClick={onClose}>
+          ×
+        </button>
+        <div className="qr-badge">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="#fff" aria-hidden>
+            <path d="M9.5 4C5.36 4 2 6.69 2 10c0 1.89 1.08 3.56 2.78 4.66l-.74 2.34 2.62-1.45c.74.21 1.52.34 2.34.36-.13-.5-.2-1.02-.2-1.56 0-3.31 3.36-6 7.5-6 .26 0 .51.02.76.04C16.4 5.66 13.27 4 9.5 4zm-3 3a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm6 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM22 14.5c0-2.76-2.91-5-6.5-5s-6.5 2.24-6.5 5 2.91 5 6.5 5c.59 0 1.16-.06 1.7-.18l1.95 1.18-.54-1.74C20.39 17.69 22 16.21 22 14.5zm-9 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5zm5 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5z" />
+          </svg>
+        </div>
+        <h3>关注公众号，了解更多</h3>
+        <p>扫描下方二维码关注 AIVO 公众号，获取 AI 内容生产与品牌曝光方案。</p>
+        <div className="qr-img">
+          {imgOk ? (
+            // eslint-disable-next-line @next/next/no-img-element -- 本地静态二维码图
+            <img src="/solutions/WeChat.png" alt="引擎数智 公众号二维码" onError={() => setImgOk(false)} />
+          ) : (
+            <div className="qr-fallback">
+              请上传公众号二维码至
+              <br />
+              public/solutions/WeChat.png
+            </div>
+          )}
+        </div>
+        <div className="qr-note">微信扫一扫 · 关注公众号</div>
+      </div>
+    </div>,
+    host,
+  );
+}
+
+export function OfficialContactCTA({ label }: { label: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="btn btn-primary btn-lg btn-arrow" onClick={() => setOpen(true)}>
+        {label}
+      </button>
+      <OfficialQrModal open={open} onClose={() => setOpen(false)} />
+    </>
   );
 }

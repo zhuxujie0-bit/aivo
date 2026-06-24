@@ -499,7 +499,7 @@
 .official-root .about-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 64px;
+  gap: 32px; /* 收窄列间距，让右侧视频栈靠近左侧四步文案 */
   align-items: stretch; /* 两列等高：右侧 mac 窗口与左侧四行步骤一样高 */
 }
 .official-root .about-text { display: flex; flex-direction: column; justify-content: center; }
@@ -576,7 +576,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start; /* 视频栈左对齐，贴近左侧文案 */
   padding: 0;
 }
 
@@ -584,9 +584,9 @@
 .official-root .about-stack {
   position: relative;
   width: 100%;
-  max-width: 460px;
+  max-width: none; /* 放大填满右列，消除右侧留白（仍 4:3） */
   aspect-ratio: 4 / 3;
-  margin: 0 auto;
+  margin: 0;
 }
 .official-root .stack-card {
   position: absolute;
@@ -610,7 +610,8 @@
 }
 .official-root .stack-card.front.blue { box-shadow: var(--shadow-lg), 0 24px 60px -22px rgba(58, 91, 255, 0.5); }
 .official-root .stack-card.front.purple { box-shadow: var(--shadow-lg), 0 24px 60px -22px rgba(107, 78, 255, 0.5); }
-.official-root .stack-card img {
+.official-root .stack-card img,
+.official-root .stack-card video {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -620,7 +621,8 @@
   opacity: 0;
   transition: opacity 0.5s ease;
 }
-.official-root .stack-card img.loaded { opacity: 1; }
+.official-root .stack-card img.loaded,
+.official-root .stack-card video.loaded { opacity: 1; }
 .official-root .stack-ghost {
   position: absolute;
   inset: 0;
@@ -770,67 +772,166 @@
 .official-root .tag.teal { border-color: rgba(11, 179, 154, 0.26); color: var(--teal); background: rgba(11, 179, 154, 0.08); }
 
 /* ── Solutions ── */
-.official-root .solutions-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+/* 复刻客户参考截图：3×2 竖版图块卡。整卡满铺图片（之后的实拍图直接替换占位），
+   左上角分类胶囊 + 底部渐变压暗叠放文案；hover 整卡上浮 + 图片轻微放大。去掉旧 icon。 */
+.official-root .solutions-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
 .official-root .solution-card {
-  border-radius: var(--radius-lg);
-  background: var(--glass);
-  border: 1px solid var(--glass-border);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-sm);
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: 20px;
   overflow: hidden;
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s, border-color 0.35s, background 0.35s;
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.4s;
 }
-.official-root .solution-card:hover { background: var(--glass-hover); transform: translateY(-6px); box-shadow: var(--shadow-lg); border-color: rgba(14, 22, 38, 0.12); }
+.official-root .solution-card:hover { transform: translateY(-6px); box-shadow: var(--shadow-lg); }
 
-/* 顶部场景配图（16:10）。缺图时渐变占位 + 浅图标，绝不空白破版。 */
-.official-root .solution-media { position: relative; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; }
-.official-root .solution-media.blue { background: linear-gradient(135deg, #e7edff 0%, #d6e0ff 100%); }
-.official-root .solution-media.purple { background: linear-gradient(135deg, #efe9ff 0%, #ddd4ff 100%); }
-/* 图片加载成功前隐藏（不闪破图）；onLoad 后淡入覆盖占位。 */
-.official-root .solution-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.5s ease; }
+/* 满铺图片层；缺图时浅蓝/紫渐变占位（无 icon，绝不空白破版）。 */
+.official-root .solution-media { position: absolute; inset: 0; overflow: hidden; }
+.official-root .solution-media.blue { background: linear-gradient(150deg, #e7edff 0%, #d6e0ff 100%); }
+.official-root .solution-media.purple { background: linear-gradient(150deg, #efe9ff 0%, #ddd4ff 100%); }
+/* 图片加载成功前隐藏（不闪破图）；onLoad 后淡入。hover 放大产生「突出」动效。 */
+.official-root .solution-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
 .official-root .solution-media img.loaded { opacity: 1; }
-.official-root .solution-media-ghost {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0.32;
-}
-.official-root .solution-media.blue .solution-media-ghost { color: var(--blue); }
-.official-root .solution-media.purple .solution-media-ghost { color: var(--purple); }
-/* 图片底缘极淡浅色过渡，让照片与卡片融合（统一外框质感）。 */
-.official-root .solution-media::after {
+.official-root .solution-card:hover .solution-media img { transform: scale(1.06); }
+
+/* 底部渐变压暗，保证叠放文案在任意图片上都清晰可读。 */
+.official-root .solution-card::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, transparent 62%, rgba(255, 255, 255, 0.14) 100%);
   pointer-events: none;
+  background: linear-gradient(180deg, transparent 32%, rgba(8, 13, 26, 0.34) 56%, rgba(8, 13, 26, 0.86) 100%);
 }
 
-.official-root .solution-body { padding: 22px 24px 26px; }
-.official-root .solution-card .s-icon {
-  position: relative;
-  overflow: hidden;
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
+/* 左上角分类胶囊（磨砂 pill）= 卡片标题。 */
+.official-root .solution-tag {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #fff;
+  background: rgba(8, 13, 26, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+/* 底部叠放文案：人群（小）+ 描述（粗体标题）+ 工具组合（小标签）。 */
+.official-root .solution-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 15px 17px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.official-root .solution-overlay .solution-target { font-size: 12.5px; font-weight: 600; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.82); }
+.official-root .solution-overlay .solution-headline { font-family: var(--font-heading); font-size: 16px; font-weight: 800; line-height: 1.4; letter-spacing: -0.01em; color: #fff; }
+.official-root .solution-overlay .solution-tools { margin-top: 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.01em; color: rgba(255, 255, 255, 0.74); }
+
+/* ── CTA 公众号二维码弹窗（浅色苹果风）── */
+.official-root .qr-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 16px;
-  color: #fff;
-  background: linear-gradient(135deg, var(--blue) 0%, var(--purple) 100%);
-  box-shadow: 0 10px 22px -10px rgba(58, 91, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  padding: 24px;
+  background: rgba(14, 22, 38, 0.42);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  animation: qrFade 0.25s ease;
 }
-.official-root .solution-card:nth-child(even) .s-icon { background: linear-gradient(135deg, var(--purple) 0%, var(--blue) 100%); box-shadow: 0 10px 22px -10px rgba(107, 78, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45); }
-/* 自定义图标图（icon-{n}.jpg）：加载成功后淡入覆盖渐变徽标。 */
-.official-root .s-icon-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.4s ease; }
-.official-root .s-icon-img.loaded { opacity: 1; }
-.official-root .solution-card h4 { font-family: var(--font-heading); font-size: 17px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 7px; color: var(--ink); }
-.official-root .solution-card .target { font-size: 12px; color: var(--primary); font-weight: 600; margin-bottom: 12px; }
-.official-root .solution-card p { font-size: 14px; color: var(--ink-mute); line-height: 1.65; margin-bottom: 12px; }
-.official-root .solution-card .tools { font-size: 12px; color: var(--accent); font-weight: 600; }
+@keyframes qrFade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes qrPop { from { opacity: 0; transform: translateY(20px) scale(0.96) } to { opacity: 1; transform: none } }
+.official-root .qr-modal {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  padding: 42px 36px 34px;
+  text-align: center;
+  border-radius: 26px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(255, 255, 255, 0.9) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  animation: qrPop 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.official-root .qr-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: rgba(14, 22, 38, 0.05);
+  border: 1px solid var(--glass-border);
+  color: var(--ink-mute);
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.official-root .qr-close:hover { background: rgba(14, 22, 38, 0.1); color: var(--ink); }
+.official-root .qr-badge {
+  display: inline-flex;
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--blue), var(--purple));
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  box-shadow: 0 12px 28px -10px rgba(107, 78, 255, 0.5);
+}
+.official-root .qr-modal h3 { font-family: var(--font-heading); font-size: 21px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); margin-bottom: 8px; }
+.official-root .qr-modal p { font-size: 14px; color: var(--ink-mute); line-height: 1.7; margin-bottom: 22px; }
+.official-root .qr-img {
+  width: 210px;
+  height: 210px;
+  margin: 0 auto 18px;
+  border-radius: 18px;
+  background: #fff;
+  border: 1px solid var(--glass-border);
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.official-root .qr-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.official-root .qr-fallback {
+  font-size: 11px;
+  color: var(--ink-mute);
+  text-align: center;
+  line-height: 1.6;
+  background: repeating-conic-gradient(rgba(14, 22, 38, 0.06) 0deg 25deg, #fff 25deg 50deg);
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+}
+.official-root .qr-note { font-size: 12px; color: var(--ink-mute); letter-spacing: 0.02em; }
+
+/* 旧版「图上文下 + 渐变图标」卡片样式已下线（改为参考截图的满铺图块叠字卡，见上方 Solutions 区）。 */
 
 /* ── Testimonials ── */
 .official-root .testimonials-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }

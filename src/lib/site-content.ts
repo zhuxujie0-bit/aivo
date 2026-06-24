@@ -160,8 +160,8 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   nav: {
     links: [
       { label: "关于我们", target: "about" },
-      { label: "宸域GEO · AI搜索优化", target: "products" },
-      { label: "AIVO · 电商内容生成", target: "products" },
+      { label: "宸域GEO · AI搜索优化", target: "/chenyu-geo.html" },
+      { label: "AIVO · 电商内容生成", target: "https://engintel.szyqai.com" },
       { label: "解决方案", target: "solutions" },
       { label: "客户评价", target: "testimonials" },
     ],

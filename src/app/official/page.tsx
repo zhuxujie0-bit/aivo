@@ -81,8 +81,9 @@ export default async function OfficialPage() {
                 <p>成为中国企业 AI 化转型的首选经营伙伴，助力更多中国企业赢得全球市场话语权。</p>
               </div>
               <div className="hero-ctas">
-                <AnchorLink target="products" className="btn btn-primary btn-lg btn-arrow">
-                  {c.hero.ctaSecondaryLabel}
+                <AnchorLink target="products" className="btn-hero-cta">
+                  <span>{c.hero.ctaSecondaryLabel}</span>
+                  <span className="cta-arrow" aria-hidden>→</span>
                 </AnchorLink>
               </div>
               <div className="hero-stats">

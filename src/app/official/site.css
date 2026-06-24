@@ -424,6 +424,40 @@
   gap: 14px;
   flex-wrap: wrap;
 }
+/* Hero 主按钮：实心蓝紫胶囊 + 右侧圆形箭头徽标（参考稿样式）。 */
+.official-root .btn-hero-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 8px 8px 30px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--blue) 0%, var(--purple) 100%);
+  color: #fff;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 16px 38px -12px rgba(58, 91, 255, 0.55);
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s;
+}
+.official-root .btn-hero-cta:hover { transform: translateY(-2px); box-shadow: 0 22px 48px -12px rgba(58, 91, 255, 0.6); }
+.official-root .btn-hero-cta .cta-arrow {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--graphite);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.official-root .btn-hero-cta:hover .cta-arrow { transform: translateX(4px); }
 .official-root .hero-stats {
   display: flex;
   justify-content: center;
@@ -750,7 +784,7 @@
 .official-root .product-entry-card .card-logo h3 { font-family: var(--font-heading); font-size: 23px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
 .official-root .product-entry-card .card-logo .card-subtitle { font-size: 13px; color: var(--ink-mute); font-weight: 400; margin-top: 3px; }
 .official-root .product-entry-card .card-desc { color: var(--ink-soft); font-size: 15px; line-height: 1.75; margin-bottom: 26px; }
-.official-root .product-entry-card .card-metrics { display: flex; gap: 10px; margin-bottom: 26px; flex-wrap: wrap; }
+.official-root .product-entry-card .card-metrics { display: flex; gap: 10px; margin-bottom: 26px; flex-wrap: wrap; justify-content: center; }
 .official-root .product-entry-card .card-metric {
   padding: 12px 16px;
   border-radius: var(--radius);
@@ -908,11 +942,14 @@
 .official-root .seg-stats { display: flex; flex-wrap: wrap; gap: 12px 28px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .official-root .seg-stats span { font-size: 13px; color: var(--ink-mute); }
 .official-root .seg-stats b { font-family: var(--font-heading); font-size: 18px; font-weight: 800; color: var(--primary); margin-right: 4px; }
-.official-root .seg-img-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+/* 三列布局，但用 flex 让最后一行不足 3 张时居中（如第二行 MCN + 代运营两张居中）。 */
+.official-root .seg-img-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.official-root .seg-img-grid .solution-card { flex: 0 0 calc((100% - 32px) / 3); max-width: calc((100% - 32px) / 3); }
 
 @media (max-width: 860px) {
   .official-root .seg-block.media { grid-template-columns: 1fr; }
-  .official-root .seg-cols, .official-root .seg-cols.two, .official-root .seg-img-grid { grid-template-columns: 1fr; }
+  .official-root .seg-cols, .official-root .seg-cols.two { grid-template-columns: 1fr; }
+  .official-root .seg-img-grid .solution-card { flex: 0 0 100%; max-width: 100%; }
 }
 
 /* ── CTA 公众号二维码弹窗（浅色苹果风）── */

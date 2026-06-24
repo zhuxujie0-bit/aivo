@@ -112,7 +112,7 @@ type Message =
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
-  | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string }
+  | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string; label?: string }
   | { type: "assistant"; text: string }
   | { type: "error"; text: string };
 
@@ -158,7 +158,7 @@ function buildChatHistory(messages: Message[]): { history: HistoryTurn[]; assetM
         }));
         turns.push({
           role: "assistant",
-          text: `生成了详情图共${imageRefs.length}张（${snippet(m.productName, 40)}）`,
+          text: `生成了${m.label ?? "详情图"}共${imageRefs.length}张（${snippet(m.productName, 40)}）`,
           imageRefs,
         });
         break;
@@ -1464,6 +1464,26 @@ export default function InspirationPage() {
   // Same dedup guard for resumed IMAGE jobs (Bug 4): keyed by the loading bubble id.
   const activeImageJobsRef = useRef<Set<string>>(new Set());
   const lastUserTextRef = useRef("");
+  // The last REAL product the user worked on (e.g. 加拿大海参), so a follow-up ACTION
+  // like "生成详情图" / "出主图" continues with that product instead of being taken
+  // literally as the product (which made the detail page render crab, not sea cucumber).
+  const lastProductRef = useRef("");
+  // Resolve the actual PRODUCT for a Tmall/Taobao generation: strip action/deliverable
+  // tokens; if a real product noun remains → that's the product (remember it); if the
+  // input was a pure action (nothing left) → reuse the last product worked on.
+  const resolveTaobaoProduct = (raw: string): string => {
+    const ACTION_TOKENS = [
+      "重新生成一张", "重新生成", "再生成一张", "再生成", "再来一张", "再来一组", "帮我生成", "帮我做", "给我生成",
+      "产品详情图", "商品详情图", "产品主图", "商品主图", "详情页", "详情图", "主图", "套图", "海报", "长图", "图片",
+      "生成", "制作", "做一张", "做一组", "做", "出一张", "出一组", "出", "搞", "整", "帮我", "给我", "来一张", "来一组",
+      "这个", "那个", "当前", "该", "此", "产品", "商品",
+    ];
+    let s = (raw || "").trim();
+    for (const tok of ACTION_TOKENS) s = s.split(tok).join("");
+    s = s.replace(/[，,。.、!！?？\s]/g, "").replace(/^的+|的+$/g, "").trim();
+    if (s.length >= 2) { lastProductRef.current = s; return s; }
+    return lastProductRef.current || (raw || "").trim();
+  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -2786,6 +2806,17 @@ export default function InspirationPage() {
         ...prev,
         { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
       ]);
+      // Tmall/Taobao 主图 → 5-image set; 详情图 → 10-module set (direct path too).
+      if (!isVideoMode && wf.platform === "淘宝" && wf.deliverable === "产品主图") {
+        console.log("[gen-route]", { currentDeliverable: wf.deliverable, platform: wf.platform, decision: "taobao-main-5set", via: "direct" });
+        handleGenerateDetailPage(resolveTaobaoProduct(userText), { taobaoMode: "main" });
+        return;
+      }
+      if (!isVideoMode && wf.platform === "淘宝" && wf.deliverable === "详情图") {
+        console.log("[gen-route]", { currentDeliverable: wf.deliverable, platform: wf.platform, decision: "taobao-detail-10mod", via: "direct" });
+        handleGenerateDetailPage(resolveTaobaoProduct(userText), { taobaoMode: "detail" });
+        return;
+      }
       // 详情图 has no single-image equivalent — even on the direct (no-card) path it
       // must hit the multi-section detail-page endpoint, never /api/generate-stream.
       // Same current-deliverable-authoritative guard as the prompt-select card.
@@ -3056,6 +3087,10 @@ export default function InspirationPage() {
           // + gallery grouping the old client-side save used to set.
           promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280),
           context,
+          // The user's ORIGINAL product text + deliverable — lets the server web-search
+          // the product's true appearance (anti-hallucination) when no photo was uploaded.
+          productName: lastUserTextRef.current || undefined,
+          deliverable: wf.deliverable,
         }),
       });
       if (!res.body) throw new Error("No response body");
@@ -3258,7 +3293,7 @@ export default function InspirationPage() {
   };
 
   // ── 详情图 generation ────────────────────────────────────────────────────────
-  const handleGenerateDetailPage = async (productDesc: string) => {
+  const handleGenerateDetailPage = async (productDesc: string, opts?: { taobaoMode?: "main" | "detail" }) => {
     setDetailSections([]);
     setDetailProductName(productDesc);
     setIsDetailGenerating(true);
@@ -3281,10 +3316,21 @@ export default function InspirationPage() {
     }, 1000);
 
     try {
-      const res = await fetch("/api/generate-detail-page", {
+      // Tmall/Taobao: 主图 → 5-image set route, 详情图 → 10-module route; else → generic detail-page.
+      // All speak the SAME SSE protocol (planning/plan/section/done) so the loop below is shared.
+      const taobaoMode = opts?.taobaoMode;
+      const endpoint =
+        taobaoMode === "main" ? "/api/generate-taobao-main"
+        : taobaoMode === "detail" ? "/api/generate-taobao-detail"
+        : "/api/generate-detail-page";
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLang, imageQuality, ecomType }),
+        body: JSON.stringify(
+          taobaoMode
+            ? { productName: productDesc, imageUrl: uploadedImageUrl ?? undefined, imageQuality }
+            : { productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLang, imageQuality, ecomType },
+        ),
       });
 
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
@@ -3331,7 +3377,7 @@ export default function InspirationPage() {
               const cx = (-off.x + rect.width / 2) / zoom;
               const cy = (-off.y + rect.height / 2) / zoom;
               const SLOT_W = 360;
-              const SLOT_H = 540; // 1024×1536 portrait → aspect ~1.5
+              const SLOT_H = opts?.taobaoMode === "main" ? 360 : 540; // taobao 主图 1:1 square, else portrait
               const GAP = 20;
               const numSections = ecomType === "domestic" ? 8 : 6;
               const totalH = numSections * (SLOT_H + GAP) - GAP;
@@ -3350,7 +3396,7 @@ export default function InspirationPage() {
               const without = prev.filter((m) => m.type !== "loading");
               return [
                 ...without,
-                { type: "detail-sections", sections: [...accumulated], productName: productDesc },
+                { type: "detail-sections", sections: [...accumulated], productName: productDesc, label: opts?.taobaoMode === "main" ? "主图套图" : "详情图" },
               ];
             });
           }
@@ -4652,14 +4698,19 @@ export default function InspirationPage() {
                             // after this card was made, that flag is stale. The live wf.deliverable is
                             // authoritative and can FORCE detail-page on — guaranteeing 详情图 never
                             // mis-routes to the single-image /api/generate-stream path.
+                            // Tmall/Taobao: 产品主图 → 5-image set, 详情图 → 10-module set; else generic.
+                            const routeTaobaoMain = wf.platform === "淘宝" && wf.deliverable === "产品主图" && !msg.isVideo;
+                            const routeTaobaoDetail = wf.platform === "淘宝" && wf.deliverable === "详情图";
                             const routeDetail = wf.deliverable === "详情图" || !!msg.isDetail;
                             console.log("[gen-route]", {
                               currentDeliverable: wf.deliverable,
+                              platform: wf.platform,
                               msgIsDetail: msg.isDetail,
-                              decision: routeDetail ? "detail-page" : "single-image",
-                              endpoint: routeDetail ? "/api/generate-detail-page" : "/api/generate-stream",
+                              decision: routeTaobaoMain ? "taobao-main-5set" : routeTaobaoDetail ? "taobao-detail-10mod" : routeDetail ? "detail-page" : "single-image",
                             });
-                            if (routeDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt);
+                            if (routeTaobaoMain) handleGenerateDetailPage(resolveTaobaoProduct(lastUserTextRef.current || chosenPrompt), { taobaoMode: "main" });
+                            else if (routeTaobaoDetail) handleGenerateDetailPage(resolveTaobaoProduct(lastUserTextRef.current || chosenPrompt), { taobaoMode: "detail" });
+                            else if (routeDetail) handleGenerateDetailPage(lastUserTextRef.current || chosenPrompt);
                             else handleGenerateWithPrompt(chosenPrompt, msg.isVideo, msg.context, msg.ratio, promptTab === 2);
                           }}
                           disabled={isGenerating || !customIsReady}
@@ -4870,7 +4921,7 @@ export default function InspirationPage() {
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    详情图 · {msg.sections.length} 张
+                    {msg.label ?? "详情图"} · {msg.sections.length} 张
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, maxWidth: 290 }}>
                     {msg.sections.map((s, si) => (

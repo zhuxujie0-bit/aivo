@@ -21,6 +21,22 @@ If a trust signal was not provided by the user, DO NOT render it. Describe the r
 const FOOD_EFFICACY_RULE = `━━ FOOD CATEGORY — FORBIDDEN CLAIMS ━━
 If the product is a food or beverage, NEVER state or imply health/medical efficacy. Forbidden: 抗氧化, 提高免疫力, 增强免疫力, 治疗, 降糖, 降血压, 减肥, 瘦身, 排毒, 养生, 防癌, 抗衰老, 功效 and any similar health/medical claim. Describe taste, ingredients, texture, origin, and usage occasion only.`;
 
+// ── Product grounding (anti-hallucination) ────────────────────────────────────
+// THE #1 cause of unusable text-to-image results: the model renders the generic /
+// iconic stand-in for a category instead of the SPECIFIC product the user named.
+// e.g. "加拿大海参" → the model draws the famous spiky Japanese 刺参, not the real
+// dark, ridged, spike-less North-Atlantic species. This block forces the LLM to
+// recall the named product's TRUE appearance and build the image around those facts.
+// Used on the NO-reference (text-to-image) path; the reference path is grounded by
+// the uploaded photo (its STEP 1 already studies the real product).
+const PRODUCT_GROUNDING_RULE = `━━ STEP 1: GROUND THE PRODUCT — ITS TRUE APPEARANCE (anti-hallucination, MANDATORY) ━━
+Before styling anything, lock down what the named product ACTUALLY looks like. Rendering the generic / iconic stand-in for a category instead of the specific product the user named is the single biggest cause of unusable images.
+- Read EVERY qualifier in the product name. Origin / region / variety / species / grade words (加拿大, 北极, 进口, 野生, a specific breed or cultivar, etc.) usually denote a SPECIFIC variety whose real appearance DIFFERS from the category's most famous image. Honor them — never discard them as mere marketing words.
+- Recall the product's REAL physical facts and write them INTO the prompt — true color(s), exact shape & proportions, surface texture, typical size, distinctive identifying features of THAT variety — and LEAD the final prompt with them.
+- DESCRIBE IT POSITIVELY, ESPECIALLY THE SILHOUETTE. Image models obey what you tell them to DRAW far better than what you tell them to AVOID — a bare negative like "not spiky / 不是尖刺" is weak and often ignored. So positively nail (a) the OUTLINE / silhouette, (b) the surface texture, (c) the color, plus a concrete everyday analogy. The silhouette is what most often exposes a hallucinated stand-in, so state the correct outline explicitly.
+- Worked example — 加拿大海参 (cold North-Atlantic / Arctic BLACK sea cucumber, a DIFFERENT species from the Japanese 刺参): write it as "a dark blackish-brown, elongated cylinder with a SMOOTH, continuous, spike-free outline; the surface shows only shallow longitudinal wrinkles and soft rounded nubs — like a wrinkled dried black sausage — often with one specimen cut open revealing a thick hollow wall", rather than merely "not a spiky 刺参". Apply the same discipline — correct silhouette + surface + color, stated positively — to every product.
+- Use only appearance you are genuinely confident is true to the named product. Never fabricate variety-specific traits you are unsure of — leave uncertain details neutral — but DO state the real, well-known distinguishing features so the product is recognizably itself.`;
+
 // ── Approved in-image copy (LAYERED copy policy) ──────────────────────────────
 // When the caller supplies a whitelist of copy DERIVED from the user's real selling
 // points, this block ALLOWS the model to render that copy as clear in-image text —
@@ -206,7 +222,9 @@ Begin the prompt by restating the product-preservation requirement above for the
 
 Use this structured Chain of Thought process:
 
-━━ STEP 1: ANALYZE ━━
+${PRODUCT_GROUNDING_RULE}
+
+━━ STEP 2: ANALYZE ━━
 
 [MARKET] ${market} market. ${marketRule}
 
@@ -222,10 +240,11 @@ ${COMPLIANCE_RULES}
 
 ${FOOD_EFFICACY_RULE}
 ${approvedCopyRule ? `\n${approvedCopyRule}\n` : ""}
-━━ STEP 2: SYNTHESIZE ━━
+━━ STEP 3: SYNTHESIZE ━━
 Write the final Nano Banana 2 prompt.
 
 Requirements:
+- LEAD the prompt with an accurate, specific description of the ACTUAL product from STEP 1 — its true shape, color(s), surface texture, and the variety-specific features that make it unmistakably the named product — BEFORE any scene, lighting or styling. A beautiful photo of the WRONG-looking product (e.g. a spiky 刺参 sold as 加拿大海参) is unusable, no matter how good the lighting.
 - Write the entire prompt in ${lang}
 - Photorealistic photography language (lens: 85mm f/1.8 or 50mm f/1.4 for lifestyle; lighting: specify direction — soft window light, Rembrandt, rim light; depth of field: shallow for portraits)
 - For any human subjects: natural skin texture with visible pores (no AI smoothing, no airbrushing), subtle freckles or slight natural asymmetry, faint under-eye shadows, candid unposed expression, individual hair strands with natural flyaways, real eye catchlights, 85mm f/1.8 portrait lens shallow bokeh — documentary portrait photography style

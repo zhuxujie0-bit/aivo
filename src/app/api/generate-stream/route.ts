@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { randomUUID } from "crypto";
-import { generateImages, editImages, toImageSize, type ImageQuality } from "@/lib/openai-image";
+import { generateImages, editImages, editImagesFromBytes, toImageSize, type ImageQuality } from "@/lib/openai-image";
+import { groundProductFromWeb, shouldGroundFromWeb } from "@/lib/image-grounding";
 import {
   resolveUserId,
   chargeForGeneration,
@@ -54,6 +55,11 @@ export async function POST(req: NextRequest) {
     isFood,
     category,
     evidence,
+    // The user's ORIGINAL product text (e.g. "加拿大海参") — used to web-search the
+    // product's real appearance when no reference photo was uploaded, so the model
+    // renders the actual product, not the category's iconic stand-in. Optional.
+    productName,
+    deliverable,
   } = body as {
     prompt?: string;
     imageUrl?: string;
@@ -65,6 +71,8 @@ export async function POST(req: NextRequest) {
     isFood?: boolean;
     category?: string;
     evidence?: Evidence;
+    productName?: string;
+    deliverable?: string;
   };
 
   // Resolve the food flag SERVER-SIDE (food-efficacy ban defaults ON): auto-detect
@@ -152,6 +160,31 @@ export async function POST(req: NextRequest) {
 
         send({ event: "queue_status", data: { status: "running", position: 0 } });
 
+        // ── Web visual grounding (anti-hallucination) ─────────────────────────
+        // No reference photo + a specific named product → look up its REAL look by
+        // image search (cached, deceptive results vision-filtered) so we render the
+        // ACTUAL product, not the category's iconic stand-in (加拿大海参, not the spiky
+        // 刺参). The web-verified appearance OVERRIDES the LLM's (often wrong) knowledge,
+        // and the best real photo drives image-to-image. Non-blocking: any failure or a
+        // non-triggering product just falls through to plain generation.
+        let genPrompt = safePrompt;
+        let groundRefBytes: Buffer | null = null;
+        let groundRefMime = "image/jpeg";
+        if (!imageUrl && productName && shouldGroundFromWeb({ hasUserPhoto: false, productName, deliverable })) {
+          send({ event: "grounding", status: "searching" });
+          const g = await groundProductFromWeb(productName);
+          if (g) {
+            genPrompt = `【产品真实外观，以此为准（来自真实图片核对）】${g.appearance}\n\n${safePrompt}`;
+            if (g.refImageBase64) {
+              groundRefBytes = Buffer.from(g.refImageBase64, "base64");
+              groundRefMime = g.refImageMime ?? "image/jpeg";
+            }
+            send({ event: "grounding", status: "done", confidence: g.confidence, hasRef: !!groundRefBytes });
+          } else {
+            send({ event: "grounding", status: "skipped" });
+          }
+        }
+
         timerId = setInterval(() => {
           elapsed++;
           send({ event: "generating", elapsed });
@@ -161,12 +194,15 @@ export async function POST(req: NextRequest) {
         const quality: ImageQuality =
           imageQuality === "high" ? "high" : imageQuality === "low" ? "low" : "medium";
 
-        // Generation runs directly against OpenAI GPT Image now; the helper uploads
-        // the returned bytes to fal.storage so `imageUrls` are still fal.media URLs.
-        // `safePrompt` is the compliance-guarded prompt (applyCompliance above).
+        // Generation runs directly against OpenAI GPT Image; bytes re-hosted on fal.storage.
+        // Priority: user photo edit → web-grounded image-to-image (real ref) → plain text gen.
+        // `genPrompt` is the compliance-guarded prompt, prefixed with the web-verified
+        // appearance when grounding fired.
         const imageUrls: string[] = imageUrl
           ? await editImages({ prompt: safePrompt, imageUrl, size, quality, n: count })
-          : await generateImages({ prompt: safePrompt, size, quality, n: count });
+          : groundRefBytes
+          ? await editImagesFromBytes({ prompt: genPrompt, imageBytes: groundRefBytes, mimeType: groundRefMime, size, quality, n: count })
+          : await generateImages({ prompt: genPrompt, size, quality, n: count });
 
         clearInterval(timerId);
         timerId = null;

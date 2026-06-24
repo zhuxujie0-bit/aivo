@@ -119,32 +119,69 @@ export interface EditImagesInput {
  * variants. Variants run as parallel n=1 calls — same shape the old fal edit path
  * used — so per-variant concurrency is preserved.
  */
-export async function editImages(input: EditImagesInput): Promise<string[]> {
-  const format = input.outputFormat ?? "jpeg";
-  const ref = await fetch(input.imageUrl);
-  if (!ref.ok) throw new Error(`Failed to fetch reference image: ${ref.status}`);
-  const refBytes = Buffer.from(await ref.arrayBuffer());
-  const count = Math.min(Math.max(1, input.n), 4);
+// Some image models (gpt-image-1) accept `input_fidelity` to control how faithfully
+// the INPUT image is preserved; others (gpt-image-2) REJECT the param with a 400
+// ("does not support the 'input_fidelity' parameter"). Gate it so an edit never
+// fails just because the configured model doesn't take it.
+const SUPPORTS_INPUT_FIDELITY = /gpt-image-1\b/.test(OPENAI_IMAGE_MODEL);
 
+// Shared edit core: run N parallel n=1 edits off in-memory reference bytes, then
+// re-host the results on fal.storage (same fal.media output the old path produced).
+async function runEdit(
+  refBytes: Buffer,
+  contentType: string,
+  input: { prompt: string; size: ImageSize; quality: ImageQuality; n: number; format: ImageFormat; inputFidelity?: "high" | "low" },
+): Promise<string[]> {
+  const count = Math.min(Math.max(1, input.n), 4);
   const results = await Promise.all(
     Array.from({ length: count }, async () => {
-      const file = await toFile(new Uint8Array(refBytes), "reference.png", {
-        type: ref.headers.get("content-type") || "image/png",
-      });
+      const file = await toFile(new Uint8Array(refBytes), "reference.png", { type: contentType || "image/png" });
       const res = await getOpenAI().images.edit({
         model: OPENAI_IMAGE_MODEL,
         prompt: input.prompt,
         image: file,
         size: input.size,
         quality: input.quality,
-        input_fidelity: input.inputFidelity ?? "high",
+        ...(SUPPORTS_INPUT_FIDELITY ? { input_fidelity: input.inputFidelity ?? "high" } : {}),
         n: 1,
-        output_format: format,
+        output_format: input.format,
       });
-      return uploadB64ToFal(res.data, format);
+      return uploadB64ToFal(res.data, input.format);
     }),
   );
   return results.flat().filter(Boolean);
+}
+
+export async function editImages(input: EditImagesInput): Promise<string[]> {
+  const format = input.outputFormat ?? "jpeg";
+  const ref = await fetch(input.imageUrl);
+  if (!ref.ok) throw new Error(`Failed to fetch reference image: ${ref.status}`);
+  const refBytes = Buffer.from(await ref.arrayBuffer());
+  return runEdit(refBytes, ref.headers.get("content-type") || "image/png", {
+    prompt: input.prompt, size: input.size, quality: input.quality, n: input.n, format, inputFidelity: input.inputFidelity,
+  });
+}
+
+/**
+ * Image-to-image from RAW bytes already in memory (e.g. a web-grounding reference
+ * photo) — skips the URL fetch the URL path needs, so it works when the reference is
+ * not a hosted URL. Output still lands on fal.storage like every other generated image.
+ */
+export async function editImagesFromBytes(input: {
+  prompt: string;
+  imageBytes: Buffer | Uint8Array;
+  mimeType?: string;
+  size: ImageSize;
+  quality: ImageQuality;
+  n: number;
+  outputFormat?: ImageFormat;
+  inputFidelity?: "high" | "low";
+}): Promise<string[]> {
+  const format = input.outputFormat ?? "jpeg";
+  const buf = Buffer.isBuffer(input.imageBytes) ? input.imageBytes : Buffer.from(input.imageBytes);
+  return runEdit(buf, input.mimeType || "image/png", {
+    prompt: input.prompt, size: input.size, quality: input.quality, n: input.n, format, inputFidelity: input.inputFidelity,
+  });
 }
 
 /**

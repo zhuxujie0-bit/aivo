@@ -127,7 +127,7 @@ const xiaohongshu: PlatformConfig = {
 
 // ── 抖音 ──────────────────────────────────────────────────────────────────────
 const douyin: PlatformConfig = {
-  id: "抖音", aliases: ["抖音", "抖店", "TikTok"], mainSize: "1024x1024", detailSize: "1024x1536", whiteBgFirst: false, palette: PAL.douyin,
+  id: "抖音", aliases: ["抖音", "抖店"], mainSize: "1024x1024", detailSize: "1024x1536", whiteBgFirst: false, palette: PAL.douyin,
   mainRoles: [
     { index: 0, key: "hero", title: "真人首图", whiteBackground: false, buildPrompt: (c) => P(c, "抖音首图:真人手持/真实使用效果场景,深灰藏蓝浅金克制,只放1句体感卖点,干净黑体不满屏大字、LOGO仅左上角小。", "douyin") },
     { index: 1, key: "effect", title: "痛点效果图", whiteBackground: false, buildPrompt: (c) => P(c, "抖音痛点效果举证图:可视化展示买它解决什么麻烦,真人对比,不靠文字解释。", "douyin") },

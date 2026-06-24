@@ -1469,9 +1469,25 @@ export default function InspirationPage() {
   // like "生成详情图" / "出主图" continues with that product instead of being taken
   // literally as the product (which made the detail page render crab, not sea cucumber).
   const lastProductRef = useRef("");
-  // Resolve the actual PRODUCT for a Tmall/Taobao generation: strip action/deliverable
+  // 记住并持久化当前产品(ref 在刷新后会清空,但消息会从 localStorage 恢复;再以消息兜底)。
+  const setLastProduct = (p: string) => {
+    const v = (p || "").trim();
+    if (!v) return;
+    lastProductRef.current = v;
+    try { localStorage.setItem("szyqai_last_product", v); } catch { /* ignore */ }
+  };
+  // 从历史消息里找最近一次结果/详情气泡记录的产品名(刷新/切换项目后 messages 已恢复,故可找回)。
+  const lastProductFromMessages = (): string => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const pn = (messages[i] as { productName?: string }).productName;
+      if (typeof pn === "string" && pn.trim()) return pn.trim();
+    }
+    return "";
+  };
+  // Resolve the actual PRODUCT for a platform generation: strip action/deliverable
   // tokens; if a real product noun remains → that's the product (remember it); if the
-  // input was a pure action (nothing left) → reuse the last product worked on.
+  // input was a pure action (nothing left) → reuse the last product (ref → persisted →
+  // message history). NEVER fall back to the raw action phrase ("生成详情图" is not a product).
   const resolveTaobaoProduct = (raw: string): string => {
     const ACTION_TOKENS = [
       "重新生成一张", "重新生成", "再生成一张", "再生成", "再来一张", "再来一组", "帮我生成", "帮我做", "给我生成",
@@ -1482,9 +1498,17 @@ export default function InspirationPage() {
     let s = (raw || "").trim();
     for (const tok of ACTION_TOKENS) s = s.split(tok).join("");
     s = s.replace(/[，,。.、!！?？\s]/g, "").replace(/^的+|的+$/g, "").trim();
-    if (s.length >= 2) { lastProductRef.current = s; return s; }
-    return lastProductRef.current || (raw || "").trim();
+    if (s.length >= 2) { setLastProduct(s); return s; }
+    // 纯动作输入 → 复用上一个产品;绝不把动作词本身当产品(否则会生成"生成详情图"这种错误产品)。
+    const reused = lastProductRef.current || lastProductFromMessages();
+    if (reused) { setLastProduct(reused); return reused; }
+    return ""; // 无产品可复用 → 返回空,由路由明确提示需要产品,而非生成错误产品
   };
+
+  // 刷新后恢复上次产品(ref 不持久,localStorage 持久;配合从消息兜底,保证跨刷新/会话的产品连续性)。
+  useEffect(() => {
+    try { const p = localStorage.getItem("szyqai_last_product"); if (p) lastProductRef.current = p; } catch { /* ignore */ }
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -3298,6 +3322,12 @@ export default function InspirationPage() {
 
   // ── 详情图 generation ────────────────────────────────────────────────────────
   const handleGenerateDetailPage = async (productDesc: string, opts?: { platformMode?: "main" | "detail" }) => {
+    // 产品连续性兜底:解析不出产品(纯动作输入且无历史可复用)→ 友好提示而非生成错误产品。
+    if (!productDesc || !productDesc.trim()) {
+      setMessages((prev) => [...prev, { type: "assistant", text: "请先描述要生成的产品(例如「加拿大海参」),或在上一条里带上产品名,我才知道给哪个产品出图。" }]);
+      return;
+    }
+    setLastProduct(productDesc);
     setDetailSections([]);
     setDetailProductName(productDesc);
     setIsDetailGenerating(true);

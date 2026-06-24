@@ -414,6 +414,9 @@
   margin: 0 auto 38px;
   font-weight: 450;
 }
+/* Hero 使命/愿景两句：居中、各自一行不换行 */
+.official-root .hero-lines { margin: -16px auto 30px; display: flex; flex-direction: column; gap: 8px; }
+.official-root .hero-lines p { font-size: clamp(13px, 1.5vw, 16px); color: var(--ink-soft); line-height: 1.6; white-space: nowrap; text-align: center; }
 .official-root .hero-ctas {
   display: flex;
   align-items: center;
@@ -561,6 +564,10 @@
   transition: font-size 0.4s, font-weight 0.4s;
 }
 .official-root .story-step.active .story-title { font-size: 22px; font-weight: 800; }
+/* 业务英文名（常驻一行小字）+ 底部标签（展开时随描述显示） */
+.official-root .story-en { display: block; margin-top: 3px; font-size: 12px; font-weight: 600; letter-spacing: 0.03em; color: var(--ink-faint); text-transform: uppercase; }
+.official-root .story-tag { font-size: 12.5px; font-weight: 700; color: var(--primary); max-height: 0; opacity: 0; overflow: hidden; transition: max-height 0.5s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s, margin-top 0.5s; }
+.official-root .story-step.active .story-tag { max-height: 40px; opacity: 1; margin-top: 10px; }
 .official-root .story-desc {
   color: var(--ink);
   font-weight: 450;
@@ -695,7 +702,7 @@
 .official-root .mac-body .tags { justify-content: center; margin-top: 18px; }
 
 /* ── Product Entry Cards ── */
-.official-root .product-cards-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+.official-root .product-cards-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
 .official-root .product-entry-card {
   padding: 40px 36px;
   border-radius: var(--radius-lg);
@@ -1046,6 +1053,37 @@
 .official-root .cta-section h2 { font-family: var(--font-heading); font-size: clamp(28px, 4vw, 46px); font-weight: 800; letter-spacing: -0.03em; margin-bottom: 16px; position: relative; z-index: 1; color: var(--ink); }
 .official-root .cta-section p { color: var(--ink); font-weight: 450; font-size: 18px; margin-bottom: 40px; position: relative; z-index: 1; }
 .official-root .cta-actions { display: flex; align-items: center; justify-content: center; gap: 14px; position: relative; z-index: 1; flex-wrap: wrap; }
+
+/* ── CTA：现在，只有两种企业（观望者 vs 行动者）── */
+.official-root .twotypes { text-align: center; position: relative; z-index: 1; }
+.official-root .twotypes .tt-label { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: var(--primary); text-transform: uppercase; margin-bottom: 10px; }
+.official-root .twotypes h2 { font-family: var(--font-heading); font-size: clamp(26px, 4vw, 42px); font-weight: 800; letter-spacing: -0.03em; color: var(--ink); margin-bottom: 10px; }
+.official-root .tt-sub { font-size: 16px; color: var(--ink-mute); margin-bottom: 36px; }
+.official-root .tt-grid { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 20px; text-align: left; }
+.official-root .tt-card { border-radius: var(--radius-lg); padding: 28px 30px; background: var(--surface-solid); border: 1px solid var(--glass-border); box-shadow: var(--shadow-sm); }
+.official-root .tt-card h3 { font-family: var(--font-heading); font-size: 22px; font-weight: 800; text-align: center; margin-bottom: 18px; }
+.official-root .tt-card.watch h3 { color: var(--ink-mute); }
+.official-root .tt-card.act { border-color: rgba(58, 91, 255, 0.32); box-shadow: var(--shadow-md), 0 0 0 1px rgba(58, 91, 255, 0.12); }
+.official-root .tt-card.act h3 { background: linear-gradient(135deg, var(--blue), var(--purple)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.official-root .tt-card ul { list-style: none; display: flex; flex-direction: column; gap: 13px; }
+.official-root .tt-card li { position: relative; padding-left: 26px; font-size: 14.5px; line-height: 1.5; color: var(--ink-soft); }
+.official-root .tt-card.watch li::before { content: "✕"; position: absolute; left: 0; color: var(--ink-faint); font-weight: 700; }
+.official-root .tt-card.act li::before { content: "✓"; position: absolute; left: 0; color: var(--primary); font-weight: 800; }
+.official-root .tt-vs { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: var(--font-heading); font-weight: 800; font-size: 15px; color: #fff; background: var(--graphite); box-shadow: var(--shadow-md); }
+.official-root .tt-foot { margin-top: 32px; font-size: 15px; font-weight: 600; color: var(--ink); }
+
+/* CTA 多账号二维码一行 */
+.official-root .contacts-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px 28px; margin-top: 46px; position: relative; z-index: 1; }
+.official-root .contact-qr { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 168px; }
+.official-root .contact-qr .cq-label { font-size: 13px; font-weight: 700; color: var(--ink); }
+.official-root .contact-qr .qr-img { width: 128px; height: 128px; margin: 4px 0 2px; }
+.official-root .contact-qr .cq-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.official-root .contact-qr .cq-sub { font-size: 11.5px; color: var(--ink-mute); }
+
+@media (max-width: 760px) {
+  .official-root .tt-grid { grid-template-columns: 1fr; }
+  .official-root .tt-vs { margin: 4px auto; }
+}
 
 /* ── Footer ── */
 .official-root footer { background: rgba(255, 255, 255, 0.5); padding: 72px 0 32px; border-top: 1px solid var(--border); position: relative; z-index: 1; backdrop-filter: blur(10px); }

@@ -27,6 +27,10 @@ export interface AboutFeature {
   tone: "blue" | "purple" | "teal" | "dark";
   title: string;
   desc: string;
+  /** 英文名（如 Enterprise Brain），可选 */
+  en?: string;
+  /** 底部标签行（如 Synix · 全球大模型统一接口站），可选 */
+  tag?: string;
 }
 
 export interface ProductMetric {
@@ -35,8 +39,8 @@ export interface ProductMetric {
 }
 
 export interface Product {
-  /** 主题：geo（蓝）/ szyq（紫）— 决定卡片配色。 */
-  theme: "geo" | "szyq";
+  /** 主题：geo（蓝）/ szyq（紫）/ synix（青）— 决定卡片配色。 */
+  theme: "geo" | "szyq" | "synix";
   /** emoji 图标 */
   icon: string;
   name: string;
@@ -170,30 +174,29 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     badge: "宁波引擎数智 · AI产业落地服务平台",
     titleLine1: "AI赋能产业",
     titleLine2: "从理论到实战落地",
-    sub: "深耕AI实体场景落地，为政府、园区、行业龙头与中小企业提供从战略咨询、技术选型到落地实施的端到端AI服务。两大核心产品覆盖内容生产与品牌曝光全链路。",
+    sub: "用 AI 重构企业经营，用效率重塑行业利润",
     ctaPrimaryLabel: "立即开始 →",
     ctaSecondaryLabel: "了解产品",
     stats: [
-      { val: "30s", label: "极速生成" },
-      { val: "98%", label: "主体保真率" },
-      { val: "7", label: "AI模型覆盖" },
-      { val: "10+", label: "电商平台" },
+      { val: "$670 亿", label: "美国 AI 投资总额" },
+      { val: "$150 亿", label: "中国 AI 投资总额" },
+      { val: "38%", label: "制造业引入 AI 工具" },
+      { val: "3.5×", label: "AI 效率提升" },
     ],
   },
   about: {
-    label: "ABOUT US",
-    heading: "宁波引擎数智人工智能有限公司",
-    subheading: "摒弃纯概念营销，主打实战赋能、产业赋能、商业闭环落地",
-    bodyHeading: "AI技术从理论走向产业实用",
+    label: "COMPANY PROFILE",
+    heading: "企业总览",
+    subheading: "产业 AI 场景化落地服务商 · 用 AI 重构企业的效率与增长",
+    bodyHeading: "企业增长的AI引擎，让数智化真正长进产业",
     paragraphs: [
-      "依托海外公司布局、国际生态资源与本地产业纵深，致力于成为宁波本土标杆型AI产业服务平台。",
-      "为政府、园区、行业龙头与中小企业提供端到端服务，聚焦人工智能技术的商业闭环落地。",
+      "宁波引擎数智人工智能有限公司，是一家专注产业 AI 落地、聚焦企业全生命周期数智化升级的科技服务企业。我们立足宁波、深耕长三角、辐射全国，做实体企业 AI 转型的战略陪跑者、增长赋能者与人才培育者，让 AI 真正在企业经营现场创造价值。",
     ],
     features: [
-      { icon: "🎯", tone: "blue", title: "实战赋能", desc: "落地可执行的AI方案" },
-      { icon: "🏭", tone: "purple", title: "产业赋能", desc: "深耕实体场景应用" },
-      { icon: "🔄", tone: "teal", title: "商业闭环", desc: "从投入到产出可量化" },
-      { icon: "🌐", tone: "dark", title: "国际布局", desc: "海外资源+本地纵深" },
+      { icon: "🧠", tone: "blue", title: "企业智脑", en: "Enterprise Brain", desc: "让 AI 成为企业经营的核心生产力——打通全域数据、沉淀数字资产，辅助工作、思考与经营决策。", tag: "Synix · 全球大模型统一接口站" },
+      { icon: "🎯", tone: "purple", title: "GEO 精准获客", en: "Generative Engine Optimization", desc: "抢占 AI 答案入口 + 海量媒体资源，一键生成网页、内容与投放，低成本、高曝光、精准获客。", tag: "上万家省区级 + 数十家国家级媒体资源" },
+      { icon: "🎓", tone: "teal", title: "AI 商学院", en: "AI Business School", desc: "为企业家与中高管提升 AI 认知，为应届生培养职场技能与 AI 实操能力。", tag: "认知赋能 + 数字蓝领培育" },
+      { icon: "🎬", tone: "dark", title: "AIGC & 数字人", en: "AIGC & Digital Human", desc: "用 AI 批量生产营销内容、用数字人换脸生视频复刻全网爆款，把内容变成增长引擎。", tag: "Aivo · 电商内容创作智能体" },
     ],
     visualIcon: "🚀",
     visualTitle: "端到端AI产业服务",
@@ -202,8 +205,8 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   },
   products: {
     label: "PRODUCTS",
-    heading: "两大AI引擎，全链路赋能",
-    subheading: "覆盖从AI内容生产到品牌曝光优化的完整解决方案",
+    heading: "三大AI引擎，全链路赋能",
+    subheading: "从企业大脑到内容生产，三大引擎覆盖企业 AI 落地全链路",
     items: [
       {
         theme: "szyq",
@@ -236,6 +239,22 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         tags: ["豆包", "DeepSeek", "通义千问", "Kimi", "文心一言"],
         ctaLabel: "进入宸域 GEO →",
         href: "https://geoveris.szyqai.com",
+      },
+      {
+        theme: "synix",
+        icon: "🔌",
+        name: "Synix",
+        subtitle: "全球大模型统一接口站",
+        desc: "整合中外全部主流大模型的统一接口平台——免 VPN 直连 OpenAI、Claude，统一接口智能路由、统一计费安全合规。用得上、用得稳、管得住，是企业大脑与各类智能体的统一模型入口。",
+        metrics: [
+          { val: "8+", label: "中外大模型" },
+          { val: "免VPN", label: "直连海外" },
+          { val: "智能", label: "按场景路由" },
+          { val: "合规", label: "统一管控" },
+        ],
+        tags: ["OpenAI", "Claude", "Gemini", "DeepSeek", "通义千问"],
+        ctaLabel: "了解 Synix →",
+        href: "https://www.synix.szyqai.com",
       },
     ],
   },

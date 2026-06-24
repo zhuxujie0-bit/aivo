@@ -165,7 +165,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     links: [
       { label: "关于我们", target: "/official/about" },
       { label: "宸域GEO · AI搜索优化", target: "https://geoveris.szyqai.com" },
-      { label: "AIVO · 电商内容生成", target: "https://aivo.szyqai.com" },
+      { label: "AIGC & 数字人 · 电商内容生成", target: "https://aivo.szyqai.com" },
       { label: "解决方案", target: "solutions" },
       { label: "客户评价", target: "testimonials" },
     ],
@@ -196,7 +196,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       { icon: "🧠", tone: "blue", title: "企业智脑", en: "Enterprise Brain", desc: "让 AI 成为企业经营的核心生产力——打通全域数据、沉淀数字资产，辅助工作、思考与经营决策。", tag: "Synix · 全球大模型统一接口站" },
       { icon: "🎯", tone: "purple", title: "GEO 精准获客", en: "Generative Engine Optimization", desc: "抢占 AI 答案入口 + 海量媒体资源，一键生成网页、内容与投放，低成本、高曝光、精准获客。", tag: "上万家省区级 + 数十家国家级媒体资源" },
       { icon: "🎓", tone: "teal", title: "AI 商学院", en: "AI Business School", desc: "为企业家与中高管提升 AI 认知，为应届生培养职场技能与 AI 实操能力。", tag: "认知赋能 + 数字蓝领培育" },
-      { icon: "🎬", tone: "dark", title: "AIGC & 数字人", en: "AIGC & Digital Human", desc: "用 AI 批量生产营销内容、用数字人换脸生视频复刻全网爆款，把内容变成增长引擎。", tag: "Aivo · 电商内容创作智能体" },
+      { icon: "🎬", tone: "dark", title: "AIGC & 数字人", en: "AIGC & Digital Human", desc: "用 AI 批量生产营销内容、用数字人换脸生视频复刻全网爆款，把内容变成增长引擎。", tag: "AIGC & 数字人 · 电商内容创作智能体" },
     ],
     visualIcon: "🚀",
     visualTitle: "端到端AI产业服务",
@@ -211,7 +211,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       {
         theme: "szyq",
         icon: "🤖",
-        name: "AIVO",
+        name: "AIGC & 数字人",
         subtitle: "电商图片视频生成平台",
         desc: "为电商而生的AI内容生产引擎。没有影棚没有设计师，也能日产100套爆款电商素材。上传产品图，系统自动创建适配全网平台的主图、详情页和短视频。",
         metrics: [
@@ -221,7 +221,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
           { val: "10+", label: "平台覆盖" },
         ],
         tags: ["Studio", "Page", "Cut", "Live", "Lingo"],
-        ctaLabel: "进入 AIVO →",
+        ctaLabel: "进入 AIGC & 数字人 →",
         href: "https://aivo.szyqai.com",
       },
       {
@@ -254,7 +254,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         ],
         tags: ["OpenAI", "Claude", "Gemini", "DeepSeek", "通义千问", "豆包", "腾讯元宝", "…"],
         ctaLabel: "了解 Synix →",
-        href: "https://www.synix.szyqai.com",
+        href: "https://synix.szyqai.com",
       },
     ],
   },
@@ -263,11 +263,11 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     heading: "覆盖全场景的AI赋能方案",
     subheading: "针对不同行业和场景，提供定制化的AI内容生产与品牌优化方案",
     items: [
-      { icon: "🛒", title: "货架电商", target: "淘宝、京东等货架类卖家", desc: "AI产出符合平台规范的主图、详情页与营销素材。", tools: "AIVO Studio + Page + Cut" },
-      { icon: "🎬", title: "短视频直播", target: "抖音、快手带货团队", desc: "自动产出短视频脚本与直播切片，边卖边沉淀素材。", tools: "AIVO Cut + Live + Seed" },
-      { icon: "🌏", title: "跨境电商", target: "跨境电商卖家", desc: "多语言文案+本地化版式，一键覆盖全球平台。", tools: "AIVO Lingo + Match + Scope" },
-      { icon: "🎙️", title: "MCN机构", target: "内容机构、达人运营", desc: "批量产出直播切片与种草笔记，产能放大十倍。", tools: "AIVO Live + Hub + Pulse" },
-      { icon: "💻", title: "代运营机构", target: "电商代运营公司", desc: "多品牌并行，保持交付节奏和品牌一致性。", tools: "AIVO Flow + Brand + Lab" },
+      { icon: "🛒", title: "货架电商", target: "淘宝、京东等货架类卖家", desc: "AI产出符合平台规范的主图、详情页与营销素材。", tools: "AIGC & 数字人 Studio + Page + Cut" },
+      { icon: "🎬", title: "短视频直播", target: "抖音、快手带货团队", desc: "自动产出短视频脚本与直播切片，边卖边沉淀素材。", tools: "AIGC & 数字人 Cut + Live + Seed" },
+      { icon: "🌏", title: "跨境电商", target: "跨境电商卖家", desc: "多语言文案+本地化版式，一键覆盖全球平台。", tools: "AIGC & 数字人 Lingo + Match + Scope" },
+      { icon: "🎙️", title: "MCN机构", target: "内容机构、达人运营", desc: "批量产出直播切片与种草笔记，产能放大十倍。", tools: "AIGC & 数字人 Live + Hub + Pulse" },
+      { icon: "💻", title: "代运营机构", target: "电商代运营公司", desc: "多品牌并行，保持交付节奏和品牌一致性。", tools: "AIGC & 数字人 Flow + Brand + Lab" },
       { icon: "🔍", title: "AI品牌曝光", target: "需AI搜索可见性的企业", desc: "GEO全链路闭环，让品牌在AI回答中被推荐。", tools: "宸域GEO 全套方案" },
     ],
   },
@@ -276,12 +276,12 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     heading: "听听用户怎么说",
     subheading: "来自不同行业客户的真实反馈",
     items: [
-      { stars: 5, quote: "雇不起设计师，这个AI简直是救星！详情页排版配色都很高级，转化率提升明显！", avatar: "女", name: "女装电商品牌", role: "AIVO 用户" },
-      { stars: 5, quote: "AI自动提炼卖点，配图精准，感觉它比自己还了解产品。效率提升10倍不止。", avatar: "数", name: "3C数码卖家", role: "AIVO 用户" },
+      { stars: 5, quote: "雇不起设计师，这个AI简直是救星！详情页排版配色都很高级，转化率提升明显！", avatar: "女", name: "女装电商品牌", role: "AIGC & 数字人 用户" },
+      { stars: 5, quote: "AI自动提炼卖点，配图精准，感觉它比自己还了解产品。效率提升10倍不止。", avatar: "数", name: "3C数码卖家", role: "AIGC & 数字人 用户" },
       { stars: 5, quote: "GEO上线一周，品牌在DeepSeek和通义千问中被多次推荐，获客质量质的飞跃。", avatar: "医", name: "医美连锁品牌", role: "宸域GEO 用户" },
-      { stars: 5, quote: "输入关键词就能生成完整详情页文案和图片，省下的时间可以做更多选品分析。", avatar: "家", name: "家居电商品牌", role: "AIVO 用户" },
+      { stars: 5, quote: "输入关键词就能生成完整详情页文案和图片，省下的时间可以做更多选品分析。", avatar: "家", name: "家居电商品牌", role: "AIGC & 数字人 用户" },
       { stars: 5, quote: "天云系统让品牌在AI搜索里的排名稳步提升，GEO确实是下一代SEO。", avatar: "法", name: "法律咨询机构", role: "宸域GEO 用户" },
-      { stars: 5, quote: "AIVO Lingo一键翻译12种语言，本地化效果超出预期，跨境效率翻倍。", avatar: "跨", name: "跨境电商卖家", role: "AIVO 用户" },
+      { stars: 5, quote: "AIGC & 数字人 Lingo一键翻译12种语言，本地化效果超出预期，跨境效率翻倍。", avatar: "跨", name: "跨境电商卖家", role: "AIGC & 数字人 用户" },
     ],
   },
   cta: {
@@ -289,7 +289,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     sub: "选择产品，开启AI内容生产与品牌曝光之旅",
     geoLabel: "进入宸域 GEO →",
     geoHref: "https://geoveris.szyqai.com",
-    szyqLabel: "进入 AIVO →",
+    szyqLabel: "进入 AIGC & 数字人 →",
     szyqHref: "https://aivo.szyqai.com",
   },
   footer: {
@@ -298,7 +298,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       {
         title: "产品",
         links: [
-          { label: "AIVO", target: "https://aivo.szyqai.com" },
+          { label: "AIGC & 数字人", target: "https://aivo.szyqai.com" },
           { label: "宸域GEO", target: "https://geoveris.szyqai.com" },
           { label: "GEO 商家端", target: "https://console.geo.yntianyun.com/" },
         ],

@@ -251,7 +251,7 @@ export default async function OfficialPage() {
                   <span className="seg-num dark">04</span>
                   <div className="seg-titles"><h3>AIGC &amp; 数字人</h3><span className="seg-en">AIGC &amp; Digital Human · 内容即流量，数字人即产能</span></div>
                 </div>
-                <p className="seg-lead">一句话、一张图批量产出图、视频与口播；数字人换脸生视频，全网爆款一键复刻；多平台一键适配，内容产能规模化。核心产品 Aivo 电商内容创作智能体。</p>
+                <p className="seg-lead">一句话、一张图批量产出图、视频与口播；数字人换脸生视频，全网爆款一键复刻；多平台一键适配，内容产能规模化。核心产品 AIGC & 数字人 电商内容创作智能体。</p>
                 <div className="seg-img-grid reveal-mask">
                   {[0, 1, 2, 3, 4].map((i) => {
                     const s = c.solutions.items[i];

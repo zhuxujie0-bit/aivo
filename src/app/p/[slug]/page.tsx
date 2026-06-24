@@ -35,11 +35,16 @@ export default async function MarketingPageRoute({
   const page = getMarketingPage(slug);
   if (!page) notFound();
 
+  // Public marketing page → always LIGHT, even for a logged-in visitor whose
+  // global theme is dark (the /agent app defaults dark). DocPage itself is themed
+  // via CSS vars, so this data-theme="light" wrapper pins it light.
   return (
-    <DocPage title={page.titleZh} subtitle={page.titleEn} backHref="/">
-      {page.sections.map((section, i) => (
-        <DocSection key={i} heading={section.heading} body={section.body} />
-      ))}
-    </DocPage>
+    <div data-theme="light">
+      <DocPage title={page.titleZh} subtitle={page.titleEn} backHref="/">
+        {page.sections.map((section, i) => (
+          <DocSection key={i} heading={section.heading} body={section.body} />
+        ))}
+      </DocPage>
+    </div>
   );
 }

@@ -4,6 +4,7 @@ import { LogoMark } from "@/components/Logo";
 export default function NotFound() {
   return (
     <div
+      data-theme="light"
       style={{
         minHeight: "100vh",
         background: "var(--et-bg)",

@@ -37,7 +37,9 @@ export default async function OfficialPage() {
   const c = await getSiteContent();
 
   return (
-    <div className="official-root">
+    // data-theme="light" pins the official site to the light palette even when a
+    // logged-in app user's global theme is dark (the /agent app defaults dark).
+    <div className="official-root" data-theme="light">
       {/* 字体 Inter 由 site.css 的 @import 加载（仅 /official）；Noto Sans SC 由全局 layout 提供。 */}
       {/* 浅色等距「AI 电路世界」Canvas + 细网格 + 柔光 + 滚动揭示观察器。 */}
       <OfficialBackdrop />

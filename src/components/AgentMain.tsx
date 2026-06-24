@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
@@ -20,8 +21,24 @@ export default function AgentMain({
 }: {
   children: React.ReactNode;
 }): React.JSX.Element {
-  const { tokens, mode } = useTheme();
+  const { tokens, mode, setMode } = useTheme();
   const isMobile = useIsMobile();
+
+  // First-login default: the logged-in app is DARK unless the user chose
+  // otherwise. A brand-new user has no saved theme → default to dark (persisted,
+  // so the toggle stays authoritative afterward). Scoped to /agent entry on
+  // purpose — the marketing/official site keeps the global light default.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      if (window.localStorage.getItem("engintel_theme") === null) setMode("dark");
+    } catch {
+      // localStorage unavailable (private mode etc.) — leave the default
+    }
+    // run once on app entry; setMode is idempotent after the first persist
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <main
       style={{ marginLeft: 85, minHeight: "100dvh", background: tokens.bg }}

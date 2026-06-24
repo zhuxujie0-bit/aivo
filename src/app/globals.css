@@ -12,7 +12,13 @@
    the codebase (rgba(255,255,255,x)) was rewritten to rgba(var(--et-ink-rgb),x)
    so it follows the theme — dark ink on light, white ink on dark.
    ────────────────────────────────────────────────────────────────────────── */
-:root {
+/* `:root` is the global light default. `[data-theme='light']` mirrors it so a
+   subtree can be FORCE-LIT (a "light island") even when an ancestor — or <html>,
+   when a logged-in app user's global mode is dark — sets data-theme='dark'. This
+   is the symmetric counterpart to the attribute-only dark island below, and is
+   what keeps the marketing/official/admin pages light while the /agent app is dark. */
+:root,
+[data-theme='light'] {
   /* surfaces — light, white cards on a soft grey canvas */
   --et-bg: #f5f6f8;
   --et-bg-deep: #eceef2;

@@ -24,7 +24,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   // 登录页不套后台外壳。
   if (pathname === "/admin/login") {
-    return <div style={{ fontFamily: FONT }}>{children}</div>;
+    return <div data-theme="light" style={{ fontFamily: FONT }}>{children}</div>;
   }
 
   const logout = async () => {
@@ -33,7 +33,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   return (
-    <div style={{ display: "flex", minHeight: "100dvh", background: BG, fontFamily: FONT, color: "var(--et-text)" }}>
+    <div data-theme="light" style={{ display: "flex", minHeight: "100dvh", background: BG, fontFamily: FONT, color: "var(--et-text)" }}>
       {/* Sidebar */}
       <aside
         style={{

@@ -94,6 +94,10 @@ export async function POST(req: NextRequest) {
           /* closed */
         }
       };
+      // 客户端断开后流已被 cancel,close() 会抛;包一层,绝不让它崩进程。
+      const close = () => {
+        try { controller.close(); } catch { /* already closed (client disconnected) */ }
+      };
       // Thread the client's AbortSignal into the loop (disconnect fix): when the
       // client navigates away / closes the stream, req.signal aborts → the loop
       // stops starting NEW tools (no orphaned compute, no charge-without-result).
@@ -109,7 +113,7 @@ export async function POST(req: NextRequest) {
         // ── RESUME / RUN an existing run (after confirm, or on reconnect) ──────
         if (resumeRunId) {
           await pump(runLoop({ runId: resumeRunId, userId, toolCtx, signal, confirmed }));
-          controller.close();
+          close();
           return;
         }
 
@@ -117,7 +121,7 @@ export async function POST(req: NextRequest) {
         const goal = typeof body.goal === "string" ? body.goal.trim() : "";
         if (!goal) {
           send({ event: "error", message: "请描述你想要智能体完成的目标" });
-          controller.close();
+          close();
           return;
         }
 
@@ -137,7 +141,7 @@ export async function POST(req: NextRequest) {
           planResult = await runPlanner(plannerCtx);
         } catch (err) {
           send({ event: "error", message: String(err instanceof Error ? err.message : err) });
-          controller.close();
+          close();
           return;
         }
 
@@ -161,7 +165,7 @@ export async function POST(req: NextRequest) {
         const run = await createRun(userId, goal, budget);
         if (!run) {
           send({ event: "error", message: "无法创建运行（数据库未配置）" });
-          controller.close();
+          close();
           return;
         }
         const steps = buildSteps(planResult.steps);
@@ -190,16 +194,16 @@ export async function POST(req: NextRequest) {
         if (needsConfirm) {
           // Client renders the gate; on 继续 it re-POSTs { runId, confirmed:true }.
           // The run stays 'planning' until then — the loop won't dispatch it.
-          controller.close();
+          close();
           return;
         }
 
         // Confirmed (or affordable) → run the loop right away.
         await pump(runLoop({ runId: run.runId, userId, toolCtx, signal, confirmed }));
-        controller.close();
+        close();
       } catch (err) {
         send({ event: "error", message: String(err instanceof Error ? err.message : err) });
-        controller.close();
+        close();
       }
     },
   });

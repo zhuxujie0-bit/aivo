@@ -477,7 +477,8 @@ export async function POST(req: NextRequest) {
         await charge.refund();
         send({ event: "error", message: String(err) });
       } finally {
-        controller.close();
+        // 客户端中途断开 → 流已被 cancel,close() 会抛 TypeError;吞掉,绝不让它崩进程。
+        try { controller.close(); } catch { /* stream already closed (client disconnected) */ }
       }
     },
   });

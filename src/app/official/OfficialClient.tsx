@@ -752,7 +752,7 @@ export function OfficialAbout({
               className={`story-step${i === active ? " active" : ""}`}
               onMouseEnter={() => setActive(i)}
               onFocus={() => setActive(i)}
-              onClick={() => scrollToSection(STORY_ANCHORS[i])}
+              onClick={() => { setActive(i); const el = document.getElementById(STORY_ANCHORS[i]); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }}
               tabIndex={0}
               style={{ cursor: "pointer" }}
             >
@@ -921,6 +921,14 @@ function OfficialLeadModal({ open, onClose }: { open: boolean; onClose: () => vo
               <button type="submit" className="lead-submit" disabled={status === "submitting"}>
                 {status === "submitting" ? "提交中…" : "立即提交 →"}
               </button>
+              <div style={{ marginTop: 24, textAlign: "center", borderTop: "1px solid rgba(0,0,0,0.08)", paddingTop: 20 }}>
+                <p style={{ fontSize: 13, color: "#666", marginBottom: 10 }}>
+                  不想填表？直接扫码加微信，顾问即时响应
+                </p>
+                {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态二维码图 */}
+                <img src="/solutions/wx.jpg" alt="微信二维码" style={{ width: 110, height: 110, borderRadius: 8, objectFit: "cover", border: "1px solid rgba(0,0,0,0.08)" }} />
+                <p style={{ fontSize: 12, color: "#999", marginTop: 8 }}>引擎数智 AI · 微信好友</p>
+              </div>
             </form>
           </>
         )}

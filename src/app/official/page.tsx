@@ -49,7 +49,7 @@ const BRAND_ICONS: Record<string, string> = {
   Gemini: "gemini.svg",
   DeepSeek: "deepseek.svg",
   通义千问: "qwen.svg",
-  豆包: "doubao.svg",
+  豆包: "doubao.jpg",
   Kimi: "kimi.svg",
   文心一言: "ernie.svg",
   腾讯元宝: "yuanbao.svg",
@@ -92,8 +92,8 @@ export default async function OfficialPage() {
               <p className="hero-sub">{glassKeywords(c.hero.sub, ["AI", "效率"])}</p>
               {/* 企业使命 / 愿景：居中、各自一行不换行 */}
               <div className="hero-lines">
-                <p>让 AI 真正进入企业经营现场，助力中国企业完成智能化转型与全球化增长。</p>
-                <p>成为中国企业 AI 化转型的首选经营伙伴，助力更多中国企业赢得全球市场话语权。</p>
+                <p>让 AI 真正进入企业经营现场，助力企业完成智能化转型与全球化增长。</p>
+                <p>成为企业 AI 化转型的首选经营伙伴，助力更多企业赢得全球市场话语权。</p>
               </div>
               <div className="hero-ctas">
                 <OfficialProductCTA label={c.hero.ctaSecondaryLabel} />
@@ -214,7 +214,7 @@ export default async function OfficialPage() {
             </div>
             <div className="seg-list reveal">
               {/* 01 企业智脑 —— 纯文字 */}
-              <div className="seg-block">
+              <div className="seg-block" id="sol-1">
                 <div className="seg-head">
                   <span className="seg-num blue">01</span>
                   <div className="seg-titles"><h3>企业智脑</h3><span className="seg-en">Enterprise Brain · 让 AI 成为企业经营的核心生产力</span></div>
@@ -229,7 +229,7 @@ export default async function OfficialPage() {
               </div>
 
               {/* 02 GEO —— 左图（solution-6）+ 右文 */}
-              <div className="seg-block media">
+              <div className="seg-block media" id="sol-2">
                 <div className="seg-media">
                   <article className="solution-card">
                     <SolutionImage index={5} tone="blue" label={c.solutions.items[5]?.title} />
@@ -256,7 +256,7 @@ export default async function OfficialPage() {
               </div>
 
               {/* 03 AI 商学院 —— 纯文字 */}
-              <div className="seg-block">
+              <div className="seg-block" id="sol-3">
                 <div className="seg-head">
                   <span className="seg-num teal">03</span>
                   <div className="seg-titles"><h3>AI 商学院</h3><span className="seg-en">AI Business School · 拔高视野、培育数字蓝领</span></div>
@@ -269,7 +269,7 @@ export default async function OfficialPage() {
               </div>
 
               {/* 04 AIGC & 数字人 —— 五张图（一行 1–3，一行 4–5） */}
-              <div className="seg-block">
+              <div className="seg-block" id="sol-4">
                 <div className="seg-head">
                   <span className="seg-num dark">04</span>
                   <div className="seg-titles"><h3>AIGC &amp; 数字人</h3><span className="seg-en">AIGC &amp; Digital Human · 内容即流量，数字人即产能</span></div>

@@ -269,6 +269,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       { icon: "🎙️", title: "MCN机构", target: "内容机构、达人运营", desc: "批量产出直播切片与种草笔记，产能放大十倍。", tools: "AIGC & 数字人 Live + Hub + Pulse" },
       { icon: "💻", title: "代运营机构", target: "电商代运营公司", desc: "多品牌并行，保持交付节奏和品牌一致性。", tools: "AIGC & 数字人 Flow + Brand + Lab" },
       { icon: "🔍", title: "AI品牌曝光", target: "需AI搜索可见性的企业", desc: "GEO全链路闭环，让品牌在AI回答中被推荐。", tools: "宸域GEO 全套方案" },
+      { icon: "📦", title: "无货源商家", target: "无货源 / 轻库存电商卖家", desc: "把上百款货品在 1 天内全部 PDP 化，0 库存照样开店。", tools: "AIGC & 数字人 Batch + Page + Pick" },
     ],
   },
   testimonials: {

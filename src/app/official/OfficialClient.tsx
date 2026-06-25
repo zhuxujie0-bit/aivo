@@ -752,7 +752,7 @@ export function OfficialAbout({
               className={`story-step${i === active ? " active" : ""}`}
               onMouseEnter={() => setActive(i)}
               onFocus={() => setActive(i)}
-              onClick={() => scrollToSection(STORY_ANCHORS[i])}
+              onClick={() => { setActive(i); const el = document.getElementById(STORY_ANCHORS[i]); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }}
               tabIndex={0}
               style={{ cursor: "pointer" }}
             >
@@ -789,7 +789,7 @@ const CONTACTS = [
   { label: "微信公众号", name: "引擎数智 AI", sub: "扫码关注公众号", file: "WeChat.jpg" },
   { label: "视频号", name: "引擎数智 AI", sub: "扫码关注我的视频号", file: "shipinhao.jpg" },
   { label: "抖音", name: "@引擎数智 AI", sub: "抖音号 95400438041", file: "douyin.jpg" },
-  { label: "小红书", name: "数智引擎 AI", sub: "小红书号 94185133723", file: "xhs.jpg" },
+  { label: "小红书", name: "引擎数智 AI", sub: "小红书号 94185133723", file: "xhs.jpg" },
   { label: "微信", name: "引擎数智 AI", sub: "扫码加好友", file: "wx.jpg" },
 ];
 
@@ -921,6 +921,17 @@ function OfficialLeadModal({ open, onClose }: { open: boolean; onClose: () => vo
               <button type="submit" className="lead-submit" disabled={status === "submitting"}>
                 {status === "submitting" ? "提交中…" : "立即提交 →"}
               </button>
+              <div style={{ marginTop: 24, textAlign: "center", borderTop: "1px solid rgba(0,0,0,0.08)", paddingTop: 20 }}>
+                <p style={{ fontSize: 16, fontWeight: 700, color: "#111", marginBottom: 8 }}>
+                  添加微信，开始对话
+                </p>
+                <p style={{ fontSize: 13, color: "#333", marginBottom: 14, lineHeight: 1.6 }}>
+                  扫描下方二维码即可与引擎数智 AI 团队直接沟通。<br />我们会在 30 分钟内梳理你的 AI 内容方案。
+                </p>
+                {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态二维码图 */}
+                <img src="/solutions/wx.jpg" alt="微信二维码" style={{ width: "50%", aspectRatio: "1", borderRadius: 10, objectFit: "cover", border: "1px solid rgba(0,0,0,0.08)", display: "block", margin: "0 auto" }} />
+                <p style={{ fontSize: 12, color: "#999", marginTop: 10 }}>引擎数智 AI · 微信好友</p>
+              </div>
             </form>
           </>
         )}

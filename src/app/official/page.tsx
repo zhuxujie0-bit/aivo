@@ -214,8 +214,8 @@ export default async function OfficialPage() {
             </div>
             <div className="seg-list reveal">
               {/* 01 企业智脑 —— 纯文字 */}
-              <div className="seg-block" id="sol-1">
-                <div className="seg-head">
+              <div className="seg-block">
+                <div className="seg-head" id="sol-1">
                   <span className="seg-num blue">01</span>
                   <div className="seg-titles"><h3>企业智脑</h3><span className="seg-en">Enterprise Brain · 让 AI 成为企业经营的核心生产力</span></div>
                 </div>
@@ -229,7 +229,7 @@ export default async function OfficialPage() {
               </div>
 
               {/* 02 GEO —— 左图（solution-6）+ 右文 */}
-              <div className="seg-block media" id="sol-2">
+              <div className="seg-block media">
                 <div className="seg-media">
                   <article className="solution-card">
                     <SolutionImage index={5} tone="blue" label={c.solutions.items[5]?.title} />
@@ -241,7 +241,7 @@ export default async function OfficialPage() {
                   </article>
                 </div>
                 <div className="seg-body">
-                  <div className="seg-head">
+                  <div className="seg-head" id="sol-2">
                     <span className="seg-num purple">02</span>
                     <div className="seg-titles"><h3>GEO 精准获客</h3><span className="seg-en">Generative Engine Optimization · 抢占 AI 流量新入口</span></div>
                   </div>
@@ -256,8 +256,8 @@ export default async function OfficialPage() {
               </div>
 
               {/* 03 AI 商学院 —— 纯文字 */}
-              <div className="seg-block" id="sol-3">
-                <div className="seg-head">
+              <div className="seg-block">
+                <div className="seg-head" id="sol-3">
                   <span className="seg-num teal">03</span>
                   <div className="seg-titles"><h3>AI 商学院</h3><span className="seg-en">AI Business School · 拔高视野、培育数字蓝领</span></div>
                 </div>
@@ -268,15 +268,15 @@ export default async function OfficialPage() {
                 </div>
               </div>
 
-              {/* 04 AIGC & 数字人 —— 五张图（一行 1–3，一行 4–5） */}
-              <div className="seg-block" id="sol-4">
-                <div className="seg-head">
+              {/* 04 AIGC & 数字人 —— 图片 3×2 */}
+              <div className="seg-block">
+                <div className="seg-head" id="sol-4">
                   <span className="seg-num dark">04</span>
                   <div className="seg-titles"><h3>AIGC &amp; 数字人</h3><span className="seg-en">AIGC &amp; Digital Human · 内容即流量，数字人即产能</span></div>
                 </div>
                 <p className="seg-lead">一句话、一张图批量产出图、视频与口播；数字人换脸生视频，全网爆款一键复刻；多平台一键适配，内容产能规模化。核心产品 AIGC & 数字人 电商内容创作智能体。</p>
                 <div className="seg-img-grid reveal-mask">
-                  {[0, 1, 2, 3, 4].map((i) => {
+                  {[0, 1, 2, 3, 4, 6].map((i) => {
                     const s = c.solutions.items[i];
                     return (
                       <article className="solution-card" key={i}>

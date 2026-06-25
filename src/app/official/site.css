@@ -934,8 +934,12 @@
   box-shadow: var(--shadow-sm);
 }
 .official-root .seg-block.media { display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 30px; align-items: center; }
-.official-root .seg-block.media-right { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 30px; align-items: start; }
+.official-root .seg-block.media-right { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 30px; align-items: stretch; }
 .official-root .seg-media .solution-card { width: 100%; }
+/* media-right: 右侧图片填满左侧内容高度 */
+.official-root .seg-block.media-right .seg-media { display: flex; flex-direction: column; }
+.official-root .seg-block.media-right .seg-media .solution-card { aspect-ratio: unset; flex: 1; min-height: 180px; }
+.official-root .seg-block.media-right .seg-media.seg-media-stack { gap: 16px; }
 /* 分产业落地场景两列表 */
 .official-root .seg-industry { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 20px; margin-bottom: 4px; }
 .official-root .seg-industry-hdr { font-size: 12.5px; font-weight: 700; color: #fff; padding: 7px 12px; border-radius: 8px; margin-bottom: 10px; }

@@ -221,11 +221,7 @@ export default async function OfficialPage() {
                     <div className="seg-titles"><h3>企业智脑</h3><span className="seg-en">Enterprise Brain · 让 AI 成为企业经营的核心生产力</span></div>
                   </div>
                   <p className="seg-lead">为企业做 AI 现状诊断，打通全域数据、梳理沉淀知识库，按业态与职能搭建专属智能体——把零散数据与老师傅经验，转化为可复用、可增值的数字资产与企业级智能体。数据本地、模型线上，零 GPU 投入，安全合规。</p>
-                  <div className="seg-cols">
-                    <div className="seg-col"><h4>服务对象</h4><p>制造、酒店、商业管理、文旅、批发市场等经营主体（含集团），与企划 / 财务 / 行政等职能部门。</p></div>
-                    <div className="seg-col"><h4>三步落地</h4><p>① 数据接入与盘点（打通 ERP / MES / CRM）→ ② 沉淀企业知识库 → ③ 按场景搭专属智能体，越用越厚。</p></div>
-                    <div className="seg-col"><h4>典型场景</h4><p>智能质检（错漏率↓90%）、调机会诊、设备预测性维护、供应链智能化；商管 / 酒店 / 外贸 / 零售大脑。</p></div>
-                  </div>
+                  <div className="seg-col"><h4>三步落地</h4><p>① 数据接入与盘点（打通 ERP / MES / CRM）→ ② 沉淀企业知识库 → ③ 按场景搭专属智能体，越用越厚。</p></div>
                   <div className="seg-industry">
                     <div className="seg-industry-col">
                       <div className="seg-industry-hdr seg-hdr-blue">第二产业 · 制造 / 工业</div>
@@ -336,13 +332,19 @@ export default async function OfficialPage() {
                     </div>
                   </div>
                 </div>
-                <div className="seg-media">
+                <div className="seg-media seg-media-stack">
                   <article className="solution-card">
-                    <SolutionImage index={8} tone="purple" label="AI 商学院" />
-                    <span className="solution-tag">AI 商学院</span>
+                    <SolutionImage index={8} tone="blue" label="面向企业家 / 高管" />
+                    <span className="solution-tag">企业家 / 高管</span>
                     <div className="solution-overlay">
-                      <p className="solution-target">产学研一体 · 认证与赛事</p>
-                      <h4 className="solution-headline">浙大团队加入，双轨赋能决策层与执行层</h4>
+                      <h4 className="solution-headline">面向企业家 / 高管 · AI 视野赋能</h4>
+                    </div>
+                  </article>
+                  <article className="solution-card">
+                    <SolutionImage index={9} tone="purple" label="面向员工 / 应届生" />
+                    <span className="solution-tag">数字蓝领</span>
+                    <div className="solution-overlay">
+                      <h4 className="solution-headline">面向员工 / 应届生 · 数字蓝领培育</h4>
                     </div>
                   </article>
                 </div>

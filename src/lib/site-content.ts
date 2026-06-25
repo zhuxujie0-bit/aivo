@@ -233,8 +233,10 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         metrics: [
           { val: "7", label: "AI模型覆盖" },
           { val: "11", label: "自媒体平台" },
-          { val: "6h", label: "轮询周期" },
           { val: "24h", label: "无人值守" },
+          { val: "专属", label: "品牌语料库" },
+          { val: "批量", label: "AI内容创作" },
+          { val: "实时", label: "数据看板" },
         ],
         tags: ["豆包", "DeepSeek", "通义千问", "Kimi", "文心一言", "腾讯元宝", "百度 AI", "…"],
         ctaLabel: "进入宸域 GEO →",

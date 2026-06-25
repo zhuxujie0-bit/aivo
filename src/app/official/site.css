@@ -934,7 +934,29 @@
   box-shadow: var(--shadow-sm);
 }
 .official-root .seg-block.media { display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 30px; align-items: center; }
+.official-root .seg-block.media-right { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 30px; align-items: stretch; }
 .official-root .seg-media .solution-card { width: 100%; }
+/* media-right: 右侧图片填满左侧内容高度 */
+.official-root .seg-block.media-right .seg-media { display: flex; flex-direction: column; }
+.official-root .seg-block.media-right .seg-media .solution-card { aspect-ratio: unset; flex: 1; min-height: 180px; }
+.official-root .seg-block.media-right .seg-media.seg-media-stack { gap: 16px; }
+/* 分产业落地场景两列表 */
+.official-root .seg-industry { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 20px; margin-bottom: 4px; }
+.official-root .seg-industry-hdr { font-size: 12.5px; font-weight: 700; color: #fff; padding: 7px 12px; border-radius: 8px; margin-bottom: 10px; }
+.official-root .seg-hdr-blue { background: linear-gradient(135deg, var(--blue), var(--purple)); }
+.official-root .seg-hdr-dark { background: var(--graphite); }
+.official-root .seg-industry-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 9px; }
+.official-root .seg-industry-list li strong { display: block; font-weight: 700; color: var(--ink); font-size: 13px; line-height: 1.4; }
+.official-root .seg-industry-list li span { color: var(--ink-mute); font-size: 12.5px; line-height: 1.5; display: block; }
+/* 商学院·产学研认证 */
+.official-root .seg-cert { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.official-root .seg-cert-banner { font-size: 13px; font-weight: 700; color: var(--ink); padding: 9px 14px; background: rgba(107, 78, 255, 0.07); border-radius: 8px; margin-bottom: 14px; border-left: 3px solid var(--purple); }
+.official-root .seg-cert-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.official-root .seg-cert-card { padding: 12px 14px; border-radius: var(--radius); background: rgba(255,255,255,0.5); border: 1px solid var(--glass-border); }
+.official-root .seg-cert-card h5 { font-size: 13px; font-weight: 700; color: var(--ink); margin-bottom: 5px; }
+.official-root .seg-cert-card p { font-size: 12px; line-height: 1.6; color: var(--ink-mute); }
+.official-root .seg-cert-card--highlight { border-color: rgba(107, 78, 255, 0.2); background: rgba(107, 78, 255, 0.05); }
+.official-root .seg-cert-card--highlight h5 { color: var(--purple); }
 .official-root .seg-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
 .official-root .seg-num {
   flex-shrink: 0;
@@ -966,8 +988,11 @@
 
 @media (max-width: 860px) {
   .official-root .seg-block.media { grid-template-columns: 1fr; }
+  .official-root .seg-block.media-right { grid-template-columns: 1fr; }
   .official-root .seg-cols, .official-root .seg-cols.two { grid-template-columns: 1fr; }
   .official-root .seg-img-grid .solution-card { flex: 0 0 100%; max-width: 100%; }
+  .official-root .seg-industry { grid-template-columns: 1fr; }
+  .official-root .seg-cert-grid { grid-template-columns: 1fr; }
 }
 
 /* ── CTA 公众号二维码弹窗（浅色苹果风）── */

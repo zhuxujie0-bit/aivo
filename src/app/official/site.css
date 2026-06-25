@@ -788,14 +788,13 @@
 .official-root .product-entry-card .card-logo h3 { font-family: var(--font-heading); font-size: 23px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
 .official-root .product-entry-card .card-logo .card-subtitle { font-size: 13px; color: var(--ink-mute); font-weight: 400; margin-top: 3px; }
 .official-root .product-entry-card .card-desc { color: var(--ink-soft); font-size: 15px; line-height: 1.75; margin-bottom: 26px; }
-.official-root .product-entry-card .card-metrics { display: flex; gap: 10px; margin-bottom: 26px; flex-wrap: wrap; justify-content: center; }
+.official-root .product-entry-card .card-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 26px; }
 .official-root .product-entry-card .card-metric {
-  padding: 12px 16px;
+  padding: 12px 8px;
   border-radius: var(--radius);
   text-align: center;
   background: rgba(255, 255, 255, 0.6);
   border: 1px solid var(--glass-border);
-  min-width: 92px;
 }
 .official-root .product-entry-card .card-metric .val { font-family: var(--font-heading); font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
 .official-root .product-entry-card.geo .card-metric .val { color: var(--geo-blue); }

@@ -213,19 +213,52 @@ export default async function OfficialPage() {
               <p>{c.solutions.subheading}</p>
             </div>
             <div className="seg-list reveal">
-              {/* 01 企业智脑 —— 纯文字 */}
-              <div className="seg-block">
-                <div className="seg-head" id="sol-1">
-                  <span className="seg-num blue">01</span>
-                  <div className="seg-titles"><h3>企业智脑</h3><span className="seg-en">Enterprise Brain · 让 AI 成为企业经营的核心生产力</span></div>
+              {/* 01 企业智脑 —— 左文右图 */}
+              <div className="seg-block media-right">
+                <div className="seg-body">
+                  <div className="seg-head" id="sol-1">
+                    <span className="seg-num blue">01</span>
+                    <div className="seg-titles"><h3>企业智脑</h3><span className="seg-en">Enterprise Brain · 让 AI 成为企业经营的核心生产力</span></div>
+                  </div>
+                  <p className="seg-lead">为企业做 AI 现状诊断，打通全域数据、梳理沉淀知识库，按业态与职能搭建专属智能体——把零散数据与老师傅经验，转化为可复用、可增值的数字资产与企业级智能体。数据本地、模型线上，零 GPU 投入，安全合规。</p>
+                  <div className="seg-cols">
+                    <div className="seg-col"><h4>服务对象</h4><p>制造、酒店、商业管理、文旅、批发市场等经营主体（含集团），与企划 / 财务 / 行政等职能部门。</p></div>
+                    <div className="seg-col"><h4>三步落地</h4><p>① 数据接入与盘点（打通 ERP / MES / CRM）→ ② 沉淀企业知识库 → ③ 按场景搭专属智能体，越用越厚。</p></div>
+                    <div className="seg-col"><h4>典型场景</h4><p>智能质检（错漏率↓90%）、调机会诊、设备预测性维护、供应链智能化；商管 / 酒店 / 外贸 / 零售大脑。</p></div>
+                  </div>
+                  <div className="seg-industry">
+                    <div className="seg-industry-col">
+                      <div className="seg-industry-hdr seg-hdr-blue">第二产业 · 制造 / 工业</div>
+                      <ul className="seg-industry-list">
+                        <li><strong>智能生产与调机会诊</strong><span>打通 MES / ERP / 模具档案，智能排产、设备运维与「调机会诊」工艺推理。</span></li>
+                        <li><strong>智能质检</strong><span>AI 视觉全检替代人工抽检，错漏率降低约 90%。</span></li>
+                        <li><strong>工艺知识库与数据沉淀</strong><span>Text2SQL / 混合检索 / GraphRAG，写回闭环、经验留企。</span></li>
+                        <li><strong>设备预测性维护</strong><span>实时监测 + 故障预警，显著减少非计划停机。</span></li>
+                        <li><strong>供应链与采购智能化</strong><span>AI 需求预测、库存优化、供应商风险预警与智能比价。</span></li>
+                      </ul>
+                    </div>
+                    <div className="seg-industry-col">
+                      <div className="seg-industry-hdr seg-hdr-dark">第三产业 · 商贸 / 服务</div>
+                      <ul className="seg-industry-list">
+                        <li><strong>商管 · 物业 · 集团企业大脑</strong><span>语音生成标准工单、跨业态数据中台、智能客服与经营分析。</span></li>
+                        <li><strong>酒店 · 文旅 · 智慧服务大脑</strong><span>「总控—中台—业务」三级架构，落地经营、营销、客房与运维智能体。</span></li>
+                        <li><strong>外贸 · 电商 · AI 获客与客服</strong><span>多语言客服 24h 响应、智能询盘分析、GEO 精准获客。</span></li>
+                        <li><strong>零售 · 商贸 · 智能营销与会员</strong><span>内容批量生产、私域会员分层、智能营销与舆情监测。</span></li>
+                      </ul>
+                    </div>
+                  </div>
+                  <div className="seg-stats"><span><b>+200%</b> 经营决策效率</span><span><b>−70%</b> 报表汇总耗时</span><span><b>0→1</b> 核心数字资产</span></div>
                 </div>
-                <p className="seg-lead">为企业做 AI 现状诊断，打通全域数据、梳理沉淀知识库，按业态与职能搭建专属智能体——把零散数据与老师傅经验，转化为可复用、可增值的数字资产与企业级智能体。数据本地、模型线上，零 GPU 投入，安全合规。</p>
-                <div className="seg-cols">
-                  <div className="seg-col"><h4>服务对象</h4><p>制造、酒店、商业管理、文旅、批发市场等经营主体（含集团），与企划 / 财务 / 行政等职能部门。</p></div>
-                  <div className="seg-col"><h4>三步落地</h4><p>① 数据接入与盘点（打通 ERP / MES / CRM）→ ② 沉淀企业知识库 → ③ 按场景搭专属智能体，越用越厚。</p></div>
-                  <div className="seg-col"><h4>典型场景</h4><p>智能质检（错漏率↓90%）、调机会诊、设备预测性维护、供应链智能化；商管 / 酒店 / 外贸 / 零售大脑。</p></div>
+                <div className="seg-media">
+                  <article className="solution-card">
+                    <SolutionImage index={7} tone="blue" label="企业智脑落地场景" />
+                    <span className="solution-tag">企业智脑</span>
+                    <div className="solution-overlay">
+                      <p className="solution-target">分产业 · 典型落地场景</p>
+                      <h4 className="solution-headline">制造 × 商贸，按场景搭建专属智能体</h4>
+                    </div>
+                  </article>
                 </div>
-                <div className="seg-stats"><span><b>+200%</b> 经营决策效率</span><span><b>−70%</b> 报表汇总耗时</span><span><b>0→1</b> 核心数字资产</span></div>
               </div>
 
               {/* 02 GEO —— 左图（solution-6）+ 右文 */}
@@ -255,16 +288,63 @@ export default async function OfficialPage() {
                 </div>
               </div>
 
-              {/* 03 AI 商学院 —— 纯文字 */}
-              <div className="seg-block">
-                <div className="seg-head" id="sol-3">
-                  <span className="seg-num teal">03</span>
-                  <div className="seg-titles"><h3>AI 商学院</h3><span className="seg-en">AI Business School · 拔高视野、培育数字蓝领</span></div>
+              {/* 03 AI 商学院 —— 左文右图 */}
+              <div className="seg-block media-right">
+                <div className="seg-body">
+                  <div className="seg-head" id="sol-3">
+                    <span className="seg-num teal">03</span>
+                    <div className="seg-titles"><h3>AI 商学院</h3><span className="seg-en">AI Business School · 拔高视野、培育数字蓝领</span></div>
+                  </div>
+                  <p className="seg-lead">AI 产业落地，核心在「人」。双轨赋能，覆盖决策层与执行层，补齐产业数智化的人才缺口。浙江大学人工智能团队加入，构建「平台 + 资质 + 课程」一体化 AI 能力供给。</p>
+                  <div className="seg-cols two">
+                    <div className="seg-col">
+                      <h4>企业家 / 中高层管理者 · AI 视野赋能</h4>
+                      <ul className="seg-ul">
+                        <li>产业 AI 趋势解读——看懂 AI 如何重塑行业竞争与利润格局</li>
+                        <li>企业 AI 转型战略规划——从顶层设计到落地节奏的专属路线图</li>
+                        <li>行业 AI 落地案例拆解——拆解同行标杆，少走弯路、快速复制</li>
+                        <li>数智化商业模式升级——用 AI 开辟企业第二增长曲线</li>
+                        <li>决策层认知校准——破除「太贵·太难·与我无关」的认知误区</li>
+                      </ul>
+                    </div>
+                    <div className="seg-col">
+                      <h4>应届毕业生 / 在岗员工 · 数字蓝领培育</h4>
+                      <ul className="seg-ul">
+                        <li>AI 办公与效率工具实操——文档、表格、汇报全流程效率倍增</li>
+                        <li>AI 运营与营销落地——内容生成·私域运营·智能投放实战</li>
+                        <li>AI 生产辅助技能——面向制造与一线岗位的 AI 辅助作业</li>
+                        <li>AI 内容创作与数字人——图文视频批量产出、数字人短视频实操</li>
+                        <li>数字蓝领认证培养——育「懂 AI·会实操·能落地」产业人才</li>
+                      </ul>
+                    </div>
+                  </div>
+                  <div className="seg-cert">
+                    <p className="seg-cert-banner">浙江大学人工智能团队加入，构建「平台 + 资质 + 课程」一体化 AI 能力供给</p>
+                    <div className="seg-cert-grid">
+                      <div className="seg-cert-card">
+                        <h5>国内认证</h5>
+                        <p>联合浙江大学与中国人工智能学会，开展「人工智能能力等级认证」，权威背书、体系完整。</p>
+                      </div>
+                      <div className="seg-cert-card">
+                        <h5>海外认证</h5>
+                        <p>引进 CCAF（Claude Certified AI Foundation）官方授权课程，对接国际前沿的 Claude 实战体系。</p>
+                      </div>
+                      <div className="seg-cert-card seg-cert-card--highlight">
+                        <h5>人工智能创新大赛 · 与浙江大学联合举办</h5>
+                        <p>以赛事为载体，集聚本地 AI 产业与人才资源，扩大区域 AI 行业影响力。</p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <p className="seg-lead">AI 产业落地，核心在「人」。构建覆盖决策层与执行层的双轨赋能体系，补齐产业数智化的人才缺口。</p>
-                <div className="seg-cols two">
-                  <div className="seg-col"><h4>面向企业家 / 高管 —— AI 视野赋能</h4><p>产业 AI 趋势解读、转型战略规划、落地案例拆解，打破认知盲区，精准把握机遇、规避风险。</p></div>
-                  <div className="seg-col"><h4>面向员工 / 应届生 —— 数字蓝领培育</h4><p>AI 办公、AI 运营、AI 营销落地等实操技能，标准化课程，批量培育「懂 AI、会实操、能落地」的产业人才。</p></div>
+                <div className="seg-media">
+                  <article className="solution-card">
+                    <SolutionImage index={8} tone="purple" label="AI 商学院" />
+                    <span className="solution-tag">AI 商学院</span>
+                    <div className="solution-overlay">
+                      <p className="solution-target">产学研一体 · 认证与赛事</p>
+                      <h4 className="solution-headline">浙大团队加入，双轨赋能决策层与执行层</h4>
+                    </div>
+                  </article>
                 </div>
               </div>
 

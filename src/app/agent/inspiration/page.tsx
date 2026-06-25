@@ -1246,6 +1246,9 @@ export default function InspirationPage() {
     } catch {}
     if (typeof payload.prompt === "string" && payload.prompt) prompt = payload.prompt;
     if (typeof payload.mode === "string") m = payload.mode;
+    // 创意首页「AI优化」选择:开(默认)→ 进工作台走「扩写提示词 → 选风格变体」;关 → 直接生成。
+    const aiOpt = payload.aiOptimize !== false;
+    setUseAIOptimization(aiOpt);
 
     // ── apply the carried 创意 parameters into the workspace ──────────────────
     // 智能体模式 handoff (?mode=agent, no prompt): open the agent layer instead of
@@ -1309,10 +1312,9 @@ export default function InspirationPage() {
       lastUserTextRef.current = prompt;
       setHasInputText(true);
       promptRef.current.focus();
-      // 1:1 with Flyelep — the landing's 生成 directly triggers image generation
-      // in the workspace (direct mode skips the variant picker). The delay lets
-      // the engine/deliverable/image state settle so generation uses them.
-      setTimeout(() => handleGenerateRef.current(true), 400);
+      // AI优化开(默认)→ 走「扩写提示词 → 选风格变体」;关 → 直接生成跳过变体选择。
+      // delay 让 engine/deliverable/image 状态先就位,生成时才用得上。
+      setTimeout(() => handleGenerateRef.current(!aiOpt), 400);
     }
     try { window.history.replaceState({}, "", "/agent/inspiration"); } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps

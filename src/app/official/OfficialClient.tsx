@@ -903,10 +903,15 @@ function OfficialLeadModal({ open, onClose }: { open: boolean; onClose: () => vo
       <div className="lead-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="lead-close" aria-label="关闭" onClick={onClose}>×</button>
         {status === "done" ? (
-          <div className="lead-done">
-            <div className="lead-done-icon" aria-hidden>✓</div>
-            <h3>提交成功</h3>
-            <p>我们已收到您的信息，顾问会尽快与您联系。也欢迎扫码添加微信，即时沟通。</p>
+          <div className="lead-done" style={{ textAlign: "center", padding: "8px 0 16px" }}>
+            <p style={{ fontSize: 13, color: "#6B4EFF", fontWeight: 600, marginBottom: 20, letterSpacing: 0.2 }}>✓ 已收到，顾问会尽快联系你</p>
+            <h3 style={{ fontSize: 22, fontWeight: 700, color: "#111", marginBottom: 10 }}>添加微信，开始对话</h3>
+            <p style={{ fontSize: 14, color: "#444", lineHeight: 1.7, marginBottom: 24 }}>
+              扫描下方二维码即可与引擎数智 AI 团队直接沟通。<br />我们会在 30 分钟内梳理你的 AI 内容方案。
+            </p>
+            {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态二维码图 */}
+            <img src="/solutions/wx.jpg" alt="微信二维码" style={{ width: "52%", aspectRatio: "1", borderRadius: 12, objectFit: "cover", border: "1px solid rgba(0,0,0,0.08)", display: "block", margin: "0 auto 14px" }} />
+            <p style={{ fontSize: 13, color: "#999" }}>引擎数智 AI · 微信好友</p>
           </div>
         ) : (
           <>
@@ -928,17 +933,6 @@ function OfficialLeadModal({ open, onClose }: { open: boolean; onClose: () => vo
               <button type="submit" className="lead-submit" disabled={status === "submitting"}>
                 {status === "submitting" ? "提交中…" : "立即提交 →"}
               </button>
-              <div style={{ marginTop: 24, textAlign: "center", borderTop: "1px solid rgba(0,0,0,0.08)", paddingTop: 20 }}>
-                <p style={{ fontSize: 16, fontWeight: 700, color: "#111", marginBottom: 8 }}>
-                  添加微信，开始对话
-                </p>
-                <p style={{ fontSize: 13, color: "#333", marginBottom: 14, lineHeight: 1.6 }}>
-                  扫描下方二维码即可与引擎数智 AI 团队直接沟通。<br />我们会在 30 分钟内梳理你的 AI 内容方案。
-                </p>
-                {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态二维码图 */}
-                <img src="/solutions/wx.jpg" alt="微信二维码" style={{ width: "50%", aspectRatio: "1", borderRadius: 10, objectFit: "cover", border: "1px solid rgba(0,0,0,0.08)", display: "block", margin: "0 auto" }} />
-                <p style={{ fontSize: 12, color: "#999", marginTop: 10 }}>引擎数智 AI · 微信好友</p>
-              </div>
             </form>
           </>
         )}

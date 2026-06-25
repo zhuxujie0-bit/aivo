@@ -652,6 +652,8 @@ export function OfficialStory({
   );
 }
 
+const STORY_ANCHORS = ["sol-1", "sol-2", "sol-3", "sol-4"];
+
 // ── About：01–04 步骤 + 联动的「堆叠景深」图片栈 ──
 // 左侧 01–04（实战赋能/产业赋能/商业闭环/国际布局）；右侧四张图片堆叠，当前 active
 // 的那张升到最前（scale 大、清晰、发光），其余按距离后退（缩小、位移、模糊、变暗）。
@@ -750,7 +752,9 @@ export function OfficialAbout({
               className={`story-step${i === active ? " active" : ""}`}
               onMouseEnter={() => setActive(i)}
               onFocus={() => setActive(i)}
+              onClick={() => scrollToSection(STORY_ANCHORS[i])}
               tabIndex={0}
+              style={{ cursor: "pointer" }}
             >
               <span className="story-num">{String(i + 1).padStart(2, "0")}</span>
               <div className="story-body">
@@ -782,7 +786,8 @@ export function OfficialAbout({
 // ── CTA 多账号二维码（公众号 / 抖音 / 小红书 / 微信，一行展示）──
 // 每个账号一个二维码 + 平台名 + 账号信息。缺图时显示「上传到 public/solutions/<file>」占位。
 const CONTACTS = [
-  { label: "微信公众号", name: "引擎数智 AI", sub: "扫码关注公众号", file: "WeChat.png" },
+  { label: "微信公众号", name: "引擎数智 AI", sub: "扫码关注公众号", file: "WeChat.jpg" },
+  { label: "视频号", name: "引擎数智 AI", sub: "扫码关注我的视频号", file: "shipinhao.jpg" },
   { label: "抖音", name: "@引擎数智 AI", sub: "抖音号 95400438041", file: "douyin.jpg" },
   { label: "小红书", name: "数智引擎 AI", sub: "小红书号 94185133723", file: "xhs.jpg" },
   { label: "微信", name: "引擎数智 AI", sub: "扫码加好友", file: "wx.jpg" },

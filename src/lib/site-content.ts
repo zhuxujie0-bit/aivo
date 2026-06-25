@@ -166,7 +166,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       { label: "关于我们", target: "/official/about" },
       { label: "宸域GEO · AI搜索优化", target: "https://geoveris.szyqai.com" },
       { label: "AIGC & 数字人 · 电商内容生成", target: "https://aivo.szyqai.com" },
-      { label: "解决方案", target: "solutions" },
+      { label: "AI赋能方案", target: "solutions" },
       { label: "客户评价", target: "testimonials" },
     ],
   },
@@ -180,7 +180,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     stats: [
       { val: "$670 亿", label: "美国 AI 投资总额" },
       { val: "$150 亿", label: "中国 AI 投资总额" },
-      { val: "38%", label: "制造业引入 AI 工具" },
+      { val: "38%", label: "引入 AI 工具" },
       { val: "3.5×", label: "AI 效率提升" },
     ],
   },
@@ -304,12 +304,12 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         ],
       },
       {
-        title: "解决方案",
+        title: "AI赋能方案",
         links: [
-          { label: "货架电商", target: "solutions" },
-          { label: "短视频直播", target: "solutions" },
-          { label: "跨境电商", target: "solutions" },
-          { label: "AI品牌曝光", target: "solutions" },
+          { label: "企业智脑", target: "solutions" },
+          { label: "GEO 精准获客", target: "solutions" },
+          { label: "AI 商学院", target: "solutions" },
+          { label: "AIGC & 数字人", target: "solutions" },
         ],
       },
       {

@@ -736,9 +736,9 @@
 .official-root .mac-body .tags { justify-content: center; margin-top: 18px; }
 
 /* ── Product Entry Cards ── */
-.official-root .product-cards-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.official-root .product-cards-grid { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 22px; row-gap: 0; }
 .official-root .product-entry-card {
-  padding: 40px 36px;
+  padding: 0 36px;
   border-radius: var(--radius-lg);
   background: var(--glass);
   border: 1px solid var(--glass-border);
@@ -747,6 +747,10 @@
   position: relative;
   overflow: hidden;
   box-shadow: var(--shadow-sm);
+  /* subgrid: each card spans 5 section rows; rows auto-size to tallest content across all 3 cards */
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: subgrid;
 }
 .official-root .product-entry-card::before {
   content: "";
@@ -767,7 +771,7 @@
   box-shadow: var(--shadow-lg);
 }
 .official-root .product-entry-card:hover::before { opacity: 1; }
-.official-root .product-entry-card .card-logo { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+.official-root .product-entry-card .card-logo { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; padding-top: 40px; }
 .official-root .product-entry-card .card-logo-icon {
   width: 48px;
   height: 48px;
@@ -829,8 +833,8 @@
   transition: transform 0.25s, box-shadow 0.25s;
   font-family: var(--font-body);
   text-decoration: none;
-  margin-top: auto; /* 三张卡等高，按钮统一贴底、同一水平线 */
-  align-self: flex-end; /* 按钮在各自卡片靠右 */
+  justify-self: end; /* 按钮靠右（grid 替代 flex align-self: flex-end）*/
+  margin-bottom: 40px; /* 替代卡片下边距 */
 }
 .official-root .product-entry-card.geo .card-btn { background: var(--geo-gradient); color: #fff; box-shadow: 0 8px 22px -6px var(--geo-blue-glow); }
 .official-root .product-entry-card.geo .card-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -8px var(--geo-blue-glow); }
@@ -1366,8 +1370,9 @@
   .official-root .seg-block { padding: 26px 20px; }
   .official-root .seg-block.media { padding: 22px 18px; gap: 22px; }
   /* 产品卡按钮：手机端不再靠右悬空，改为整宽居中。 */
-  .official-root .product-entry-card .card-btn { align-self: stretch; justify-content: center; }
-  .official-root .product-entry-card { padding: 32px 24px; }
+  .official-root .product-entry-card .card-btn { justify-self: stretch; justify-content: center; margin-bottom: 32px; }
+  .official-root .product-entry-card { padding: 0 24px; }
+  .official-root .product-entry-card .card-logo { padding-top: 32px; }
   .official-root .reveal-mask {
     -webkit-mask-image: linear-gradient(to bottom, #000 var(--maskpos), rgba(0, 0, 0, 0) calc(var(--maskpos) + 20%));
     mask-image: linear-gradient(to bottom, #000 var(--maskpos), rgba(0, 0, 0, 0) calc(var(--maskpos) + 20%));

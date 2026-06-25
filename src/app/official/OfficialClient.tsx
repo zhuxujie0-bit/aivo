@@ -752,7 +752,14 @@ export function OfficialAbout({
               className={`story-step${i === active ? " active" : ""}`}
               onMouseEnter={() => setActive(i)}
               onFocus={() => setActive(i)}
-              onClick={() => { setActive(i); const el = document.getElementById(STORY_ANCHORS[i]); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }}
+              onClick={() => {
+                setActive(i);
+                const el = document.getElementById(STORY_ANCHORS[i]);
+                if (!el) return;
+                const scroller = getOfficialScroller();
+                const rect = el.getBoundingClientRect();
+                scroller.scrollTo({ top: scroller.scrollTop + rect.top - window.innerHeight * 0.25, behavior: "smooth" });
+              }}
               tabIndex={0}
               style={{ cursor: "pointer" }}
             >

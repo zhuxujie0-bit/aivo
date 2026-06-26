@@ -9,8 +9,8 @@
 
 import { chatCompletionWithFallback } from "@/lib/llm";
 import {
-  detectGenre, getVideoGenre, buildJudgePrompt,
-  type VideoGenre, type ScreenwriterCtx, type Storyboard, type StoryboardShot, type JudgeResult,
+  detectGenre, getVideoGenre, buildJudgePrompt, defaultPresenter,
+  type VideoGenre, type ScreenwriterCtx, type Storyboard, type StoryboardShot, type JudgeResult, type PresenterMode,
 } from "@/lib/video-genres";
 
 function stripJson(text: string): string {
@@ -83,6 +83,8 @@ function compactForJudge(idx: number, angleName: string, sb: Storyboard): string
 
 export interface StoryboardBatch {
   genre: string;
+  /** 本批用的出镜方式(用户指定 或 平台/题材默认)。 */
+  presenter: PresenterMode;
   candidates: { angle: string; storyboard: Storyboard }[];
   judge: JudgeResult | null;
   /** 评优挑出的前 K 份(已按评分排序);评优失败时退化为前 K 个有效候选。 */
@@ -110,10 +112,13 @@ export async function generateStoryboards(input: {
   onEvent?: (ev: StoryboardEvent) => void;
 }): Promise<StoryboardBatch> {
   const genre = getVideoGenre(input.genreId) ?? detectGenre(input.ctx.brief, input.genreId);
+  // 出镜方式:用户没指定就按平台/题材默认(小红书/抖音种草→真人口播,货架电商→纯产品…)。
+  const presenter: PresenterMode = input.ctx.presenter ?? defaultPresenter(input.ctx.platform, genre.id);
   const ctx: ScreenwriterCtx = {
     ...input.ctx,
     durationS: input.ctx.durationS || genre.defaultDurationS,
     language: input.ctx.language || "中文",
+    presenter,
   };
   const n = Math.max(2, Math.min(input.candidates ?? genre.angles.length, 6));
   const pick = Math.max(1, Math.min(input.pick ?? 2, n));
@@ -138,11 +143,11 @@ export async function generateStoryboards(input: {
 
   if (candidates.length === 0) {
     emit?.({ phase: "done", picked: 0 });
-    return { genre: genre.id, candidates: [], judge: null, top: [] };
+    return { genre: genre.id, presenter, candidates: [], judge: null, top: [] };
   }
   if (candidates.length <= pick) {
     emit?.({ phase: "done", picked: candidates.length });
-    return { genre: genre.id, candidates, judge: null, top: candidates.map((c) => c.storyboard) };
+    return { genre: genre.id, presenter, candidates, judge: null, top: candidates.map((c) => c.storyboard) };
   }
 
   // ② 评优:一次调用打分 + 挑互补的前 K
@@ -173,5 +178,5 @@ export async function generateStoryboards(input: {
 
   const finalTop = top.length ? top : candidates.slice(0, pick).map((c) => c.storyboard);
   emit?.({ phase: "done", picked: finalTop.length });
-  return { genre: genre.id, candidates, judge, top: finalTop };
+  return { genre: genre.id, presenter, candidates, judge, top: finalTop };
 }

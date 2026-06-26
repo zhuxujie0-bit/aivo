@@ -8,7 +8,11 @@
 
 import { NextRequest } from "next/server";
 import { generateStoryboards, type StoryboardEvent } from "@/lib/video-storyboard";
-import type { ScreenwriterCtx } from "@/lib/video-genres";
+import type { ScreenwriterCtx, PresenterMode } from "@/lib/video-genres";
+
+const PRESENTER_MODES: PresenterMode[] = ["product", "real-host", "real-scene", "digital-host"];
+const asPresenter = (v: unknown): PresenterMode | undefined =>
+  typeof v === "string" && (PRESENTER_MODES as string[]).includes(v) ? (v as PresenterMode) : undefined;
 
 export const maxDuration = 120;
 
@@ -44,6 +48,8 @@ export async function POST(req: NextRequest) {
     durationS: Number(body.durationS) || 0, // 0 → 引擎按题材默认时长
     language: asStr(body.language) ?? "中文",
     brief,
+    presenter: asPresenter(body.presenter), // 空 → 引擎按平台/题材默认
+    presenterDesc: asStr(body.presenterDesc),
   };
   const genreId = asStr(body.genreId) ?? null;
   const candidates = Number(body.candidates) || undefined;

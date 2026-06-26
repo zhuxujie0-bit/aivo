@@ -40,14 +40,92 @@ export interface ScreenwriterCtx {
   sellingPoints?: string[];
   /** 场所题材:用户上传的空间标签(大堂/客房/餐厅…),用于素材驱动排镜。 */
   assetLabels?: string[];
-  platform?: string;          // 抖音/小红书/Amazon…(影响比例/调性)
+  platform?: string;          // 抖音/小红书/Amazon…(影响比例/调性 + 默认出镜方式)
   durationS: number;
   language: string;           // 中文/English…
   brief: string;              // 用户原始简报
+  /** 出镜方式:决定有没有真人/数字人出镜、是否口播。空=按平台默认。 */
+  presenter?: PresenterMode;
+  /** 出镜真人/数字人的描述(预置模特/上传锚定提炼/AI生成设定);空=AI按真实感生成。 */
+  presenterDesc?: string;
 }
 
 // 产品类→网搜真实外观可行;场所/品牌(专有名词)→网搜不可靠,必须引导上传真实素材。
 export type GroundingMode = "product" | "venue";
+
+// ── 出镜方式(人物维度)──────────────────────────────────────────────────────────
+// 同一题材,出镜方式不同 → 脚本完全不同(纯产品沉浸 vs 真人对镜口播带货)。
+// product=纯产品无真人; real-host=真人出镜对镜口播(测评/带货); real-scene=真人场景
+// 自然使用(不一定对镜); digital-host=数字人主播口播。
+export type PresenterMode = "product" | "real-host" | "real-scene" | "digital-host";
+
+export const PRESENTER_LABELS: Record<PresenterMode, string> = {
+  product: "纯产品(无真人)",
+  "real-host": "真人口播带货",
+  "real-scene": "真人场景使用",
+  "digital-host": "数字人口播",
+};
+
+/** UI 选择器用的有序列表(短标签 + 一句说明)。 */
+export const PRESENTER_MODES_UI: { mode: PresenterMode; label: string; hint: string }[] = [
+  { mode: "product", label: "纯产品", hint: "无真人,产品沉浸" },
+  { mode: "real-host", label: "真人口播", hint: "真人出镜对镜带货" },
+  { mode: "real-scene", label: "真人场景", hint: "真人场景自然使用" },
+  { mode: "digital-host", label: "数字人", hint: "数字人主播口播" },
+];
+
+/**
+ * 按平台 + 题材给默认出镜方式(用户可手动覆盖)。
+ * 小红书/抖音/快手种草 → 真人口播测评;货架电商主图视频(淘宝/天猫/京东/拼多多/Amazon…)
+ * → 纯产品/场景为主;品牌宣传片 → 真人场景代入。
+ */
+export function defaultPresenter(platform?: string, genreId?: string): PresenterMode {
+  const p = (platform || "").toLowerCase();
+  if (/小红书|xiaohongshu|red|抖音|douyin|tiktok|快手|kuaishou|视频号/.test(p)) return "real-host";
+  if (/淘宝|天猫|taobao|tmall|京东|jd|拼多多|pdd|1688|amazon|temu|shopee|ebay/.test(p)) return "product";
+  if (genreId === "品牌宣传片") return "real-scene";
+  return "real-host"; // 种草默认带真人,更贴近即梦/竞品的口播带货形态
+}
+
+/**
+ * 出镜方式给编剧的指令块(纯产品返回空串)。真人/数字人模式注入「出镜+口播+真实感」要点,
+ * 真实感要点对齐 seedance-skills 的 16-human-realism 与 video-realism 的不完美/微表情层。
+ * 逐镜首帧/图生视频阶段会把完整的 human-realism skill 注进画面提示词;这里只管脚本写对。
+ */
+export function presenterDirective(mode: PresenterMode, ctx: ScreenwriterCtx): string {
+  if (mode === "product") return "";
+  const who = ctx.presenterDesc?.trim()
+    ? `出镜人物(全程同一人,逐镜保持一致):${ctx.presenterDesc.trim()}`
+    : `出镜人物:一位贴合主体调性、长相自然可信的真人(由AI按真实感生成,全程同一人、逐镜保持一致)`;
+  const realism =
+    "真实感铁律:真人皮肤有毛孔/细纹、不完美不磨皮(完美光滑=AI感);手持轻微呼吸晃动、自然微表情" +
+    "(抿嘴/微挑眉/点头/眼神聚焦产品0.5秒);UGC实拍质感、自然光、像达人随手拍;人物自然不变形。";
+  const consistency =
+    "★一致性:每镜首帧都要重新锚定这位人物(单镜≤6秒,长镜及时切镜),避免长镜人脸漂移。";
+  if (mode === "real-host") {
+    return (
+      `\n【出镜方式·真人口播带货】全程一位真人出镜、对镜口播(像小红书/抖音达人测评带货),每镜都有人物在画面里讲。\n` +
+      `${who}\n` +
+      `dialogue=该镜的口播话术(第一人称、口语、像真人种草讲解,不是旁白);每镜firstFramePrompt=这位真人 + 产品同框、对镜或看产品的真实画面。\n` +
+      `${realism}\n${consistency}\n`
+    );
+  }
+  if (mode === "real-scene") {
+    return (
+      `\n【出镜方式·真人场景使用】一位真人在真实生活场景里自然使用/体验主体,重代入感,可少量口播或不直接对镜。\n` +
+      `${who}\n` +
+      `dialogue=自然的内心独白/轻口播(可少可无);每镜firstFramePrompt=这位真人在真实场景中与主体自然互动。\n` +
+      `${realism}\n${consistency}\n`
+    );
+  }
+  // digital-host
+  return (
+    `\n【出镜方式·数字人口播】一位数字人主播口播讲解(知识清晰、专业亲和),适合知识型/品牌型口播带货。\n` +
+    `${who}\n` +
+    `dialogue=主播口播讲解词(清晰、有条理、带钩子);每镜firstFramePrompt=数字人主播出镜 + 产品/卖点可视化。\n` +
+    `人物与口型自然可信,正式但不僵硬。${consistency}\n`
+  );
+}
 
 export interface VideoGenre {
   id: string;

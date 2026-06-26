@@ -130,8 +130,9 @@ type Message =
   // 视频「AI 编剧分镜」卡片:替换视频的 2-变体提示词选择器。batch=best-of-N+评优结果,
   // chosen=用户当前在看的第几版 top 方案,ratio=点「用这版」时交给视频生成的比例快照。
   | { type: "storyboard"; batch: StoryboardBatch; context: string; ratio: string; chosen?: number; used?: boolean }
-  // 逐镜首帧图(多镜成片第④步):frames[i] = 第 i 镜首帧 url(生成中为 null),shots 给标签。
-  | { type: "storyboard-frames"; id: string; frames: (string | null)[]; shots: { index: number; scene: string }[]; context: string; done?: boolean; failed?: boolean }
+  // 逐镜首帧图(多镜成片第④步):frames[i] = 第 i 镜首帧 url(生成中为 null);shots 含逐镜信息
+  // 供第⑤步图生视频用;presenter/ratio 透传给成片请求。filmStatus = 出片/拼接进度文案。
+  | { type: "storyboard-frames"; id: string; frames: (string | null)[]; shots: { index: number; scene: string; camera?: string; dialogue?: string; durationS?: number }[]; presenter: PresenterMode; ratio: string; context: string; done?: boolean; failed?: boolean; filmStatus?: string; filmDone?: boolean }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string; label?: string }
@@ -2811,15 +2812,15 @@ export default function InspirationPage() {
 
   // ── 逐镜首帧图生成(多镜成片 · 第④步,SSE)──────────────────────────────────────
   // 调 /api/storyboard-frames:逐镜并行出首帧,流式回填到 storyboard-frames 卡片供审帧。
-  const handleGenerateFrames = async (sb: Storyboard, presenter: PresenterMode, context: string) => {
+  const handleGenerateFrames = async (sb: Storyboard, presenter: PresenterMode, context: string, ratio: string) => {
     if (isGenerating) return;
     setIsGenerating(true);
     setGenPhase("generating");
     const framesId = `frames-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const shots = sb.shots.map((s) => ({ index: s.index, scene: s.scene }));
+    const shots = sb.shots.map((s) => ({ index: s.index, scene: s.scene, camera: s.camera, dialogue: s.dialogue, durationS: s.durationS }));
     setMessages((prev) => [
       ...prev,
-      { type: "storyboard-frames" as const, id: framesId, frames: new Array(shots.length).fill(null), shots, context },
+      { type: "storyboard-frames" as const, id: framesId, frames: new Array(shots.length).fill(null), shots, presenter, ratio, context },
     ]);
     const patch = (fn: (m: Extract<Message, { type: "storyboard-frames" }>) => Extract<Message, { type: "storyboard-frames" }>) =>
       setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === framesId ? fn(m) : m)));
@@ -2875,6 +2876,79 @@ export default function InspirationPage() {
     } catch (err) {
       patch((m) => ({ ...m, done: true, failed: true }));
       showToast(ac.signal.aborted ? t("逐镜首帧超时,请重试", "Frame generation timed out, retry") : err instanceof Error ? err.message : String(err));
+    } finally {
+      clearTimeout(killer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
+  // ── 逐镜图生视频 + 拼接成片(多镜成片 · 第⑤+⑥步,SSE)──────────────────────────
+  // 拿审帧通过的首帧 → /api/storyboard-video:逐镜火山 image-to-video + ffmpeg 硬切拼接。
+  const handleGenerateFilm = async (fm: Extract<Message, { type: "storyboard-frames" }>) => {
+    if (isGenerating) return;
+    const shotsWithFrames = fm.shots
+      .map((s, i) => ({ ...s, frameUrl: fm.frames[i] }))
+      .filter((s): s is typeof s & { frameUrl: string } => !!s.frameUrl);
+    if (!shotsWithFrames.length) { showToast(t("没有可用首帧,先逐镜出首帧", "No frames yet")); return; }
+
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const setFilm = (label: string | undefined) =>
+      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === fm.id ? { ...m, filmStatus: label } : m)));
+    setFilm(t("逐镜出片中…", "Rendering clips…"));
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 600_000);
+    try {
+      const res = await fetch("/api/storyboard-video", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shots: shotsWithFrames.map((s) => ({ index: s.index, frameUrl: s.frameUrl, scene: s.scene, camera: s.camera, dialogue: s.dialogue, durationS: s.durationS })),
+          presenter: fm.presenter,
+          ratio: fm.ratio,
+          resolution: RESOLUTION_MAP[resolution] ?? "720p",
+        }),
+      });
+      if (!res.ok || !res.body) {
+        let msg = t("成片失败", "Film failed");
+        try { const j = await res.json(); if (j?.error) msg = j.error; } catch { /* keep default */ }
+        throw new Error(msg);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let total = shotsWithFrames.length;
+      let doneN = 0;
+      let finalUrl = "";
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.event === "start") total = (evt.count as number) || total;
+          else if (evt.event === "clip" && evt.status === "done") { doneN += 1; setFilm(t(`逐镜出片 ${doneN}/${total}…`, `Clips ${doneN}/${total}…`)); }
+          else if (evt.event === "stitching") setFilm(t("拼接成片中…", "Stitching…"));
+          else if (evt.event === "done") finalUrl = (evt.videoUrl as string) || "";
+          else if (evt.event === "error") errMsg = (evt.message as string) || t("成片失败", "Film failed");
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      if (!finalUrl) throw new Error(t("未能生成成片", "No film produced"));
+      setFilm(undefined);
+      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === fm.id ? { ...m, filmDone: true } : m)));
+      setMessages((prev) => [...prev, { type: "video" as const, videoUrl: finalUrl, context: fm.context }]);
+    } catch (err) {
+      setFilm(undefined);
+      showToast(ac.signal.aborted ? t("成片超时,请重试", "Film timed out, retry") : err instanceof Error ? err.message : String(err));
     } finally {
       clearTimeout(killer);
       setIsGenerating(false);
@@ -4768,7 +4842,7 @@ export default function InspirationPage() {
                       )}
                       {/* Action — 主线:逐镜出首帧(多镜成片第④步)*/}
                       <button
-                        onClick={() => handleGenerateFrames(sb, b.presenter, msg.context)}
+                        onClick={() => handleGenerateFrames(sb, b.presenter, msg.context, msg.ratio)}
                         style={{
                           width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,
                           background: "var(--et-accent)", border: "none", color: "#fff",
@@ -4839,9 +4913,29 @@ export default function InspirationPage() {
                     })}
                   </div>
                   {msg.done && doneCount > 0 && (
-                    <div style={{ marginTop: 8, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
-                      {t("点图看大图。下一步:逐镜图生视频 → 拼接成片(开发中)", "Tap to enlarge. Next: per-shot video → stitch (in progress)")}
-                    </div>
+                    <>
+                      <button
+                        disabled={isGenerating || !!msg.filmStatus}
+                        onClick={() => handleGenerateFilm(msg)}
+                        style={{
+                          width: "100%", marginTop: 10, padding: "9px 0", borderRadius: 9,
+                          background: msg.filmStatus ? "rgba(var(--et-ink-rgb),0.06)" : "var(--et-accent)",
+                          border: "none", color: msg.filmStatus ? "rgba(var(--et-ink-rgb),0.4)" : "#fff",
+                          fontSize: 12, fontWeight: 600, cursor: msg.filmStatus || isGenerating ? "default" : "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif", display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+                        }}
+                      >
+                        {msg.filmStatus ? (
+                          <>
+                            <span style={{ width: 12, height: 12, border: "2px solid rgba(var(--et-ink-rgb),0.2)", borderTopColor: "var(--et-accent-soft)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+                            {msg.filmStatus}
+                          </>
+                        ) : msg.filmDone ? t("✓ 已成片(可重出)", "✓ Film done (re-run)") : t("▶ 逐镜出片 · 拼接成片", "▶ Render & stitch film")}
+                      </button>
+                      <div style={{ marginTop: 6, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
+                        {t("点图看大图 · 出片约 2–4 分钟(逐镜火山出片 + 拼接)", "Tap to enlarge · ~2–4 min (per-shot render + stitch)")}
+                      </div>
+                    </>
                   )}
                 </div>
               );

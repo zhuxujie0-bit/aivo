@@ -78,28 +78,13 @@ function newLoadingId(): string {
 
 // 把一版分镜压成一句「导演简报」式视频提示词,交给现有单段视频生成(veo3/seeddance)。
 // 逐镜首帧→图生视频→ffmpeg 拼接的多镜成片是后续阶段;这里先让「用这版」能真的出一段视频。
-function composeStoryboardPrompt(sb: Storyboard, presenter?: PresenterMode): string {
-  // 真人/数字人口播:台词是出镜人【对镜说出来的话】,要嘴部开合对口型,不是画外旁白。
-  const talking = presenter === "real-host" || presenter === "digital-host";
+// 把一版分镜压成「必遵分镜表」,交给 buildVideoCOTSystemPrompt 框架扩写。
+// 口播/口型/真实感/语速等由框架按出镜方式补全(presenter 单独传),这里只给镜头骨架。
+function composeStoryboardPrompt(sb: Storyboard): string {
   const shots = sb.shots
-    .map((s, i) => {
-      const line = s.dialogue
-        ? talking
-          ? `,出镜人对着镜头说话(嘴部自然开合、对口型、表情自然):「${s.dialogue}」`
-          : `,旁白「${s.dialogue}」`
-        : "";
-      return `镜头${i + 1}(${s.camera}):${s.scene}${line}`;
-    })
-    .join(";");
-  const personNote =
-    presenter === "real-host"
-      ? "全程同一位真人出镜并【对着镜头口播讲解】,嘴部清晰开合、表情自然,像达人测评带货,不是默片;"
-      : presenter === "digital-host"
-        ? "一位数字人主播【对镜口播讲解】,口型自然同步、专业亲和;"
-        : presenter === "real-scene"
-          ? "一位真人在真实场景中自然使用产品、代入感强;"
-          : "";
-  return `${sb.hook}。${personNote}整体调性:${sb.tone}。分镜:${shots}。`;
+    .map((s, i) => `镜${i + 1}(${s.durationS}秒,${s.camera}):${s.scene}${s.dialogue ? `|台词:${s.dialogue}` : ""}${s.caption ? `|字幕:${s.caption}` : ""}`)
+    .join("\n");
+  return `钩子:${sb.hook}\n调性:${sb.tone}\n${shots}`;
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -3128,7 +3113,15 @@ export default function InspirationPage() {
   handleGenerateRef.current = handleGenerate;
 
   // ── Phase 2: generate with chosen prompt ────────────────────────────────────
-  const handleGenerateWithPrompt = async (chosenPrompt: string, isVideo: boolean, context: string, _ratioSnapshot: string, expandFirst?: boolean) => {
+  const handleGenerateWithPrompt = async (
+    chosenPrompt: string,
+    isVideo: boolean,
+    context: string,
+    _ratioSnapshot: string,
+    expandFirst?: boolean,
+    // 分镜「用这版」专用:把已审定分镜当「必遵分镜表」+ 出镜方式,经 expand-prompt 过 buildVideoCOTSystemPrompt 框架。
+    videoOpts?: { shotPlan?: string; presenter?: PresenterMode },
+  ) => {
     // Always use current effective ratio at generation time, not the snapshot from prompt-select
     const ratio = orchestration.effectiveRatio;
     if (isGenerating) return;
@@ -3142,11 +3135,13 @@ export default function InspirationPage() {
     // Custom tab: run user's short description through LLM expansion first
     // so it gets full e-commerce + product context before hitting the image model
     let finalPrompt = chosenPrompt;
-    if (expandFirst) {
+    const shotPlan = videoOpts?.shotPlan;
+    if (expandFirst || shotPlan) {
       const userText = lastUserTextRef.current;
-      const combinedInput = userText
-        ? `${userText}，风格要求：${chosenPrompt}`
-        : chosenPrompt;
+      // 分镜路径:brief 作 userInput、分镜作 shotPlan(必遵);自定义路径:沿用"风格要求"拼接。
+      const combinedInput = shotPlan
+        ? (userText || chosenPrompt)
+        : userText ? `${userText}，风格要求：${chosenPrompt}` : chosenPrompt;
       try {
         const res = await fetch("/api/expand-prompt", {
           method: "POST",
@@ -3160,7 +3155,10 @@ export default function InspirationPage() {
             audience: wf.audience ?? "",
             outputLanguage: outputLang,
             imageModel: isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2",
+            ...(isVideo ? { videoDuration: wf.videoDuration } : {}),
             ...(isVideo && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
+            // 分镜引擎:出镜方式锁定 + 必遵分镜表,让 buildVideoCOTSystemPrompt 按你的框架扩写。
+            ...(shotPlan ? { shotPlan, presenter: videoOpts?.presenter } : {}),
             // Memory in the custom (自定义) expand too, so it stays context-aware.
             ...((() => { const h = buildChatHistory(messages); return { history: h.history, assetManifest: h.assetManifest, assetList: h.assetList }; })()),
           }),
@@ -4692,13 +4690,10 @@ export default function InspirationPage() {
                         disabled={!!msg.used}
                         onClick={() => {
                           stamp({ used: true });
-                          // 真人/数字人口播:已让出镜人对镜说话(prompt)。火山 doubao-seedance 已开 generate_audio;
-                          // 若对口型/语音不稳,Veo 3.1 同步语音更稳,或走数字人管线(TTS 口播词→唇形,词可控)。
-                          const talkingMode = b.presenter === "real-host" || b.presenter === "digital-host";
-                          if (talkingMode && wf.videoModel !== "veo3") {
-                            showToast(t("已让出镜人对镜口播;若口型/语音不理想,可切 Veo 3.1 或用数字人(口播词可控)", "Host now talks to camera; if lip-sync is off, try Veo 3.1 or the digital-human pipeline"));
-                          }
-                          handleGenerateWithPrompt(composeStoryboardPrompt(sb, b.presenter), true, msg.context, msg.ratio, false);
+                          // 分镜当「必遵分镜表」+ 出镜方式,过 expand-prompt/buildVideoCOTSystemPrompt 框架扩写
+                          // (口播/口型/真实感/语速由你的框架补全),再发火山。
+                          const plan = composeStoryboardPrompt(sb);
+                          handleGenerateWithPrompt(plan, true, msg.context, msg.ratio, true, { shotPlan: plan, presenter: b.presenter });
                         }}
                         style={{
                           width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,

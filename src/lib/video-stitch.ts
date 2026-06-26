@@ -1,0 +1,109 @@
+// ── 视频拼接(多镜成片 · 第⑥步)──────────────────────────────────────────────────
+// 把 N 段火山 seedance 片段按顺序硬切拼成一条,保留每段自带音轨(含口播声)。
+// 用捆绑的 ffmpeg-static(与 media-fit.ts 同款解析),服务端跑,不依赖系统 ffmpeg。
+// v1:concat 滤镜单遍 —— 每段统一缩放/补边到目标尺寸再拼,稳健应对个别段尺寸差异。
+
+import { spawn } from "node:child_process";
+import { promises as fs } from "node:fs";
+import { existsSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import ffmpegPath from "ffmpeg-static";
+import { fal } from "@fal-ai/client";
+
+fal.config({ credentials: process.env.FAL_KEY });
+
+function resolveFfmpeg(): string {
+  const candidates = [
+    ffmpegPath as unknown as string,
+    path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
+    "/usr/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg",
+  ].filter((p): p is string => typeof p === "string" && p.length > 0);
+  for (const c of candidates) {
+    try { if (existsSync(c)) return c; } catch { /* keep trying */ }
+  }
+  return "ffmpeg";
+}
+const FFMPEG = resolveFfmpeg();
+
+function runFfmpeg(args: string[]): Promise<{ code: number | null; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(FFMPEG, args, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    p.stderr.on("data", (d) => { stderr += d.toString(); });
+    p.on("error", reject);
+    p.on("close", (code) => resolve({ code, stderr }));
+  });
+}
+
+async function downloadToTemp(url: string, i: number): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`下载片段失败 ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const tmp = path.join(os.tmpdir(), `sbclip-${randomUUID()}-${i}.mp4`);
+  await fs.writeFile(tmp, buf);
+  return tmp;
+}
+
+// 探测片段是否带音轨(ffmpeg -i 无输出会非零退出,但 stderr 里有流信息)。
+async function hasAudio(p: string): Promise<boolean> {
+  const { stderr } = await runFfmpeg(["-i", p]);
+  return /Stream #\d+:\d+.*: Audio:/.test(stderr);
+}
+
+/**
+ * 顺序拼接多段视频,返回成片的 fal.media URL。
+ * 策略:逐段【归一化】到统一规格(缩放补边到 wxh、sar=1、fps;有音轨保留其口播声,无音轨补静音)
+ *       → concat demuxer `-c copy` 快速拼接(参数一致才安全;copy 失败再退化重编码)。
+ *       这样既保留每段的口播声,又不会被个别静音段搞崩。
+ */
+export async function stitchVideos(urls: string[], opts?: { width?: number; height?: number; fps?: number }): Promise<string> {
+  const clean = urls.filter((u) => typeof u === "string" && u.startsWith("http"));
+  if (clean.length === 0) throw new Error("没有可拼接的有效片段");
+  const W = opts?.width ?? 1080;
+  const H = opts?.height ?? 1920;
+  const fps = opts?.fps ?? 30;
+  const vf = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`;
+
+  const temps: string[] = [];
+  const normed: string[] = [];
+  const listFile = path.join(os.tmpdir(), `sblist-${randomUUID()}.txt`);
+  const out = path.join(os.tmpdir(), `sbfilm-${randomUUID()}.mp4`);
+  try {
+    // ① 下载
+    for (let i = 0; i < clean.length; i++) temps.push(await downloadToTemp(clean[i], i));
+
+    // ② 逐段归一化(保留口播声;无音轨补静音)
+    for (let i = 0; i < temps.length; i++) {
+      const np = path.join(os.tmpdir(), `sbnorm-${randomUUID()}-${i}.mp4`);
+      const audio = await hasAudio(temps[i]);
+      const args = audio
+        ? ["-y", "-loglevel", "error", "-i", temps[i], "-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k", np]
+        : ["-y", "-loglevel", "error", "-i", temps[i], "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-vf", vf, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", np];
+      const r = await runFfmpeg(args);
+      if (existsSync(np)) normed.push(np);
+      else console.warn(`[video-stitch] 归一化第${i + 1}段失败:`, r.stderr.slice(-300));
+    }
+    if (normed.length === 0) throw new Error("所有片段归一化失败");
+
+    // ③ 拼接:单段直接用,多段 concat demuxer copy(参数一致),失败退化重编码
+    let result = normed[0];
+    if (normed.length > 1) {
+      await fs.writeFile(listFile, normed.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"));
+      let r = await runFfmpeg(["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", out]);
+      if (r.code !== 0 || !existsSync(out)) {
+        r = await runFfmpeg(["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]);
+        if (r.code !== 0 && !existsSync(out)) throw new Error(`ffmpeg 拼接失败: ${r.stderr.slice(-400)}`);
+      }
+      result = out;
+    }
+
+    const bytes = await fs.readFile(result);
+    const blob = new Blob([new Uint8Array(bytes)], { type: "video/mp4" });
+    return await fal.storage.upload(blob);
+  } finally {
+    for (const tp of [...temps, ...normed, listFile, out]) { try { await fs.unlink(tp); } catch { /* ignore */ } }
+  }
+}

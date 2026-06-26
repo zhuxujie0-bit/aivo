@@ -20,6 +20,7 @@
 
 import { getPool } from "@/lib/pg";
 import { resolveUserId } from "@/lib/credit-guard";
+import { rehostAssetUrls } from "@/lib/object-storage";
 import type { Generation } from "@/lib/generations";
 
 export { resolveUserId };
@@ -123,8 +124,11 @@ export async function markDone(
 ): Promise<GeneratedAsset | null> {
   const pool = getPool();
   if (!pool) return null;
-  const clean = (urls || []).filter((u): u is string => typeof u === "string" && !!u);
-  const thumb = opts?.thumbnailUrl ?? clean[0] ?? null;
+  const filtered = (urls || []).filter((u): u is string => typeof u === "string" && !!u);
+  // Copy finished media into the user's own bucket (no-op + pass-through unless
+  // OBJECT_STORAGE_* is configured). Deterministic keys keep the poll/sweeper
+  // race idempotent. Never throws — falls back to the original urls.
+  const { urls: clean, thumbnailUrl: thumb } = await rehostAssetUrls(id, filtered, opts?.thumbnailUrl);
   try {
     const { rows } = await pool.query(
       `UPDATE generated_assets
@@ -154,8 +158,8 @@ export async function markDoneForUser(
 ): Promise<GeneratedAsset | null> {
   const pool = getPool();
   if (!pool || !userId) return null;
-  const clean = (urls || []).filter((u): u is string => typeof u === "string" && !!u);
-  const thumb = opts?.thumbnailUrl ?? clean[0] ?? null;
+  const filtered = (urls || []).filter((u): u is string => typeof u === "string" && !!u);
+  const { urls: clean, thumbnailUrl: thumb } = await rehostAssetUrls(id, filtered, opts?.thumbnailUrl);
   try {
     const { rows } = await pool.query(
       `UPDATE generated_assets

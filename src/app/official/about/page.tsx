@@ -47,11 +47,10 @@ const BIZ = [
 ];
 
 const POINTS = [
-  { t: "四大业务协同", d: "企业智脑用好 AI、GEO 用 AI 获客、AIGC & 数字人做内容、AI 商学院补认知与人才，各司其职、彼此支撑。" },
-  { t: "场景化落地能力", d: "深耕浙江与长三角的制造、企服、商贸场景，所有方案可落地、可量化、可复盘、可增值。" },
-  { t: "双基因团队", d: "全球前沿技术视野 × 中国产业落地基因，既懂最前沿的 AI，也懂中国制造的真实痛点。" },
-  { t: "高性价比实效", d: "分层服务、精准适配——大企业转型有深度、小企业转型有门槛、所有客户服务有效果。" },
-  { t: "趋势化先发", d: "精准预判 AI 产业迭代节奏，提前布局刚需赛道，助客户从被动跟风走向主动领跑。" },
+  { t: "四大业务协同", d: "认知 · 基建 · 增长 · 内容，四块各司其职、彼此支撑，形成完整闭环。" },
+  { t: "场景化落地能力", d: "深耕制造、企服、商贸多元场景，方案可落地、可量化、可复盘、可增值。" },
+  { t: "双基因团队优势", d: "全球前沿技术视野 × 中国产业落地基因，既懂前沿 AI，也懂产业痛点。" },
+  { t: "趋势化先发优势", d: "精准预判 AI 迭代节奏，提前布局刚需赛道，助客户从跟风走向领跑。" },
 ];
 
 const ROADMAP = [
@@ -138,7 +137,7 @@ export default async function OfficialAboutPage() {
           margin-right: auto;
         }
         .official-root .ab-dark-tagline {
-          font-size: 13px;
+          font-size: 15px;
           color: rgba(140, 165, 210, 0.65);
           letter-spacing: 0.12em;
           font-weight: 600;
@@ -158,9 +157,9 @@ export default async function OfficialAboutPage() {
           background-clip: text;
           -webkit-text-fill-color: transparent;
         }
-        .official-root .ab-hstat .l { display: block; margin-top: 7px; font-size: 13px; color: rgba(180, 200, 240, 0.82); letter-spacing: 0.02em; }
+        .official-root .ab-hstat .l { display: block; margin-top: 7px; font-size: 14px; color: rgba(180, 200, 240, 0.82); letter-spacing: 0.02em; }
         /* 企业使命 / 愿景两句：居中、各自一行不换行 */
-        .official-root .ab-steps .ab-step:nth-child(-n+2) .ab-step-body p { text-align: center; white-space: nowrap; }
+        .official-root .ab-steps .ab-step:nth-child(-n+3) .ab-step-body p { text-align: center; }
         /* 企业总览小标题 */
         .official-root .ab-lead-heading {
           font-family: "Inter", "Noto Sans SC", sans-serif;
@@ -287,6 +286,17 @@ export default async function OfficialAboutPage() {
           font-size: 15px;
           line-height: 1.7;
           color: var(--ink-soft);
+        }
+        .official-root .ab-step-tag {
+          display: inline-block;
+          margin-top: 8px;
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--primary);
+          background: rgba(58, 91, 255, 0.08);
+          border: 1px solid rgba(58, 91, 255, 0.16);
+          border-radius: 999px;
+          padding: 3px 10px;
         }
 
         /* ===== 3D hover 业务卡片 ===== */
@@ -632,7 +642,7 @@ export default async function OfficialAboutPage() {
                 <div className="ab-cube-face ab-cube-bottom" />
               </div>
             </div>
-            <h1 className="ab-dark-title">引擎数智AI</h1>
+            <h1 className="ab-dark-title">引擎数智 AI</h1>
             <p className="ab-dark-subtitle">
               用 <span className="hl-glass">AI</span> 重构企业经营，用<span className="hl-glass">效率</span>重塑行业利润
             </p>
@@ -640,7 +650,7 @@ export default async function OfficialAboutPage() {
             <div className="ab-hero-stats">
               <div className="ab-hstat"><span className="v">$670 亿</span><span className="l">美国 AI 投资总额</span></div>
               <div className="ab-hstat"><span className="v">$150 亿</span><span className="l">中国 AI 投资总额</span></div>
-              <div className="ab-hstat"><span className="v">38%</span><span className="l">制造业引入 AI 工具</span></div>
+              <div className="ab-hstat"><span className="v">38%</span><span className="l">引入 AI 工具</span></div>
               <div className="ab-hstat"><span className="v">3.5×</span><span className="l">AI 效率提升</span></div>
             </div>
           </div>
@@ -686,8 +696,8 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
-        {/* 企业总览 */}
-        <section className="section">
+        {/* 企业总览 · 三大 AI 引擎（从 /official 复刻） */}
+        <section className="section" id="about">
           <div className="container">
             <div className="section-header reveal">
               <p className="label">COMPANY PROFILE</p>
@@ -700,35 +710,39 @@ export default async function OfficialAboutPage() {
                 宁波引擎数智人工智能有限公司，是一家专注产业 AI 落地、聚焦企业全生命周期数智化升级的科技服务企业。我们立足宁波、深耕长三角、辐射全国，做实体企业 AI 转型的战略陪跑者、增长赋能者与人才培育者，让 AI 真正在企业经营现场创造价值。
               </p>
             </div>
-          </div>
-        </section>
-
-        {/* 四大核心业务 */}
-        <section className="section">
-          <div className="container">
-            <div className="section-header reveal">
-              <p className="label">BUSINESS</p>
-              <h2>四大核心业务板块</h2>
-              <p>围绕企业用好 AI 的真实需求，各司其职、相互支撑</p>
-            </div>
-            <div className="ab-biz-grid reveal">
-              {BIZ.map((b, i) => (
-                <div className="ab-biz-card" key={i}>
-                  <div className="ab-biz-head">
-                    <span className="ab-biz-tag">{b.tag}</span>
-                    <div>
-                      <h3>{b.name}</h3>
-                      <span className="ab-biz-en">{b.en}</span>
-                    </div>
-                  </div>
-                  <p className="ab-biz-desc">{b.desc}</p>
-                  <div className="ab-chips">
-                    {b.tags.map((t, j) => (
-                      <span className="ab-chip" key={j}>{t}</span>
-                    ))}
-                  </div>
+            <div className="ab-steps reveal" style={{ marginTop: 48 }}>
+              <div className="ab-step">
+                <div className="ab-step-num">01</div>
+                <div className="ab-step-body">
+                  <h3>企业智脑</h3>
+                  <p>让 AI 成为企业经营的核心生产力——打通全域数据、沉淀数字资产，辅助工作、思考与经营决策。</p>
+                  <span className="ab-step-tag">Synix · 全球大模型统一接口站</span>
                 </div>
-              ))}
+              </div>
+              <div className="ab-step">
+                <div className="ab-step-num">02</div>
+                <div className="ab-step-body">
+                  <h3>GEO 精准获客</h3>
+                  <p>抢占 AI 答案入口 + 海量媒体资源，一键生成网页、内容与投放，低成本、高曝光、精准获客。</p>
+                  <span className="ab-step-tag">上万家省区级 + 数十家国家级媒体资源</span>
+                </div>
+              </div>
+              <div className="ab-step">
+                <div className="ab-step-num">03</div>
+                <div className="ab-step-body">
+                  <h3>AI 商学院</h3>
+                  <p>为企业家与中高管提升 AI 认知，为应届生培养职场技能与 AI 实操能力，补齐产业数智化的人才缺口。</p>
+                  <span className="ab-step-tag">认知赋能 + 数字蓝领培育</span>
+                </div>
+              </div>
+              <div className="ab-step">
+                <div className="ab-step-num">04</div>
+                <div className="ab-step-body">
+                  <h3>AIGC & 数字人</h3>
+                  <p>用 AI 批量生产营销内容、用数字人换脸生视频复刻全网爆款，把内容变成增长引擎。</p>
+                  <span className="ab-step-tag">Aivo · 电商内容创作智能体</span>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -767,19 +781,26 @@ export default async function OfficialAboutPage() {
             </div>
             <div className="ab-team reveal">
               <div className="ab-team-card lead">
+                <p className="ab-role">创始人 · CEO</p>
+                <h3>唐吉翔　Tonny Tang</h3>
+                <p>
+                  连续创业者——从进口贸易、抖音直播电商、MCN 机构到母婴服务平台，一路连跳，每一次都是从 0 到 1。创办引擎数智，把踩过的坑变成方法论——用 AI 为实体企业降人工、拓流量、提利润，让技术真正落地生钱。不止懂生意，更懂 AI：系统取得斯坦福、沃顿、Google、Anthropic 的 AI 能力与企业应用认证，站在技术前沿看商业。懂流量、懂供应链、懂消费者——跨多赛道的实战，擅长拆解商业模式底层逻辑。
+                </p>
+              </div>
+              <div className="ab-team-card lead">
                 <p className="ab-role">核心技术合伙人 · CTO</p>
                 <h3>苏思瀚　Winston Su</h3>
                 <p>
-                  技术驱动型管理者，主导技术方向、研发管理与跨团队协作。曾作为核心技术合伙人参与创建一家区块链金融科技公司并主导其从 0 到 1 成长直至战略退出（被并购）；深耕人工智能、区块链与金融科技多年，具备全球化视野，本科就读于滑铁卢大学与劳里埃大学双学位项目。
+                  技术驱动型管理者，主导技术战略、研发管理与跨团队协作；核心技术合伙人参与创建一家区块链金融科技公司，主导其成功实现战略退出（被并购）；主导研发融合 AI 与区块链的智能交易应用，熟悉跨境金融合规与风控（FINTRAC/FinCEN），具备全球化视野；本科就读于滑铁卢大学与劳里埃大学双学位项目。
                 </p>
               </div>
               <div className="ab-team-card">
-                <h4>国际前沿技术基因</h4>
-                <p>核心团队拥有来自美国 OpenAI 的资深工程师，亲历全球顶尖 AI 技术的迭代与产品落地，确保方案始终接轨国际前沿。</p>
+                <h4>创业历程 · 多赛道并进</h4>
+                <p>进口健康品（美加）→ 抖音直播电商 → MCN 机构 → 母婴服务平台 → 引擎数智 AI，五次从 0 到 1，串起一条完整的商业进化路径。</p>
               </div>
               <div className="ab-team-card">
-                <h4>中国产业落地基因</h4>
-                <p>团队汇聚从国内制造业一线走出的实战派——真正懂车间、懂供应链、懂中国制造的痛点，让前沿技术精准「落地生根」。</p>
+                <h4>AI 前沿认知 · 权威认证</h4>
+                <p>核心团队系统取得 Stanford · Wharton · Google · Anthropic 等权威认证，夯实公司 AI 能力底座。斯坦福机器学习、沃顿 AI For Business 等权威认证加持，深谙 AI 如何在企业真实场景中落地创造价值。</p>
               </div>
             </div>
           </div>
@@ -790,7 +811,7 @@ export default async function OfficialAboutPage() {
           <div className="container">
             <div className="section-header reveal">
               <p className="label">WHY US</p>
-              <h2>五大核心竞争力</h2>
+              <h2>四大核心竞争力</h2>
             </div>
             <div className="ab-points reveal">
               {POINTS.map((p, i) => (

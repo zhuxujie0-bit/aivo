@@ -130,6 +130,8 @@ type Message =
   // 视频「AI 编剧分镜」卡片:替换视频的 2-变体提示词选择器。batch=best-of-N+评优结果,
   // chosen=用户当前在看的第几版 top 方案,ratio=点「用这版」时交给视频生成的比例快照。
   | { type: "storyboard"; batch: StoryboardBatch; context: string; ratio: string; chosen?: number; used?: boolean }
+  // 逐镜首帧图(多镜成片第④步):frames[i] = 第 i 镜首帧 url(生成中为 null),shots 给标签。
+  | { type: "storyboard-frames"; id: string; frames: (string | null)[]; shots: { index: number; scene: string }[]; context: string; done?: boolean; failed?: boolean }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string; label?: string }
@@ -2801,6 +2803,74 @@ export default function InspirationPage() {
     }
   };
 
+  // ── 逐镜首帧图生成(多镜成片 · 第④步,SSE)──────────────────────────────────────
+  // 调 /api/storyboard-frames:逐镜并行出首帧,流式回填到 storyboard-frames 卡片供审帧。
+  const handleGenerateFrames = async (sb: Storyboard, presenter: PresenterMode, context: string) => {
+    if (isGenerating) return;
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const framesId = `frames-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const shots = sb.shots.map((s) => ({ index: s.index, scene: s.scene }));
+    setMessages((prev) => [
+      ...prev,
+      { type: "storyboard-frames" as const, id: framesId, frames: new Array(shots.length).fill(null), shots, context },
+    ]);
+    const patch = (fn: (m: Extract<Message, { type: "storyboard-frames" }>) => Extract<Message, { type: "storyboard-frames" }>) =>
+      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === framesId ? fn(m) : m)));
+
+    try {
+      const res = await fetch("/api/storyboard-frames", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shots: sb.shots.map((s) => ({ index: s.index, scene: s.scene, camera: s.camera, firstFramePrompt: s.firstFramePrompt, anchorHint: s.anchorHint })),
+          presenter,
+          subject: lastUserTextRef.current || sb.hook,
+          platform: wf.platform || undefined,
+          ecomType,
+          outputLanguage: outputLang,
+          productImageUrl: uploadedImageUrl || undefined,
+        }),
+      });
+      if (!res.ok || !res.body) throw new Error(t("逐镜首帧生成失败", "Per-shot frame generation failed"));
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.event === "frame" && typeof evt.index === "number") {
+            const idx = evt.index as number;
+            const url = (typeof evt.url === "string" ? evt.url : null) as string | null;
+            patch((m) => ({ ...m, frames: m.frames.map((f, i) => (i === idx ? url : f)) }));
+          } else if (evt.event === "done") {
+            patch((m) => ({ ...m, done: true }));
+          } else if (evt.event === "error") {
+            errMsg = (evt.message as string) || t("逐镜首帧生成失败", "Per-shot frame generation failed");
+          }
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      patch((m) => ({ ...m, done: true }));
+    } catch (err) {
+      patch((m) => ({ ...m, done: true, failed: true }));
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
   const handleGenerateMultiModalVideo = async (userText: string) => {
     if (isGenerating) return;
     const { effectiveRatio } = orchestration;
@@ -4685,31 +4755,83 @@ export default function InspirationPage() {
                           <span style={{ color: "#c4b5ff", fontWeight: 600 }}>{t("评优", "Verdict")} · </span>{b.judge.why}
                         </div>
                       )}
-                      {/* Action */}
+                      {/* Action — 主线:逐镜出首帧(多镜成片第④步)*/}
                       <button
-                        disabled={!!msg.used}
+                        onClick={() => handleGenerateFrames(sb, b.presenter, msg.context)}
+                        style={{
+                          width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,
+                          background: "var(--et-accent)", border: "none", color: "#fff",
+                          fontSize: 12, fontWeight: 600, cursor: "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif", transition: "opacity 0.12s",
+                        }}
+                      >
+                        {t("🎬 逐镜出首帧", "🎬 Generate per-shot frames")}
+                      </button>
+                      {/* 次要:快速出一段单镜视频(旧路径)*/}
+                      <button
                         onClick={() => {
-                          stamp({ used: true });
-                          // 分镜当「必遵分镜表」+ 出镜方式,过 expand-prompt/buildVideoCOTSystemPrompt 框架扩写
-                          // (口播/口型/真实感/语速由你的框架补全),再发火山。
                           const plan = composeStoryboardPrompt(sb);
                           handleGenerateWithPrompt(plan, true, msg.context, msg.ratio, true, { shotPlan: plan, presenter: b.presenter });
                         }}
                         style={{
-                          width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,
-                          background: msg.used ? "rgba(var(--et-ink-rgb),0.06)" : "var(--et-accent)",
-                          border: "none", color: msg.used ? "rgba(var(--et-ink-rgb),0.35)" : "#fff",
-                          fontSize: 12, fontWeight: 600, cursor: msg.used ? "default" : "pointer",
-                          fontFamily: "'Noto Sans SC', sans-serif", transition: "opacity 0.12s",
+                          width: "100%", marginTop: 6, padding: "6px 0", borderRadius: 8,
+                          background: "transparent", border: "1px solid rgba(var(--et-ink-rgb),0.1)",
+                          color: "rgba(var(--et-ink-rgb),0.4)", fontSize: 11, cursor: "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif",
                         }}
                       >
-                        {msg.used ? t("已用这版生成", "Used this plan") : t("✓ 用这版分镜生成视频", "✓ Generate video from this plan")}
+                        {t("或:快速出一段(单镜)", "or: quick single clip")}
                       </button>
                       <div style={{ marginTop: 7, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
-                        {t("当前先用此分镜出一段视频;逐镜首帧→图生视频→拼接(多镜成片)为下一阶段", "Generates one clip for now; per-shot frames → video → stitch is the next phase")}
+                        {t("逐镜出首帧 → 审帧 → 图生视频 → 拼接成片(多镜)", "Per-shot frames → review → video → stitch")}
                       </div>
                     </div>
                   </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "storyboard-frames") {
+              const total = msg.frames.length;
+              const doneCount = msg.frames.filter(Boolean).length;
+              const failedCount = msg.done ? total - doneCount : 0;
+              return (
+                <div key={i} style={{ marginBottom: 12, maxWidth: 360 }}>
+                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
+                    {msg.done
+                      ? t(`逐镜首帧 · ${total} 镜${failedCount ? ` · ${failedCount} 镜失败` : ""} · 审帧`, `Per-shot frames · ${total}${failedCount ? ` · ${failedCount} failed` : ""}`)
+                      : t(`逐镜出首帧中 · ${doneCount}/${total}…`, `Generating frames · ${doneCount}/${total}…`)}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {msg.shots.map((shot, idx) => {
+                      const url = msg.frames[idx];
+                      return (
+                        <div key={idx} style={{ width: 102 }}>
+                          <div style={{ position: "relative", width: 102, aspectRatio: "9 / 16", borderRadius: 8, overflow: "hidden", background: "var(--et-surface)", border: "1px solid rgba(var(--et-accent-rgb),0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            {url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={url} alt={`镜${idx + 1}`} onClick={() => setMobileModalImage(url)} style={{ width: "100%", height: "100%", objectFit: "cover", cursor: "zoom-in" }} />
+                            ) : msg.done ? (
+                              <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("失败", "failed")}</span>
+                            ) : (
+                              <div style={{ width: 16, height: 16, border: "2px solid rgba(var(--et-accent-rgb),0.25)", borderTopColor: "var(--et-accent-soft)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+                            )}
+                            <span style={{ position: "absolute", top: 4, left: 4, fontSize: 9, fontWeight: 700, color: "#fff", background: "rgba(0,0,0,0.45)", borderRadius: 4, padding: "1px 5px", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                              {t("镜", "S")}{idx + 1}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.32)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 3, lineHeight: 1.3, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+                            {shot.scene}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {msg.done && doneCount > 0 && (
+                    <div style={{ marginTop: 8, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
+                      {t("点图看大图。下一步:逐镜图生视频 → 拼接成片(开发中)", "Tap to enlarge. Next: per-shot video → stitch (in progress)")}
+                    </div>
+                  )}
                 </div>
               );
             }

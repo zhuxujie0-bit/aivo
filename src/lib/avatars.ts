@@ -6,14 +6,14 @@
 
 /** The 8 curated preset avatars, served from `public/avatars/`. */
 export const PRESET_AVATARS: string[] = [
-  "/avatars/preset-01.png",
-  "/avatars/preset-02.png",
-  "/avatars/preset-03.png",
-  "/avatars/preset-04.png",
-  "/avatars/preset-05.png",
-  "/avatars/preset-06.png",
-  "/avatars/preset-07.png",
-  "/avatars/preset-08.png",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/preset-01.png",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/preset-02.png",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/preset-03.png",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/preset-04.png",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/preset-05.png",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/preset-06.png",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/preset-07.png",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/preset-08.png",
 ];
 
 /**
@@ -21,7 +21,7 @@ export const PRESET_AVATARS: string[] = [
  * allowed — and ONLY these two (arbitrary external URLs are rejected so the
  * avatar can never be used to point at attacker-controlled hosts):
  *
- *   1. A preset path: exactly one of PRESET_AVATARS (`/avatars/preset-NN.png`).
+ *   1. A preset path: exactly one of PRESET_AVATARS (`https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/preset-NN.png`).
  *   2. A fal CDN URL returned by `/api/upload` (the upload route re-encodes the
  *      image to JPEG and uploads it to fal.storage, which serves from
  *      *.fal.media / fal.ai / *.fal.run hosts over HTTPS).

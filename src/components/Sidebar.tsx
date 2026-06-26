@@ -684,7 +684,7 @@ export default function Sidebar() {
             }}
           >
             <img
-              src="/wechat-qr.png"
+              src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/wechat-qr.png"
               alt={t("引擎数智公众号二维码", "Engintel WeChat Official Account QR")}
               width={110}
               height={110}

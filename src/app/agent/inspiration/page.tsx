@@ -2738,9 +2738,13 @@ export default function InspirationPage() {
       setMessages((prev) => prev.map((m) =>
         m.type === "loading" && m.id === loadingId ? { ...m, videoStatus: label } : m));
 
+    // 硬超时:LLM 偶发卡死时不让「编剧分镜中」永远转,到点中止报错。
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 180_000);
     try {
       const res = await fetch("/api/video-storyboard", {
         method: "POST",
+        signal: ac.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           brief: userText,
@@ -2792,11 +2796,13 @@ export default function InspirationPage() {
           ? { type: "storyboard" as const, batch: finalBatch, context, ratio: ratioSnapshot, chosen: 0 }
           : m));
     } catch (err) {
+      const msg = ac.signal.aborted ? t("编剧分镜超时,请重试", "Storyboard timed out, retry") : err instanceof Error ? err.message : String(err);
       setMessages((prev) => prev.map((m) =>
         m.type === "loading" && m.id === loadingId
-          ? { type: "error" as const, text: err instanceof Error ? err.message : String(err) }
+          ? { type: "error" as const, text: msg }
           : m));
     } finally {
+      clearTimeout(killer);
       clearInterval(timer);
       setIsGenerating(false);
       setGenPhase("idle");
@@ -2818,9 +2824,13 @@ export default function InspirationPage() {
     const patch = (fn: (m: Extract<Message, { type: "storyboard-frames" }>) => Extract<Message, { type: "storyboard-frames" }>) =>
       setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === framesId ? fn(m) : m)));
 
+    // 硬超时:LLM/出图偶发卡死时不让 UI 永远转圈,到点中止并报错。
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 300_000);
     try {
       const res = await fetch("/api/storyboard-frames", {
         method: "POST",
+        signal: ac.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           shots: sb.shots.map((s) => ({ index: s.index, scene: s.scene, camera: s.camera, firstFramePrompt: s.firstFramePrompt, anchorHint: s.anchorHint })),
@@ -2864,8 +2874,9 @@ export default function InspirationPage() {
       patch((m) => ({ ...m, done: true }));
     } catch (err) {
       patch((m) => ({ ...m, done: true, failed: true }));
-      showToast(err instanceof Error ? err.message : String(err));
+      showToast(ac.signal.aborted ? t("逐镜首帧超时,请重试", "Frame generation timed out, retry") : err instanceof Error ? err.message : String(err));
     } finally {
+      clearTimeout(killer);
       setIsGenerating(false);
       setGenPhase("idle");
     }

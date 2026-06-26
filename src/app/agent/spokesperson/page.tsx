@@ -247,6 +247,9 @@ export default function SpokespersonPage() {
           // real clip length into the step-② rewrite (targetSeconds).
           const durMs = u.kind === "video" ? await probeVideoDurationMs(file) : undefined;
           setClipDurationMs(durMs);
+          // Capture a still frame to show as the clip's thumbnail in step ④.
+          if (u.kind === "video") captureVideoThumbnail(file).then(setClipThumb).catch(() => {});
+          else setClipThumb(undefined);
           const durSec = durMs != null ? Math.round(durMs / 1000) : undefined;
           persist({ inputs: { clipUrl: u.url, clipDurationSec: durSec } });
         } else {
@@ -506,6 +509,7 @@ export default function SpokespersonPage() {
     setRewritten("");
     setEstSeconds(null);
     setClipDurationMs(undefined);
+    setClipThumb(undefined);
     setTtsAudioUrl("");
     setTtsDurationMs(undefined);
     setTtsTranslatedText("");
@@ -916,9 +920,20 @@ export default function SpokespersonPage() {
                     alignItems: "center",
                     justifyContent: "center",
                     fontSize: 24,
+                    overflow: "hidden",
+                    flexShrink: 0,
                   }}
                 >
-                  🎬
+                  {clipThumb ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={clipThumb}
+                      alt="口播片段封面"
+                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                    />
+                  ) : (
+                    "🎬"
+                  )}
                 </div>
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>你上传的口播片段</div>

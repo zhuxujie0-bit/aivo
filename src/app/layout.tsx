@@ -21,12 +21,12 @@ export default function RootLayout({
   return (
     <html lang="zh">
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap"
-          rel="stylesheet"
-        />
+        {/* Self-hosted Inter + Noto Sans SC, served from our Aliyun OSS bucket in
+            Beijing (engintel-assets) — fast for mainland users and not blocked like
+            Google Fonts. The CSS's root-relative /fonts/files/*.woff2 URLs resolve
+            against the OSS origin it's loaded from. Source of truth: /public/fonts/.
+            Swap this host for the China CDN domain (e.g. cdn.szyqai.com) once bound. */}
+        <link rel="stylesheet" href="https://engintel-assets.oss-cn-beijing.aliyuncs.com/fonts/fonts.css" />
       </head>
       <body style={{ background: "var(--et-bg)", minHeight: "100vh", width: "100%" }}>
         <UiPrefsProvider>{children}</UiPrefsProvider>

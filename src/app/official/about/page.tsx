@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
-import { OfficialBackdrop, OfficialNav, SolutionImage } from "../OfficialClient";
+import { OfficialAbout, OfficialBackdrop, OfficialNav, SolutionImage } from "../OfficialClient";
 import { OfficialFooter } from "../Footer";
 import { OfficialIcon } from "../Icon";
 import "../site.css";
@@ -746,6 +746,7 @@ export default async function OfficialAboutPage() {
                 宁波引擎数智人工智能有限公司，是一家专注产业 AI 落地、聚焦企业全生命周期数智化升级的科技服务企业。我们立足宁波、深耕长三角、辐射全国，做实体企业 AI 转型的战略陪跑者、增长赋能者与人才培育者，让 AI 真正在企业经营现场创造价值。
               </p>
             </div>
+            <OfficialAbout steps={c.about.features} />
           </div>
         </section>
 

@@ -89,16 +89,25 @@ export interface StoryboardBatch {
   top: Storyboard[];
 }
 
+/** 进度事件(供 SSE 路由把「编剧中 / 评优中」实时推给前端 loading 条)。 */
+export type StoryboardEvent =
+  | { phase: "start"; genre: string; candidates: number }
+  | { phase: "candidate"; index: number; angle: string; ok: boolean; done: number; total: number }
+  | { phase: "judging" }
+  | { phase: "done"; picked: number };
+
 /**
  * 生成一批分镜:best-of-N 候选 → 评优 → 挑互补的前 K。
  * - genreId 显式题材(可空,则从 brief 推断)。
  * - candidates 候选数(默认=题材角度数);pick 挑几份(默认2)。
+ * - onEvent 进度回调(可空),候选逐个完成 / 进入评优 / 完成时各发一次。
  */
 export async function generateStoryboards(input: {
   ctx: ScreenwriterCtx;
   genreId?: string | null;
   candidates?: number;
   pick?: number;
+  onEvent?: (ev: StoryboardEvent) => void;
 }): Promise<StoryboardBatch> {
   const genre = getVideoGenre(input.genreId) ?? detectGenre(input.ctx.brief, input.genreId);
   const ctx: ScreenwriterCtx = {
@@ -109,19 +118,35 @@ export async function generateStoryboards(input: {
   const n = Math.max(2, Math.min(input.candidates ?? genre.angles.length, 6));
   const pick = Math.max(1, Math.min(input.pick ?? 2, n));
   const angles = Array.from({ length: n }, (_, i) => genre.angles[i % genre.angles.length]);
+  const emit = input.onEvent;
+  emit?.({ phase: "start", genre: genre.id, candidates: n });
 
-  // ① 并发生成 N 份候选(各创意角度)
-  const settled = await Promise.all(angles.map((a) => genOneCandidate(genre, ctx, a)));
+  // ① 并发生成 N 份候选(各创意角度),逐个完成时上报进度
+  let doneCount = 0;
+  const settled = await Promise.all(
+    angles.map((a, i) =>
+      genOneCandidate(genre, ctx, a).then((sb) => {
+        doneCount += 1;
+        emit?.({ phase: "candidate", index: i, angle: a.name, ok: !!sb, done: doneCount, total: n });
+        return sb;
+      }),
+    ),
+  );
   const candidates = settled
     .map((sb, i) => (sb ? { angle: angles[i].name, storyboard: sb } : null))
     .filter((x): x is { angle: string; storyboard: Storyboard } => !!x);
 
-  if (candidates.length === 0) return { genre: genre.id, candidates: [], judge: null, top: [] };
+  if (candidates.length === 0) {
+    emit?.({ phase: "done", picked: 0 });
+    return { genre: genre.id, candidates: [], judge: null, top: [] };
+  }
   if (candidates.length <= pick) {
+    emit?.({ phase: "done", picked: candidates.length });
     return { genre: genre.id, candidates, judge: null, top: candidates.map((c) => c.storyboard) };
   }
 
   // ② 评优:一次调用打分 + 挑互补的前 K
+  emit?.({ phase: "judging" });
   let judge: JudgeResult | null = null;
   try {
     const res = await chatCompletionWithFallback({
@@ -146,5 +171,7 @@ export async function generateStoryboards(input: {
     : candidates.map((_, i) => i).slice(0, pick);
   const top = topIdx.map((i) => candidates[i]?.storyboard).filter((x): x is Storyboard => !!x);
 
-  return { genre: genre.id, candidates, judge, top: top.length ? top : candidates.slice(0, pick).map((c) => c.storyboard) };
+  const finalTop = top.length ? top : candidates.slice(0, pick).map((c) => c.storyboard);
+  emit?.({ phase: "done", picked: finalTop.length });
+  return { genre: genre.id, candidates, judge, top: finalTop };
 }

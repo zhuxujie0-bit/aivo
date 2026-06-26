@@ -6,7 +6,7 @@ import type { SaveGenerationInput } from "@/lib/generations";
 import { isSupportedPlatform } from "@/lib/platform-templates";
 // 类型仅用于渲染分镜卡片;import type 在编译期擦除,不会把 video-storyboard 的服务端依赖打进客户端包。
 import type { StoryboardBatch } from "@/lib/video-storyboard";
-import type { Storyboard } from "@/lib/video-genres";
+import type { Storyboard, PresenterMode } from "@/lib/video-genres";
 // video-genres 是纯 TS(无服务端依赖),可作为值导入。
 import { PRESENTER_LABELS, PRESENTER_MODES_UI, defaultPresenter } from "@/lib/video-genres";
 import Link from "next/link";
@@ -78,11 +78,28 @@ function newLoadingId(): string {
 
 // 把一版分镜压成一句「导演简报」式视频提示词,交给现有单段视频生成(veo3/seeddance)。
 // 逐镜首帧→图生视频→ffmpeg 拼接的多镜成片是后续阶段;这里先让「用这版」能真的出一段视频。
-function composeStoryboardPrompt(sb: Storyboard): string {
+function composeStoryboardPrompt(sb: Storyboard, presenter?: PresenterMode): string {
+  // 真人/数字人口播:台词是出镜人【对镜说出来的话】,要嘴部开合对口型,不是画外旁白。
+  const talking = presenter === "real-host" || presenter === "digital-host";
   const shots = sb.shots
-    .map((s, i) => `镜头${i + 1}(${s.camera}):${s.scene}${s.dialogue ? `,旁白「${s.dialogue}」` : ""}`)
+    .map((s, i) => {
+      const line = s.dialogue
+        ? talking
+          ? `,出镜人对着镜头说话(嘴部自然开合、对口型、表情自然):「${s.dialogue}」`
+          : `,旁白「${s.dialogue}」`
+        : "";
+      return `镜头${i + 1}(${s.camera}):${s.scene}${line}`;
+    })
     .join(";");
-  return `${sb.hook}。整体调性:${sb.tone}。分镜:${shots}。`;
+  const personNote =
+    presenter === "real-host"
+      ? "全程同一位真人出镜并【对着镜头口播讲解】,嘴部清晰开合、表情自然,像达人测评带货,不是默片;"
+      : presenter === "digital-host"
+        ? "一位数字人主播【对镜口播讲解】,口型自然同步、专业亲和;"
+        : presenter === "real-scene"
+          ? "一位真人在真实场景中自然使用产品、代入感强;"
+          : "";
+  return `${sb.hook}。${personNote}整体调性:${sb.tone}。分镜:${shots}。`;
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -4675,7 +4692,12 @@ export default function InspirationPage() {
                         disabled={!!msg.used}
                         onClick={() => {
                           stamp({ used: true });
-                          handleGenerateWithPrompt(composeStoryboardPrompt(sb), true, msg.context, msg.ratio, false);
+                          // 真人/数字人口播要"真说话"需同步语音口型:Veo 3.1 原生支持;SeedDance/Flyelep 多半只动作不出声。
+                          const talkingMode = b.presenter === "real-host" || b.presenter === "digital-host";
+                          if (talkingMode && wf.videoModel !== "veo3") {
+                            showToast(t("真人口播想真开口说话,建议切到 Veo 3.1(原生同步语音口型);当前模型可能只动作不发声", "For a talking host, switch to Veo 3.1 for synced speech & lip-sync"));
+                          }
+                          handleGenerateWithPrompt(composeStoryboardPrompt(sb, b.presenter), true, msg.context, msg.ratio, false);
                         }}
                         style={{
                           width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,

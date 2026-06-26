@@ -750,6 +750,87 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
+        {/* 核心团队 */}
+        <section className="section">
+          <div className="container">
+            <div className="section-header reveal">
+              <p className="label">TEAM</p>
+              <h2>核心团队</h2>
+              <p>全球前沿视野 × 中国产业落地基因</p>
+            </div>
+            <div className="ab-team reveal">
+              <div className="ab-team-card lead">
+                <div className="ab-team-card-header">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/solutions/team/slide24_img7.jpg" alt="唐吉翔 Tonny Tang" className="ab-team-photo" />
+                  <div>
+                    <p className="ab-role">创始人 · CEO</p>
+                    <h3>唐吉翔　Tonny Tang</h3>
+                  </div>
+                </div>
+                <p>
+                  连续创业者——从进口贸易、抖音直播电商、MCN 机构到母婴服务平台，一路连跳，每一次都是从 0 到 1。创办引擎数智，把踩过的坑变成方法论——用 AI 为实体企业降人工、拓流量、提利润，让技术真正落地生钱。不止懂生意，更懂 AI：系统取得斯坦福、沃顿、Google、Anthropic 的 AI 能力与企业应用认证，站在技术前沿看商业。懂流量、懂供应链、懂消费者——跨多赛道的实战，擅长拆解商业模式底层逻辑。
+                </p>
+              </div>
+              <div className="ab-team-card lead">
+                <div className="ab-team-card-header">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/solutions/team/slide25_img7.png" alt="苏思瀚 Winston Su" className="ab-team-photo" />
+                  <div>
+                    <p className="ab-role">核心技术合伙人 · CTO</p>
+                    <h3>苏思瀚　Winston Su</h3>
+                  </div>
+                </div>
+                <p>
+                  技术驱动型管理者，主导技术战略、研发管理与跨团队协作；核心技术合伙人参与创建一家区块链金融科技公司，主导其成功实现战略退出（被并购）；主导研发融合 AI 与区块链的智能交易应用，熟悉跨境金融合规与风控（FINTRAC/FinCEN），具备全球化视野；本科就读于滑铁卢大学与劳里埃大学双学位项目。
+                </p>
+              </div>
+              <div className="ab-team-card">
+                <h4>创业历程 · 多赛道并进</h4>
+                <p>进口健康品（美加）→ 抖音直播电商 → MCN 机构 → 母婴服务平台 → 引擎数智 AI，五次从 0 到 1，串起一条完整的商业进化路径。</p>
+              </div>
+              <div className="ab-team-card">
+                <h4>AI 前沿认知 · 权威认证</h4>
+                <p>核心团队系统取得 Stanford · Wharton · Google · Anthropic 等权威认证，夯实公司 AI 能力底座。斯坦福机器学习、沃顿 AI For Business 等权威认证加持，深谙 AI 如何在企业真实场景中落地创造价值。</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 核心竞争力 + 战略规划（合并为一节减少留白） */}
+        <section className="section">
+          <div className="container">
+            <div className="section-header reveal">
+              <p className="label">WHY US</p>
+              <h2>四大核心竞争力</h2>
+            </div>
+            <div className="ab-points reveal">
+              {POINTS.map((p, i) => (
+                <div className="ab-point" key={i}>
+                  <span className="ab-point-num">{String(i + 1).padStart(2, "0")}</span>
+                  <div>
+                    <h4>{p.t}</h4>
+                    <p>{p.d}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="section-header reveal" style={{ marginTop: 56 }}>
+              <p className="label">ROADMAP</p>
+              <h2>企业战略规划</h2>
+            </div>
+            <div className="ab-roadmap reveal">
+              {ROADMAP.map((r, i) => (
+                <div className="ab-phase" key={i}>
+                  <span className="ab-phase-tag">{r.phase}</span>
+                  <h4>{r.theme}</h4>
+                  <p>{r.detail}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
         {/* 三大 AI 引擎产品卡 */}
         <section className="section" id="products">
           <div className="container">
@@ -979,114 +1060,25 @@ export default async function OfficialAboutPage() {
           </div>
         </section>
 
-        {/* 核心团队 */}
-        <section className="section">
-          <div className="container">
-            <div className="section-header reveal">
-              <p className="label">TEAM</p>
-              <h2>核心团队</h2>
-              <p>全球前沿视野 × 中国产业落地基因</p>
-            </div>
-            <div className="ab-team reveal">
-              <div className="ab-team-card lead">
-                <div className="ab-team-card-header">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/solutions/team/slide24_img7.jpg" alt="唐吉翔 Tonny Tang" className="ab-team-photo" />
-                  <div>
-                    <p className="ab-role">创始人 · CEO</p>
-                    <h3>唐吉翔　Tonny Tang</h3>
-                  </div>
-                </div>
-                <p>
-                  连续创业者——从进口贸易、抖音直播电商、MCN 机构到母婴服务平台，一路连跳，每一次都是从 0 到 1。创办引擎数智，把踩过的坑变成方法论——用 AI 为实体企业降人工、拓流量、提利润，让技术真正落地生钱。不止懂生意，更懂 AI：系统取得斯坦福、沃顿、Google、Anthropic 的 AI 能力与企业应用认证，站在技术前沿看商业。懂流量、懂供应链、懂消费者——跨多赛道的实战，擅长拆解商业模式底层逻辑。
-                </p>
-              </div>
-              <div className="ab-team-card lead">
-                <div className="ab-team-card-header">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/solutions/team/slide25_img7.png" alt="苏思瀚 Winston Su" className="ab-team-photo" />
-                  <div>
-                    <p className="ab-role">核心技术合伙人 · CTO</p>
-                    <h3>苏思瀚　Winston Su</h3>
-                  </div>
-                </div>
-                <p>
-                  技术驱动型管理者，主导技术战略、研发管理与跨团队协作；核心技术合伙人参与创建一家区块链金融科技公司，主导其成功实现战略退出（被并购）；主导研发融合 AI 与区块链的智能交易应用，熟悉跨境金融合规与风控（FINTRAC/FinCEN），具备全球化视野；本科就读于滑铁卢大学与劳里埃大学双学位项目。
-                </p>
-              </div>
-              <div className="ab-team-card">
-                <h4>创业历程 · 多赛道并进</h4>
-                <p>进口健康品（美加）→ 抖音直播电商 → MCN 机构 → 母婴服务平台 → 引擎数智 AI，五次从 0 到 1，串起一条完整的商业进化路径。</p>
-              </div>
-              <div className="ab-team-card">
-                <h4>AI 前沿认知 · 权威认证</h4>
-                <p>核心团队系统取得 Stanford · Wharton · Google · Anthropic 等权威认证，夯实公司 AI 能力底座。斯坦福机器学习、沃顿 AI For Business 等权威认证加持，深谙 AI 如何在企业真实场景中落地创造价值。</p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 核心竞争力 */}
-        <section className="section">
-          <div className="container">
-            <div className="section-header reveal">
-              <p className="label">WHY US</p>
-              <h2>四大核心竞争力</h2>
-            </div>
-            <div className="ab-points reveal">
-              {POINTS.map((p, i) => (
-                <div className="ab-point" key={i}>
-                  <span className="ab-point-num">{String(i + 1).padStart(2, "0")}</span>
-                  <div>
-                    <h4>{p.t}</h4>
-                    <p>{p.d}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 战略规划 */}
-        <section className="section">
-          <div className="container">
-            <div className="section-header reveal">
-              <p className="label">ROADMAP</p>
-              <h2>企业战略规划</h2>
-            </div>
-            <div className="ab-roadmap reveal">
-              {ROADMAP.map((r, i) => (
-                <div className="ab-phase" key={i}>
-                  <span className="ab-phase-tag">{r.phase}</span>
-                  <h4>{r.theme}</h4>
-                  <p>{r.detail}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
         {/* 时代洞察 */}
-        <section className="section">
-          <div className="container">
-            <div className="section-header reveal">
-              <p className="label">WHY NOW</p>
+        <section className="ab-cta">
+          <div className="container reveal">
+            <div style={{ textAlign: "center", marginBottom: 32 }}>
+              <p className="label" style={{ marginBottom: 10 }}>WHY NOW</p>
               <h2>为什么必须是现在</h2>
-              <p>AI 已从一道「选择题」变成一道「生存题」</p>
+              <p style={{ color: "var(--ink-soft)", fontSize: 16, marginTop: 10, marginBottom: 0 }}>AI 已从一道「选择题」变成一道「生存题」</p>
             </div>
-            <div className="ab-lead reveal">
-              <p>
+            <div style={{ maxWidth: 720, margin: "0 auto 32px", position: "relative", zIndex: 1 }}>
+              <p style={{ color: "var(--ink-soft)", fontSize: 15, lineHeight: 1.8, marginBottom: 14 }}>
                 人工智能正在重写产业的底层逻辑。对实体企业而言，AI 已经从一道「选择题」变成一道「生存题」——行业淘汰赛全面开启，数智化转型不再是锦上添花的加分项，而是关乎企业能否活下去、强起来的核心刚需。
               </p>
-              <p>
-                传统实体企业最大的短板，往往不是产能不足，而是没有数字资产、没有智能决策、没有 AI 竞争壁垒。当头部企业已经全面拥抱 AI、当经营成本持续攀升、当同质化内卷愈演愈烈，靠人力、靠经验、靠老渠道的旧增长模式正在快速见顶。窗口期正在关闭：先布局者吃尽红利，犹豫观望者只能被动跟随，逐步被智能化、高效化的同行替代。
+              <p style={{ color: "var(--ink-soft)", fontSize: 15, lineHeight: 1.8 }}>
+                传统实体企业最大的短板，往往不是产能不足，而是没有数字资产、没有智能决策、没有 AI 竞争壁垒。窗口期正在关闭：先布局者吃尽红利，犹豫观望者只能被动跟随，逐步被同行替代。
               </p>
             </div>
-            <div className="ab-versus reveal">
-              <div className="ab-versus-col ab-versus-col--no">
-                <div className="ab-versus-head">
-                  <h4>观望者</h4>
-                </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: "0 28px", alignItems: "center", position: "relative", zIndex: 1 }}>
+              <div className="tt-card watch">
+                <h3>观望者</h3>
                 <ul>
                   <li>等别人先试，看看效果再说</li>
                   <li>AI 太贵、太复杂，先过这一关再说</li>
@@ -1096,11 +1088,9 @@ export default async function OfficialAboutPage() {
                   <li>错过窗口，被动跟随，成本翻倍补课</li>
                 </ul>
               </div>
-              <div className="ab-versus-vs">VS</div>
-              <div className="ab-versus-col ab-versus-col--yes">
-                <div className="ab-versus-head">
-                  <h4>行动者</h4>
-                </div>
+              <div className="tt-vs">VS</div>
+              <div className="tt-card act">
+                <h3>行动者</h3>
                 <ul>
                   <li>率先布局，用 AI 建立竞争壁垒</li>
                   <li>低成本试点，快速验证，持续迭代</li>
@@ -1111,7 +1101,6 @@ export default async function OfficialAboutPage() {
                 </ul>
               </div>
             </div>
-            <p className="ab-versus-footer reveal">先行者已经在跑，窗口期正在关闭——现在行动，才能赢在 AI 起点。</p>
           </div>
         </section>
 

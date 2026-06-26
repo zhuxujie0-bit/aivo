@@ -4,6 +4,9 @@ import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch
 import { listProjectsLocal, getProjectLocal, fetchProjects, fetchProject, pushProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectData, type ProjectMeta } from "@/lib/projects";
 import type { SaveGenerationInput } from "@/lib/generations";
 import { isSupportedPlatform } from "@/lib/platform-templates";
+// 类型仅用于渲染分镜卡片;import type 在编译期擦除,不会把 video-storyboard 的服务端依赖打进客户端包。
+import type { StoryboardBatch } from "@/lib/video-storyboard";
+import type { Storyboard } from "@/lib/video-genres";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import AgentTimeline, { type UIStep, type UIRunStatus } from "@/components/Agent/AgentTimeline";
@@ -71,6 +74,15 @@ function newLoadingId(): string {
   return `vload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+// 把一版分镜压成一句「导演简报」式视频提示词,交给现有单段视频生成(veo3/seeddance)。
+// 逐镜首帧→图生视频→ffmpeg 拼接的多镜成片是后续阶段;这里先让「用这版」能真的出一段视频。
+function composeStoryboardPrompt(sb: Storyboard): string {
+  const shots = sb.shots
+    .map((s, i) => `镜头${i + 1}(${s.camera}):${s.scene}${s.dialogue ? `,旁白「${s.dialogue}」` : ""}`)
+    .join(";");
+  return `${sb.hook}。整体调性:${sb.tone}。分镜:${shots}。`;
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type Message =
@@ -81,7 +93,7 @@ type Message =
       type: "loading";
       elapsed: number;
       isVideo: boolean;
-      phase?: "generating" | "overlay";
+      phase?: "generating" | "overlay" | "storyboard";
       // ── Video job resume fields (Bug D) ──────────────────────────────────
       // Stable id so an in-flight video poll can target THIS loading message by
       // id (multiple jobs can co-exist). Persisted with the project so a
@@ -111,6 +123,9 @@ type Message =
       imagePrompt?: string;
     }
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number }
+  // 视频「AI 编剧分镜」卡片:替换视频的 2-变体提示词选择器。batch=best-of-N+评优结果,
+  // chosen=用户当前在看的第几版 top 方案,ratio=点「用这版」时交给视频生成的比例快照。
+  | { type: "storyboard"; batch: StoryboardBatch; context: string; ratio: string; chosen?: number; used?: boolean }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string; label?: string }
@@ -2696,6 +2711,91 @@ export default function InspirationPage() {
   // auto-selects the fal model, returns { requestId, model, cost }, then we
   // poll the existing /api/video-status until COMPLETED and drop the clip on
   // the canvas — reusing the same result/save plumbing as the legacy path.
+  // ── 视频「AI 编剧分镜」生成(SSE)──────────────────────────────────────────────
+  // 调 /api/video-storyboard,流式读进度(编剧中/评优中)更新 loading 条,完成后把 loading
+  // 替换成 storyboard 审改卡片。纯 LLM、不出图不出视频、不扣算力。
+  const handleGenerateStoryboard = async (userText: string, context: string, ratioSnapshot: string) => {
+    if (isGenerating) return;
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const loadingId = newLoadingId();
+    setMessages((prev) => [
+      ...prev,
+      { type: "loading" as const, id: loadingId, elapsed: 0, isVideo: false, phase: "storyboard", videoStatus: t("AI 编剧分镜中…", "Writing storyboard…") },
+    ]);
+    const t0 = Date.now();
+    const timer = setInterval(() => {
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { ...m, elapsed: Math.floor((Date.now() - t0) / 1000) } : m));
+    }, 1000);
+    const setStatus = (label: string) =>
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { ...m, videoStatus: label } : m));
+
+    try {
+      const res = await fetch("/api/video-storyboard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          brief: userText,
+          subject: userText,
+          platform: wf.platform || undefined,
+          durationS: wf.videoDuration || 0,
+          language: outputLang,
+        }),
+      });
+      if (!res.ok || !res.body) {
+        let msg = t("分镜生成失败", "Storyboard generation failed");
+        try { const j = await res.json(); if (j?.error) msg = j.error; } catch { /* keep default */ }
+        throw new Error(msg);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let batch: StoryboardBatch | null = null;
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.type === "progress") {
+            if (evt.phase === "start") setStatus(t(`AI 编剧分镜中(${evt.candidates} 个方案)…`, `Writing ${evt.candidates} storyboards…`));
+            else if (evt.phase === "candidate") setStatus(t(`生成方案 ${evt.done}/${evt.total}…`, `Draft ${evt.done}/${evt.total}…`));
+            else if (evt.phase === "judging") setStatus(t("评优中…", "Judging…"));
+          } else if (evt.type === "result") {
+            batch = evt.batch as StoryboardBatch;
+          } else if (evt.type === "error") {
+            errMsg = (evt.error as string) || t("分镜生成失败", "Storyboard generation failed");
+          }
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      if (!batch || !batch.top?.length) throw new Error(t("未能生成分镜", "No storyboard produced"));
+      const finalBatch = batch;
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { type: "storyboard" as const, batch: finalBatch, context, ratio: ratioSnapshot, chosen: 0 }
+          : m));
+    } catch (err) {
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { type: "error" as const, text: err instanceof Error ? err.message : String(err) }
+          : m));
+    } finally {
+      clearInterval(timer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
   const handleGenerateMultiModalVideo = async (userText: string) => {
     if (isGenerating) return;
     const { effectiveRatio } = orchestration;
@@ -2825,6 +2925,19 @@ export default function InspirationPage() {
     // mode editSourceUrl is always null, so this collapses to the upload as before.
     const hasImage = !!editImageUrl;
     const modelKey = isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2";
+
+    // ── 视频「AI 编剧分镜」路径(替换视频的 2-变体提示词选择器)──────────────────────
+    // 文生视频(非多模态 image→video,那条已在最上面 return)在视频生成模式下,先走题材分流
+    // 编剧分镜引擎(best-of-N + 评优),在聊天流里渲染分镜审改卡片。用户在卡片里「用这版」
+    // 才继续交给现有视频生成。逐镜首帧→图生视频→拼接是后续阶段。
+    if (isVideoMode) {
+      setMessages((prev) => [
+        ...prev,
+        { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
+      ]);
+      handleGenerateStoryboard(userText, context, effectiveRatio);
+      return;
+    }
 
     // If AI optimization is off (or the 创意 handoff requested direct mode),
     // skip expand-prompt entirely → direct generation.
@@ -4381,6 +4494,9 @@ export default function InspirationPage() {
               // and not yet in the subtitle-overlay phase. 火山/fal 不返回真实进度，所以
               // 这里走「诚实指示」——只显示已用时 + 阶段文案 + 不确定态进度条，绝不显示假百分比。
               const isVideoRender = !!msg.isVideo && !isThinking && !isOverlay;
+              // AI 编剧分镜:纯 LLM、无真实百分比 → 复用「不确定态」进度条 + videoStatus 当文案。
+              const isStoryboard = msg.phase === "storyboard";
+              const indeterminate = isVideoRender || isStoryboard;
 
               // 图片：保留原有「平滑、单调、封顶 95%」曲线（不动）。视频不参与本计算。
               const estTotal = imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
@@ -4396,7 +4512,9 @@ export default function InspirationPage() {
                 if (s === "COMPLETED") return t("即将完成...", "Almost done...");
                 return t("视频渲染中...", "Rendering video...");
               })();
-              const phaseLabel = isOverlay
+              const phaseLabel = isStoryboard
+                ? (msg.videoStatus || t("AI 编剧分镜中…", "Writing storyboard…"))
+                : isOverlay
                 ? t("添加字幕中...", "Adding captions...")
                 : isThinking
                   ? (deepThink && !msg.isVideo
@@ -4438,7 +4556,7 @@ export default function InspirationPage() {
                     </div>
                     {/* Progress bar */}
                     <div style={{ height: 3, background: "rgba(var(--et-ink-rgb),0.07)", borderRadius: 99, overflow: "hidden", marginBottom: 6 }}>
-                      {isVideoRender ? (
+                      {indeterminate ? (
                         // Indeterminate: a 40%-wide segment sweeps across — no fake fill width.
                         <div style={{
                           height: "100%",
@@ -4459,7 +4577,11 @@ export default function InspirationPage() {
                       )}
                     </div>
                     {/* Bottom row */}
-                    {isVideoRender ? (
+                    {isStoryboard ? (
+                      <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif", minHeight: 13 }}>
+                        {t("多方案编剧 + 评优,约 10–40 秒", "Multi-draft writing + judging, ~10–40s")}
+                      </div>
+                    ) : isVideoRender ? (
                       // Honest video footer: phase hint only, never a percentage.
                       <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif", minHeight: 13 }}>
                         {slowHint || (msg.videoStatus === "COMPLETED" ? t("正在收尾...", "Finishing up...") : t("视频生成可能需要几分钟", "Video can take a few minutes"))}
@@ -4470,6 +4592,102 @@ export default function InspirationPage() {
                         <span>{isThinking || isOverlay ? "" : `${pct}%`}</span>
                       </div>
                     )}
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "storyboard") {
+              const b = msg.batch;
+              const tops = b.top ?? [];
+              const sel = Math.min(msg.chosen ?? 0, Math.max(0, tops.length - 1));
+              const sb = tops[sel];
+              if (!sb) return null;
+              const stamp = (patch: Partial<Extract<Message, { type: "storyboard" }>>) =>
+                setMessages((prev) => prev.map((mm, idx) => (idx === i && mm.type === "storyboard" ? { ...mm, ...patch } : mm)));
+              const planLabel = (k: number) => `方案${["一", "二", "三", "四", "五", "六"][k] ?? k + 1}`;
+              return (
+                <div key={i} style={{ marginBottom: 12, maxWidth: 340 }}>
+                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
+                    {t(`AI 编剧分镜 · 题材【${b.genre}】· ${tops.length} 版方案,选一版`, `AI storyboard · ${b.genre} · pick one of ${tops.length}`)}
+                  </div>
+                  <div style={{ background: "var(--et-surface-2)", border: "1px solid rgba(var(--et-accent-rgb),0.18)", borderRadius: 14, overflow: "hidden" }}>
+                    {/* Plan tabs (top-K) */}
+                    {tops.length > 1 && (
+                      <div style={{ display: "flex", background: "rgba(var(--et-ink-rgb),0.03)", borderBottom: "1px solid rgba(var(--et-ink-rgb),0.05)" }}>
+                        {tops.map((_, k) => (
+                          <button
+                            key={k}
+                            onClick={() => stamp({ chosen: k })}
+                            style={{
+                              flex: 1, padding: "9px 0", background: "transparent", border: "none",
+                              borderBottom: sel === k ? "2px solid var(--et-accent)" : "2px solid transparent",
+                              color: sel === k ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.28)",
+                              fontSize: 11, fontWeight: sel === k ? 700 : 400, cursor: "pointer",
+                              fontFamily: "'Noto Sans SC', sans-serif", transition: "all 0.12s ease",
+                            }}
+                          >
+                            {planLabel(k)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {/* Body */}
+                    <div style={{ padding: "12px 14px" }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>
+                        🎬 {sb.hook || planLabel(sel)}
+                      </div>
+                      <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.4)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 10 }}>
+                        {sb.tone}{sb.tone ? " · " : ""}{sb.totalDurationS}s / {sb.shots.length}{t("镜", " shots")}
+                      </div>
+                      {/* Shots */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        {sb.shots.map((s, j) => (
+                          <div key={j} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                            <div style={{ flexShrink: 0, width: 34, textAlign: "center" }}>
+                              <div style={{ fontSize: 11, fontWeight: 700, color: "#c4b5ff", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("镜", "")}{j + 1}</div>
+                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{s.durationS}s</div>
+                            </div>
+                            <div style={{ flex: 1, borderLeft: "1px solid rgba(var(--et-accent-rgb),0.18)", paddingLeft: 9 }}>
+                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.32)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>{s.camera}</div>
+                              <div style={{ fontSize: 11.5, color: "rgba(var(--et-ink-rgb),0.72)", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.45 }}>{s.scene}</div>
+                              {s.dialogue && (
+                                <div style={{ fontSize: 10.5, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>🎙 {s.dialogue}</div>
+                              )}
+                              {s.caption && (
+                                <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.38)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{t("字幕", "Caption")} {s.caption}</div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {/* Judge note */}
+                      {b.judge?.why && (
+                        <div style={{ marginTop: 11, padding: "8px 10px", background: "rgba(var(--et-accent-rgb),0.07)", borderRadius: 9, fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.5 }}>
+                          <span style={{ color: "#c4b5ff", fontWeight: 600 }}>{t("评优", "Verdict")} · </span>{b.judge.why}
+                        </div>
+                      )}
+                      {/* Action */}
+                      <button
+                        disabled={!!msg.used}
+                        onClick={() => {
+                          stamp({ used: true });
+                          handleGenerateWithPrompt(composeStoryboardPrompt(sb), true, msg.context, msg.ratio, false);
+                        }}
+                        style={{
+                          width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,
+                          background: msg.used ? "rgba(var(--et-ink-rgb),0.06)" : "var(--et-accent)",
+                          border: "none", color: msg.used ? "rgba(var(--et-ink-rgb),0.35)" : "#fff",
+                          fontSize: 12, fontWeight: 600, cursor: msg.used ? "default" : "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif", transition: "opacity 0.12s",
+                        }}
+                      >
+                        {msg.used ? t("已用这版生成", "Used this plan") : t("✓ 用这版分镜生成视频", "✓ Generate video from this plan")}
+                      </button>
+                      <div style={{ marginTop: 7, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
+                        {t("当前先用此分镜出一段视频;逐镜首帧→图生视频→拼接(多镜成片)为下一阶段", "Generates one clip for now; per-shot frames → video → stitch is the next phase")}
+                      </div>
+                    </div>
                   </div>
                 </div>
               );

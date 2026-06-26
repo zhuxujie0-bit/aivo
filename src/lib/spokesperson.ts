@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cloneVoiceHeyGen, synthesizeSpeechHeyGen } from "@/lib/heygen";
 import { isPresetVoice } from "@/lib/tts-voices";
+import { chatCompletionWithFallback } from "@/lib/llm";
 
 // Configure once on import (every route that imports this gets a configured fal).
 fal.config({ credentials: process.env.FAL_KEY });
@@ -70,6 +71,99 @@ export async function cloneVoice(
   const voiceName = `engintel-clone-${Date.now().toString(36)}`;
   const { voiceId, previewUrl } = await cloneVoiceHeyGen(audioUrl, voiceName);
   return { voiceId, previewUrl };
+}
+
+// ── Voiceover language / translation ──────────────────────────────────────────
+//
+// Step 3 配音 lets the user pick a TARGET language. The spoken script must be
+// translated into that language BEFORE TTS so the cloned/preset voice speaks it.
+// The translation is a single cheap LLM hop (chatCompletionWithFallback, the same
+// provider chain /api/rewrite-script uses) — no new cost tier; it's folded into
+// the existing TTS_COST charge.
+
+// Languages the voiceover may be translated INTO. Anything outside this list (and
+// the no-translate aliases below) is rejected at the route to avoid arbitrary
+// prompt injection into the translator.
+export const VOICEOVER_LANGS = [
+  "中文",
+  "English",
+  "日本語",
+  "한국어",
+  "Español",
+  "Português",
+] as const;
+export type VoiceoverLang = (typeof VOICEOVER_LANGS)[number];
+
+// Values that mean "keep the original text — do NOT translate". Absent / "" are
+// handled by the empty-string check in `needsTranslation`. "中文" is BOTH an
+// allowlisted value AND a no-translate alias (the source scripts are Chinese).
+const NO_TRANSLATE_ALIASES = new Set<string>([
+  "中文",
+  "中文(原文)",
+  "中文（原文）", // full-width paren tolerated; FE should send the half-width form
+  "原文",
+]);
+
+/**
+ * Does this targetLang require a translation pass? Absent / "" / a no-translate
+ * alias → false (synthesize the original text, unchanged behavior).
+ */
+export function needsTranslation(targetLang?: string): boolean {
+  const t = (targetLang || "").trim();
+  if (!t) return false;
+  return !NO_TRANSLATE_ALIASES.has(t);
+}
+
+/**
+ * Is `targetLang` acceptable? Absent / "" / a no-translate alias / an
+ * allowlisted language → true. Anything else → false (the route returns 400).
+ */
+export function isAllowedTargetLang(targetLang?: string): boolean {
+  const t = (targetLang || "").trim();
+  if (!t) return true;
+  if (NO_TRANSLATE_ALIASES.has(t)) return true;
+  return (VOICEOVER_LANGS as readonly string[]).includes(t);
+}
+
+/**
+ * Translate a spoken voiceover script into `targetLang` via the LLM fallback
+ * chain. Returns ONLY the translated spoken text (suitable to read aloud).
+ *
+ * Throws if the model returns nothing, or if it ran out of output budget
+ * (finish_reason "length") — a truncated translation would otherwise be spoken
+ * as a cut-off voiceover with no error. Callers refund the TTS charge on throw.
+ *
+ * NOTE: caller should gate this with `needsTranslation(targetLang)`; passing a
+ * no-translate alias here would still ask the LLM to "translate 中文 into 中文".
+ */
+export async function translateScript(text: string, targetLang: string): Promise<string> {
+  const system =
+    `You are a translator for voiceover scripts. Translate the user's spoken ` +
+    `script into ${targetLang}. Output ONLY the translated spoken text — natural, ` +
+    `fluent, suitable to be read aloud. No quotes, no notes, no explanations, keep ` +
+    `it the same meaning and roughly the same length.`;
+
+  const response = await chatCompletionWithFallback({
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: text },
+    ],
+    // Input is capped at 5000 chars; a max-length CJK script can translate to a
+    // few thousand tokens. Size the cap so a worst-case input won't truncate, and
+    // still guard finish_reason below in case it does.
+    max_completion_tokens: 6000,
+  });
+
+  const choice = response.choices[0];
+  const out = choice?.message?.content?.trim() ?? "";
+  if (!out) {
+    throw new Error("translation returned empty output");
+  }
+  if (choice?.finish_reason === "length") {
+    // Truncated mid-script — refuse rather than speak a cut-off voiceover.
+    throw new Error("translation was truncated (output token limit reached)");
+  }
+  return out;
 }
 
 // ── TTS ──────────────────────────────────────────────────────────────────────

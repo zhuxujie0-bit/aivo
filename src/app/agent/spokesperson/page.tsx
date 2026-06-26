@@ -41,6 +41,17 @@ const STEPS = [
   { n: 6, label: "出片" },
 ] as const;
 
+// 配音语言选项 — id is the value sent to the backend as `targetLang`,
+// label is what the user sees. "中文" = keep the original (no translation).
+const TTS_LANGS = [
+  { id: "中文", label: "中文(原文)" },
+  { id: "English", label: "English" },
+  { id: "日本語", label: "日本語" },
+  { id: "한국어", label: "한국어" },
+  { id: "Español", label: "Español" },
+  { id: "Português", label: "Português" },
+] as const;
+
 type UploadKind = "image" | "audio" | "video";
 interface Uploaded {
   url: string;
@@ -117,8 +128,10 @@ export default function SpokespersonPage() {
   const [voiceId, setVoiceId] = useState<string>(DEFAULT_VOICE_ID);
   const [clonedVoiceId, setClonedVoiceId] = useState<string>("");
   const [speed, setSpeed] = useState(1.0);
+  const [ttsLang, setTtsLang] = useState<string>("中文"); // 配音语言 → sent as targetLang
   const [ttsAudioUrl, setTtsAudioUrl] = useState("");
   const [ttsDurationMs, setTtsDurationMs] = useState<number | undefined>(undefined);
+  const [ttsTranslatedText, setTtsTranslatedText] = useState(""); // spoken text when translated
   const [voicePreviewUrl, setVoicePreviewUrl] = useState("");
 
   // ④ avatar — MVP primary path uses the user's own clip (lipsync). preset grid
@@ -187,9 +200,12 @@ export default function SpokespersonPage() {
         if (as === "clip") {
           setClip(u);
           // Probe the clip's duration locally so the server can auto-fit lipsync
-          // durations without having to read the video itself.
-          setClipDurationMs(u.kind === "video" ? await probeVideoDurationMs(file) : undefined);
-          persist({ inputs: { clipUrl: u.url } });
+          // durations without having to read the video itself. We also feed this
+          // real clip length into the step-② rewrite (targetSeconds).
+          const durMs = u.kind === "video" ? await probeVideoDurationMs(file) : undefined;
+          setClipDurationMs(durMs);
+          const durSec = durMs != null ? Math.round(durMs / 1000) : undefined;
+          persist({ inputs: { clipUrl: u.url, clipDurationSec: durSec } });
         } else {
           setSampleAudio(u);
           persist({ inputs: { sampleAudioUrl: u.url } });
@@ -273,12 +289,14 @@ export default function SpokespersonPage() {
     setBusy(true);
     setBusyMsg("AI 改写中…");
     try {
+      // Budget the rewrite to the UPLOADED clip's real length when we have it
+      // (clipDurationSec); fall back to the prior estimate only if it's unknown.
       const j = await postJSON<{ rewritten: string; estSeconds: number }>("/api/rewrite-script", {
         sourceScript,
         product,
         platform,
         tone,
-        targetSeconds: estSeconds || undefined,
+        targetSeconds: clipDurationSec ?? estSeconds ?? undefined,
       });
       setRewritten(j.rewritten);
       setEstSeconds(j.estSeconds);
@@ -333,14 +351,18 @@ export default function SpokespersonPage() {
     setBusy(true);
     setBusyMsg("正在生成配音…");
     try {
-      const j = await postJSON<{ audioUrl: string; durationMs?: number }>("/api/tts", {
+      const j = await postJSON<{ audioUrl: string; durationMs?: number; translatedText?: string; cost?: number }>("/api/tts", {
         text: rewritten,
         voiceId: useVoice,
         speed,
+        targetLang: ttsLang,
       });
       setTtsAudioUrl(j.audioUrl);
       setTtsDurationMs(j.durationMs);
-      persist({ outputs: { audioUrl: j.audioUrl, voiceId: useVoice }, status: "tts", stage: "tts" });
+      // When dubbing in another language the backend returns the spoken
+      // (translated) text — surface it so the user can see what was said.
+      setTtsTranslatedText(j.translatedText || "");
+      persist({ outputs: { audioUrl: j.audioUrl, voiceId: useVoice, ttsLang }, status: "tts", stage: "tts" });
     } catch (e) {
       fail(e);
     } finally {
@@ -433,6 +455,8 @@ export default function SpokespersonPage() {
     setClipDurationMs(undefined);
     setTtsAudioUrl("");
     setTtsDurationMs(undefined);
+    setTtsTranslatedText("");
+    setTtsLang("中文");
     setVoicePreviewUrl("");
     setClonedVoiceId("");
     setVoiceMode("preset");
@@ -444,6 +468,9 @@ export default function SpokespersonPage() {
   }
 
   // ── render helpers ──────────────────────────────────────────────────────────
+  // Real uploaded-clip length in whole seconds (derived from the in-browser probe).
+  // Feeds the rewrite target so the script is budgeted to the video, not a circular estimate.
+  const clipDurationSec = clipDurationMs != null ? Math.round(clipDurationMs / 1000) : null;
   const canRewrite = !!sourceScript;
   const canTTS = !!rewritten;
   const canRender = !!ttsAudioUrl && !!clip;
@@ -512,6 +539,11 @@ export default function SpokespersonPage() {
                 done={!!clip}
                 onPick={(fl) => handleUpload(fl, "clip")}
               />
+              {clip && clipDurationSec != null && (
+                <div style={{ color: C.faint, fontSize: 12, marginTop: 6 }}>
+                  视频时长 ≈ {clipDurationSec}s · 改写文案将自动匹配此长度
+                </div>
+              )}
               <div style={{ height: 14 }} />
               <Label>② 选择文案来源</Label>
               <TabRow
@@ -615,13 +647,20 @@ export default function SpokespersonPage() {
               </div>
 
               <div style={{ height: 16 }} />
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <Label>改写结果（可编辑）</Label>
-                {estSeconds != null && (
-                  <span style={{ color: C.faint, fontSize: 12 }}>
-                    约 {rewritten.replace(/\s/g, "").length} 字 · {estSeconds}s
-                  </span>
-                )}
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  {clipDurationSec != null && (
+                    <span style={{ color: C.primary, fontSize: 12 }}>
+                      目标 ≈ {clipDurationSec}s（匹配视频时长）
+                    </span>
+                  )}
+                  {estSeconds != null && (
+                    <span style={{ color: C.faint, fontSize: 12 }}>
+                      约 {rewritten.replace(/\s/g, "").length} 字 · {estSeconds}s
+                    </span>
+                  )}
+                </div>
               </div>
               <textarea
                 value={rewritten}
@@ -709,6 +748,34 @@ export default function SpokespersonPage() {
               )}
 
               <div style={{ height: 18 }} />
+              <Label>配音语言</Label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {TTS_LANGS.map((l) => (
+                  <button
+                    key={l.id}
+                    onClick={() => setTtsLang(l.id)}
+                    style={{
+                      padding: "8px 14px",
+                      borderRadius: 999,
+                      border: `1px solid ${ttsLang === l.id ? C.primary : C.border}`,
+                      background: ttsLang === l.id ? "var(--et-accent-soft)" : C.card,
+                      color: ttsLang === l.id ? "var(--et-accent)" : C.sub,
+                      fontSize: 13,
+                      cursor: "pointer",
+                      fontFamily: FONT,
+                    }}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+              {ttsLang !== "中文" && (
+                <p style={{ color: C.faint, fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>
+                  将把口播文案翻译为{TTS_LANGS.find((l) => l.id === ttsLang)?.label}后配音。
+                </p>
+              )}
+
+              <div style={{ height: 18 }} />
               <Label>语速 {speed.toFixed(1)}×</Label>
               <input
                 type="range"
@@ -727,6 +794,27 @@ export default function SpokespersonPage() {
               {ttsAudioUrl && (
                 <div style={{ marginTop: 12 }}>
                   <audio src={ttsAudioUrl} controls style={{ width: "100%", height: 40 }} />
+                </div>
+              )}
+              {ttsTranslatedText && ttsLang !== "中文" && (
+                <div style={{ marginTop: 12 }}>
+                  <Label>配音文本（{TTS_LANGS.find((l) => l.id === ttsLang)?.label}）</Label>
+                  <div
+                    style={{
+                      background: C.card,
+                      border: `1px solid ${C.border}`,
+                      borderRadius: 10,
+                      padding: 12,
+                      fontSize: 13,
+                      color: C.sub,
+                      maxHeight: 140,
+                      overflowY: "auto",
+                      whiteSpace: "pre-wrap",
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    {ttsTranslatedText}
+                  </div>
                 </div>
               )}
 

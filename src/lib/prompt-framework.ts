@@ -586,6 +586,10 @@ export function buildScriptRewritePrompt(params: ScriptRewriteParams): string {
   const secs = targetSeconds && targetSeconds > 0 ? Math.round(targetSeconds) : 0;
   // ≈3.5 中文字/秒 spoken-pace budget (matches video-script-pipeline CHARS_PER_SECOND).
   const charBudget = secs ? Math.round(secs * 3.5) : 0;
+  // Short clips (≤14s) can't fit the full 钩子→痛点→卖点→CTA structure within budget — the
+  // model overshoots ~+30–54% trying to keep all beats. For those, explicitly drop the
+  // structure so the script actually matches the clip length.
+  const short = secs > 0 && secs <= 14;
 
   return `你是给真人博主写口播稿的操盘手，最擅长把话写得「不像稿子、像真人随口说」。任务：把用户给的「参考口播脚本」改写成一条**全新原创**的口播稿，用于用户**自己的产品**，由数字人对着镜头自然地说出来。
 
@@ -617,10 +621,14 @@ export function buildScriptRewritePrompt(params: ScriptRewriteParams): string {
 - 第一句就是钩子（一个画面/一种感受/一句大白话），不要"大家好"开场。
 - 全程围绕用户的产品和卖点。
 
-# 语速与字数预算（决定念起来自然还是赶）
+# 时长与字数：硬性上限（这是对口型短视频，超字口型就对不上）
 ${
   charBudget
-    ? `- 目标时长约 ${secs} 秒，按口语自然语速 ≈3.5 字/秒，**全文控制在约 ${charBudget} 个汉字以内**（可上下浮动 10%）。宁可短，不要塞满。`
+    ? `- 目标时长 ${secs} 秒，按口语 ≈3.5 字/秒，**全文（含标点）绝对不得超过 ${charBudget} 个汉字**——这是硬上限，不是建议。宁可只写 ${Math.max(8, charBudget - 8)} 字，也绝不超过 ${charBudget} 字。写完默数字数，超了就删到上限以内再输出。${
+        short
+          ? `\n- 时长很短：**放弃完整套路结构**，只挑最有冲击力的「一句钩子 + 一句为什么好/行动理由」，不要铺垫、不要痛点展开、不要过渡句，两三句话说完。`
+          : ``
+      }`
     : `- 控制在适合短视频口播的长度（一般 15–40 秒，约 50–140 字），不要写成长文。`
 }
 - 句子要短、顺口、好念；少用从句堆叠。

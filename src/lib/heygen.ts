@@ -172,3 +172,111 @@ export function heygenKindFromModel(model: string | null | undefined): HeyGenKin
   if (model.startsWith("heygen")) return "image"; // defensive default
   return null;
 }
+
+// ── Voice clone + TTS (口播 stages 2 & 4 move from fal/MiniMax to HeyGen) ───────
+//
+// Why: the avatar render (stage 5) is already HeyGen, and a HeyGen cloned voice
+// id only works with HeyGen TTS — so cloning on HeyGen forces TTS onto HeyGen
+// too. The fal MiniMax presets are untouched; spokesperson.synthesizeSpeech
+// provider-routes by voice-id type so preset voices keep using MiniMax.
+//
+//   clone:  POST /v3/voices/clone  → voice_clone_id, ASYNC → poll GET
+//           /v3/voices/{id} until data.status === "complete".
+//   tts:    POST /v3/voices/speech → SYNC { data: { audio_url, duration } }.
+//
+// Both run on the long-lived Node (pm2) server with no serverless time cap, so
+// the clone poll blocking the request for up to ~80s is safe.
+
+export interface HeyGenCloneResult {
+  voiceId: string;
+  previewUrl?: string; // HeyGen-hosted 试听; the wizard just plays it client-side
+}
+
+// POST /v3/voices/clone (audio url) → voice_clone_id, then poll until ready.
+// `audioUrl` is the public fal-CDN url the wizard already uploaded; HeyGen
+// fetches it directly (server is in Singapore, HeyGen reachable).
+export async function cloneVoiceHeyGen(
+  audioUrl: string,
+  voiceName: string,
+  language?: string,
+): Promise<HeyGenCloneResult> {
+  const submit = await heygenFetch("/v3/voices/clone", {
+    method: "POST",
+    body: JSON.stringify({
+      audio: { type: "url", url: audioUrl },
+      voice_name: voiceName,
+      ...(language ? { language } : {}),
+      remove_background_noise: true,
+    }),
+  });
+  const cloneId = submit?.data?.voice_clone_id;
+  if (!cloneId) {
+    throw new Error(`HeyGen /v3/voices/clone: no voice_clone_id: ${JSON.stringify(submit)}`);
+  }
+
+  // Poll GET /v3/voices/{id} until status === "complete" (or "failed"). Instant
+  // clone usually finishes in seconds; cap at ~80s with 3s intervals. A single
+  // transient poll error (network blip / 5xx) must NOT discard a clone that is
+  // genuinely in progress, so per-poll failures are swallowed until the deadline.
+  const DEADLINE = 80_000;
+  const INTERVAL = 3_000;
+  const start = Date.now();
+  let lastPollError = "";
+  for (;;) {
+    try {
+      const json = await heygenFetch(`/v3/voices/${cloneId}`, { method: "GET" });
+      const d = json?.data || {};
+      const status = String(d.status || "").toLowerCase();
+      if (status === "complete" || status === "completed") {
+        // The completed clone's reusable id is data.voice_id; fall back to the
+        // submit id only if HeyGen omits it (they are typically the same).
+        if (!d.voice_id) {
+          console.warn("[heygen] clone complete but no voice_id; using clone id", cloneId);
+        }
+        return { voiceId: (d.voice_id as string) || cloneId, previewUrl: d.preview_audio_url };
+      }
+      if (status === "failed" || status === "error") {
+        throw new Error(d.failure_message || d.error || "HeyGen voice clone failed");
+      }
+    } catch (e) {
+      // A genuine "failed" status throws above and must propagate; transient
+      // fetch/5xx errors are retried until the deadline.
+      const m = String(e);
+      if (/voice clone failed/i.test(m)) throw e;
+      lastPollError = m;
+    }
+    if (Date.now() - start > DEADLINE) {
+      throw new Error(
+        `HeyGen voice clone timed out after 80s${lastPollError ? ` (last poll error: ${lastPollError})` : " (still processing)"}`,
+      );
+    }
+    await new Promise((r) => setTimeout(r, INTERVAL));
+  }
+}
+
+export interface HeyGenSpeechResult {
+  audioUrl: string; // HeyGen-hosted (files.heygen.ai) — caller re-hosts to fal
+  durationMs?: number;
+}
+
+// POST /v3/voices/speech (text + cloned voice_id) → synchronous audio url.
+export async function synthesizeSpeechHeyGen(
+  text: string,
+  voiceId: string,
+  speed = 1.0,
+): Promise<HeyGenSpeechResult> {
+  const clampedSpeed = Math.min(2, Math.max(0.5, Number(speed) || 1));
+  const json = await heygenFetch("/v3/voices/speech", {
+    method: "POST",
+    body: JSON.stringify({ text, voice_id: voiceId, speed: clampedSpeed }),
+  });
+  const audioUrl = json?.data?.audio_url;
+  if (!audioUrl) {
+    throw new Error(`HeyGen /v3/voices/speech: no audio_url: ${JSON.stringify(json)}`);
+  }
+  const dur = json?.data?.duration;
+  return {
+    audioUrl: audioUrl as string,
+    durationMs: typeof dur === "number" ? Math.round(dur * 1000) : undefined,
+  };
+}

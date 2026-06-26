@@ -16,6 +16,8 @@ import { spawn } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cloneVoiceHeyGen, synthesizeSpeechHeyGen } from "@/lib/heygen";
+import { isPresetVoice } from "@/lib/tts-voices";
 
 // Configure once on import (every route that imports this gets a configured fal).
 fal.config({ credentials: process.env.FAL_KEY });
@@ -23,50 +25,51 @@ export { fal };
 
 // ── Confirmed fal model ids (verified live with FAL_KEY, 2026-06-17) ─────────
 //
-//  ✓ fal-ai/minimax/speech-02-hd  — TTS, returns { audio: { url }, duration_ms }
-//  ✓ fal-ai/minimax/voice-clone   — audio(≥10s) → { custom_voice_id, audio?:{url} }
+//  ✓ fal-ai/minimax/speech-02-hd  — preset-voice TTS, { audio: { url }, duration_ms }
 //  ✓ fal-ai/wizper                — audio/video url → { text, languages, chunks }
+//
+// Voice CLONE + cloned-voice TTS now run on HeyGen (see src/lib/heygen.ts) — a
+// HeyGen cloned voice id only works with HeyGen TTS, and the avatar render is
+// already HeyGen, so the whole cloned-voice path lives there.
 
 export const FAL_TTS_MODEL = process.env.FAL_TTS_MODEL || "fal-ai/minimax/speech-02-hd";
-export const FAL_VOICE_CLONE_MODEL =
-  process.env.FAL_VOICE_CLONE_MODEL || "fal-ai/minimax/voice-clone";
 export const FAL_ASR_MODEL = process.env.FAL_ASR_MODEL || "fal-ai/wizper";
 
-// MiniMax voice clone requires the source sample to be at least this long.
+// Voice clone source sample minimum. HeyGen instant-clone wants ~30s of clean
+// speech for best quality but accepts shorter; we keep a lenient floor and let
+// HeyGen surface its own "too short" error.
 export const VOICE_CLONE_MIN_SECONDS = 10;
 
-// ── Voice clone ──────────────────────────────────────────────────────────────
+// ── Voice clone (HeyGen) ───────────────────────────────────────────────────────
+//
+// Cloning moved from fal/MiniMax to HeyGen so the cloned timbre is consumable by
+// HeyGen's avatar render (stage 5, already HeyGen) and HeyGen TTS (stage 4). The
+// returned voice id is a HeyGen voice id — synthesizeSpeech() detects it (it is
+// not in the MiniMax preset list) and routes TTS to HeyGen accordingly.
 
 export interface VoiceCloneResult {
   voiceId: string;
-  previewUrl?: string; // MiniMax returns a short preview when `text` is supplied
+  previewUrl?: string; // HeyGen 试听 url (played client-side; not re-hosted)
 }
 
 /**
- * Clone a voice timbre from an AUDIO sample (fal CDN url). Returns a reusable
- * `custom_voice_id` for TTS. Passing `previewText` makes MiniMax also return a
- * short preview clip in the cloned voice (handy for the wizard's 试听).
+ * Clone a voice timbre from an AUDIO sample (fal CDN url) via HeyGen. Returns a
+ * reusable HeyGen voice id for TTS, plus HeyGen's preview clip when available.
+ * `previewText` is unused now (HeyGen returns its own preview) but kept for
+ * call-site compatibility.
  *
- * NOTE: the input must be AUDIO (mp3/ogg/wav/m4a/aac), ≥10s. Extracting audio
- * from an uploaded VIDEO is handled separately — see `extractAudioFromVideo`.
+ * NOTE: the input must be AUDIO (mp3/ogg/wav/m4a/aac). Extracting audio from an
+ * uploaded VIDEO is handled separately — see `extractAudioFromVideo`.
  */
 export async function cloneVoice(
   audioUrl: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   previewText?: string,
 ): Promise<VoiceCloneResult> {
-  const res = (await fal.subscribe(FAL_VOICE_CLONE_MODEL, {
-    input: {
-      audio_url: audioUrl,
-      ...(previewText ? { text: previewText } : {}),
-    },
-    logs: false,
-  })) as { data?: { custom_voice_id?: string; audio?: { url?: string } } };
-
-  const voiceId = res?.data?.custom_voice_id;
-  if (!voiceId) {
-    throw new Error("voice-clone returned no custom_voice_id");
-  }
-  return { voiceId, previewUrl: res?.data?.audio?.url };
+  // A human-readable, collision-resistant name for the HeyGen voice library.
+  const voiceName = `engintel-clone-${Date.now().toString(36)}`;
+  const { voiceId, previewUrl } = await cloneVoiceHeyGen(audioUrl, voiceName);
+  return { voiceId, previewUrl };
 }
 
 // ── TTS ──────────────────────────────────────────────────────────────────────
@@ -77,9 +80,15 @@ export interface TtsResult {
 }
 
 /**
- * Read `text` in `voiceId` (preset id OR a cloned custom_voice_id). Returns a
- * fal CDN audio url — required because stage 5 (selectVideoModel) needs the
- * audio to be a fal host.
+ * Read `text` in `voiceId`. Returns a fal CDN audio url — stage 5
+ * (/api/generate-video) SSRF-guards audio to fal hosts, so HeyGen output is
+ * re-hosted to fal.storage before returning.
+ *
+ * Provider routing by voice-id type:
+ *   - MiniMax PRESET id (in TTS_VOICES)   → fal/MiniMax TTS (already fal-hosted).
+ *   - anything else (a HeyGen cloned id)  → HeyGen TTS, then re-host to fal.
+ * This keeps the curated preset voices on MiniMax while cloned voices use the
+ * HeyGen timbre they were created with.
  */
 export async function synthesizeSpeech(
   text: string,
@@ -87,6 +96,20 @@ export async function synthesizeSpeech(
   speed = 1.0,
 ): Promise<TtsResult> {
   const clampedSpeed = Math.min(2, Math.max(0.5, Number(speed) || 1));
+
+  if (!isPresetVoice(voiceId)) {
+    // Cloned (HeyGen) voice → HeyGen TTS → re-host the HeyGen mp3 to fal.storage
+    // so the downstream avatar/lipsync host allowlist still accepts it.
+    const { audioUrl: heygenUrl, durationMs } = await synthesizeSpeechHeyGen(
+      text,
+      voiceId,
+      clampedSpeed,
+    );
+    const falUrl = await rehostAudioToFal(heygenUrl);
+    return { audioUrl: falUrl, durationMs };
+  }
+
+  // Preset voice → fal/MiniMax (output is already a fal CDN url).
   const res = (await fal.subscribe(FAL_TTS_MODEL, {
     input: {
       text,
@@ -100,6 +123,17 @@ export async function synthesizeSpeech(
     throw new Error("tts returned no audio url");
   }
   return { audioUrl, durationMs: res?.data?.duration_ms };
+}
+
+// Download an (external) audio url and re-upload to fal.storage, returning the
+// fal CDN url. Used to bring HeyGen-hosted TTS output onto a fal host so the
+// avatar/lipsync route's SSRF allowlist accepts it.
+async function rehostAudioToFal(audioUrl: string): Promise<string> {
+  const res = await fetch(audioUrl);
+  if (!res.ok) throw new Error(`re-host audio failed: HTTP ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const type = res.headers.get("content-type") || "audio/mpeg";
+  return await fal.storage.upload(new Blob([bytes], { type }));
 }
 
 // ── ASR ──────────────────────────────────────────────────────────────────────

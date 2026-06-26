@@ -14,13 +14,15 @@ import {
 } from "@/lib/credit-guard";
 import { VOICE_CLONE_SURCHARGE } from "@/lib/credit-costs";
 
-// Voice clone runs in ~10-20s; well under Vercel's 60s cap.
-export const maxDuration = 60;
+// HeyGen instant clone submits fast but we poll until ready (~seconds, up to
+// ~80s). The prod server is long-lived Node (pm2, Singapore) with no serverless
+// time cap, so a blocking poll is safe; maxDuration is a no-op there.
+export const maxDuration = 120;
 
 // Stage 1 of the spokesperson pipeline: a voice sample → a reusable cloned
-// voice id (MiniMax custom_voice_id) the wizard later uses for TTS.
+// voice id (HeyGen voice id) the wizard later uses for TTS.
 //
-// The user uploads their recorded CLIP. MiniMax voice-clone needs AUDIO, so:
+// The user uploads their recorded CLIP. HeyGen voice-clone needs AUDIO, so:
 //   - audioUrl supplied (user uploaded mp3/m4a, or a sibling extracted it) → clone directly.
 //   - only videoUrl supplied → try server-side audio extraction (gated behind
 //     SPOKESPERSON_FFMPEG; OFF on prod). If unavailable → 422 telling the client
@@ -93,8 +95,8 @@ export async function POST(req: NextRequest) {
     } catch (err) {
       await charge.refund();
       const msg = String(err);
-      // Surface the MiniMax "too short" validation as a clean 422 for the UI.
-      if (/too short|audio_duration_too_short/i.test(msg)) {
+      // Surface a "sample too short / too quiet" validation as a clean 422.
+      if (/too short|too_short|duration|no speech|no_speech|too quiet/i.test(msg)) {
         return NextResponse.json(
           {
             error: "audio_too_short",

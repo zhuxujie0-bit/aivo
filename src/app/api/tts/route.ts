@@ -12,9 +12,10 @@ import { TTS_COST } from "@/lib/credit-costs";
 // TTS is fast; direct JSON return well under the 60s cap.
 export const maxDuration = 60;
 
-// Stage 4: read `text` in `voiceId` (a preset id OR a cloned custom_voice_id) →
-// a fal CDN audio url. That url feeds stage 5 (selectVideoModel needs fal-hosted
-// audio). Charge = TTS_COST, refunded on failure.
+// Stage 4: read `text` in `voiceId` (a MiniMax preset id OR a HeyGen cloned
+// voice id) → a fal CDN audio url. synthesizeSpeech() provider-routes by voice
+// type (preset → MiniMax, cloned → HeyGen re-hosted to fal); the fal url feeds
+// stage 5 (selectVideoModel needs fal-hosted audio). Charge = TTS_COST.
 
 interface TtsBody {
   text?: string;
@@ -22,8 +23,8 @@ interface TtsBody {
   speed?: number; // 0.5–2.0, default 1
 }
 
-// Cloned voice ids from MiniMax look like "VoiceXXXXXXXXXX". Accept those plus
-// any preset id; reject obviously bad input early.
+// A preset id, or a cloned voice id (HeyGen ids are alphanumeric with -/_; older
+// MiniMax "VoiceXXXX" ids also match). Reject obviously bad input early.
 function isValidVoiceId(id: string): boolean {
   return isPresetVoice(id) || /^[A-Za-z0-9 ()_一-龥-]{2,80}$/.test(id);
 }

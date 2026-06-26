@@ -291,7 +291,7 @@ export default async function OfficialPage() {
                     <span className="seg-num teal">03</span>
                     <div className="seg-titles"><h3>AI 商学院</h3><span className="seg-en">AI Business School · 拔高视野、培育数字蓝领</span></div>
                   </div>
-                  <p className="seg-lead">AI 产业落地，核心在「人」。双轨赋能，覆盖决策层与执行层，补齐产业数智化的人才缺口。浙江大学人工智能团队加入，构建「平台 + 资质 + 课程」一体化 AI 能力供给。</p>
+                  <p className="seg-lead">AI 产业落地，核心在「人」。双轨赋能，覆盖决策层与执行层，补齐产业数智化的人才缺口。浙江大学人工智能团队，构建「平台 + 资质 + 课程」一体化 AI 能力供给。</p>
                   <div className="seg-cols two">
                     <div className="seg-col">
                       <h4>企业家 / 中高层管理者 · AI 视野赋能</h4>
@@ -315,7 +315,7 @@ export default async function OfficialPage() {
                     </div>
                   </div>
                   <div className="seg-cert">
-                    <p className="seg-cert-banner">浙江大学人工智能团队加入，构建「平台 + 资质 + 课程」一体化 AI 能力供给</p>
+                    <p className="seg-cert-banner">浙江大学人工智能团队，构建「平台 + 资质 + 课程」一体化 AI 能力供给</p>
                     <div className="seg-cert-grid">
                       <div className="seg-cert-card">
                         <h5>国内认证</h5>

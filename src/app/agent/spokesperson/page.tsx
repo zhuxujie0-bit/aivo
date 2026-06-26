@@ -15,6 +15,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { TTS_VOICES, DEFAULT_VOICE_ID } from "@/lib/tts-voices";
+import GenerationProgress from "@/components/GenerationProgress";
 
 // ── brand tokens (locked) ────────────────────────────────────────────────────
 const C = {
@@ -52,6 +53,13 @@ const TTS_LANGS = [
   { id: "Português", label: "Português" },
 ] as const;
 
+// 语速预设 — 用户只挑「感觉」，真实倍速在后台。正常=1.2×（TTS 在 1.0× 常偏慢，1.2× 听感最自然）。
+const SPEED_PRESETS = [
+  { label: "慢", value: 1.0 },
+  { label: "正常", value: 1.2 },
+  { label: "快", value: 1.4 },
+] as const;
+
 type UploadKind = "image" | "audio" | "video";
 interface Uploaded {
   url: string;
@@ -86,6 +94,37 @@ function probeVideoDurationMs(file: File): Promise<number | undefined> {
   });
 }
 
+// Grab a still frame from a video File (decoded locally → canvas is same-origin,
+// never tainted) to use as the clip's display thumbnail. Seeks a little past the
+// start to dodge a black/blank opening frame. Resolves undefined if unreadable.
+function captureVideoThumbnail(file: File): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    v.preload = "auto";
+    v.muted = true;
+    (v as HTMLVideoElement & { playsInline: boolean }).playsInline = true;
+    const cleanup = () => { try { URL.revokeObjectURL(v.src); } catch {} };
+    const done = (url?: string) => { cleanup(); resolve(url); };
+    v.onloadedmetadata = () => {
+      const t = Number.isFinite(v.duration) && v.duration > 0 ? Math.min(0.5, v.duration / 2) : 0;
+      try { v.currentTime = t; } catch { done(undefined); }
+    };
+    v.onseeked = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = v.videoWidth || 0;
+        canvas.height = v.videoHeight || 0;
+        const ctx = canvas.getContext("2d");
+        if (!ctx || !canvas.width || !canvas.height) return done(undefined);
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        done(canvas.toDataURL("image/jpeg", 0.7));
+      } catch { done(undefined); }
+    };
+    v.onerror = () => done(undefined);
+    v.src = URL.createObjectURL(file);
+  });
+}
+
 async function postJSON<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
     method: "POST",
@@ -111,6 +150,7 @@ export default function SpokespersonPage() {
   // ① source
   const [clip, setClip] = useState<Uploaded | null>(null); // user's recorded clip (video) — lipsync source
   const [clipDurationMs, setClipDurationMs] = useState<number | undefined>(undefined); // probed in-browser at upload
+  const [clipThumb, setClipThumb] = useState<string | undefined>(undefined); // first-frame still from the uploaded clip
   const [sampleAudio, setSampleAudio] = useState<Uploaded | null>(null); // optional separate audio for cloning
   const [sourceTab, setSourceTab] = useState<"script" | "link" | "media">("script");
   const [link, setLink] = useState("");
@@ -127,7 +167,7 @@ export default function SpokespersonPage() {
   const [voiceMode, setVoiceMode] = useState<"preset" | "clone">("preset");
   const [voiceId, setVoiceId] = useState<string>(DEFAULT_VOICE_ID);
   const [clonedVoiceId, setClonedVoiceId] = useState<string>("");
-  const [speed, setSpeed] = useState(1.0);
+  const [speed, setSpeed] = useState(1.2); // 正常 preset (默认)
   const [ttsLang, setTtsLang] = useState<string>("中文"); // 配音语言 → sent as targetLang
   const [ttsAudioUrl, setTtsAudioUrl] = useState("");
   const [ttsDurationMs, setTtsDurationMs] = useState<number | undefined>(undefined);
@@ -140,6 +180,9 @@ export default function SpokespersonPage() {
 
   // ⑤ render
   const [renderStatus, setRenderStatus] = useState("");
+  // Wall-clock ms when the render was submitted — sole time origin for the
+  // step-⑤ elapsed clock / simulated progress (backend gives no %/ETA).
+  const [renderStartedAt, setRenderStartedAt] = useState(0);
   // Soft, non-blocking notice when we auto-trimmed audio/video to match durations.
   const [trimNotice, setTrimNotice] = useState("");
 
@@ -373,7 +416,13 @@ export default function SpokespersonPage() {
 
   // ── ⑤ render (lipsync onto the user's clip) + poll ─────────────────────────
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
+  // Brief hold after COMPLETED so the 100%-snap + checkmark in GenerationProgress
+  // can paint before we advance to step 6 (otherwise step 5 unmounts instantly).
+  const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
+  }, []);
 
   async function handleRender() {
     if (!ttsAudioUrl) {
@@ -400,6 +449,7 @@ export default function SpokespersonPage() {
       if (j.trimmed === "audio") setTrimNotice("配音比你的片段长，已自动裁剪配音末尾以匹配片段时长。想保留完整文案？请上传更长的口播片段。");
       else if (j.trimmed === "video") setTrimNotice("你的片段比配音长，已自动裁剪片段末尾以匹配配音时长。");
       setRenderStatus("IN_QUEUE");
+      setRenderStartedAt(Date.now()); // time origin for the step-⑤ elapsed clock
       persist({
         outputs: { falRequestId: j.requestId, falModel: j.model },
         status: "rendering",
@@ -429,7 +479,9 @@ export default function SpokespersonPage() {
           if (pollRef.current) clearInterval(pollRef.current);
           setResultUrl(j.videoUrl);
           persist({ outputs: { resultUrl: j.videoUrl }, status: "done", stage: "done" });
-          goStep(6);
+          // renderStatus is already "COMPLETED" → GenerationProgress shows the
+          // 100% bar + checkmark; hold ~800ms so it paints before step 6.
+          completeTimerRef.current = setTimeout(() => goStep(6), 800);
         } else if (j.status === "FAILED") {
           if (pollRef.current) clearInterval(pollRef.current);
           setError(j.error || "渲染失败，算力已自动退还");
@@ -443,6 +495,7 @@ export default function SpokespersonPage() {
 
   function resetAll() {
     if (pollRef.current) clearInterval(pollRef.current);
+    if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
     setStep(1);
     setMaxStepReached(1);
     setClip(null);
@@ -462,6 +515,7 @@ export default function SpokespersonPage() {
     setVoiceMode("preset");
     setVoiceId(DEFAULT_VOICE_ID);
     setRenderStatus("");
+    setRenderStartedAt(0);
     setTrimNotice("");
     setResultUrl("");
     setError("");
@@ -776,16 +830,27 @@ export default function SpokespersonPage() {
               )}
 
               <div style={{ height: 18 }} />
-              <Label>语速 {speed.toFixed(1)}×</Label>
-              <input
-                type="range"
-                min={0.5}
-                max={2}
-                step={0.1}
-                value={speed}
-                onChange={(e) => setSpeed(Number(e.target.value))}
-                style={{ width: "100%", accentColor: C.primary }}
-              />
+              <Label>语速</Label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {SPEED_PRESETS.map((p) => (
+                  <button
+                    key={p.label}
+                    onClick={() => setSpeed(p.value)}
+                    style={{
+                      padding: "8px 18px",
+                      borderRadius: 999,
+                      border: `1px solid ${speed === p.value ? C.primary : C.border}`,
+                      background: speed === p.value ? "rgba(107,78,255,0.18)" : C.card,
+                      color: speed === p.value ? "#c4b5ff" : C.sub,
+                      fontSize: 13,
+                      cursor: "pointer",
+                      fontFamily: FONT,
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
 
               <div style={{ height: 18 }} />
               <GhostBtn onClick={handleTTS} disabled={!canTTS}>
@@ -880,12 +945,12 @@ export default function SpokespersonPage() {
           {step === 5 && (
             <div style={{ textAlign: "center", padding: "30px 0" }}>
               <SectionTitle n={5} title="生成口播视频" center />
-              <div style={{ fontSize: 40, margin: "10px 0" }}>◐</div>
-              <p style={{ color: C.text, fontSize: 15, fontWeight: 600 }}>正在合成数字人口播视频…</p>
-              <p style={{ color: C.sub, fontSize: 13, marginTop: 6 }}>
-                状态：{renderStatus || "提交中"}（约 1–2 分钟）
-              </p>
-              <p style={{ color: C.faint, fontSize: 12, marginTop: 10 }}>
+              <GenerationProgress
+                status={renderStatus}
+                startedAt={renderStartedAt}
+                previewUrl={clip?.url}
+              />
+              <p style={{ color: C.faint, fontSize: 12, marginTop: 18 }}>
                 失败会自动退还算力。请勿关闭页面。
               </p>
               {trimNotice && (

@@ -594,3 +594,60 @@ input[type='range']::-webkit-slider-thumb {
    hero. */
 .aivo-mark { filter: invert(0.92); }
 [data-theme='dark'] .aivo-mark { filter: none; }
+
+/* ── 口播 step-⑤ generation loader (GenerationProgress.tsx) ───────────────────
+   Brand-locked: only var(--et-accent)* tokens. Animations are CLASSES (not
+   inline) so the prefers-reduced-motion block below can degrade each one to the
+   specific calm fallback the spec names — inline `animation:` can't be overridden
+   by a media query. Reuses shimmerRGB / pixelPulse / brandFadeUp / the accent
+   gradient; only the four etLoad* keyframes are new. */
+@keyframes etLoadSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes etLoadBreathe {
+  0%, 100% { transform: scale(0.82); opacity: 0.7; }
+  50%      { transform: scale(1);    opacity: 1; }
+}
+@keyframes etLoadHalo {
+  0%   { transform: scale(1);   opacity: 0.35; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+@keyframes etLoadCheck {
+  0%   { transform: scale(0.6); opacity: 0; }
+  70%  { transform: scale(1.05); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+.et-load-ring   { animation: etLoadSpin 1.4s linear infinite; will-change: transform; }
+.et-load-orb    { animation: etLoadBreathe 1.8s ease-in-out infinite; will-change: transform, opacity; }
+.et-load-halo   { animation: etLoadHalo 2.4s ease-out infinite; will-change: transform, opacity; }
+.et-load-dot    { animation: pixelPulse 1.2s ease-in-out infinite; }
+.et-load-check  { animation: etLoadCheck 0.3s ease-out; }
+.et-load-copy   { animation: brandFadeUp 0.35s ease-out; }
+/* clip-thumbnail processing sheen — reuse the shipped shimmer sweep */
+.et-load-shimmer { animation: shimmerRGB 2.2s ease-in-out infinite; }
+/* progress-bar width glide; -done variant snaps faster on COMPLETED */
+.et-load-bar      { transition: width 0.9s ease-out; }
+.et-load-bar-done { transition: width 0.35s ease-out; }
+/* per-row marker cross-fade (no layout shift; slot width is reserved inline) */
+.et-load-marker { transition: opacity 0.25s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  /* arc ring: keep the static 270° arc (border colors), just stop the spin */
+  .et-load-ring   { animation: none; }
+  /* core orb: full size + opacity, no pulse, keep the soft glow */
+  .et-load-orb    { animation: none; transform: none; opacity: 1; }
+  /* halo: removed entirely */
+  .et-load-halo   { display: none; }
+  /* active marker: static solid dot, no opacity pulse */
+  .et-load-dot    { animation: none; opacity: 1; }
+  /* completion check + rotating copy: instant, no scale/fade */
+  .et-load-check  { animation: none; }
+  .et-load-copy   { animation: none; }
+  /* clip sheen: no sweep (static thumbnail keeps its faint accent border glow) */
+  .et-load-shimmer { animation: none; opacity: 0; }
+  /* bar + marker: value still updates, but jump each tick (no transition) */
+  .et-load-bar,
+  .et-load-bar-done,
+  .et-load-marker { transition: none; }
+}

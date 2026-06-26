@@ -21,12 +21,11 @@ export default function RootLayout({
   return (
     <html lang="zh">
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap"
-          rel="stylesheet"
-        />
+        {/* Self-hosted Inter + Noto Sans SC — served from our own origin instead
+            of Google Fonts (blocked/throttled in mainland China). Same families/
+            weights, same unicode-range subsetting, so the browser still lazy-loads
+            only the glyph slices a page uses. Files live in /public/fonts/. */}
+        <link rel="stylesheet" href="/fonts/fonts.css" />
       </head>
       <body style={{ background: "var(--et-bg)", minHeight: "100vh", width: "100%" }}>
         <UiPrefsProvider>{children}</UiPrefsProvider>

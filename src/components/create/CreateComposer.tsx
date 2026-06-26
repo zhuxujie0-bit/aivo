@@ -258,6 +258,8 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const [resolution, setResolution] = useState<string>('720P');
   const [vidRatio, setVidRatio] = useState<string>('智能比例');
   const [refStyle, setRefStyle] = useState<string>('自定义风格');
+  // AI优化:开 → 提交后进工作台走「扩写提示词 → 选 3 个风格变体」;关 → 直接生成。默认开(与工作台一致)。
+  const [aiOptimize, setAiOptimize] = useState(true);
 
   // uploaded reference material(s) — each gets a local preview + a fal CDN url
   const [uploads, setUploads] = useState<{ preview: string; url: string | null; uploading: boolean }[]>([]);
@@ -356,6 +358,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
       ecomType,
       language,
       model,
+      aiOptimize,
       uploadedImageUrl: uploadedUrls[0] ?? null,
       uploadedImageUrls: uploadedUrls,
       ...(mode === 'image'
@@ -363,7 +366,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
         : { videoDuration: vidDuration, generateMethod: vidMethod, resolution }),
       referenceStyle: refStyle,
     });
-  }, [mode, deliverable, model, ratio, platform, ecom, ecomType, language, imgCount,
+  }, [mode, deliverable, model, ratio, platform, ecom, ecomType, language, aiOptimize, imgCount,
     imgText, imgQuality, vidDuration, vidMethod, resolution, refStyle, uploadedUrls, onGenerate]);
 
   /* ---- pill primitive ---*/
@@ -735,6 +738,22 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               <span>上传文件</span>
             </label>
           )}
+
+          {/* AI优化 开关 — 开:进工作台先扩写提示词、可选 3 个风格变体;关:直接生成。默认开。 */}
+          <button type="button" onClick={() => setAiOptimize((v) => !v)}
+            title={aiOptimize ? 'AI优化:开 — 先扩写提示词,可选风格变体' : 'AI优化:关 — 直接生成,不选变体'}
+            style={{
+              ...pillBase,
+              background: aiOptimize ? 'rgba(var(--et-accent-rgb),.18)' : PILL_BG,
+              border: aiOptimize ? `1px solid ${PURPLE}` : '1px solid transparent',
+              color: aiOptimize ? 'var(--et-text)' : 'rgba(var(--et-ink-rgb),.55)',
+            }}>
+            <span style={{ display: 'inline-flex', opacity: 0.9, color: aiOptimize ? PURPLE : 'inherit' }}>{IconSparkle}</span>
+            <span>AI优化</span>
+            <span style={{ position: 'relative', width: 22, height: 13, borderRadius: 999, marginLeft: 2, background: aiOptimize ? PURPLE : 'rgba(var(--et-ink-rgb),.25)', transition: 'background .16s', flexShrink: 0 }}>
+              <span style={{ position: 'absolute', top: 2, left: aiOptimize ? 11 : 2, width: 9, height: 9, borderRadius: '50%', background: '#fff', transition: 'left .16s' }} />
+            </span>
+          </button>
 
           {/* generate button — disabled until the editor has text (Flyelep parity) */}
           <button type="button" onClick={handleGenerate} disabled={!hasText}

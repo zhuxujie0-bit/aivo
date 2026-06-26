@@ -21,11 +21,12 @@ export default function RootLayout({
   return (
     <html lang="zh">
       <head>
-        {/* Self-hosted Inter + Noto Sans SC — served from our own origin instead
-            of Google Fonts (blocked/throttled in mainland China). Same families/
-            weights, same unicode-range subsetting, so the browser still lazy-loads
-            only the glyph slices a page uses. Files live in /public/fonts/. */}
-        <link rel="stylesheet" href="/fonts/fonts.css" />
+        {/* Self-hosted Inter + Noto Sans SC, served from our Aliyun OSS bucket in
+            Beijing (engintel-assets) — fast for mainland users and not blocked like
+            Google Fonts. The CSS's root-relative /fonts/files/*.woff2 URLs resolve
+            against the OSS origin it's loaded from. Source of truth: /public/fonts/.
+            Swap this host for the China CDN domain (e.g. cdn.szyqai.com) once bound. */}
+        <link rel="stylesheet" href="https://engintel-assets.oss-cn-beijing.aliyuncs.com/fonts/fonts.css" />
       </head>
       <body style={{ background: "var(--et-bg)", minHeight: "100vh", width: "100%" }}>
         <UiPrefsProvider>{children}</UiPrefsProvider>

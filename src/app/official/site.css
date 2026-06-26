@@ -13,7 +13,7 @@
    Google Fonts（中国大陆被墙/限速）。全局 layout.tsx 已加载同一份字体；此处保留
    一次自托管 @import 以确保 /official 单独被引用时字体也可用。
    ────────────────────────────────────────────────────────────────────────── */
-@import url("/fonts/fonts.css");
+@import url("https://engintel-assets.oss-cn-beijing.aliyuncs.com/fonts/fonts.css");
 
 /* 让遮罩横扫的 mask-position 百分比可过渡（现代浏览器；不支持时仅跳过动画，内容仍显示）。*/
 @property --maskpos {

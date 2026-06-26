@@ -1,0 +1,79 @@
+// ── 视频题材配置 ────────────────────────────────────────────────────────────────
+// 已验证(2026-06-26):电商种草(海参)、品牌宣传片(宁波大酒店)各跑过 best-of-4+评优。
+// 加题材 = 加一份配置;改规则 = 改这里(或先改 电商平台SOP/视频生成SOP/<题材>/ 再同步过来)。
+
+import {
+  type VideoGenre, type ScreenwriterCtx,
+  CAMERA_METHODOLOGY, REALISM_RULE, COMPLIANCE_RULE, pacingNote,
+} from "./_shared";
+
+// 拼一段「素材/外观」上下文(供编剧锚定真实主体)。
+function subjectBlock(ctx: ScreenwriterCtx): string {
+  const parts = [`主体:${ctx.subject}`];
+  if (ctx.appearance?.trim()) parts.push(`真实外观/素材:${ctx.appearance.trim()}`);
+  if (ctx.sellingPoints?.length) parts.push(`客观卖点(只用真实事实):${ctx.sellingPoints.join("、")}`);
+  if (ctx.assetLabels?.length) parts.push(`可用真实素材空间(每个尽量配一镜):${ctx.assetLabels.join("、")}`);
+  if (ctx.platform) parts.push(`平台:${ctx.platform}`);
+  return parts.join("\n");
+}
+
+// ── 电商种草 ────────────────────────────────────────────────────────────────────
+const ecomSeeding: VideoGenre = {
+  id: "电商种草",
+  aliases: ["电商种草", "种草", "带货", "产品视频", "卖货", "电商视频", "短视频带货"],
+  label: "电商种草短视频",
+  groundingMode: "product",
+  defaultDurationS: 20,
+  shotRange: [4, 6],
+  angles: [
+    { name: "痛点共鸣开场", brief: "以真实痛点/顾虑开场,再用产品化解" },
+    { name: "产品高光沉浸", brief: "以产品最震撼的高光镜头开场,纯沉浸质感种草" },
+    { name: "真人场景种草", brief: "真人在生活场景里自然使用/品尝,口播式种草" },
+    { name: "测评对比信任", brief: "测评/对比口吻,用看得见的差异建立信任(只对比市面普通款)" },
+  ],
+  judgeDimensions: ["钩子", "叙事", "产品", "运镜", "台词", "合规", "平台"],
+  buildScreenwriterPrompt(ctx, angle) {
+    const ang = angle ? `本次创意角度:【${angle.name}】——${angle.brief}。请围绕它设计,与其它角度明显不同。\n` : "";
+    return (
+      `你是资深电商短视频【导演+编剧】,为产品做种草短视频【分镜脚本】,对标即梦/可灵的多镜头导演流程。\n${ang}` +
+      `${subjectBlock(ctx)}\n` +
+      `【结构】总时长${ctx.durationS}秒,拆${this.shotRange[0]}-${this.shotRange[1]}镜,每镜2-5秒,和≈${ctx.durationS}秒。第1镜=强钩子(2秒内),末镜=CTA/品牌收口,中间起承转合。\n` +
+      `${CAMERA_METHODOLOGY} ${pacingNote(ctx.durationS, ctx.language)} caption简短;${REALISM_RULE} ${COMPLIANCE_RULE}\n` +
+      `【产品锁定】全程真实产品「${ctx.subject}」,以真实外观为准,绝不画成该品类刻板印象。每镜firstFramePrompt=首帧图提示(产品为绝对主体、还原真实外观、电商质感、贴合平台)。\n` +
+      `只输出JSON(各字段值要短):{"hook":"≤20字","tone":"≤24字","shots":[{"durationS":数,"camera":"≤14字","scene":"≤34字","dialogue":"旁白≤14字,无则空","caption":"≤10字,无则空","firstFramePrompt":"≤60字","anchorHint":"该镜适合的产品角度/状态"}]}`
+    );
+  },
+};
+
+// ── 品牌宣传片 ──────────────────────────────────────────────────────────────────
+const brandFilm: VideoGenre = {
+  id: "品牌宣传片",
+  aliases: ["品牌宣传片", "宣传片", "品牌片", "形象片", "企业宣传片", "酒店宣传片", "城市宣传片", "招商片"],
+  label: "品牌形象宣传片",
+  groundingMode: "venue",
+  defaultDurationS: 45,
+  shotRange: [6, 12],
+  angles: [
+    { name: "大气地标开场", brief: "以航拍/地标/环境空镜大气开场,奠定高端基调" },
+    { name: "体验沉浸", brief: "以一位主角/宾客的视角串联各核心空间,沉浸式体验流" },
+    { name: "核心场景盛景", brief: "以最具代表性的场景与匠心细节为主线,展现实力与待客之道" },
+    { name: "人文情感", brief: "以服务细节与人文温度讲情感,'宾至如归/匠心'类情绪片" },
+  ],
+  judgeDimensions: ["气势", "调性", "情感", "镜头", "旁白", "可执行", "格调"],
+  buildScreenwriterPrompt(ctx, angle) {
+    const ang = angle ? `本片创意主线:【${angle.name}】——${angle.brief}。请围绕它设计,与其它版本明显不同。\n` : "";
+    const assetNote = ctx.assetLabels?.length
+      ? `请尽量让每个【可用真实素材空间】都出现在一个镜头里(素材驱动排镜),顺序排成大气开场→空间品质→人文情感→品牌收口的弧线。\n`
+      : "";
+    return (
+      `你是资深品牌宣传片【导演+编剧】,为「${ctx.subject}」创作高端【${this.label}】(品牌形象片,非带货、不喊"下单/购买",用电影级镜头语言传达品质、格调与情感)。\n${ang}` +
+      `${subjectBlock(ctx)}\n${assetNote}` +
+      `【结构】总时长${ctx.durationS}秒,拆${this.shotRange[0]}-${this.shotRange[1]}镜,每镜3-6秒,和≈${ctx.durationS}秒。大气开场(地标/环境空镜)→空间与品质展示→服务与人文温度→情感升华→品牌收口(名/slogan/定格)。\n` +
+      `${CAMERA_METHODOLOGY} ${pacingNote(ctx.durationS, ctx.language)} 旁白为品牌文案调性(凝练有格调、可少可无、主动留白);caption一句品牌短句或空;${REALISM_RULE} ${COMPLIANCE_RULE}\n` +
+      `【画面锁定】主体始终是「${ctx.subject}」的真实空间与体验(有上传素材就锚定它,绝不改成另一家/另一处)。每镜firstFramePrompt=电影级"升级"该真实空间的意图(打光/构图/氛围/画质,不改变空间本身)。\n` +
+      `只输出JSON(各字段值要短):{"hook":"≤24字","tone":"≤24字","shots":[{"durationS":数,"camera":"≤14字","scene":"≤34字","dialogue":"旁白≤16字,无则空","caption":"≤10字,无则空","firstFramePrompt":"≤60字","anchorHint":"该镜锚定的空间/素材标签"}]}`
+    );
+  },
+};
+
+export const VIDEO_GENRES: VideoGenre[] = [ecomSeeding, brandFilm];

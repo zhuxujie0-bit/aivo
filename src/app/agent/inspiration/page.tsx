@@ -4692,10 +4692,11 @@ export default function InspirationPage() {
                         disabled={!!msg.used}
                         onClick={() => {
                           stamp({ used: true });
-                          // 真人/数字人口播要"真说话"需同步语音口型:Veo 3.1 原生支持;SeedDance/Flyelep 多半只动作不出声。
+                          // 真人/数字人口播:已让出镜人对镜说话(prompt)。火山 doubao-seedance 已开 generate_audio;
+                          // 若对口型/语音不稳,Veo 3.1 同步语音更稳,或走数字人管线(TTS 口播词→唇形,词可控)。
                           const talkingMode = b.presenter === "real-host" || b.presenter === "digital-host";
                           if (talkingMode && wf.videoModel !== "veo3") {
-                            showToast(t("真人口播想真开口说话,建议切到 Veo 3.1(原生同步语音口型);当前模型可能只动作不发声", "For a talking host, switch to Veo 3.1 for synced speech & lip-sync"));
+                            showToast(t("已让出镜人对镜口播;若口型/语音不理想,可切 Veo 3.1 或用数字人(口播词可控)", "Host now talks to camera; if lip-sync is off, try Veo 3.1 or the digital-human pipeline"));
                           }
                           handleGenerateWithPrompt(composeStoryboardPrompt(sb, b.presenter), true, msg.context, msg.ratio, false);
                         }}

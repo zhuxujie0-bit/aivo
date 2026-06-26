@@ -130,7 +130,7 @@ export default function VersionModal({ onClose }: VersionModalProps) {
                   variant's near-black text would vanish here. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/brand/engintel-logo-dark.png"
+                src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/brand/engintel-logo-dark.png"
                 alt="Engintel"
                 draggable={false}
                 style={{ width: 150, height: "auto", display: "block" }}

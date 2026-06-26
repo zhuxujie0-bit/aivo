@@ -11,7 +11,7 @@ export function LogoMark({ size = 32 }: { size?: number }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src="/brand/engintel-mark.svg"
+      src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/brand/engintel-mark.svg"
       width={size}
       height={size}
       alt="Engintel"

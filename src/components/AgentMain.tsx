@@ -10,7 +10,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 // root (create, spokesperson) are made transparent so this shows through.
 // Self-hosted from public/ → served by the app off the Aliyun ECS (fast in
 // China). To move to Aliyun OSS + CDN later, just swap this for the bucket URL.
-const APP_BG_VIDEO = "/videos/app-bg.mp4";
+const APP_BG_VIDEO = "https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/app-bg.mp4";
 
 // Client wrapper for the agent shell's <main>. The agent layout is a Server
 // Component and can't call useTheme(), so the themed base background lives

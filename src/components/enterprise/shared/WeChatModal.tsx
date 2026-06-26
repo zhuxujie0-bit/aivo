@@ -132,7 +132,7 @@ export function WeChatModal({
               }}
             >
               <img
-                src="/enterprise/wechat-qr.png"
+                src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/wechat-qr.png"
                 alt="WeChat QR"
                 style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
                 onError={(e) => {

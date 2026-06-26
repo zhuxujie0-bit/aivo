@@ -536,7 +536,7 @@ export function SolutionImage({
 }) {
   const [ok, setOk] = useState(true);
   const [loaded, setLoaded] = useState(false);
-  const src = `/solutions/solution-${index + 1}.png`;
+  const src = `https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/solution-${index + 1}.png`;
   return (
     <div className={`solution-media ${tone}`}>
       {ok && (
@@ -560,7 +560,7 @@ export function SolutionImage({
 export function SolutionIcon({ index, glyph }: { index: number; glyph: string }) {
   const [ok, setOk] = useState(true);
   const [loaded, setLoaded] = useState(false);
-  const src = `/solutions/icon-${index + 1}.png`;
+  const src = `https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/icon-${index + 1}.png`;
   return (
     <div className={`s-icon${loaded ? " has-img" : ""}`}>
       <OfficialIcon glyph={glyph} size={28} />
@@ -706,7 +706,7 @@ function StackCard({
   };
   // 四个叠加块为 1:1 循环视频（about-1.mp4 … about-4.mp4）；缺片时降级为蓝/紫渐变占位 + 浅
   // 图标，绝不破版。视频自动播放、静音、循环、内联（移动端不全屏）。
-  const src = `/solutions/about-${index + 1}.mp4`;
+  const src = `https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/about-${index + 1}.mp4`;
   return (
     <div className={`stack-card ${tone}${rank === 0 ? " front" : ""}`} style={style}>
       <span className="stack-ghost" aria-hidden>
@@ -808,7 +808,7 @@ function ContactQr({ label, name, sub, file }: { label: string; name: string; su
       <div className="qr-img">
         {ok ? (
           // eslint-disable-next-line @next/next/no-img-element -- 本地静态二维码图
-          <img src={`/solutions/${file}`} alt={`${label}二维码`} onError={() => setOk(false)} />
+          <img src={`https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/${file}`} alt={`${label}二维码`} onError={() => setOk(false)} />
         ) : (
           <div className="qr-fallback">
             上传至
@@ -910,7 +910,7 @@ function OfficialLeadModal({ open, onClose }: { open: boolean; onClose: () => vo
               扫描下方二维码即可与引擎数智 AI 团队直接沟通。<br />我们会在 30 分钟内梳理你的 AI 内容方案。
             </p>
             {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态二维码图 */}
-            <img src="/solutions/wx.jpg" alt="微信二维码" style={{ width: "52%", aspectRatio: "1", borderRadius: 12, objectFit: "cover", border: "1px solid rgba(0,0,0,0.08)", display: "block", margin: "0 auto 14px" }} />
+            <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/wx.jpg" alt="微信二维码" style={{ width: "52%", aspectRatio: "1", borderRadius: 12, objectFit: "cover", border: "1px solid rgba(0,0,0,0.08)", display: "block", margin: "0 auto 14px" }} />
             <p style={{ fontSize: 13, color: "#999" }}>引擎数智 AI · 微信好友</p>
           </div>
         ) : (

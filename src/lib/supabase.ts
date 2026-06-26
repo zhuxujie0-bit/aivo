@@ -172,7 +172,7 @@ export async function updateUserNickname(id: string, nickname: string): Promise<
 
 /**
  * Update the user's avatar (个人中心 头像). `avatarUrl` is a preset path
- * (`/avatars/preset-NN.png`) or a fal CDN URL from `/api/upload` — the caller
+ * (`https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/preset-NN.png`) or a fal CDN URL from `/api/upload` — the caller
  * (PUT /api/user/me) is responsible for validating it before persisting.
  * Returns the updated row, or null on failure.
  */

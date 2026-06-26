@@ -72,7 +72,7 @@ function ContactModal({ onClose }: { onClose: () => void }) {
         >×</button>
         <h3 style={{ fontSize: 17, fontWeight: 700, color: "#0b1220", marginBottom: 18, letterSpacing: 0.1 }}>联系我们</h3>
         <img
-          src="/solutions/qywx.jpg"
+          src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/qywx.jpg"
           alt="企业微信二维码"
           style={{
             width: "70%", aspectRatio: "1", objectFit: "cover",

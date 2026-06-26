@@ -158,7 +158,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     // 文字的 textLength 而裁字（旧 .svg 浏览器内没问题，但上传走 fal 栅格化会裁切）；
     // PNG 到处都完整。brandText 留空。线上 logo 由数据库的 site_content 覆盖。
     mode: "image",
-    imageUrl: "/engintel-logo.png",
+    imageUrl: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/engintel-logo.png",
     brandText: "",
   },
   nav: {

@@ -69,7 +69,7 @@ export default async function OfficialPage() {
 
       {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图 */}
       <OfficialNav
-        brand={<img src="/solutions/logo.jpg" alt="引擎数智" className="nav-logo-img" />}
+        brand={<img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/logo.jpg" alt="引擎数智" className="nav-logo-img" />}
         links={c.nav.links}
       />
 
@@ -157,13 +157,13 @@ export default async function OfficialPage() {
                     <div className="card-logo-icon">
                       {p.theme === "szyq" ? (
                         // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
-                        <img src="/solutions/AIVO_logo.jpg" alt={p.name} className="card-logo-img" />
+                        <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/AIVO_logo.jpg" alt={p.name} className="card-logo-img" />
                       ) : p.theme === "geo" ? (
                         // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
-                        <img src="/solutions/GEO_logo.jpg" alt={p.name} className="card-logo-img" />
+                        <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/GEO_logo.jpg" alt={p.name} className="card-logo-img" />
                       ) : p.theme === "synix" ? (
                         // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
-                        <img src="/solutions/synix/synix-symbol.svg" alt={p.name} className="card-logo-img" />
+                        <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/synix/synix-symbol.svg" alt={p.name} className="card-logo-img" />
                       ) : (
                         <OfficialIcon glyph={p.icon} size={24} />
                       )}
@@ -188,7 +188,7 @@ export default async function OfficialPage() {
                       return icon ? (
                         <span className="brand-chip" key={j} title={t}>
                           {/* eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图标 */}
-                          <img src={`/brands/${icon}`} alt={t} />
+                          <img src={`https://engintel-assets.oss-cn-beijing.aliyuncs.com/brands/${icon}`} alt={t} />
                         </span>
                       ) : (
                         <span className="card-tag" key={j}>
@@ -402,7 +402,7 @@ export default async function OfficialPage() {
                   <div className="author">
                     <div className="avatar">
                       <img
-                        src={`/avatars/avatar-${(i % c.testimonials.items.length % 6) + 1}.jpg`}
+                        src={`https://engintel-assets.oss-cn-beijing.aliyuncs.com/avatars/avatar-${(i % c.testimonials.items.length % 6) + 1}.jpg`}
                         alt={t.name}
                         loading="lazy"
                       />

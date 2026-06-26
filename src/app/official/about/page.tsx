@@ -661,7 +661,7 @@ export default async function OfficialAboutPage() {
       `}</style>
 
       <OfficialBackdrop />
-      <OfficialNav brand={<img src="/solutions/logo.jpg" alt="引擎数智" className="nav-logo-img" />} links={navLinks} />
+      <OfficialNav brand={<img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/logo.jpg" alt="引擎数智" className="nav-logo-img" />} links={navLinks} />
 
       <main>
         {/* ===== 深色 Hero — 3D 粒子星空 + 无字立方体 ===== */}
@@ -762,7 +762,7 @@ export default async function OfficialAboutPage() {
               <div className="ab-team-card lead">
                 <div className="ab-team-card-header">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/solutions/team/slide24_img7.jpg" alt="唐吉翔 Tonny Tang" className="ab-team-photo" />
+                  <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/team/slide24_img7.jpg" alt="唐吉翔 Tonny Tang" className="ab-team-photo" />
                   <div>
                     <p className="ab-role">创始人 · CEO</p>
                     <h3>唐吉翔　Tonny Tang</h3>
@@ -775,7 +775,7 @@ export default async function OfficialAboutPage() {
               <div className="ab-team-card lead">
                 <div className="ab-team-card-header">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/solutions/team/slide25_img7.png" alt="苏思瀚 Winston Su" className="ab-team-photo" />
+                  <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/team/slide25_img7.png" alt="苏思瀚 Winston Su" className="ab-team-photo" />
                   <div>
                     <p className="ab-role">核心技术合伙人 · CTO</p>
                     <h3>苏思瀚　Winston Su</h3>
@@ -853,13 +853,13 @@ export default async function OfficialAboutPage() {
                     <div className="card-logo-icon">
                       {p.theme === "szyq" ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src="/solutions/AIVO_logo.jpg" alt={p.name} className="card-logo-img" />
+                        <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/AIVO_logo.jpg" alt={p.name} className="card-logo-img" />
                       ) : p.theme === "geo" ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src="/solutions/GEO_logo.jpg" alt={p.name} className="card-logo-img" />
+                        <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/GEO_logo.jpg" alt={p.name} className="card-logo-img" />
                       ) : p.theme === "synix" ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src="/solutions/synix/synix-symbol.svg" alt={p.name} className="card-logo-img" />
+                        <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/synix/synix-symbol.svg" alt={p.name} className="card-logo-img" />
                       ) : (
                         <OfficialIcon glyph={p.icon} size={24} />
                       )}
@@ -884,7 +884,7 @@ export default async function OfficialAboutPage() {
                       return icon ? (
                         <span className="brand-chip" key={j} title={t}>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={`/brands/${icon}`} alt={t} />
+                          <img src={`https://engintel-assets.oss-cn-beijing.aliyuncs.com/brands/${icon}`} alt={t} />
                         </span>
                       ) : (
                         <span className="card-tag" key={j}>{t}</span>

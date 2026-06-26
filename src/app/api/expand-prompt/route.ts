@@ -175,6 +175,9 @@ export async function POST(req: NextRequest) {
       ecomType,
       videoDuration,
       seedanceSkillContext,
+      // 分镜引擎(video-storyboard)传入:出镜方式锁定 + 已审定的「必遵分镜表」。
+      presenter,
+      shotPlan,
       // 「深入思考」/ Deep Think: when true, the IMAGE path runs a multi-step
       // reasoning chain (ANALYZE → STRATEGY → WRITE → CRITIQUE) instead of one
       // GPT call, producing a stronger prompt at the cost of a few extra seconds
@@ -272,6 +275,8 @@ export async function POST(req: NextRequest) {
         ecomType,
         duration: videoDuration,
         seedanceSkillContext,
+        presenter,
+        shotPlan,
       });
     } else {
       systemPrompt = buildCOTSystemPrompt({

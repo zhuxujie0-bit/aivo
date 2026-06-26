@@ -7,6 +7,8 @@ import { isSupportedPlatform } from "@/lib/platform-templates";
 // 类型仅用于渲染分镜卡片;import type 在编译期擦除,不会把 video-storyboard 的服务端依赖打进客户端包。
 import type { StoryboardBatch } from "@/lib/video-storyboard";
 import type { Storyboard } from "@/lib/video-genres";
+// video-genres 是纯 TS(无服务端依赖),可作为值导入。
+import { PRESENTER_LABELS, PRESENTER_MODES_UI, defaultPresenter } from "@/lib/video-genres";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import AgentTimeline, { type UIStep, type UIRunStatus } from "@/components/Agent/AgentTimeline";
@@ -2742,6 +2744,7 @@ export default function InspirationPage() {
           platform: wf.platform || undefined,
           durationS: wf.videoDuration || 0,
           language: outputLang,
+          presenter: wf.presenter ?? undefined, // 空 → 引擎按平台/题材默认
         }),
       });
       if (!res.ok || !res.body) {
@@ -4609,7 +4612,7 @@ export default function InspirationPage() {
               return (
                 <div key={i} style={{ marginBottom: 12, maxWidth: 340 }}>
                   <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
-                    {t(`AI 编剧分镜 · 题材【${b.genre}】· ${tops.length} 版方案,选一版`, `AI storyboard · ${b.genre} · pick one of ${tops.length}`)}
+                    {t(`AI 编剧分镜 · 题材【${b.genre}】· 出镜【${PRESENTER_LABELS[b.presenter] ?? "纯产品"}】· ${tops.length} 版方案,选一版`, `AI storyboard · ${b.genre} · ${PRESENTER_LABELS[b.presenter] ?? "product"} · pick one of ${tops.length}`)}
                   </div>
                   <div style={{ background: "var(--et-surface-2)", border: "1px solid rgba(var(--et-accent-rgb),0.18)", borderRadius: 14, overflow: "hidden" }}>
                     {/* Plan tabs (top-K) */}
@@ -5402,6 +5405,51 @@ export default function InspirationPage() {
 
                   {/* 电商类型 + 电商平台 (shared with image mode) */}
                   {renderEcomTypeAndPlatform()}
+
+                  {/* 出镜方式 — 真人口播带货 / 真人场景 / 数字人 / 纯产品(驱动分镜编剧) */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      出镜方式
+                    </div>
+                    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                      <button
+                        key="_auto"
+                        onClick={() => wf.setPresenter(null)}
+                        title={t("跟随平台/题材默认", "Follow platform default")}
+                        style={{
+                          padding: "5px 11px", borderRadius: 7, fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                          background: !wf.presenter ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+                          border: `1px solid ${!wf.presenter ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
+                          color: !wf.presenter ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", transition: "all 0.12s",
+                        }}
+                      >
+                        {t("自动", "Auto")}
+                      </button>
+                      {PRESENTER_MODES_UI.map(({ mode, label, hint }) => {
+                        const sel = wf.presenter === mode;
+                        return (
+                          <button
+                            key={mode}
+                            onClick={() => wf.setPresenter(mode)}
+                            title={hint}
+                            style={{
+                              padding: "5px 11px", borderRadius: 7, fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                              background: sel ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+                              border: `1px solid ${sel ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
+                              color: sel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", transition: "all 0.12s",
+                            }}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.25)", marginTop: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      {wf.presenter
+                        ? t(`已选:${PRESENTER_LABELS[wf.presenter]}`, `Selected: ${PRESENTER_LABELS[wf.presenter]}`)
+                        : t(`自动:${wf.platform || "未选平台"} → ${PRESENTER_LABELS[defaultPresenter(wf.platform || undefined)]}`, `Auto: ${wf.platform || "no platform"} → ${PRESENTER_LABELS[defaultPresenter(wf.platform || undefined)]}`)}
+                    </div>
+                  </div>
 
                   {/* 语言 is now a pill in the control bar (see pill row). */}
 

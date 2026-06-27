@@ -285,7 +285,10 @@ export async function POST(req: NextRequest) {
               await refundCredits(userId, refundAmount, "refund:hotel-promo-partial", `refund:partial:${chargeRef}`);
             } catch (e) { console.error("[hotel-promo] 部分退款失败", e); } // 退款失败不阻断交付
           }
-          if (asset?.id) await markDone(asset.id, [videoUrl]); // 先落库再发 done:掉线也有持久结果
+          // 海报:用第一张空间照片(没有就用主播头像)当「我的作品」封面,避免拿 mp4 当封面图。
+          // markDone 会把成片 + 海报一并 rehost 到对象存储(OBJECT_STORAGE_* 配好时),否则原样落库。
+          const poster = asStr(shots.find((s) => s.kind === "space" && asStr(s.frameUrl))?.frameUrl) || avatarUrl || undefined;
+          if (asset?.id) await markDone(asset.id, [videoUrl], poster ? { thumbnailUrl: poster } : undefined); // 先落库再发 done:掉线也有持久结果
           send({ event: "done", videoUrl, clips: ordered.length, total: shots.length });
         }
       } catch (err) {

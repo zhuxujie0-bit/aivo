@@ -159,7 +159,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
               letterSpacing: '-0.5px',
             }}
           >
-            ENGINTEL
+            AIVO
           </span>
           <span
             style={{

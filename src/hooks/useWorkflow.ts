@@ -28,7 +28,7 @@ export function useWorkflow(
   const [mood, setMood] = useState<Mood | null>(null)
   const [numImages, setNumImages] = useState(1)
   const [ratio, setRatio] = useState('智能比例')
-  const [videoDuration, setVideoDuration] = useState(5)
+  const [videoDuration, setVideoDuration] = useState(15) // 多镜成片的【目标总时长】(秒)
   const [videoModel, setVideoModelRaw] = useState<'seeddance' | 'veo3'>('seeddance')
   const [seedanceSkill, setSeedanceSkill] = useState<string | null>(null)
   // 出镜方式(视频)。null = 跟随平台/题材默认(引擎里 defaultPresenter 决定)。

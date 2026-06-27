@@ -4265,7 +4265,8 @@ export default function InspirationPage() {
     { value: "high", label: t("精细", "Best"), sub: t("最佳质量", "Top quality"), badge: "~60s" },
   ];
   const resolutionOptions: DropOption[] = ["480P", "720P", "1080P"].map((r) => ({ value: r, label: r }));
-  const durationOptions: DropOption[] = (wf.videoModel === "veo3" ? [4, 6, 8] : [5, 8, 10, 15]).map((s) => ({ value: String(s), label: `${s}秒` }));
+  // 视频模式现以多镜成片为主线,时长 = 目标【成片总时长】(引擎据此推算镜头数)。短档=单镜/短种草,长档=宣传片。
+  const durationOptions: DropOption[] = (wf.videoModel === "veo3" ? [8, 15, 30, 45, 60] : [10, 15, 30, 45, 60]).map((s) => ({ value: String(s), label: `${s}秒` }));
 
   // 受众 / 情绪 / 风格 — moved out of the pill row into the settings panel.
   const settingsTagGroups: { label: string; opts: DropOption[]; val: string | null; set: (v: string | null) => void }[] = [

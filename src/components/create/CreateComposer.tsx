@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { INTL_PLATFORMS, DOMESTIC_PLATFORMS, isIntlMarket } from '@/lib/platforms';
+import { useI18n } from '@/components/uiPrefs';
 
 /* ============================================================================
  * CreateComposer — 1:1 replica of Flyelep「创意」multi-material composer.
@@ -238,6 +239,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const editorRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
+  const { t } = useI18n();
 
   const [openPanel, setOpenPanel] = useState<PanelKey>(null);
   const [faceModal, setFaceModal] = useState(false);
@@ -301,7 +303,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   // per-deliverable cost (详情图 is heavier)
   const cost = mode === 'video' ? 255 : deliverable === '详情图' ? 80 : 30;
   const ratio = mode === 'image' ? imgRatio : vidRatio;
-  const crossLabel = mode === 'image' ? '跨境设计' : '国际电商';
+  const crossLabel = mode === 'image' ? t('跨境设计', 'Cross-border') : t('国际电商', 'International');
   const crossTypeOptions = mode === 'image' ? ['跨境设计', '中文电商'] : ['国际电商', '国内电商'];
 
   // Platform list follows the selected market, synced with the inspiration console
@@ -340,8 +342,8 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   }, [openPanel, faceModal]);
 
   const placeholder = mode === 'image'
-    ? '请输入产品名、卖点和场景；如：无线耳机，主动降噪，地铁上使用'
-    : '上传1-6个参数素材、输入文字，自由组合图、文、音，视频多元素，定义精彩互动。';
+    ? t('请输入产品名、卖点和场景；如：无线耳机，主动降噪，地铁上使用', 'Enter product name, selling points and scene; e.g. wireless earbuds, ANC, subway commute')
+    : t('上传1-6个参数素材、输入文字，自由组合图、文、音，视频多元素，定义精彩互动。', 'Upload 1–6 reference assets, add text, mix image/text/audio — create engaging multi-element videos.');
 
   const togglePanel = (k: Exclude<PanelKey, null>) =>
     setOpenPanel((cur) => (cur === k ? null : k));
@@ -456,7 +458,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             color: 'rgba(var(--et-ink-rgb),.8)', fontSize: 11, fontWeight: 400, fontFamily: FONT,
             display: 'inline-flex', alignItems: 'center', gap: 2,
           }}>
-          查看示例
+          {t('查看示例', 'Examples')}
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M9 6l6 6-6 6" />
           </svg>
@@ -495,7 +497,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
                 <path d="M12 5v14M5 12h14" />
               </svg>
-              <span style={{ fontSize: 11, fontWeight: 300 }}>{mode === 'image' ? '产品图' : '文件'}</span>
+              <span style={{ fontSize: 11, fontWeight: 300 }}>{mode === 'image' ? t('产品图', 'Photo') : t('文件', 'File')}</span>
             </label>
           )}
 
@@ -520,8 +522,11 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           marginTop: 18, position: 'relative',
         }}>
           {/* 电商内容 ▾ */}
-          <span style={{ position: 'relative' }}>
-            <Pill icon={IconShop} label={ecom} panelKey="ecom" caret />
+          {(() => {
+            const ECOM_LABELS: Record<string, string> = { '电商内容': 'E-commerce', '广告营销': 'Advertising', '全能创作': 'All-round' };
+            return (
+            <span style={{ position: 'relative' }}>
+            <Pill icon={IconShop} label={t(ecom, ECOM_LABELS[ecom] ?? ecom)} panelKey="ecom" caret />
             {openPanel === 'ecom' && (
               <Dropdown narrow mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 {ECOM_CONTENT.map((o) => {
@@ -540,13 +545,15 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                       onMouseLeave={(e) => { if (!on) e.currentTarget.style.background = 'transparent'; }}
                     >
                       <span style={{ opacity: .8, display: 'inline-flex' }}>{IconShop}</span>
-                      {o}
+                      {t(o, ECOM_LABELS[o] ?? o)}
                     </button>
                   );
                 })}
               </Dropdown>
             )}
           </span>
+            );
+          })()}
 
           {/* 产品主图 / 主图视频 — clickable type + model selector */}
           <span style={{ position: 'relative' }}>
@@ -559,24 +566,30 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                 background: '#ff4d4f', color: '#fff', fontSize: 9, lineHeight: '14px',
                 padding: '0 6px', borderRadius: 7, whiteSpace: 'nowrap',
               }}>
-                {mode === 'image' ? 'Image 2' : '视频上新'}
+                {mode === 'image' ? 'Image 2' : t('视频上新', 'Video New')}
               </span>
               <span style={{ display: 'inline-flex', opacity: .85 }}>{mode === 'image' ? IconImage : IconVideo}</span>
-              <span>{deliverable}</span>
+              <span>{t(deliverable, ({ '详情图': 'Detail Page', '白底主图': 'White BG', '产品单图': 'Single Shot', '产品主图': 'Hero Shot', '主图视频': 'Hero Video', '种草视频': 'Viral Video', '品牌宣传': 'Brand Promo' })[deliverable] ?? deliverable)}</span>
             </button>
             {openPanel === 'deliv' && (
               <Dropdown width={420} mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 <Section>
-                  <PanelLabel>{mode === 'image' ? '图片类型' : '视频类型'}</PanelLabel>
+                  <PanelLabel>{mode === 'image' ? t('图片类型', 'Image Type') : t('视频类型', 'Video Type')}</PanelLabel>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {(mode === 'image' ? IMAGE_TYPES : VIDEO_TYPES).map((t) => (
-                      <Chip key={t} label={t} active={deliverable === t}
-                        onClick={() => setDeliverable(t)} />
-                    ))}
+                    {(mode === 'image' ? IMAGE_TYPES : VIDEO_TYPES).map((dtype) => {
+                      const IMG_LABELS: Record<string, string> = { '详情图': 'Detail Page', '白底主图': 'White BG', '产品单图': 'Single Shot', '产品主图': 'Hero Shot' };
+                      const VID_LABELS: Record<string, string> = { '主图视频': 'Hero Video', '种草视频': 'Viral Video', '品牌宣传': 'Brand Promo' };
+                      const labelMap = mode === 'image' ? IMG_LABELS : VID_LABELS;
+                      const displayLabel = t(dtype, labelMap[dtype] ?? dtype);
+                      return (
+                        <Chip key={dtype} label={displayLabel} active={deliverable === dtype}
+                          onClick={() => setDeliverable(dtype)} />
+                      );
+                    })}
                   </div>
                 </Section>
                 <Section last>
-                  <PanelLabel>模型</PanelLabel>
+                  <PanelLabel>{t('模型', 'Model')}</PanelLabel>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {MODELS.map((mName, i) => (
                       <span key={mName} style={{ position: 'relative' }}>
@@ -598,11 +611,11 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             {openPanel === 'cross' && (
               <Dropdown mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 <Section>
-                  <PanelLabel>{mode === 'image' ? '海报类型' : '电商类型'}</PanelLabel>
+                  <PanelLabel>{mode === 'image' ? t('海报类型', 'Poster Type') : t('电商类型', 'Market Type')}</PanelLabel>
                   <Segment options={crossTypeOptions} value={ecomType} onChange={setEcomType} />
                 </Section>
                 <Section>
-                  <PanelLabel>语言</PanelLabel>
+                  <PanelLabel>{t('语言', 'Language')}</PanelLabel>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {LANGUAGES.map((l) => (
                       <Chip key={l} label={l} active={language === l} onClick={() => setLanguage(l)} />
@@ -610,7 +623,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                   </div>
                 </Section>
                 <Section last>
-                  <PanelLabel>{mode === 'image' ? '平台类型' : '电商平台'}</PanelLabel>
+                  <PanelLabel>{mode === 'image' ? t('平台类型', 'Platform') : t('电商平台', 'Platform')}</PanelLabel>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {platformList.map((p) => {
                       const on = platform === p.name;
@@ -639,31 +652,31 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
 
           {/* 图片参数 / 视频参数 */}
           <span style={{ position: 'relative' }}>
-            <Pill icon={IconSliders} label={mode === 'image' ? '图片参数' : '视频参数'}
+            <Pill icon={IconSliders} label={mode === 'image' ? t('图片参数', 'Image Settings') : t('视频参数', 'Video Settings')}
               panelKey={mode === 'image' ? 'imgParam' : 'vidParam'} />
             {openPanel === 'imgParam' && mode === 'image' && (
               <Dropdown mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 <Section>
-                  <PanelLabel>图片张数</PanelLabel>
-                  <Slider min={1} max={4} value={imgCount} onChange={setImgCount} suffix="张" />
+                  <PanelLabel>{t('图片张数', 'Count')}</PanelLabel>
+                  <Slider min={1} max={4} value={imgCount} onChange={setImgCount} suffix={t('张', 'img')} />
                 </Section>
                 <Section>
-                  <PanelLabel>画面文本</PanelLabel>
-                  <Segment options={['有文本', '无文本']} value={imgText} onChange={setImgText} />
+                  <PanelLabel>{t('画面文本', 'On-image Text')}</PanelLabel>
+                  <Segment options={[t('有文本', 'With text'), t('无文本', 'No text')]} value={imgText === '有文本' ? t('有文本', 'With text') : t('无文本', 'No text')} onChange={(v) => setImgText(v === t('有文本', 'With text') ? '有文本' : '无文本')} />
                 </Section>
                 <Section>
-                  <PanelLabel>图片质量</PanelLabel>
+                  <PanelLabel>{t('图片质量', 'Quality')}</PanelLabel>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    {([['low', '快速'], ['medium', '标准'], ['high', '精细']] as const).map(([v, lbl]) => (
-                      <Chip key={v} label={lbl} active={imgQuality === v} onClick={() => setImgQuality(v)} />
+                    {([['low', '快速', 'Fast'], ['medium', '标准', 'Standard'], ['high', '精细', 'Fine']] as const).map(([v, zh, en]) => (
+                      <Chip key={v} label={t(zh, en)} active={imgQuality === v} onClick={() => setImgQuality(v)} />
                     ))}
                   </div>
                 </Section>
                 <Section last>
-                  <PanelLabel>图片比例</PanelLabel>
+                  <PanelLabel>{t('图片比例', 'Aspect Ratio')}</PanelLabel>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {IMG_RATIOS.map((r) => (
-                      <Chip key={r} label={r} active={imgRatio === r} onClick={() => setImgRatio(r)} cols={4}>
+                      <Chip key={r} label={r === '智能比例' ? t('智能比例', 'Auto') : r} active={imgRatio === r} onClick={() => setImgRatio(r)} cols={4}>
                         <RatioIcon ratio={r} active={imgRatio === r} />
                       </Chip>
                     ))}
@@ -674,15 +687,15 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             {openPanel === 'vidParam' && mode === 'video' && (
               <Dropdown mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 <Section>
-                  <PanelLabel>视频时长</PanelLabel>
-                  <Slider min={5} max={60} value={vidDuration} onChange={setVidDuration} suffix="秒" />
+                  <PanelLabel>{t('视频时长', 'Duration')}</PanelLabel>
+                  <Slider min={5} max={60} value={vidDuration} onChange={setVidDuration} suffix={t('秒', 's')} />
                 </Section>
                 <Section>
-                  <PanelLabel>生成方式</PanelLabel>
-                  <Segment options={['全能参考', '首尾帧']} value={vidMethod} onChange={setVidMethod} />
+                  <PanelLabel>{t('生成方式', 'Generation Mode')}</PanelLabel>
+                  <Segment options={[t('全能参考', 'Full Reference'), t('首尾帧', 'Start/End Frame')]} value={vidMethod === '全能参考' ? t('全能参考', 'Full Reference') : t('首尾帧', 'Start/End Frame')} onChange={(v) => setVidMethod(v === t('全能参考', 'Full Reference') ? '全能参考' : '首尾帧')} />
                 </Section>
                 <Section>
-                  <PanelLabel>分辨率</PanelLabel>
+                  <PanelLabel>{t('分辨率', 'Resolution')}</PanelLabel>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {RESOLUTIONS.map((r) => (
                       <Chip key={r} label={r} active={resolution === r} onClick={() => setResolution(r)} />
@@ -690,10 +703,10 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                   </div>
                 </Section>
                 <Section last>
-                  <PanelLabel>比例</PanelLabel>
+                  <PanelLabel>{t('比例', 'Aspect Ratio')}</PanelLabel>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {VID_RATIOS.map((r) => (
-                      <Chip key={r} label={r} active={vidRatio === r} onClick={() => setVidRatio(r)} cols={4}>
+                      <Chip key={r} label={r === '智能比例' ? t('智能比例', 'Auto') : r} active={vidRatio === r} onClick={() => setVidRatio(r)} cols={4}>
                         <RatioIcon ratio={r} active={vidRatio === r} />
                       </Chip>
                     ))}
@@ -706,14 +719,17 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           {/* 参考风格 (image) */}
           {mode === 'image' && (
             <span style={{ position: 'relative' }}>
-              <Pill icon={IconStyle} label="参考风格" panelKey="refStyle" />
+              <Pill icon={IconStyle} label={t('参考风格', 'Style Ref')} panelKey="refStyle" />
               {openPanel === 'refStyle' && (
                 <Dropdown mobile={isMobile} onClose={() => setOpenPanel(null)}>
                   <Section last>
                     <div style={{ display: 'flex', gap: 8 }}>
-                      {REF_STYLES.map((s) => (
-                        <Chip key={s} label={s} active={refStyle === s} onClick={() => setRefStyle(s)} />
-                      ))}
+                      {REF_STYLES.map((s) => {
+                        const REF_LABELS: Record<string, string> = { '自定义风格': 'Custom', '品牌模型': 'Brand Model', '参考图': 'Reference' };
+                        return (
+                          <Chip key={s} label={t(s, REF_LABELS[s] ?? s)} active={refStyle === s} onClick={() => setRefStyle(s)} />
+                        );
+                      })}
                     </div>
                   </Section>
                 </Dropdown>
@@ -723,7 +739,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
 
           {/* 人脸素材 (video) — opens centered modal */}
           {mode === 'video' && (
-            <Pill icon={IconFace} label="人脸素材" onClick={() => { setOpenPanel(null); setFaceModal(true); }} />
+            <Pill icon={IconFace} label={t('人脸素材', 'Face Assets')} onClick={() => { setOpenPanel(null); setFaceModal(true); }} />
           )}
 
           {/* 上传文件 (image) — file picker, read-only-ish */}
@@ -735,13 +751,13 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                 onChange={(e) => { handleFiles(e.target.files); e.target.value = ''; }}
                 style={{ display: 'none' }} />
               <span style={{ display: 'inline-flex', opacity: .85 }}>{IconUpload}</span>
-              <span>上传文件</span>
+              <span>{t('上传文件', 'Upload')}</span>
             </label>
           )}
 
           {/* AI优化 开关 — 开:进工作台先扩写提示词、可选 3 个风格变体;关:直接生成。默认开。 */}
           <button type="button" onClick={() => setAiOptimize((v) => !v)}
-            title={aiOptimize ? 'AI优化:开 — 先扩写提示词,可选风格变体' : 'AI优化:关 — 直接生成,不选变体'}
+            title={aiOptimize ? t('AI优化:开 — 先扩写提示词,可选风格变体', 'AI Optimize: on — expands prompt, pick style variant') : t('AI优化:关 — 直接生成,不选变体', 'AI Optimize: off — generate directly')}
             style={{
               ...pillBase,
               background: aiOptimize ? 'rgba(var(--et-accent-rgb),.18)' : PILL_BG,
@@ -749,7 +765,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               color: aiOptimize ? 'var(--et-text)' : 'rgba(var(--et-ink-rgb),.55)',
             }}>
             <span style={{ display: 'inline-flex', opacity: 0.9, color: aiOptimize ? PURPLE : 'inherit' }}>{IconSparkle}</span>
-            <span>AI优化</span>
+            <span>{t('AI优化', 'AI Optimize')}</span>
             <span style={{ position: 'relative', width: 22, height: 13, borderRadius: 999, marginLeft: 2, background: aiOptimize ? PURPLE : 'rgba(var(--et-ink-rgb),.25)', transition: 'background .16s', flexShrink: 0 }}>
               <span style={{ position: 'absolute', top: 2, left: aiOptimize ? 11 : 2, width: 9, height: 9, borderRadius: '50%', background: '#fff', transition: 'left .16s' }} />
             </span>
@@ -770,8 +786,8 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             onMouseLeave={(e) => (e.currentTarget.style.filter = 'none')}
           >
             <span style={{ display: 'inline-flex' }}>{IconSparkle}</span>
-            <span style={{ fontSize: 13, fontWeight: 400 }}>生成</span>
-            <span style={{ fontSize: 11, fontWeight: 300, opacity: .85 }}>{cost}算力</span>
+            <span style={{ fontSize: 13, fontWeight: 400 }}>{t('生成', 'Generate')}</span>
+            <span style={{ fontSize: 11, fontWeight: 300, opacity: .85 }}>{cost}{t('算力', ' Credits')}</span>
           </button>
         </div>
       </div>
@@ -811,9 +827,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               </svg>
             </button>
 
-            <h3 style={{ margin: 0, fontSize: 22, fontWeight: 600, color: 'var(--et-text)' }}>选择人脸素材</h3>
+            <h3 style={{ margin: 0, fontSize: 22, fontWeight: 600, color: 'var(--et-text)' }}>{t('选择人脸素材', 'Select Face Asset')}</h3>
             <p style={{ margin: '12px 0 22px', fontSize: 13, fontWeight: 300, lineHeight: 1.7, color: 'rgba(var(--et-ink-rgb),.6)' }}>
-              选中的人脸将作为生成视频的主角形象。可按人脸资产筛选，最终只能选择一张素材。
+              {t('选中的人脸将作为生成视频的主角形象。可按人脸资产筛选，最终只能选择一张素材。', 'The selected face will be used as the main character in the generated video. You can filter by face asset — only one can be selected.')}
             </p>
 
             <div style={{ display: 'flex', gap: 12, marginBottom: 8 }}>
@@ -824,7 +840,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                 color: 'rgba(var(--et-ink-rgb),.85)', fontSize: 13, fontWeight: 300,
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px',
               }}>
-                全部人脸资产
+                {t('全部人脸资产', 'All Face Assets')}
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M6 9l6 6 6-6" />
                 </svg>
@@ -835,7 +851,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                 background: GRADIENT, border: 'none', color: '#fff', fontSize: 13, fontWeight: 400,
                 whiteSpace: 'nowrap',
               }}>
-                管理人脸资产
+                {t('管理人脸资产', 'Manage Face Assets')}
               </button>
             </div>
 
@@ -844,7 +860,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               flex: 1, minHeight: 140, display: 'flex', alignItems: 'center', justifyContent: 'center',
               color: 'rgba(var(--et-ink-rgb),.4)', fontSize: 13, fontWeight: 300,
             }}>
-              该资产下暂无人脸素材
+              {t('该资产下暂无人脸素材', 'No face assets found')}
             </div>
           </div>
         </div>

@@ -137,6 +137,10 @@ export async function POST(req: NextRequest) {
       const send = (data: object) => {
         try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`)); } catch { /* client gone */ }
       };
+      // SSE 心跳:拼接/轮询期服务端会长时间静默(下载+重编码 9 段可达数分钟),中间若无任何字节,
+      // 前置 nginx 的 idle 读超时会掐断连接 → 前端报 "terminated"(成片其实可能已落库)。每 15s 发一个
+      // SSE 注释行 `: ping`(前端只认 `data:` 开头,注释被无视)保活,不改前端、不污染事件流。
+      const ping = () => { try { controller.enqueue(encoder.encode(`: ping\n\n`)); } catch { /* client gone */ } };
 
       // ── ② dryRun:仅回放「逐镜提示词 + 镜→图(头像/首帧)指派 + 预估算力」,不提交、不扣费。──
       if (dryRun) {
@@ -194,6 +198,7 @@ export async function POST(req: NextRequest) {
 
       // 已交付标记:成片产出后置 true。任何在交付前抛错的路径都要整单退款(付费必须有成片)。
       let delivered = false;
+      const heartbeat = setInterval(ping, 15_000); // 全程保活,finally 里清掉
       try {
         send({ event: "start", count: shots.length });
 
@@ -289,6 +294,7 @@ export async function POST(req: NextRequest) {
         if (asset?.id) await markFailed(asset.id, err instanceof Error ? err.message : String(err));
         send({ event: "error", message: err instanceof Error ? err.message : String(err) });
       } finally {
+        clearInterval(heartbeat);
         try { controller.close(); } catch { /* already closed */ }
       }
     },

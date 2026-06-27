@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useI18n } from '@/components/uiPrefs';
 
 interface CreateHeroProps {
   mode: 'image' | 'video' | 'agent';
@@ -55,6 +56,7 @@ const STARS = [
 
 export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
   const [promoOpen, setPromoOpen] = useState(true);
+  const { t } = useI18n();
 
   return (
     <div style={{ position: 'relative', width: '100%', fontFamily: FONT }}>
@@ -96,11 +98,11 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
             }}
           />
           <span style={{ position: 'relative', textAlign: 'center', lineHeight: 1.4 }}>
-            重磅上新 ENGINTEL AI 视频公测 · 主图 ✦ 种草视频零门槛一键生成
+            {t("重磅上新 ENGINTEL AI 视频公测 · 主图 ✦ 种草视频零门槛一键生成", "New: ENGINTEL AI Video Beta · Hero + Viral Videos generated in one click")}
           </span>
           <button
             type="button"
-            aria-label="关闭公告"
+            aria-label={t("关闭公告", "Dismiss")}
             onClick={() => setPromoOpen(false)}
             style={{
               position: 'absolute',
@@ -167,7 +169,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
               letterSpacing: '1px',
             }}
           >
-            超级卖家首选AI设计师
+            {t("超级卖家首选AI设计师", "AI Designer for Super Sellers")}
           </span>
         </h1>
 
@@ -186,7 +188,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
         >
           {(['image', 'video', 'agent'] as const).map((m) => {
             const active = mode === m;
-            const label = m === 'image' ? '图片创作' : m === 'video' ? '视频创作' : '智能体模式';
+            const label = m === 'image' ? t('图片创作', 'Images') : m === 'video' ? t('视频创作', 'Videos') : t('智能体模式', 'Agent');
             return (
               <button
                 key={m}

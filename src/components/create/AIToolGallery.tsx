@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useI18n } from '@/components/uiPrefs';
 
 /**
  * AIToolGallery — 1:1 复刻 Flyelep「创意」落地页底部的 "AI工具" 画廊。
@@ -30,42 +31,42 @@ const TOOLS: Tool[] = [
     title: '爆款图片复刻',
     badge: 'new',
     desc: '一键复刻爆款图片',
-    img: '/enterprise/v1-hero-product.jpg',
+    img: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-hero-product.jpg',
   },
   {
     key: 'hit-video',
     title: '爆款视频复刻',
     badge: 'new',
     desc: '一键复刻爆款视频',
-    img: '/enterprise/v3-video-storyboard.jpg',
+    img: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-video-storyboard.jpg',
   },
   {
     key: 'scene-replace',
     title: '场景替换',
     badge: 'batch',
     desc: 'AI智能替换产品场景，快速生成不同场景展示效果',
-    img: '/create-demo/tools/scene.png',
+    img: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/create-demo/tools/scene.png',
   },
   {
     key: 'partial-repaint',
     title: '局部重绘',
     badge: null,
     desc: '二次编辑调整、灵活修改内容',
-    img: '/enterprise/v3-tool-inpaint.jpg',
+    img: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-tool-inpaint.jpg',
   },
   {
     key: 'product-replace',
     title: '商品替换',
     badge: null,
     desc: 'AI智能替换图片中的商品主体，保持背景和布局不变',
-    img: '/create-demo/tools/replace.png',
+    img: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/create-demo/tools/replace.png',
   },
   {
     key: 'cutout',
     title: 'AI抠图',
     badge: 'batch',
     desc: '手动标记区域、精准智能抠图',
-    img: '/create-demo/tools/cutout.webp',
+    img: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/create-demo/tools/cutout.webp',
   },
 ];
 
@@ -112,8 +113,26 @@ interface Props {
   onToolClick?: (key: string) => void;
 }
 
+const TOOL_TITLES_EN: Record<string, string> = {
+  'hit-image': 'Viral Image Replication',
+  'hit-video': 'Viral Video Replication',
+  'scene-replace': 'Scene Swap',
+  'partial-repaint': 'Inpainting',
+  'product-replace': 'Product Swap',
+  'cutout': 'AI Cutout',
+};
+const TOOL_DESCS_EN: Record<string, string> = {
+  'hit-image': 'Replicate bestselling images in one click',
+  'hit-video': 'Replicate viral videos in one click',
+  'scene-replace': 'AI-powered scene replacement for multi-scene product shots',
+  'partial-repaint': 'Fine-tune details with flexible local edits',
+  'product-replace': 'Swap the product in any image while keeping background and layout',
+  'cutout': 'Mark regions for precise AI-powered cutout',
+};
+
 export default function AIToolGallery({ onToolClick }: Props) {
   const [hovered, setHovered] = useState<string | null>(null);
+  const { t } = useI18n();
 
   return (
     <section style={{ width: '100%', fontFamily: FONT }}>
@@ -129,7 +148,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
           letterSpacing: '.02em',
         }}
       >
-        AI工具
+        {t('AI工具', 'AI Tools')}
       </h2>
 
       <div
@@ -221,7 +240,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
                     WebkitBackdropFilter: 'blur(2px)',
                   }}
                 >
-                  批量操作
+                  {t('批量操作', 'Batch')}
                 </span>
               )}
 
@@ -296,7 +315,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
                       lineHeight: 1.3,
                     }}
                   >
-                    {tool.title}
+                    {t(tool.title, TOOL_TITLES_EN[tool.key] ?? tool.title)}
                   </span>
                 </div>
 
@@ -316,7 +335,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
                     pointerEvents: 'none',
                   }}
                 >
-                  {tool.desc}
+                  {t(tool.desc, TOOL_DESCS_EN[tool.key] ?? tool.desc)}
                 </span>
               </div>
             </button>

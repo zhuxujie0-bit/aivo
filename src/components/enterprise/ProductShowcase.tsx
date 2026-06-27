@@ -398,7 +398,7 @@ function StudioMockup({ variant }: { variant: Variant }) {
                 ✦ {variant.headerLabel}
               </div>
               <img
-                src="/enterprise/v1-showcase-studio-raw.jpg"
+                src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-showcase-studio-raw.jpg"
                 alt="原始素材"
                 style={{
                   position: "absolute",
@@ -449,8 +449,8 @@ function StudioMockup({ variant }: { variant: Variant }) {
               <img
                 src={
                   isScene
-                    ? "/enterprise/v1-showcase-studio-scene.jpg"
-                    : "/enterprise/v1-showcase-studio-final.jpg"
+                    ? "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-showcase-studio-scene.jpg"
+                    : "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-showcase-studio-final.jpg"
                 }
                 alt="AI 生成主图"
                 style={{
@@ -540,7 +540,7 @@ function VideoMockup({ variant }: { variant: Variant }) {
           }}
         >
           <img
-            src="/enterprise/v1-showcase-video-preview.jpg"
+            src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-showcase-video-preview.jpg"
             alt=""
             aria-hidden
             style={{
@@ -734,7 +734,7 @@ function DetailMockup({ variant }: { variant: Variant }) {
             {isVideo ? (
               <>
                 <img
-                  src="/enterprise/v3-host-video-shoot.jpg"
+                  src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-host-video-shoot.jpg"
                   alt=""
                   aria-hidden
                   style={{
@@ -791,7 +791,7 @@ function DetailMockup({ variant }: { variant: Variant }) {
                   >
                     {i > 0 && (
                       <img
-                        src={`/enterprise/v3-host-note-${i}.jpg`}
+                        src={`https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-host-note-${i}.jpg`}
                         alt=""
                         aria-hidden
                         style={{
@@ -809,7 +809,7 @@ function DetailMockup({ variant }: { variant: Variant }) {
               </div>
             ) : (
               <img
-                src="/enterprise/v2-detail-garment.jpg"
+                src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-detail-garment.jpg"
                 alt="商品拍摄样品"
                 style={{
                   position: "absolute",
@@ -863,7 +863,7 @@ function DetailMockup({ variant }: { variant: Variant }) {
             >
               {(isVideo || isSeed) && (
                 <img
-                  src={isVideo ? "/enterprise/v3-reuse-video.jpg" : "/enterprise/v3-reuse-note.jpg"}
+                  src={isVideo ? "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-reuse-video.jpg" : "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-reuse-note.jpg"}
                   alt=""
                   aria-hidden
                   style={{

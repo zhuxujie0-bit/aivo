@@ -43,9 +43,9 @@ const FONT = "'Noto Sans SC', 'PingFang SC', sans-serif";
 // ── Carousel images ───────────────────────────────────────────────────────────
 // 使用本站 public/gallery 占位素材；graphic-designer 后续提供 v2-login-hero-* 时替换。
 const CAROUSEL_IMAGES = [
-  "/gallery/serum-1.jpg",
-  "/gallery/serum-2.jpg",
-  "/gallery/ginseng.jpg",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/gallery/serum-1.jpg",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/gallery/serum-2.jpg",
+  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/gallery/ginseng.jpg",
 ];
 
 // ── Styles ────────────────────────────────────────────────────────────────────

@@ -15,6 +15,8 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { TTS_VOICES, DEFAULT_VOICE_ID } from "@/lib/tts-voices";
+import GenerationProgress from "@/components/GenerationProgress";
+import { useI18n } from "@/components/uiPrefs";
 
 // ── brand tokens (locked) ────────────────────────────────────────────────────
 const C = {
@@ -32,14 +34,18 @@ const C = {
 
 const FONT = "'Noto Sans SC', sans-serif";
 
-const STEPS = [
-  { n: 1, label: "来源" },
-  { n: 2, label: "改写" },
-  { n: 3, label: "配音" },
-  { n: 4, label: "数字人" },
-  { n: 5, label: "生成" },
-  { n: 6, label: "出片" },
+
+// 配音语言选项 — id is the value sent to the backend as `targetLang`,
+// label is what the user sees. "中文" = keep the original (no translation).
+const TTS_LANGS = [
+  { id: "中文", label: "中文(原文)" },
+  { id: "English", label: "English" },
+  { id: "日本語", label: "日本語" },
+  { id: "한국어", label: "한국어" },
+  { id: "Español", label: "Español" },
+  { id: "Português", label: "Português" },
 ] as const;
+
 
 type UploadKind = "image" | "audio" | "video";
 interface Uploaded {
@@ -75,6 +81,37 @@ function probeVideoDurationMs(file: File): Promise<number | undefined> {
   });
 }
 
+// Grab a still frame from a video File (decoded locally → canvas is same-origin,
+// never tainted) to use as the clip's display thumbnail. Seeks a little past the
+// start to dodge a black/blank opening frame. Resolves undefined if unreadable.
+function captureVideoThumbnail(file: File): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    v.preload = "auto";
+    v.muted = true;
+    (v as HTMLVideoElement & { playsInline: boolean }).playsInline = true;
+    const cleanup = () => { try { URL.revokeObjectURL(v.src); } catch {} };
+    const done = (url?: string) => { cleanup(); resolve(url); };
+    v.onloadedmetadata = () => {
+      const t = Number.isFinite(v.duration) && v.duration > 0 ? Math.min(0.5, v.duration / 2) : 0;
+      try { v.currentTime = t; } catch { done(undefined); }
+    };
+    v.onseeked = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = v.videoWidth || 0;
+        canvas.height = v.videoHeight || 0;
+        const ctx = canvas.getContext("2d");
+        if (!ctx || !canvas.width || !canvas.height) return done(undefined);
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        done(canvas.toDataURL("image/jpeg", 0.7));
+      } catch { done(undefined); }
+    };
+    v.onerror = () => done(undefined);
+    v.src = URL.createObjectURL(file);
+  });
+}
+
 async function postJSON<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
     method: "POST",
@@ -92,6 +129,24 @@ async function postJSON<T>(url: string, body: unknown): Promise<T> {
 
 export default function SpokespersonPage() {
   const isMobile = useIsMobile();
+  const { t } = useI18n();
+
+  // Translated step labels (defined here so t() is in component scope)
+  const STEPS = [
+    { n: 1, label: t("来源", "Source") },
+    { n: 2, label: t("改写", "Rewrite") },
+    { n: 3, label: t("配音", "Voice") },
+    { n: 4, label: t("数字人", "Avatar") },
+    { n: 5, label: t("生成", "Render") },
+    { n: 6, label: t("出片", "Done") },
+  ] as const;
+
+  // Translated speed preset labels
+  const SPEED_PRESETS = [
+    { label: t("慢", "Slow"), value: 1.0 },
+    { label: t("正常", "Normal"), value: 1.2 },
+    { label: t("快", "Fast"), value: 1.4 },
+  ] as const;
 
   // wizard position
   const [step, setStep] = useState(1);
@@ -100,6 +155,7 @@ export default function SpokespersonPage() {
   // ① source
   const [clip, setClip] = useState<Uploaded | null>(null); // user's recorded clip (video) — lipsync source
   const [clipDurationMs, setClipDurationMs] = useState<number | undefined>(undefined); // probed in-browser at upload
+  const [clipThumb, setClipThumb] = useState<string | undefined>(undefined); // first-frame still from the uploaded clip
   const [sampleAudio, setSampleAudio] = useState<Uploaded | null>(null); // optional separate audio for cloning
   const [sourceTab, setSourceTab] = useState<"script" | "link" | "media">("script");
   const [link, setLink] = useState("");
@@ -116,9 +172,11 @@ export default function SpokespersonPage() {
   const [voiceMode, setVoiceMode] = useState<"preset" | "clone">("preset");
   const [voiceId, setVoiceId] = useState<string>(DEFAULT_VOICE_ID);
   const [clonedVoiceId, setClonedVoiceId] = useState<string>("");
-  const [speed, setSpeed] = useState(1.0);
+  const [speed, setSpeed] = useState(1.2); // 正常 preset (默认)
+  const [ttsLang, setTtsLang] = useState<string>("中文"); // 配音语言 → sent as targetLang
   const [ttsAudioUrl, setTtsAudioUrl] = useState("");
   const [ttsDurationMs, setTtsDurationMs] = useState<number | undefined>(undefined);
+  const [ttsTranslatedText, setTtsTranslatedText] = useState(""); // spoken text when translated
   const [voicePreviewUrl, setVoicePreviewUrl] = useState("");
 
   // ④ avatar — MVP primary path uses the user's own clip (lipsync). preset grid
@@ -127,6 +185,9 @@ export default function SpokespersonPage() {
 
   // ⑤ render
   const [renderStatus, setRenderStatus] = useState("");
+  // Wall-clock ms when the render was submitted — sole time origin for the
+  // step-⑤ elapsed clock / simulated progress (backend gives no %/ETA).
+  const [renderStartedAt, setRenderStartedAt] = useState(0);
   // Soft, non-blocking notice when we auto-trimmed audio/video to match durations.
   const [trimNotice, setTrimNotice] = useState("");
 
@@ -170,7 +231,16 @@ export default function SpokespersonPage() {
   }
 
   function fail(e: unknown) {
-    setError(e instanceof Error ? e.message : String(e));
+    const msg = e instanceof Error ? e.message : String(e);
+    // Map known English API errors to localised messages
+    if (msg.includes("Voice clone limit reached")) {
+      setError(t(
+        "声音克隆数量已达上限，请联系客服删除旧克隆后重试。",
+        "Voice clone limit reached. Please contact support to delete unused clones."
+      ));
+    } else {
+      setError(msg);
+    }
   }
 
   // ── ① extract / resolve the original script ──────────────────────────────
@@ -179,17 +249,23 @@ export default function SpokespersonPage() {
       if (!fileList || fileList.length === 0) return;
       setError("");
       setBusy(true);
-      setBusyMsg("上传中…");
+      setBusyMsg(t("上传中…", "Uploading…"));
       try {
         const file = fileList[0];
         const [u] = await uploadFiles([file]);
-        if (!u) throw new Error("上传失败");
+        if (!u) throw new Error(t("上传失败", "Upload failed"));
         if (as === "clip") {
           setClip(u);
           // Probe the clip's duration locally so the server can auto-fit lipsync
-          // durations without having to read the video itself.
-          setClipDurationMs(u.kind === "video" ? await probeVideoDurationMs(file) : undefined);
-          persist({ inputs: { clipUrl: u.url } });
+          // durations without having to read the video itself. We also feed this
+          // real clip length into the step-② rewrite (targetSeconds).
+          const durMs = u.kind === "video" ? await probeVideoDurationMs(file) : undefined;
+          setClipDurationMs(durMs);
+          // Capture a still frame to show as the clip's thumbnail in step ④.
+          if (u.kind === "video") captureVideoThumbnail(file).then(setClipThumb).catch(() => {});
+          else setClipThumb(undefined);
+          const durSec = durMs != null ? Math.round(durMs / 1000) : undefined;
+          persist({ inputs: { clipUrl: u.url, clipDurationSec: durSec } });
         } else {
           setSampleAudio(u);
           persist({ inputs: { sampleAudioUrl: u.url } });
@@ -201,19 +277,19 @@ export default function SpokespersonPage() {
         setBusyMsg("");
       }
     },
-    [persist],
+    [persist, t],
   );
 
   async function handleExtractFromMedia() {
     // ASR the clip (or uploaded sample audio) into the original script.
     const media = sampleAudio || clip;
     if (!media) {
-      setError("请先上传一段视频或音频");
+      setError(t("请先上传一段视频或音频", "Please upload a video or audio clip first"));
       return;
     }
     setError("");
     setBusy(true);
-    setBusyMsg("正在识别语音…");
+    setBusyMsg(t("正在识别语音…", "Transcribing speech…"));
     try {
       const body =
         media.kind === "audio" ? { audioUrl: media.url } : { videoUrl: media.url };
@@ -231,16 +307,16 @@ export default function SpokespersonPage() {
 
   async function handleExtractFromLink() {
     if (!link.trim()) {
-      setError("请粘贴链接");
+      setError(t("请粘贴链接", "Please paste a link"));
       return;
     }
     setError("");
     setBusy(true);
-    setBusyMsg("正在解析链接…");
+    setBusyMsg(t("正在解析链接…", "Parsing link…"));
     try {
       const j = await postJSON<{ videoUrl: string }>("/api/extract-video", { url: link.trim() });
       // got media → ASR it
-      setBusyMsg("正在识别语音…");
+      setBusyMsg(t("正在识别语音…", "Transcribing speech…"));
       const asr = await postJSON<{ script: string }>("/api/extract-script", { videoUrl: j.videoUrl });
       setSourceScript(asr.script);
       persist({ inputs: { sourceUrl: link.trim(), sourceScript: asr.script }, stage: "extracted" });
@@ -255,7 +331,7 @@ export default function SpokespersonPage() {
 
   function handleUsePastedScript() {
     if (!pastedScript.trim()) {
-      setError("请粘贴文案");
+      setError(t("请粘贴文案", "Please paste a script"));
       return;
     }
     setSourceScript(pastedScript.trim());
@@ -266,19 +342,21 @@ export default function SpokespersonPage() {
   // ── ② rewrite ──────────────────────────────────────────────────────────────
   async function handleRewrite(tone: "default" | "casual" | "shorter" = "default") {
     if (!sourceScript.trim()) {
-      setError("没有可改写的原文案");
+      setError(t("没有可改写的原文案", "No source script to rewrite"));
       return;
     }
     setError("");
     setBusy(true);
-    setBusyMsg("AI 改写中…");
+    setBusyMsg(t("AI 改写中…", "AI rewriting…"));
     try {
+      // Budget the rewrite to the UPLOADED clip's real length when we have it
+      // (clipDurationSec); fall back to the prior estimate only if it's unknown.
       const j = await postJSON<{ rewritten: string; estSeconds: number }>("/api/rewrite-script", {
         sourceScript,
         product,
         platform,
         tone,
-        targetSeconds: estSeconds || undefined,
+        targetSeconds: clipDurationSec ?? estSeconds ?? undefined,
       });
       setRewritten(j.rewritten);
       setEstSeconds(j.estSeconds);
@@ -295,12 +373,12 @@ export default function SpokespersonPage() {
   async function handleCloneVoice() {
     const src = sampleAudio || clip;
     if (!src) {
-      setError("请先上传一段含清晰人声的视频或音频用于克隆");
+      setError(t("请先上传一段含清晰人声的视频或音频用于克隆", "Please upload a video or audio clip with clear speech for cloning"));
       return;
     }
     setError("");
     setBusy(true);
-    setBusyMsg("正在克隆音色…");
+    setBusyMsg(t("正在克隆音色…", "Cloning voice…"));
     try {
       const body =
         src.kind === "audio"
@@ -321,26 +399,30 @@ export default function SpokespersonPage() {
 
   async function handleTTS() {
     if (!rewritten.trim()) {
-      setError("请先在第②步生成口播文案");
+      setError(t("请先在第②步生成口播文案", "Please generate a rewritten script in step ② first"));
       return;
     }
     const useVoice = voiceMode === "clone" ? clonedVoiceId : voiceId;
     if (voiceMode === "clone" && !clonedVoiceId) {
-      setError("请先克隆音色，或切换到预置音色");
+      setError(t("请先克隆音色，或切换到预置音色", "Please clone a voice first, or switch to a preset voice"));
       return;
     }
     setError("");
     setBusy(true);
-    setBusyMsg("正在生成配音…");
+    setBusyMsg(t("正在生成配音…", "Generating voice…"));
     try {
-      const j = await postJSON<{ audioUrl: string; durationMs?: number }>("/api/tts", {
+      const j = await postJSON<{ audioUrl: string; durationMs?: number; translatedText?: string; cost?: number }>("/api/tts", {
         text: rewritten,
         voiceId: useVoice,
         speed,
+        targetLang: ttsLang,
       });
       setTtsAudioUrl(j.audioUrl);
       setTtsDurationMs(j.durationMs);
-      persist({ outputs: { audioUrl: j.audioUrl, voiceId: useVoice }, status: "tts", stage: "tts" });
+      // When dubbing in another language the backend returns the spoken
+      // (translated) text — surface it so the user can see what was said.
+      setTtsTranslatedText(j.translatedText || "");
+      persist({ outputs: { audioUrl: j.audioUrl, voiceId: useVoice, ttsLang }, status: "tts", stage: "tts" });
     } catch (e) {
       fail(e);
     } finally {
@@ -351,21 +433,27 @@ export default function SpokespersonPage() {
 
   // ── ⑤ render (lipsync onto the user's clip) + poll ─────────────────────────
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
+  // Brief hold after COMPLETED so the 100%-snap + checkmark in GenerationProgress
+  // can paint before we advance to step 6 (otherwise step 5 unmounts instantly).
+  const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
+  }, []);
 
   async function handleRender() {
     if (!ttsAudioUrl) {
-      setError("请先在第③步生成配音");
+      setError(t("请先在第③步生成配音", "Please generate a voice in step ③ first"));
       return;
     }
     if (!clip) {
-      setError("请先上传你的口播片段（数字人形象来源）");
+      setError(t("请先上传你的口播片段（数字人形象来源）", "Please upload your talking-head clip (avatar source) first"));
       return;
     }
     setError("");
     setTrimNotice("");
     setBusy(true);
-    setBusyMsg("正在提交渲染…");
+    setBusyMsg(t("正在提交渲染…", "Submitting render…"));
     setRenderStatus("");
     setResultUrl("");
     try {
@@ -375,9 +463,10 @@ export default function SpokespersonPage() {
         "/api/generate-video",
         { videoUrl: clip.url, audioUrl: ttsAudioUrl, ratio: "9:16", audioDurationMs: ttsDurationMs, videoDurationMs: clipDurationMs },
       );
-      if (j.trimmed === "audio") setTrimNotice("配音比你的片段长，已自动裁剪配音末尾以匹配片段时长。想保留完整文案？请上传更长的口播片段。");
-      else if (j.trimmed === "video") setTrimNotice("你的片段比配音长，已自动裁剪片段末尾以匹配配音时长。");
+      if (j.trimmed === "audio") setTrimNotice(t("配音比你的片段长，已自动裁剪配音末尾以匹配片段时长。想保留完整文案？请上传更长的口播片段。", "The voice was longer than your clip — the voice tail was trimmed to match the clip. Want to keep the full script? Upload a longer clip."));
+      else if (j.trimmed === "video") setTrimNotice(t("你的片段比配音长，已自动裁剪片段末尾以匹配配音时长。", "Your clip was longer than the voice — the clip tail was trimmed to match the voice."));
       setRenderStatus("IN_QUEUE");
+      setRenderStartedAt(Date.now()); // time origin for the step-⑤ elapsed clock
       persist({
         outputs: { falRequestId: j.requestId, falModel: j.model },
         status: "rendering",
@@ -407,10 +496,12 @@ export default function SpokespersonPage() {
           if (pollRef.current) clearInterval(pollRef.current);
           setResultUrl(j.videoUrl);
           persist({ outputs: { resultUrl: j.videoUrl }, status: "done", stage: "done" });
-          goStep(6);
+          // renderStatus is already "COMPLETED" → GenerationProgress shows the
+          // 100% bar + checkmark; hold ~800ms so it paints before step 6.
+          completeTimerRef.current = setTimeout(() => goStep(6), 800);
         } else if (j.status === "FAILED") {
           if (pollRef.current) clearInterval(pollRef.current);
-          setError(j.error || "渲染失败，算力已自动退还");
+          setError(j.error || t("渲染失败，算力已自动退还", "Render failed — credits have been refunded automatically"));
           persist({ status: "failed", error: j.error || "render failed" });
         }
       } catch {
@@ -421,6 +512,7 @@ export default function SpokespersonPage() {
 
   function resetAll() {
     if (pollRef.current) clearInterval(pollRef.current);
+    if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
     setStep(1);
     setMaxStepReached(1);
     setClip(null);
@@ -431,19 +523,26 @@ export default function SpokespersonPage() {
     setRewritten("");
     setEstSeconds(null);
     setClipDurationMs(undefined);
+    setClipThumb(undefined);
     setTtsAudioUrl("");
     setTtsDurationMs(undefined);
+    setTtsTranslatedText("");
+    setTtsLang("中文");
     setVoicePreviewUrl("");
     setClonedVoiceId("");
     setVoiceMode("preset");
     setVoiceId(DEFAULT_VOICE_ID);
     setRenderStatus("");
+    setRenderStartedAt(0);
     setTrimNotice("");
     setResultUrl("");
     setError("");
   }
 
   // ── render helpers ──────────────────────────────────────────────────────────
+  // Real uploaded-clip length in whole seconds (derived from the in-browser probe).
+  // Feeds the rewrite target so the script is budgeted to the video, not a circular estimate.
+  const clipDurationSec = clipDurationMs != null ? Math.round(clipDurationMs / 1000) : null;
   const canRewrite = !!sourceScript;
   const canTTS = !!rewritten;
   const canRender = !!ttsAudioUrl && !!clip;
@@ -460,15 +559,12 @@ export default function SpokespersonPage() {
         {/* header */}
         <div style={{ marginBottom: 8 }}>
           <h1 style={{ fontSize: isMobile ? 22 : 28, fontWeight: 800, margin: 0, letterSpacing: 0.5 }}>
-            口播数字人 · 一键复刻
+            {t("口播数字人 · 一键复刻", "AI Spokesperson · One-Click Clone")}
           </h1>
-          <p style={{ color: C.sub, fontSize: 13, marginTop: 6, lineHeight: 1.6 }}>
-            上传你的口播片段，借鉴爆款结构生成你自己产品的原创口播视频。约 75 算力 / 条。
-          </p>
         </div>
 
         {/* stepper */}
-        <Stepper step={step} maxStep={maxStepReached} onJump={goStep} isMobile={isMobile} />
+        <Stepper steps={STEPS} step={step} maxStep={maxStepReached} onJump={goStep} isMobile={isMobile} />
 
         {/* error banner */}
         {error && (
@@ -504,21 +600,26 @@ export default function SpokespersonPage() {
           {/* ─────────── STEP 1 ─────────── */}
           {step === 1 && (
             <div>
-              <SectionTitle n={1} title="复刻来源" />
-              <Label>① 上传你的口播片段（5–15 秒，将用于「对口型」生成数字人）</Label>
+              <SectionTitle n={1} title={t("复刻来源", "Clone Source")} />
+              <Label>{t("① 上传你的口播片段（5–15 秒，将用于「对口型」生成数字人）", "① Upload your talking-head clip (5–15 s, used for lip-sync)")}</Label>
               <UploadRow
                 accept="video/*"
-                label={clip ? `已上传：${clip.name}` : "上传视频 (mp4/mov)"}
+                label={clip ? t(`已上传：${clip.name}`, `Uploaded: ${clip.name}`) : t("上传视频 (mp4/mov)", "Upload video (mp4/mov)")}
                 done={!!clip}
                 onPick={(fl) => handleUpload(fl, "clip")}
               />
+              {clip && clipDurationSec != null && (
+                <div style={{ color: C.faint, fontSize: 12, marginTop: 6 }}>
+                  {t(`视频时长 ≈ ${clipDurationSec}s · 改写文案将自动匹配此长度`, `Clip duration ≈ ${clipDurationSec}s · Script will be matched to this length`)}
+                </div>
+              )}
               <div style={{ height: 14 }} />
-              <Label>② 选择文案来源</Label>
+              <Label>{t("② 选择文案来源", "② Choose script source")}</Label>
               <TabRow
                 tabs={[
-                  { id: "script", label: "✎ 直接粘贴文案" },
-                  { id: "media", label: "⬆ 从视频/音频识别" },
-                  { id: "link", label: "🔗 粘贴链接 (beta)" },
+                  { id: "script", label: t("✎ 直接粘贴文案", "✎ Paste script") },
+                  { id: "media", label: t("⬆ 从视频/音频识别", "⬆ Transcribe from video/audio") },
+                  { id: "link", label: t("🔗 粘贴链接 (beta)", "🔗 Paste link (beta)") },
                 ]}
                 active={sourceTab}
                 onChange={(id) => setSourceTab(id as typeof sourceTab)}
@@ -529,7 +630,7 @@ export default function SpokespersonPage() {
                   <textarea
                     value={pastedScript}
                     onChange={(e) => setPastedScript(e.target.value)}
-                    placeholder="粘贴参考口播脚本，或直接写你想说的内容…"
+                    placeholder={t("粘贴参考口播脚本，或直接写你想说的内容…", "Paste a reference script, or write what you want to say…")}
                     style={taStyle(120)}
                   />
                 </div>
@@ -537,11 +638,14 @@ export default function SpokespersonPage() {
               {sourceTab === "media" && (
                 <div style={{ marginTop: 12 }}>
                   <p style={{ color: C.sub, fontSize: 12, marginBottom: 8 }}>
-                    可直接识别上面上传的口播片段；也可单独上传一段更清晰的音频用于识别 / 克隆。
+                    {t(
+                      "可直接识别上面上传的口播片段；也可单独上传一段更清晰的音频用于识别 / 克隆。",
+                      "We can transcribe the clip you uploaded above, or you can upload a cleaner audio file for transcription / voice cloning."
+                    )}
                   </p>
                   <UploadRow
                     accept="audio/*"
-                    label={sampleAudio ? `已上传音频：${sampleAudio.name}` : "（可选）上传音频 (mp3/m4a)"}
+                    label={sampleAudio ? t(`已上传音频：${sampleAudio.name}`, `Uploaded audio: ${sampleAudio.name}`) : t("（可选）上传音频 (mp3/m4a)", "(Optional) Upload audio (mp3/m4a)")}
                     done={!!sampleAudio}
                     onPick={(fl) => handleUpload(fl, "sample")}
                   />
@@ -552,42 +656,45 @@ export default function SpokespersonPage() {
                   <input
                     value={link}
                     onChange={(e) => setLink(e.target.value)}
-                    placeholder="粘贴抖音 / 小红书分享链接…"
+                    placeholder={t("粘贴抖音 / 小红书分享链接…", "Paste a TikTok / Xiaohongshu share link…")}
                     style={inputStyle}
                   />
                   <p style={{ color: C.faint, fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>
-                    链接自动提取即将上线；当前若无法解析，请改用「直接粘贴文案」或「从视频/音频识别」。
+                    {t(
+                      "链接自动提取即将上线；当前若无法解析，请改用「直接粘贴文案」或「从视频/音频识别」。",
+                      "Auto-extraction from links is coming soon. If it fails, use \"Paste script\" or \"Transcribe from video/audio\" instead."
+                    )}
                   </p>
                 </div>
               )}
 
               <div style={{ height: 18 }} />
-              <Label>产品信息（用于改写，建议填写）</Label>
+              <Label>{t("产品信息（用于改写，建议填写）", "Product info (recommended — used for rewrite)")}</Label>
               <input
                 value={product}
                 onChange={(e) => setProduct(e.target.value)}
-                placeholder="例：一款清爽不油腻的男士控油洗面奶"
+                placeholder={t("例：一款清爽不油腻的男士控油洗面奶", "e.g. A lightweight, non-greasy men's oil-control face wash")}
                 style={inputStyle}
               />
               <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
                 <SelectPill
-                  label="平台"
+                  label={t("平台", "Platform")}
                   value={platform}
                   options={["抖音", "小红书", "快手", "视频号"]}
                   onChange={setPlatform}
                 />
                 <div style={{ display: "flex", alignItems: "center", gap: 6, color: C.faint, fontSize: 12 }}>
-                  比例 9:16
+                  {t("比例 9:16", "Ratio 9:16")}
                 </div>
               </div>
 
               <NavRow
                 right={
                   sourceTab === "script"
-                    ? { label: "下一步：改写 →", onClick: handleUsePastedScript, disabled: !pastedScript.trim() }
+                    ? { label: t("下一步：改写 →", "Next: Rewrite →"), onClick: handleUsePastedScript, disabled: !pastedScript.trim() }
                     : sourceTab === "media"
-                      ? { label: "识别并继续 →", onClick: handleExtractFromMedia, disabled: !(sampleAudio || clip) }
-                      : { label: "解析并继续 →", onClick: handleExtractFromLink, disabled: !link.trim() }
+                      ? { label: t("识别并继续 →", "Transcribe & continue →"), onClick: handleExtractFromMedia, disabled: !(sampleAudio || clip) }
+                      : { label: t("解析并继续 →", "Parse & continue →"), onClick: handleExtractFromLink, disabled: !link.trim() }
                 }
               />
             </div>
@@ -596,8 +703,8 @@ export default function SpokespersonPage() {
           {/* ─────────── STEP 2 ─────────── */}
           {step === 2 && (
             <div>
-              <SectionTitle n={2} title="文案改写（去重 · 原创化 · 套你的产品）" />
-              <Label>原文案（只读）</Label>
+              <SectionTitle n={2} title={t("文案改写（去重 · 原创化 · 套你的产品）", "Script Rewrite (de-duplicate · original · fit your product)")} />
+              <Label>{t("原文案（只读）", "Original script (read-only)")}</Label>
               <div
                 style={{
                   background: C.card,
@@ -611,39 +718,46 @@ export default function SpokespersonPage() {
                   whiteSpace: "pre-wrap",
                 }}
               >
-                {sourceScript || "（无）"}
+                {sourceScript || t("（无）", "(none)")}
               </div>
 
               <div style={{ height: 16 }} />
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <Label>改写结果（可编辑）</Label>
-                {estSeconds != null && (
-                  <span style={{ color: C.faint, fontSize: 12 }}>
-                    约 {rewritten.replace(/\s/g, "").length} 字 · {estSeconds}s
-                  </span>
-                )}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <Label>{t("改写结果（可编辑）", "Rewritten script (editable)")}</Label>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  {clipDurationSec != null && (
+                    <span style={{ color: C.primary, fontSize: 12 }}>
+                      {t(`目标 ≈ ${clipDurationSec}s（匹配视频时长）`, `Target ≈ ${clipDurationSec}s (matched to clip)`)}
+                    </span>
+                  )}
+                  {estSeconds != null && (
+                    <span style={{ color: C.faint, fontSize: 12 }}>
+                      {t(`约 ${rewritten.replace(/\s/g, "").length} 字 · ${estSeconds}s`, `~${rewritten.replace(/\s/g, "").length} chars · ${estSeconds}s`)}
+                    </span>
+                  )}
+                </div>
               </div>
               <textarea
                 value={rewritten}
                 onChange={(e) => setRewritten(e.target.value)}
-                placeholder="点击下方「开始改写」生成，或手动编辑…"
+                placeholder={t("点击下方「开始改写」生成，或手动编辑…", 'Click "Start rewrite" below, or type manually…')}
                 style={taStyle(160)}
               />
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                 <GhostBtn onClick={() => handleRewrite("default")}>
-                  {rewritten ? "重新改写" : "开始改写"}
+                  {rewritten ? t("重新改写", "Rewrite again") : t("开始改写", "Start rewrite")}
                 </GhostBtn>
                 <GhostBtn onClick={() => handleRewrite("casual")} disabled={!canRewrite}>
-                  更口语
+                  {t("更口语", "More casual")}
                 </GhostBtn>
                 <GhostBtn onClick={() => handleRewrite("shorter")} disabled={!canRewrite}>
-                  更短
+                  {t("更短", "Shorter")}
                 </GhostBtn>
               </div>
 
               <NavRow
-                left={{ label: "← 上一步", onClick: () => goStep(1) }}
-                right={{ label: "下一步：配音 →", onClick: () => goStep(3), disabled: !rewritten.trim() }}
+                left={{ label: t("← 上一步", "← Back"), onClick: () => goStep(1) }}
+                right={{ label: t("下一步：配音 →", "Next: Voice →"), onClick: () => goStep(3), disabled: !rewritten.trim() }}
               />
             </div>
           )}
@@ -651,11 +765,11 @@ export default function SpokespersonPage() {
           {/* ─────────── STEP 3 ─────────── */}
           {step === 3 && (
             <div>
-              <SectionTitle n={3} title="配音 (TTS)" />
+              <SectionTitle n={3} title={t("配音 (TTS)", "Voice (TTS)")} />
               <TabRow
                 tabs={[
-                  { id: "preset", label: "预置音色" },
-                  { id: "clone", label: "克隆我的声音 (+15)" },
+                  { id: "preset", label: t("预置音色", "Preset voice") },
+                  { id: "clone", label: t("克隆我的声音 (+15)", "Clone my voice (+15)") },
                 ]}
                 active={voiceMode}
                 onChange={(id) => setVoiceMode(id as typeof voiceMode)}
@@ -663,7 +777,7 @@ export default function SpokespersonPage() {
 
               {voiceMode === "preset" && (
                 <div style={{ marginTop: 12 }}>
-                  <Label>音色</Label>
+                  <Label>{t("音色", "Voice")}</Label>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {TTS_VOICES.map((v) => (
                       <button
@@ -690,14 +804,17 @@ export default function SpokespersonPage() {
               {voiceMode === "clone" && (
                 <div style={{ marginTop: 12 }}>
                   <p style={{ color: C.sub, fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
-                    用你上传的片段 / 音频克隆音色（需 ≥10 秒清晰人声）。请确保你已获授权使用该声音。
+                    {t(
+                      "用你上传的片段 / 音频克隆音色（需 ≥10 秒清晰人声）。请确保你已获授权使用该声音。",
+                      "Clone a voice from your uploaded clip / audio (≥10 s of clear speech required). Make sure you have the rights to use this voice."
+                    )}
                   </p>
                   <GhostBtn onClick={handleCloneVoice}>
-                    {clonedVoiceId ? "重新克隆" : "克隆我的声音"}
+                    {clonedVoiceId ? t("重新克隆", "Re-clone") : t("开始克隆", "Start cloning")}
                   </GhostBtn>
                   {clonedVoiceId && (
                     <span style={{ marginLeft: 12, color: C.ok, fontSize: 12 }}>
-                      ✓ 已克隆
+                      {t("✓ 已克隆", "✓ Cloned")}
                     </span>
                   )}
                   {voicePreviewUrl && (
@@ -709,30 +826,93 @@ export default function SpokespersonPage() {
               )}
 
               <div style={{ height: 18 }} />
-              <Label>语速 {speed.toFixed(1)}×</Label>
-              <input
-                type="range"
-                min={0.5}
-                max={2}
-                step={0.1}
-                value={speed}
-                onChange={(e) => setSpeed(Number(e.target.value))}
-                style={{ width: "100%", accentColor: C.primary }}
-              />
+              <Label>{t("配音语言", "Dubbing language")}</Label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {TTS_LANGS.map((l) => (
+                  <button
+                    key={l.id}
+                    onClick={() => setTtsLang(l.id)}
+                    style={{
+                      padding: "8px 14px",
+                      borderRadius: 999,
+                      border: `1px solid ${ttsLang === l.id ? C.primary : C.border}`,
+                      background: ttsLang === l.id ? "var(--et-accent-soft)" : C.card,
+                      color: ttsLang === l.id ? "var(--et-accent)" : C.sub,
+                      fontSize: 13,
+                      cursor: "pointer",
+                      fontFamily: FONT,
+                    }}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+              {ttsLang !== "中文" && (
+                <p style={{ color: C.faint, fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>
+                  {t(
+                    `将把口播文案翻译为${TTS_LANGS.find((l) => l.id === ttsLang)?.label}后配音。`,
+                    `The script will be translated to ${TTS_LANGS.find((l) => l.id === ttsLang)?.label} before dubbing.`
+                  )}
+                </p>
+              )}
+
+              <div style={{ height: 18 }} />
+              <Label>{t("语速", "Speech rate")}</Label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {SPEED_PRESETS.map((p) => (
+                  <button
+                    key={p.label}
+                    onClick={() => setSpeed(p.value)}
+                    style={{
+                      padding: "8px 18px",
+                      borderRadius: 999,
+                      border: `1px solid ${speed === p.value ? C.primary : C.border}`,
+                      background: speed === p.value ? "rgba(107,78,255,0.18)" : C.card,
+                      color: speed === p.value ? "#c4b5ff" : C.sub,
+                      fontSize: 13,
+                      cursor: "pointer",
+                      fontFamily: FONT,
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
 
               <div style={{ height: 18 }} />
               <GhostBtn onClick={handleTTS} disabled={!canTTS}>
-                {ttsAudioUrl ? "重新生成配音" : "生成配音"}
+                {ttsAudioUrl ? t("重新生成配音", "Regenerate voice") : t("生成配音", "Generate voice")}
               </GhostBtn>
               {ttsAudioUrl && (
                 <div style={{ marginTop: 12 }}>
                   <audio src={ttsAudioUrl} controls style={{ width: "100%", height: 40 }} />
                 </div>
               )}
+              {ttsTranslatedText && ttsLang !== "中文" && (
+                <div style={{ marginTop: 12 }}>
+                  <Label>{t(`配音文本（${TTS_LANGS.find((l) => l.id === ttsLang)?.label}）`, `Dubbed text (${TTS_LANGS.find((l) => l.id === ttsLang)?.label})`)}</Label>
+                  <div
+                    style={{
+                      background: C.card,
+                      border: `1px solid ${C.border}`,
+                      borderRadius: 10,
+                      padding: 12,
+                      fontSize: 13,
+                      color: C.sub,
+                      maxHeight: 140,
+                      overflowY: "auto",
+                      whiteSpace: "pre-wrap",
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    {ttsTranslatedText}
+                  </div>
+                </div>
+              )}
 
               <NavRow
-                left={{ label: "← 上一步", onClick: () => goStep(2) }}
-                right={{ label: "下一步：数字人 →", onClick: () => goStep(4), disabled: !ttsAudioUrl }}
+                left={{ label: t("← 上一步", "← Back"), onClick: () => goStep(2) }}
+                right={{ label: t("下一步：数字人 →", "Next: Avatar →"), onClick: () => goStep(4), disabled: !ttsAudioUrl }}
               />
             </div>
           )}
@@ -740,7 +920,7 @@ export default function SpokespersonPage() {
           {/* ─────────── STEP 4 ─────────── */}
           {step === 4 && (
             <div>
-              <SectionTitle n={4} title="选择数字人" />
+              <SectionTitle n={4} title={t("选择数字人", "Choose Avatar")} />
               <div
                 style={{
                   background: C.card,
@@ -763,27 +943,41 @@ export default function SpokespersonPage() {
                     alignItems: "center",
                     justifyContent: "center",
                     fontSize: 24,
+                    overflow: "hidden",
+                    flexShrink: 0,
                   }}
                 >
-                  🎬
+                  {clipThumb ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={clipThumb}
+                      alt={t("口播片段封面", "Clip thumbnail")}
+                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                    />
+                  ) : (
+                    "🎬"
+                  )}
                 </div>
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>你上传的口播片段</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("你上传的口播片段", "Your uploaded clip")}</div>
                   <div style={{ color: C.sub, fontSize: 12, marginTop: 4 }}>
-                    {clip ? clip.name : "未上传"} · 将用第③步的配音对口型生成
+                    {clip ? clip.name : t("未上传", "Not uploaded")} · {t("将用第③步的配音对口型生成", "Lip-synced with the voice from step ③")}
                   </div>
                 </div>
                 <div style={{ marginLeft: "auto", color: C.ok, fontSize: 12 }}>
-                  {avatarMode === "clip" && clip ? "✓ 已选" : ""}
+                  {avatarMode === "clip" && clip ? t("✓ 已选", "✓ Selected") : ""}
                 </div>
               </div>
               <p style={{ color: C.faint, fontSize: 11, marginTop: 10, lineHeight: 1.5 }}>
-                预置数字人形象库即将上线（届时可用单张照片 + 配音生成）。当前使用你自己的片段对口型，效果最自然。
+                {t(
+                  "预置数字人形象库即将上线（届时可用单张照片 + 配音生成）。当前使用你自己的片段对口型，效果最自然。",
+                  "A preset avatar library is coming soon (generate from a single photo + voice). For now, using your own clip for lip-sync gives the most natural result."
+                )}
               </p>
 
               <NavRow
-                left={{ label: "← 上一步", onClick: () => goStep(3) }}
-                right={{ label: "生成视频 →", onClick: handleRender, disabled: !canRender }}
+                left={{ label: t("← 上一步", "← Back"), onClick: () => goStep(3) }}
+                right={{ label: t("生成视频 →", "Generate video →"), onClick: handleRender, disabled: !canRender }}
               />
             </div>
           )}
@@ -791,14 +985,14 @@ export default function SpokespersonPage() {
           {/* ─────────── STEP 5 ─────────── */}
           {step === 5 && (
             <div style={{ textAlign: "center", padding: "30px 0" }}>
-              <SectionTitle n={5} title="生成口播视频" center />
-              <div style={{ fontSize: 40, margin: "10px 0" }}>◐</div>
-              <p style={{ color: C.text, fontSize: 15, fontWeight: 600 }}>正在合成数字人口播视频…</p>
-              <p style={{ color: C.sub, fontSize: 13, marginTop: 6 }}>
-                状态：{renderStatus || "提交中"}（约 1–2 分钟）
-              </p>
-              <p style={{ color: C.faint, fontSize: 12, marginTop: 10 }}>
-                失败会自动退还算力。请勿关闭页面。
+              <SectionTitle n={5} title={t("生成口播视频", "Generating Video")} center />
+              <GenerationProgress
+                status={renderStatus}
+                startedAt={renderStartedAt}
+                previewUrl={clip?.url}
+              />
+              <p style={{ color: C.faint, fontSize: 12, marginTop: 18 }}>
+                {t("失败会自动退还算力。请勿关闭页面。", "Credits are refunded automatically on failure. Do not close this page.")}
               </p>
               {trimNotice && (
                 <div style={{
@@ -811,7 +1005,7 @@ export default function SpokespersonPage() {
               )}
               {renderStatus === "FAILED" && (
                 <div style={{ marginTop: 16 }}>
-                  <GhostBtn onClick={() => { goStep(4); }}>返回重试</GhostBtn>
+                  <GhostBtn onClick={() => { goStep(4); }}>{t("返回重试", "Go back & retry")}</GhostBtn>
                 </div>
               )}
             </div>
@@ -820,7 +1014,7 @@ export default function SpokespersonPage() {
           {/* ─────────── STEP 6 ─────────── */}
           {step === 6 && (
             <div style={{ textAlign: "center" }}>
-              <SectionTitle n={6} title="完成 🎉" center />
+              <SectionTitle n={6} title={t("完成 🎉", "Done 🎉")} center />
               {resultUrl ? (
                 <div style={{ marginTop: 12 }}>
                   <video
@@ -836,14 +1030,14 @@ export default function SpokespersonPage() {
                   />
                   <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16, flexWrap: "wrap" }}>
                     <a href={resultUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
-                      <PrimaryBtn>下载 / 打开</PrimaryBtn>
+                      <PrimaryBtn>{t("下载 / 打开", "Download / Open")}</PrimaryBtn>
                     </a>
-                    <GhostBtn onClick={resetAll}>再做一条</GhostBtn>
-                    <GhostBtn onClick={() => goStep(2)}>微调文案重做</GhostBtn>
+                    <GhostBtn onClick={resetAll}>{t("再做一条", "Make another")}</GhostBtn>
+                    <GhostBtn onClick={() => goStep(2)}>{t("微调文案重做", "Tweak script & redo")}</GhostBtn>
                   </div>
                 </div>
               ) : (
-                <p style={{ color: C.sub, marginTop: 16 }}>结果生成中…</p>
+                <p style={{ color: C.sub, marginTop: 16 }}>{t("结果生成中…", "Generating result…")}</p>
               )}
             </div>
           )}
@@ -856,11 +1050,13 @@ export default function SpokespersonPage() {
 // ── small presentational components (inline, brand-locked) ───────────────────
 
 function Stepper({
+  steps,
   step,
   maxStep,
   onJump,
   isMobile,
 }: {
+  steps: readonly { n: number; label: string }[];
   step: number;
   maxStep: number;
   onJump: (n: number) => void;
@@ -868,11 +1064,11 @@ function Stepper({
 }) {
   return (
     <div style={{ display: "flex", alignItems: "center", marginTop: 18, gap: isMobile ? 2 : 6 }}>
-      {STEPS.map((s, i) => {
+      {steps.map((s, i) => {
         const active = s.n === step;
         const reached = s.n <= maxStep;
         return (
-          <div key={s.n} style={{ display: "flex", alignItems: "center", flex: i < STEPS.length - 1 ? 1 : "0 0 auto" }}>
+          <div key={s.n} style={{ display: "flex", alignItems: "center", flex: i < steps.length - 1 ? 1 : "0 0 auto" }}>
             <button
               onClick={() => reached && onJump(s.n)}
               disabled={!reached}
@@ -911,7 +1107,7 @@ function Stepper({
                 </span>
               )}
             </button>
-            {i < STEPS.length - 1 && (
+            {i < steps.length - 1 && (
               <div
                 style={{
                   flex: 1,
@@ -1180,7 +1376,7 @@ function BusyOverlay({ msg }: { msg: string }) {
           animation: "spk-spin 0.8s linear infinite",
         }}
       />
-      <p style={{ color: C.sub, fontSize: 13, marginTop: 14 }}>{msg || "处理中…"}</p>
+      <p style={{ color: C.sub, fontSize: 13, marginTop: 14 }}>{msg || "…"}</p>
       <style>{`@keyframes spk-spin{to{transform:rotate(360deg)}}`}</style>
     </div>
   );

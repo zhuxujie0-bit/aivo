@@ -158,7 +158,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     // 文字的 textLength 而裁字（旧 .svg 浏览器内没问题，但上传走 fal 栅格化会裁切）；
     // PNG 到处都完整。brandText 留空。线上 logo 由数据库的 site_content 覆盖。
     mode: "image",
-    imageUrl: "/engintel-logo.png",
+    imageUrl: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/engintel-logo.png",
     brandText: "",
   },
   nav: {
@@ -287,7 +287,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       { stars: 5, quote: "AI自动提炼卖点，配图精准，感觉它比自己还了解产品。效率提升10倍不止。", avatar: "数", name: "3C数码卖家", role: "AIGC & 数字人 用户" },
       { stars: 5, quote: "GEO上线一周，品牌在DeepSeek和通义千问中被多次推荐，获客质量质的飞跃。", avatar: "医", name: "医美连锁品牌", role: "宸域GEO 用户" },
       { stars: 5, quote: "输入关键词就能生成完整详情页文案和图片，省下的时间可以做更多选品分析。", avatar: "家", name: "家居电商品牌", role: "AIGC & 数字人 用户" },
-      { stars: 5, quote: "天云系统让品牌在AI搜索里的排名稳步提升，GEO确实是下一代SEO。", avatar: "法", name: "法律咨询机构", role: "宸域GEO 用户" },
+      { stars: 5, quote: "宸域GEO上线后，品牌在DeepSeek与通义千问的回答里频繁出现，AI搜索带来的询盘质量明显高于传统SEO。", avatar: "法", name: "法律咨询机构", role: "宸域GEO 用户" },
       { stars: 5, quote: "AIGC & 数字人 Lingo一键翻译12种语言，本地化效果超出预期，跨境效率翻倍。", avatar: "跨", name: "跨境电商卖家", role: "AIGC & 数字人 用户" },
     ],
   },
@@ -307,7 +307,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         links: [
           { label: "AIGC & 数字人", target: "https://aivo.szyqai.com" },
           { label: "宸域GEO", target: "https://geoveris.szyqai.com" },
-          { label: "GEO 商家端", target: "https://console.geo.yntianyun.com/" },
+          { label: "Synix", target: "https://synix.szyqai.com" },
         ],
       },
       {
@@ -324,7 +324,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         links: [
           { label: "关于我们", target: "/official/about" },
           { label: "客户评价", target: "testimonials" },
-          { label: "联系我们", target: "mailto:contact@yqsz.ai" },
+          { label: "联系我们", target: "contact-modal" },
         ],
       },
     ],

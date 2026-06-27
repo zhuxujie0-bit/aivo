@@ -9,10 +9,11 @@
      · 大量留白 · Apple/Linear 字阶 · 流畅滚动揭示
    CSS 变量定义在 .official-root 而非 :root，所以不会覆盖 App 的 token。
 
-   字体 Inter 经此处 @import 加载（仅 /official 引入本文件时拉取），不放进全局
-   layout.tsx。Noto Sans SC 已由全局 layout 提供。
+   字体 Inter + Noto Sans SC 改为自托管（见 /public/fonts/fonts.css），不再依赖
+   Google Fonts（中国大陆被墙/限速）。全局 layout.tsx 已加载同一份字体；此处保留
+   一次自托管 @import 以确保 /official 单独被引用时字体也可用。
    ────────────────────────────────────────────────────────────────────────── */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+@import url("https://engintel-assets.oss-cn-beijing.aliyuncs.com/fonts/fonts.css");
 
 /* 让遮罩横扫的 mask-position 百分比可过渡（现代浏览器；不支持时仅跳过动画，内容仍显示）。*/
 @property --maskpos {

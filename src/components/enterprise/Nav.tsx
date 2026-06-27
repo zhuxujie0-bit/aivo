@@ -85,7 +85,7 @@ export function Nav({ onCTAClick }: { onCTAClick: () => void }) {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             className="aivo-mark"
-            src="/brand/aivo-mark.png"
+            src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/brand/aivo-mark.png"
             alt="AIVO"
             width={28}
             height={32}

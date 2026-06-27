@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { getSiteContent } from "@/lib/site-content-store";
-import { OfficialBackdrop, OfficialNav } from "../OfficialClient";
+import { OfficialAbout, OfficialBackdrop, OfficialNav, SolutionImage } from "../OfficialClient";
 import { OfficialFooter } from "../Footer";
+import { OfficialIcon } from "../Icon";
 import "../site.css";
 
 // 「关于我们」企业全景介绍页（CMS 驱动导航/页脚，正文为公司简介定稿）。
@@ -47,11 +48,10 @@ const BIZ = [
 ];
 
 const POINTS = [
-  { t: "四大业务协同", d: "企业智脑用好 AI、GEO 用 AI 获客、AIGC & 数字人做内容、AI 商学院补认知与人才，各司其职、彼此支撑。" },
-  { t: "场景化落地能力", d: "深耕浙江与长三角的制造、企服、商贸场景，所有方案可落地、可量化、可复盘、可增值。" },
-  { t: "双基因团队", d: "全球前沿技术视野 × 中国产业落地基因，既懂最前沿的 AI，也懂中国制造的真实痛点。" },
-  { t: "高性价比实效", d: "分层服务、精准适配——大企业转型有深度、小企业转型有门槛、所有客户服务有效果。" },
-  { t: "趋势化先发", d: "精准预判 AI 产业迭代节奏，提前布局刚需赛道，助客户从被动跟风走向主动领跑。" },
+  { t: "四大业务协同", d: "认知 · 基建 · 增长 · 内容，四块各司其职、彼此支撑，形成完整闭环。" },
+  { t: "场景化落地能力", d: "深耕制造、企服、商贸多元场景，方案可落地、可量化、可复盘、可增值。" },
+  { t: "双基因团队优势", d: "全球前沿技术视野 × 中国产业落地基因，既懂前沿 AI，也懂产业痛点。" },
+  { t: "趋势化先发优势", d: "精准预判 AI 迭代节奏，提前布局刚需赛道，助客户从跟风走向领跑。" },
 ];
 
 const ROADMAP = [
@@ -59,6 +59,12 @@ const ROADMAP = [
   { phase: "中期", theme: "辐射扩张", detail: "以长三角为核心辐射全国，建立分层客户服务体系，打造「技术 + 增长 + 人才」差异化壁垒。" },
   { phase: "长期", theme: "生态布局", detail: "构建完整的产业 AI 数智生态，打通转型、获客、内容数字人、人才培育全产业链，赋能实体经济高质量发展。" },
 ];
+
+const BRAND_ICONS: Record<string, string> = {
+  OpenAI: "openai.svg", Claude: "claude.svg", Gemini: "gemini.svg",
+  DeepSeek: "deepseek.svg", 通义千问: "qwen.svg", 豆包: "doubao.jpg",
+  Kimi: "kimi.svg", 文心一言: "ernie.svg", 腾讯元宝: "yuanbao.svg",
+};
 
 function glass(text: string, kw: string) {
   const i = text.indexOf(kw);
@@ -138,7 +144,7 @@ export default async function OfficialAboutPage() {
           margin-right: auto;
         }
         .official-root .ab-dark-tagline {
-          font-size: 13px;
+          font-size: 15px;
           color: rgba(140, 165, 210, 0.65);
           letter-spacing: 0.12em;
           font-weight: 600;
@@ -158,9 +164,9 @@ export default async function OfficialAboutPage() {
           background-clip: text;
           -webkit-text-fill-color: transparent;
         }
-        .official-root .ab-hstat .l { display: block; margin-top: 7px; font-size: 13px; color: rgba(180, 200, 240, 0.82); letter-spacing: 0.02em; }
-        /* 企业使命 / 愿景两句：居中、各自一行不换行 */
-        .official-root .ab-steps .ab-step:nth-child(-n+2) .ab-step-body p { text-align: center; white-space: nowrap; }
+        .official-root .ab-hstat .l { display: block; margin-top: 7px; font-size: 14px; color: rgba(180, 200, 240, 0.82); letter-spacing: 0.02em; }
+        /* 企业使命 / 愿景三句：左对齐 */
+        .official-root .ab-steps .ab-step:nth-child(-n+3) .ab-step-body p { text-align: left; }
         /* 企业总览小标题 */
         .official-root .ab-lead-heading {
           font-family: "Inter", "Noto Sans SC", sans-serif;
@@ -287,6 +293,17 @@ export default async function OfficialAboutPage() {
           font-size: 15px;
           line-height: 1.7;
           color: var(--ink-soft);
+        }
+        .official-root .ab-step-tag {
+          display: inline-block;
+          margin-top: 8px;
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--primary);
+          background: rgba(58, 91, 255, 0.08);
+          border: 1px solid rgba(58, 91, 255, 0.16);
+          border-radius: 999px;
+          padding: 3px 10px;
         }
 
         /* ===== 3D hover 业务卡片 ===== */
@@ -418,25 +435,50 @@ export default async function OfficialAboutPage() {
           box-shadow: var(--shadow-md);
         }
         .official-root .ab-team-card.lead {
-          grid-column: 1 / -1;
-          background: linear-gradient(135deg, rgba(58,91,255,0.06), rgba(107,78,255,0.05));
+          background: linear-gradient(135deg, rgba(58,91,255,0.05), rgba(107,78,255,0.04));
+        }
+        /* 照片 + 姓名行 */
+        .official-root .ab-team-card-header { display: flex; align-items: flex-start; gap: 18px; margin-bottom: 16px; }
+        .official-root .ab-team-photo {
+          width: 88px; height: 88px;
+          border-radius: 50%;
+          object-fit: cover;
+          flex-shrink: 0;
+          border: 2px solid rgba(58,91,255,0.18);
+          box-shadow: 0 4px 18px rgba(58,91,255,0.14);
         }
         .official-root .ab-team-card .ab-role {
-          font-size: 12px;
+          font-size: 11.5px;
           font-weight: 700;
           color: var(--primary);
           letter-spacing: 0.06em;
           text-transform: uppercase;
-          margin-bottom: 8px;
+          margin-bottom: 5px;
         }
         .official-root .ab-team-card.lead h3 {
           font-family: var(--font-heading);
-          font-size: 20px;
+          font-size: 18px;
           font-weight: 800;
           color: var(--ink);
-          margin-bottom: 12px;
+          margin-bottom: 0;
           letter-spacing: -0.02em;
+          line-height: 1.3;
         }
+        /* 观望者 vs 行动者 */
+        .official-root .ab-versus { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0 20px; align-items: center; margin-top: 32px; }
+        .official-root .ab-versus-vs { font-size: 20px; font-weight: 800; color: var(--ink-faint); text-align: center; }
+        .official-root .ab-versus-col { padding: 22px 24px; border-radius: 18px; }
+        .official-root .ab-versus-col--no { background: rgba(220,38,38,0.04); border: 1px solid rgba(220,38,38,0.15); }
+        .official-root .ab-versus-col--yes { background: rgba(58,91,255,0.05); border: 1px solid rgba(58,91,255,0.18); }
+        .official-root .ab-versus-head { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+        .official-root .ab-versus-head h4 { font-size: 15px; font-weight: 800; color: var(--ink); margin: 0; }
+        .official-root .ab-versus-col--no .ab-versus-head h4 { color: #dc2626; }
+        .official-root .ab-versus-col--yes .ab-versus-head h4 { color: var(--primary); }
+        .official-root .ab-versus-col ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 9px; }
+        .official-root .ab-versus-col li { font-size: 13.5px; line-height: 1.55; color: var(--ink-soft); padding-left: 20px; position: relative; }
+        .official-root .ab-versus-col--no li::before { content: "✗"; position: absolute; left: 0; color: #dc2626; font-weight: 700; }
+        .official-root .ab-versus-col--yes li::before { content: "✓"; position: absolute; left: 0; color: var(--primary); font-weight: 700; }
+        .official-root .ab-versus-footer { margin-top: 20px; text-align: center; font-size: 14px; color: var(--ink-mute); font-style: italic; }
         .official-root .ab-team-card h4 {
           font-family: var(--font-heading);
           font-size: 16px;
@@ -611,11 +653,15 @@ export default async function OfficialAboutPage() {
         }
         @media (max-width: 640px) {
           .official-root .ab-dark-hero-inner { padding: 0 20px; }
+          /* 38% 和 3.5× 在手机上同排 */
+          .official-root .ab-hero-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px 0; }
+          .official-root .ab-versus { grid-template-columns: 1fr; }
+          .official-root .ab-versus-vs { display: none; }
         }
       `}</style>
 
       <OfficialBackdrop />
-      <OfficialNav brand={<img src="/solutions/logo.jpg" alt="引擎数智" className="nav-logo-img" />} links={navLinks} />
+      <OfficialNav brand={<img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/logo.jpg" alt="引擎数智" className="nav-logo-img" />} links={navLinks} />
 
       <main>
         {/* ===== 深色 Hero — 3D 粒子星空 + 无字立方体 ===== */}
@@ -632,7 +678,7 @@ export default async function OfficialAboutPage() {
                 <div className="ab-cube-face ab-cube-bottom" />
               </div>
             </div>
-            <h1 className="ab-dark-title">引擎数智AI</h1>
+            <h1 className="ab-dark-title">引擎数智 AI</h1>
             <p className="ab-dark-subtitle">
               用 <span className="hl-glass">AI</span> 重构企业经营，用<span className="hl-glass">效率</span>重塑行业利润
             </p>
@@ -640,7 +686,7 @@ export default async function OfficialAboutPage() {
             <div className="ab-hero-stats">
               <div className="ab-hstat"><span className="v">$670 亿</span><span className="l">美国 AI 投资总额</span></div>
               <div className="ab-hstat"><span className="v">$150 亿</span><span className="l">中国 AI 投资总额</span></div>
-              <div className="ab-hstat"><span className="v">38%</span><span className="l">制造业引入 AI 工具</span></div>
+              <div className="ab-hstat"><span className="v">38%</span><span className="l">引入 AI 工具</span></div>
               <div className="ab-hstat"><span className="v">3.5×</span><span className="l">AI 效率提升</span></div>
             </div>
           </div>
@@ -687,7 +733,7 @@ export default async function OfficialAboutPage() {
         </section>
 
         {/* 企业总览 */}
-        <section className="section">
+        <section className="section" id="about">
           <div className="container">
             <div className="section-header reveal">
               <p className="label">COMPANY PROFILE</p>
@@ -700,58 +746,7 @@ export default async function OfficialAboutPage() {
                 宁波引擎数智人工智能有限公司，是一家专注产业 AI 落地、聚焦企业全生命周期数智化升级的科技服务企业。我们立足宁波、深耕长三角、辐射全国，做实体企业 AI 转型的战略陪跑者、增长赋能者与人才培育者，让 AI 真正在企业经营现场创造价值。
               </p>
             </div>
-          </div>
-        </section>
-
-        {/* 四大核心业务 */}
-        <section className="section">
-          <div className="container">
-            <div className="section-header reveal">
-              <p className="label">BUSINESS</p>
-              <h2>四大核心业务板块</h2>
-              <p>围绕企业用好 AI 的真实需求，各司其职、相互支撑</p>
-            </div>
-            <div className="ab-biz-grid reveal">
-              {BIZ.map((b, i) => (
-                <div className="ab-biz-card" key={i}>
-                  <div className="ab-biz-head">
-                    <span className="ab-biz-tag">{b.tag}</span>
-                    <div>
-                      <h3>{b.name}</h3>
-                      <span className="ab-biz-en">{b.en}</span>
-                    </div>
-                  </div>
-                  <p className="ab-biz-desc">{b.desc}</p>
-                  <div className="ab-chips">
-                    {b.tags.map((t, j) => (
-                      <span className="ab-chip" key={j}>{t}</span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 时代洞察 */}
-        <section className="section">
-          <div className="container">
-            <div className="section-header reveal">
-              <p className="label">WHY NOW</p>
-              <h2>为什么必须是现在</h2>
-              <p>AI 已从一道「选择题」变成一道「生存题」</p>
-            </div>
-            <div className="ab-lead reveal">
-              <p>
-                人工智能正在重写产业的底层逻辑。对实体企业而言，AI 已经从一道「选择题」变成一道「生存题」——行业淘汰赛全面开启，数智化转型不再是锦上添花的加分项，而是关乎企业能否活下去、强起来的核心刚需。
-              </p>
-              <p>
-                传统实体企业最大的短板，往往不是产能不足，而是没有数字资产、没有智能决策、没有 AI 竞争壁垒。当头部企业已经全面拥抱 AI、当经营成本持续攀升、当同质化内卷愈演愈烈，靠人力、靠经验、靠老渠道的旧增长模式正在快速见顶。窗口期正在关闭：先布局者吃尽红利，犹豫观望者只能被动跟随，逐步被智能化、高效化的同行替代。
-              </p>
-              <p>
-                这一趋势在浙江尤为紧迫。从慈溪家电、余姚模具，到宁波服装、永康五金、海宁皮革，大量「块状经济」根基深厚却数字化滞后。引擎数智要做的，正是深入这些产业带的「毛细血管」，把前沿 AI 真正「种」进车间、种进经营，让深厚的产业根基长出全新的数智竞争力。
-              </p>
-            </div>
+            <OfficialAbout steps={c.about.features} />
           </div>
         </section>
 
@@ -760,37 +755,54 @@ export default async function OfficialAboutPage() {
           <div className="container">
             <div className="section-header reveal">
               <p className="label">TEAM</p>
-              <h2>全球前沿视野</h2>
-              <h2>×</h2> 
-              <h2>中国产业落地基因</h2>
-              <p>以「双基因」构建核心技术壁垒</p>
+              <h2>核心团队</h2>
+              <p>全球前沿视野 × 中国产业落地基因</p>
             </div>
             <div className="ab-team reveal">
               <div className="ab-team-card lead">
-                <p className="ab-role">核心技术合伙人 · CTO</p>
-                <h3>苏思瀚　Winston Su</h3>
+                <div className="ab-team-card-header">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/team/slide24_img7.jpg" alt="唐吉翔 Tonny Tang" className="ab-team-photo" />
+                  <div>
+                    <p className="ab-role">创始人 · CEO</p>
+                    <h3>唐吉翔　Tonny Tang</h3>
+                  </div>
+                </div>
                 <p>
-                  技术驱动型管理者，主导技术方向、研发管理与跨团队协作。曾作为核心技术合伙人参与创建一家区块链金融科技公司并主导其从 0 到 1 成长直至战略退出（被并购）；深耕人工智能、区块链与金融科技多年，具备全球化视野，本科就读于滑铁卢大学与劳里埃大学双学位项目。
+                  连续创业者——从进口贸易、抖音直播电商、MCN 机构到母婴服务平台，一路连跳，每一次都是从 0 到 1。创办引擎数智，把踩过的坑变成方法论——用 AI 为实体企业降人工、拓流量、提利润，让技术真正落地生钱。不止懂生意，更懂 AI：系统取得斯坦福、沃顿、Google、Anthropic 的 AI 能力与企业应用认证，站在技术前沿看商业。懂流量、懂供应链、懂消费者——跨多赛道的实战，擅长拆解商业模式底层逻辑。
+                </p>
+              </div>
+              <div className="ab-team-card lead">
+                <div className="ab-team-card-header">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/team/slide25_img7.png" alt="苏思瀚 Winston Su" className="ab-team-photo" />
+                  <div>
+                    <p className="ab-role">核心技术合伙人 · CTO</p>
+                    <h3>苏思瀚　Winston Su</h3>
+                  </div>
+                </div>
+                <p>
+                  技术驱动型管理者，主导技术战略、研发管理与跨团队协作；核心技术合伙人参与创建一家区块链金融科技公司，主导其成功实现战略退出（被并购）；主导研发融合 AI 与区块链的智能交易应用，熟悉跨境金融合规与风控（FINTRAC/FinCEN），具备全球化视野；本科就读于滑铁卢大学与劳里埃大学双学位项目。
                 </p>
               </div>
               <div className="ab-team-card">
-                <h4>国际前沿技术基因</h4>
-                <p>核心团队拥有来自美国 OpenAI 的资深工程师，亲历全球顶尖 AI 技术的迭代与产品落地，确保方案始终接轨国际前沿。</p>
+                <h4>创业历程 · 多赛道并进</h4>
+                <p>进口健康品（美加）→ 抖音直播电商 → MCN 机构 → 母婴服务平台 → 引擎数智 AI，五次从 0 到 1，串起一条完整的商业进化路径。</p>
               </div>
               <div className="ab-team-card">
-                <h4>中国产业落地基因</h4>
-                <p>团队汇聚从国内制造业一线走出的实战派——真正懂车间、懂供应链、懂中国制造的痛点，让前沿技术精准「落地生根」。</p>
+                <h4>AI 前沿认知 · 权威认证</h4>
+                <p>核心团队系统取得 Stanford · Wharton · Google · Anthropic 等权威认证，夯实公司 AI 能力底座。斯坦福机器学习、沃顿 AI For Business 等权威认证加持，深谙 AI 如何在企业真实场景中落地创造价值。</p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* 核心竞争力 */}
+        {/* 核心竞争力 + 战略规划（合并为一节减少留白） */}
         <section className="section">
           <div className="container">
             <div className="section-header reveal">
               <p className="label">WHY US</p>
-              <h2>五大核心竞争力</h2>
+              <h2>四大核心竞争力</h2>
             </div>
             <div className="ab-points reveal">
               {POINTS.map((p, i) => (
@@ -803,13 +815,7 @@ export default async function OfficialAboutPage() {
                 </div>
               ))}
             </div>
-          </div>
-        </section>
-
-        {/* 战略规划 */}
-        <section className="section">
-          <div className="container">
-            <div className="section-header reveal">
+            <div className="section-header reveal" style={{ marginTop: 56 }}>
               <p className="label">ROADMAP</p>
               <h2>企业战略规划</h2>
             </div>
@@ -821,6 +827,279 @@ export default async function OfficialAboutPage() {
                   <p>{r.detail}</p>
                 </div>
               ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 三大 AI 引擎产品卡 */}
+        <section className="section" id="products">
+          <div className="container">
+            <div className="section-header reveal">
+              <p className="label">{c.products.label}</p>
+              <h2>{c.products.heading}</h2>
+              <p>{c.products.subheading}</p>
+            </div>
+            <div className="product-cards-grid reveal">
+              {c.products.items.map((p, i) => (
+                <a
+                  className={`product-entry-card ${p.theme}`}
+                  key={i}
+                  href={p.href || "#"}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ textDecoration: "none", color: "inherit" }}
+                >
+                  <div className="card-logo">
+                    <div className="card-logo-icon">
+                      {p.theme === "szyq" ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/AIVO_logo.jpg" alt={p.name} className="card-logo-img" />
+                      ) : p.theme === "geo" ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/GEO_logo.jpg" alt={p.name} className="card-logo-img" />
+                      ) : p.theme === "synix" ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/synix/synix-symbol.svg" alt={p.name} className="card-logo-img" />
+                      ) : (
+                        <OfficialIcon glyph={p.icon} size={24} />
+                      )}
+                    </div>
+                    <div>
+                      <h3>{p.name}</h3>
+                      <div className="card-subtitle">{p.subtitle}</div>
+                    </div>
+                  </div>
+                  <p className="card-desc">{p.desc}</p>
+                  <div className="card-metrics">
+                    {p.metrics.map((m, j) => (
+                      <div className="card-metric" key={j}>
+                        <p className="val">{m.val}</p>
+                        <p className="lbl">{m.label}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="card-tags">
+                    {p.tags.map((t, j) => {
+                      const icon = BRAND_ICONS[t];
+                      return icon ? (
+                        <span className="brand-chip" key={j} title={t}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={`https://engintel-assets.oss-cn-beijing.aliyuncs.com/brands/${icon}`} alt={t} />
+                        </span>
+                      ) : (
+                        <span className="card-tag" key={j}>{t}</span>
+                      );
+                    })}
+                  </div>
+                  <span className="card-btn">{p.ctaLabel}</span>
+                </a>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 四大业务详解（与 /official 首页完全一致） */}
+        <section className="section" id="solutions">
+          <div className="container">
+            <div className="section-header reveal">
+              <p className="label">{c.solutions.label}</p>
+              <h2>{c.solutions.heading}</h2>
+              <p>{c.solutions.subheading}</p>
+            </div>
+            <div className="seg-list reveal">
+              {/* 01 企业智脑 — 左文右图 */}
+              <div className="seg-block media-right">
+                <div className="seg-body">
+                  <div className="seg-head" id="sol-1a">
+                    <span className="seg-num blue">01</span>
+                    <div className="seg-titles"><h3>企业智脑</h3><span className="seg-en">Enterprise Brain · 让 AI 成为企业经营的核心生产力</span></div>
+                  </div>
+                  <p className="seg-lead">为企业做 AI 现状诊断，打通全域数据、梳理沉淀知识库，按业态与职能搭建专属智能体——把零散数据与老师傅经验，转化为可复用、可增值的数字资产与企业级智能体。数据本地、模型线上，零 GPU 投入，安全合规。</p>
+                  <div className="seg-col"><h4>三步落地</h4><p>① 数据接入与盘点（打通 ERP / MES / CRM）→ ② 沉淀企业知识库 → ③ 按场景搭专属智能体，越用越厚。</p></div>
+                  <div className="seg-industry">
+                    <div className="seg-industry-col">
+                      <div className="seg-industry-hdr seg-hdr-blue">第二产业 · 制造 / 工业</div>
+                      <ul className="seg-industry-list">
+                        <li><strong>智能生产与调机会诊</strong><span>打通 MES / ERP / 模具档案，智能排产、设备运维与「调机会诊」工艺推理。</span></li>
+                        <li><strong>智能质检</strong><span>AI 视觉全检替代人工抽检，错漏率降低约 90%。</span></li>
+                        <li><strong>工艺知识库与数据沉淀</strong><span>Text2SQL / 混合检索 / GraphRAG，写回闭环、经验留企。</span></li>
+                        <li><strong>设备预测性维护</strong><span>实时监测 + 故障预警，显著减少非计划停机。</span></li>
+                        <li><strong>供应链与采购智能化</strong><span>AI 需求预测、库存优化、供应商风险预警与智能比价。</span></li>
+                      </ul>
+                    </div>
+                    <div className="seg-industry-col">
+                      <div className="seg-industry-hdr seg-hdr-dark">第三产业 · 商贸 / 服务</div>
+                      <ul className="seg-industry-list">
+                        <li><strong>商管 · 物业 · 集团企业大脑</strong><span>语音生成标准工单、跨业态数据中台、智能客服与经营分析。</span></li>
+                        <li><strong>酒店 · 文旅 · 智慧服务大脑</strong><span>「总控—中台—业务」三级架构，落地经营、营销、客房与运维智能体。</span></li>
+                        <li><strong>外贸 · 电商 · AI 获客与客服</strong><span>多语言客服 24h 响应、智能询盘分析、GEO 精准获客。</span></li>
+                        <li><strong>零售 · 商贸 · 智能营销与会员</strong><span>内容批量生产、私域会员分层、智能营销与舆情监测。</span></li>
+                      </ul>
+                    </div>
+                  </div>
+                  <div className="seg-stats"><span><b>+200%</b> 经营决策效率</span><span><b>−70%</b> 报表汇总耗时</span><span><b>0→1</b> 核心数字资产</span></div>
+                </div>
+                <div className="seg-media">
+                  <article className="solution-card">
+                    <SolutionImage index={7} tone="blue" label="企业智脑落地场景" />
+                    <span className="solution-tag">企业智脑</span>
+                    <div className="solution-overlay">
+                      <p className="solution-target">分产业 · 典型落地场景</p>
+                      <h4 className="solution-headline">制造 × 商贸，按场景搭建专属智能体</h4>
+                    </div>
+                  </article>
+                </div>
+              </div>
+
+              {/* 02 GEO — 左图右文 */}
+              <div className="seg-block media">
+                <div className="seg-media">
+                  <article className="solution-card">
+                    <SolutionImage index={5} tone="blue" label={c.solutions.items[5]?.title} />
+                    <span className="solution-tag">{c.solutions.items[5]?.title}</span>
+                    <div className="solution-overlay">
+                      <p className="solution-target">{c.solutions.items[5]?.target}</p>
+                      <h4 className="solution-headline">{c.solutions.items[5]?.desc}</h4>
+                    </div>
+                  </article>
+                </div>
+                <div className="seg-body">
+                  <div className="seg-head" id="sol-2a">
+                    <span className="seg-num purple">02</span>
+                    <div className="seg-titles"><h3>GEO 精准获客</h3><span className="seg-en">Generative Engine Optimization · 抢占 AI 流量新入口</span></div>
+                  </div>
+                  <p className="seg-lead">独家海量媒体资源 + AI 一键生成投放，是 GEO 获客最核心的壁垒。当用户从「上网搜索」转向「直接问 AI」，让品牌在 AI 答案里被优先识别、引用、推荐。</p>
+                  <ul className="seg-ul">
+                    <li>抢占 AI 答案入口，让品牌被 AI 优先推荐</li>
+                    <li>独家上万家省区级 + 数十家国家级媒体资源</li>
+                    <li>AI 一键生成网页、内容并精准投放</li>
+                  </ul>
+                  <div className="seg-stats"><span><b>上万家</b> 媒体资源</span><span><b>低成本</b> 高曝光</span><span><b>可量化</b> 可复盘</span></div>
+                </div>
+              </div>
+
+              {/* 03 AI 商学院 — 左文右图 */}
+              <div className="seg-block media-right">
+                <div className="seg-body">
+                  <div className="seg-head" id="sol-3a">
+                    <span className="seg-num teal">03</span>
+                    <div className="seg-titles"><h3>AI 商学院</h3><span className="seg-en">AI Business School · 拔高视野、培育数字蓝领</span></div>
+                  </div>
+                  <p className="seg-lead">AI 产业落地，核心在「人」。双轨赋能，覆盖决策层与执行层，补齐产业数智化的人才缺口。浙江大学人工智能团队，构建「平台 + 资质 + 课程」一体化 AI 能力供给。</p>
+                  <div className="seg-cols two">
+                    <div className="seg-col">
+                      <h4>企业家 / 中高层管理者 · AI 视野赋能</h4>
+                      <ul className="seg-ul">
+                        <li>产业 AI 趋势解读——看懂 AI 如何重塑行业竞争与利润格局</li>
+                        <li>企业 AI 转型战略规划——从顶层设计到落地节奏的专属路线图</li>
+                        <li>行业 AI 落地案例拆解——拆解同行标杆，少走弯路、快速复制</li>
+                        <li>数智化商业模式升级——用 AI 开辟企业第二增长曲线</li>
+                        <li>决策层认知校准——破除「太贵·太难·与我无关」的认知误区</li>
+                      </ul>
+                    </div>
+                    <div className="seg-col">
+                      <h4>应届毕业生 / 在岗员工 · 数字蓝领培育</h4>
+                      <ul className="seg-ul">
+                        <li>AI 办公与效率工具实操——文档、表格、汇报全流程效率倍增</li>
+                        <li>AI 运营与营销落地——内容生成·私域运营·智能投放实战</li>
+                        <li>AI 生产辅助技能——面向制造与一线岗位的 AI 辅助作业</li>
+                        <li>AI 内容创作与数字人——图文视频批量产出、数字人短视频实操</li>
+                        <li>数字蓝领认证培养——育「懂 AI·会实操·能落地」产业人才</li>
+                      </ul>
+                    </div>
+                  </div>
+                  <div className="seg-cert">
+                    <p className="seg-cert-banner">浙江大学人工智能团队，构建「平台 + 资质 + 课程」一体化 AI 能力供给</p>
+                    <div className="seg-cert-grid">
+                      <div className="seg-cert-card"><h5>国内认证</h5><p>联合浙江大学与中国人工智能学会，开展「人工智能能力等级认证」，权威背书、体系完整。</p></div>
+                      <div className="seg-cert-card"><h5>海外认证</h5><p>引进 CCAF（Claude Certified AI Foundation）官方授权课程，对接国际前沿的 Claude 实战体系。</p></div>
+                      <div className="seg-cert-card seg-cert-card--highlight"><h5>人工智能创新大赛 · 与浙江大学联合举办</h5><p>以赛事为载体，集聚本地 AI 产业与人才资源，扩大区域 AI 行业影响力。</p></div>
+                    </div>
+                  </div>
+                </div>
+                <div className="seg-media seg-media-stack">
+                  <article className="solution-card">
+                    <SolutionImage index={8} tone="blue" label="面向企业家 / 高管" />
+                    <span className="solution-tag">企业家 / 高管</span>
+                    <div className="solution-overlay"><h4 className="solution-headline">面向企业家 / 高管 · AI 视野赋能</h4></div>
+                  </article>
+                  <article className="solution-card">
+                    <SolutionImage index={9} tone="purple" label="面向员工 / 应届生" />
+                    <span className="solution-tag">数字蓝领</span>
+                    <div className="solution-overlay"><h4 className="solution-headline">面向员工 / 应届生 · 数字蓝领培育</h4></div>
+                  </article>
+                </div>
+              </div>
+
+              {/* 04 AIGC & 数字人 */}
+              <div className="seg-block">
+                <div className="seg-head" id="sol-4a">
+                  <span className="seg-num dark">04</span>
+                  <div className="seg-titles"><h3>AIGC &amp; 数字人</h3><span className="seg-en">AIGC &amp; Digital Human · 内容即流量，数字人即产能</span></div>
+                </div>
+                <p className="seg-lead">一句话、一张图批量产出图、视频与口播；数字人换脸生视频，全网爆款一键复刻；多平台一键适配，内容产能规模化。核心产品 AIGC & 数字人 电商内容创作智能体。</p>
+                <div className="seg-img-grid reveal-mask">
+                  {[0, 1, 2, 3, 4, 6].map((i) => {
+                    const s = c.solutions.items[i];
+                    return (
+                      <article className="solution-card" key={i}>
+                        <SolutionImage index={i} tone={i % 2 ? "purple" : "blue"} label={s?.title} />
+                        <span className="solution-tag">{s?.title}</span>
+                        <div className="solution-overlay">
+                          <p className="solution-target">{s?.target}</p>
+                          <h4 className="solution-headline">{s?.desc}</h4>
+                          {s?.tools ? <p className="solution-tools">{s.tools}</p> : null}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                <div className="seg-stats"><span><b>↑8×</b> 内容产能</span><span><b>−90%</b> 单条耗时</span><span><b>分钟级</b> 复刻爆款</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 时代洞察 */}
+        <section className="ab-cta">
+          <div className="container reveal">
+            <div style={{ textAlign: "center", marginBottom: 32 }}>
+              <p className="label" style={{ marginBottom: 10 }}>WHY NOW</p>
+              <h2>为什么必须是现在</h2>
+              <p style={{ color: "var(--ink-soft)", fontSize: 16, marginTop: 10, marginBottom: 0 }}>AI 已从一道「选择题」变成一道「生存题」</p>
+            </div>
+            <div style={{ maxWidth: 720, margin: "0 auto 32px", position: "relative", zIndex: 1 }}>
+              <p style={{ color: "var(--ink-soft)", fontSize: 15, lineHeight: 1.8, marginBottom: 14 }}>
+                人工智能正在重写产业的底层逻辑。对实体企业而言，AI 已经从一道「选择题」变成一道「生存题」——行业淘汰赛全面开启，数智化转型不再是锦上添花的加分项，而是关乎企业能否活下去、强起来的核心刚需。
+              </p>
+              <p style={{ color: "var(--ink-soft)", fontSize: 15, lineHeight: 1.8 }}>
+                传统实体企业最大的短板，往往不是产能不足，而是没有数字资产、没有智能决策、没有 AI 竞争壁垒。窗口期正在关闭：先布局者吃尽红利，犹豫观望者只能被动跟随，逐步被同行替代。
+              </p>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: "0 28px", alignItems: "center", position: "relative", zIndex: 1 }}>
+              <div className="tt-card watch">
+                <h3>观望者</h3>
+                <ul>
+                  <li>等别人先试，看看效果再说</li>
+                  <li>AI 太贵、太复杂，先过这一关再说</li>
+                  <li>我的行业还没人用 AI，不着急</li>
+                  <li>继续靠人工经验与老渠道维持</li>
+                  <li>数字化转型是大企业的事</li>
+                  <li>错过窗口，被动跟随，成本翻倍补课</li>
+                </ul>
+              </div>
+              <div className="tt-vs">VS</div>
+              <div className="tt-card act">
+                <h3>行动者</h3>
+                <ul>
+                  <li>率先布局，用 AI 建立竞争壁垒</li>
+                  <li>低成本试点，快速验证，持续迭代</li>
+                  <li>抢占 AI 时代的先发红利与定价权</li>
+                  <li>沉淀数字资产，让经验可复用、可增值</li>
+                  <li>AI 赋能每个岗位，人效持续提升</li>
+                  <li>掌握主动权，拉开与同行的差距</li>
+                </ul>
+              </div>
             </div>
           </div>
         </section>

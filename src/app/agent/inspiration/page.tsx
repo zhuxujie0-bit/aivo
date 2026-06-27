@@ -4,6 +4,11 @@ import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch
 import { listProjectsLocal, getProjectLocal, fetchProjects, fetchProject, pushProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectData, type ProjectMeta } from "@/lib/projects";
 import type { SaveGenerationInput } from "@/lib/generations";
 import { isSupportedPlatform } from "@/lib/platform-templates";
+// 类型仅用于渲染分镜卡片;import type 在编译期擦除,不会把 video-storyboard 的服务端依赖打进客户端包。
+import type { StoryboardBatch } from "@/lib/video-storyboard";
+import type { Storyboard, PresenterMode } from "@/lib/video-genres";
+// video-genres 是纯 TS(无服务端依赖),可作为值导入。
+import { PRESENTER_LABELS, PRESENTER_MODES_UI, defaultPresenter } from "@/lib/video-genres";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import AgentTimeline, { type UIStep, type UIRunStatus } from "@/components/Agent/AgentTimeline";
@@ -71,6 +76,17 @@ function newLoadingId(): string {
   return `vload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+// 把一版分镜压成一句「导演简报」式视频提示词,交给现有单段视频生成(veo3/seeddance)。
+// 逐镜首帧→图生视频→ffmpeg 拼接的多镜成片是后续阶段;这里先让「用这版」能真的出一段视频。
+// 把一版分镜压成「必遵分镜表」,交给 buildVideoCOTSystemPrompt 框架扩写。
+// 口播/口型/真实感/语速等由框架按出镜方式补全(presenter 单独传),这里只给镜头骨架。
+function composeStoryboardPrompt(sb: Storyboard): string {
+  const shots = sb.shots
+    .map((s, i) => `镜${i + 1}(${s.durationS}秒,${s.camera}):${s.scene}${s.dialogue ? `|台词:${s.dialogue}` : ""}${s.caption ? `|字幕:${s.caption}` : ""}`)
+    .join("\n");
+  return `钩子:${sb.hook}\n调性:${sb.tone}\n${shots}`;
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type Message =
@@ -81,7 +97,7 @@ type Message =
       type: "loading";
       elapsed: number;
       isVideo: boolean;
-      phase?: "generating" | "overlay";
+      phase?: "generating" | "overlay" | "storyboard";
       // ── Video job resume fields (Bug D) ──────────────────────────────────
       // Stable id so an in-flight video poll can target THIS loading message by
       // id (multiple jobs can co-exist). Persisted with the project so a
@@ -111,6 +127,12 @@ type Message =
       imagePrompt?: string;
     }
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number }
+  // 视频「AI 编剧分镜」卡片:替换视频的 2-变体提示词选择器。batch=best-of-N+评优结果,
+  // chosen=用户当前在看的第几版 top 方案,ratio=点「用这版」时交给视频生成的比例快照。
+  | { type: "storyboard"; batch: StoryboardBatch; context: string; ratio: string; chosen?: number; used?: boolean }
+  // 逐镜首帧图(多镜成片第④步):frames[i] = 第 i 镜首帧 url(生成中为 null);shots 含逐镜信息
+  // 供第⑤步图生视频用;presenter/ratio 透传给成片请求。filmStatus = 出片/拼接进度文案。
+  | { type: "storyboard-frames"; id: string; frames: (string | null)[]; shots: { index: number; scene: string; camera?: string; dialogue?: string; durationS?: number }[]; presenter: PresenterMode; ratio: string; context: string; done?: boolean; failed?: boolean; filmStatus?: string; filmDone?: boolean }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string; label?: string }
@@ -544,6 +566,30 @@ const EN_LABELS: Record<string, string> = {
   "顶对齐": "Align top", "底对齐": "Align bottom", "垂直居中": "Center V",
   // upload labels
   "上传产品图": "Upload product photo", "上传参考图": "Upload reference image", "上传品牌素材": "Upload brand asset",
+  // message context labels
+  "图片生成": "Image", "视频生成": "Video", "创作": "Create",
+  // detail-sections msg.label
+  "主图套图": "Product Images",
+  // platform section titles — main roles
+  "搜索首图": "Search Hero", "卖点对比图": "Key Selling", "场景种草图": "Lifestyle Scene",
+  "信任背书图": "Trust Badge", "纯白底图": "White BG", "纯白底识别图": "White BG (ID)",
+  "核心卖点图": "Key Selling", "细节做工图": "Detail Craft", "使用场景图": "Usage Scene",
+  "信任质保图": "Trust & Warranty", "低价首图": "Low-Price Hero", "痛点竞品图": "Pain vs Competition",
+  "大容量场景图": "Capacity Scene", "规格多SKU图": "Multi-SKU", "商城首图": "Shop Hero",
+  "实测对比图": "Test Comparison", "真人种草图": "Lifestyle Photo", "材质特写图": "Material Close-up",
+  "真人首图": "Real Person Hero", "痛点效果图": "Pain Effect", "细节溯源图": "Detail Traceability",
+  "搜索封面首图": "Search Cover", "差异化对比图": "Differentiation", "工厂资质图": "Factory Credentials",
+  // platform section titles — detail modules
+  "首屏KV海报": "Hero KV Banner", "痛点共鸣": "Pain Point", "核心卖点矩阵": "Key Selling Points",
+  "细节特写举证": "Detail Close-up", "多场景种草": "Multi-Scene", "竞品对比": "Vs Competition",
+  "信任背书": "Trust Badge", "规格参数": "Specifications", "常见问题": "FAQ", "售后保障": "After-sales",
+  "首屏低价海报": "Low-Price Hero", "痛点竞品": "Pain vs Competition", "核心卖点": "Key Selling",
+  "细节举证": "Detail Proof", "大容量场景": "Capacity Scene", "首屏氛围海报": "Atmosphere Hero",
+  "实测对比": "Test Comparison", "真人种草": "Lifestyle Photo", "材质特写": "Material Close-up",
+  "送礼场景": "Gift Scene", "首屏真人海报": "Real Person Hero", "痛点效果": "Pain Effect",
+  "细节溯源": "Detail Traceability", "首屏货源海报": "Source Hero", "差异化对比": "Differentiation",
+  "规格多SKU": "Multi-SKU", "细节做工": "Craftsmanship", "工厂资质": "Factory Credentials",
+  "代发服务": "Dropship Service",
 };
 const enLabel = (zh: string) => EN_LABELS[zh] ?? zh;
 
@@ -561,30 +607,30 @@ const RATIOS = [
 type PlatformPill = { name: string; icon: string; color: string; iconSrc?: string };
 
 const INTL_PLATFORMS: PlatformPill[] = [
-  { name: "Amazon",    icon: "a",  color: "#FF9900", iconSrc: "/platform-icons/amazon.svg" },
-  { name: "Temu",      icon: "T",  color: "#FF6600", iconSrc: "/platform-icons/temu.svg" },
-  { name: "Shopee",    icon: "S",  color: "#EE4D2D", iconSrc: "/platform-icons/shopee.svg" },
-  { name: "TikTok",    icon: "♪",  color: "#010101", iconSrc: "/platform-icons/tiktok.svg" },
-  { name: "AliExpress", icon: "A",  color: "#FF6A00", iconSrc: "/platform-icons/aliexpress.svg" },
-  { name: "阿里巴巴",   icon: "阿", color: "#FF6A00", iconSrc: "/platform-icons/alibaba.svg" },
-  { name: "OZON",      icon: "O",  color: "#005BFF", iconSrc: "/platform-icons/ozon.svg" },
-  { name: "Lazada",    icon: "L",  color: "#6B2D8B", iconSrc: "/platform-icons/lazada.svg" },
-  { name: "DHgate",    icon: "D",  color: "#E60026", iconSrc: "/platform-icons/dhgate.svg" },
-  { name: "Coupang",   icon: "C",  color: "#E31837", iconSrc: "/platform-icons/coupang.svg" },
+  { name: "Amazon",    icon: "a",  color: "#FF9900", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/amazon.svg" },
+  { name: "Temu",      icon: "T",  color: "#FF6600", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/temu.svg" },
+  { name: "Shopee",    icon: "S",  color: "#EE4D2D", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/shopee.svg" },
+  { name: "TikTok",    icon: "♪",  color: "#010101", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/tiktok.svg" },
+  { name: "AliExpress", icon: "A",  color: "#FF6A00", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/aliexpress.svg" },
+  { name: "阿里巴巴",   icon: "阿", color: "#FF6A00", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/alibaba.svg" },
+  { name: "OZON",      icon: "O",  color: "#005BFF", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/ozon.svg" },
+  { name: "Lazada",    icon: "L",  color: "#6B2D8B", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/lazada.svg" },
+  { name: "DHgate",    icon: "D",  color: "#E60026", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/dhgate.svg" },
+  { name: "Coupang",   icon: "C",  color: "#E31837", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/coupang.svg" },
   { name: "11Street",  icon: "11", color: "#E60028" },
-  { name: "Wayfair",   icon: "W",  color: "#7B189F", iconSrc: "/platform-icons/wayfair.svg" },
-  { name: "Etsy",      icon: "E",  color: "#F1641E", iconSrc: "/platform-icons/etsy.svg" },
-  { name: "Noon",      icon: "N",  color: "#FEEE00", iconSrc: "/platform-icons/noon.svg" },
-  { name: "eBay",      icon: "e",  color: "#E53238", iconSrc: "/platform-icons/ebay.svg" },
+  { name: "Wayfair",   icon: "W",  color: "#7B189F", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/wayfair.svg" },
+  { name: "Etsy",      icon: "E",  color: "#F1641E", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/etsy.svg" },
+  { name: "Noon",      icon: "N",  color: "#FEEE00", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/noon.svg" },
+  { name: "eBay",      icon: "e",  color: "#E53238", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/ebay.svg" },
 ];
 
 const DOMESTIC_PLATFORMS: PlatformPill[] = [
-  { name: "淘宝", icon: "淘", color: "#FF5000", iconSrc: "/platform-icons/taobao.svg" },
-  { name: "京东", icon: "J",  color: "#CC0000", iconSrc: "/platform-icons/jd.svg" },
-  { name: "拼多多", icon: "拼", color: "#E02E24", iconSrc: "/platform-icons/pinduoduo.svg" },
-  { name: "1688", icon: "1",  color: "#FF6A00", iconSrc: "/platform-icons/1688.svg" },
-  { name: "小红书", icon: "小", color: "#FF2442", iconSrc: "/platform-icons/xiaohongshu.svg" },
-  { name: "抖音", icon: "♪",  color: "#010101", iconSrc: "/platform-icons/douyin.svg" },
+  { name: "淘宝", icon: "淘", color: "#FF5000", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/taobao.svg" },
+  { name: "京东", icon: "J",  color: "#CC0000", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/jd.svg" },
+  { name: "拼多多", icon: "拼", color: "#E02E24", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/pinduoduo.svg" },
+  { name: "1688", icon: "1",  color: "#FF6A00", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/1688.svg" },
+  { name: "小红书", icon: "小", color: "#FF2442", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/xiaohongshu.svg" },
+  { name: "抖音", icon: "♪",  color: "#010101", iconSrc: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/douyin.svg" },
 ];
 
 // Maps a workflow Platform name → full-color brand icon slug under /public/platform-icons.
@@ -873,7 +919,7 @@ export default function InspirationPage() {
   // up-to-date mode without re-creating the callback on every engine switch.
   const wfRef = useRef(wf);
   wfRef.current = wf;
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { tokens, mode } = useTheme();
   const isMobile = useIsMobile();
   const videoType = wf.deliverable === "种草视频" ? "grass" : wf.deliverable === "品牌宣传" ? "brand" : "main";
@@ -1433,7 +1479,7 @@ export default function InspirationPage() {
       localStorage.removeItem("szyqai_canvas");
     } catch {}
     setShowHistory(false);
-    showToast("已新建对话");
+    showToast(t("已新建对话", "New conversation started"));
   }, []);
 
   // Open an existing project: flush current, load target into state.
@@ -2696,6 +2742,244 @@ export default function InspirationPage() {
   // auto-selects the fal model, returns { requestId, model, cost }, then we
   // poll the existing /api/video-status until COMPLETED and drop the clip on
   // the canvas — reusing the same result/save plumbing as the legacy path.
+  // ── 视频「AI 编剧分镜」生成(SSE)──────────────────────────────────────────────
+  // 调 /api/video-storyboard,流式读进度(编剧中/评优中)更新 loading 条,完成后把 loading
+  // 替换成 storyboard 审改卡片。纯 LLM、不出图不出视频、不扣算力。
+  const handleGenerateStoryboard = async (userText: string, context: string, ratioSnapshot: string) => {
+    if (isGenerating) return;
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const loadingId = newLoadingId();
+    setMessages((prev) => [
+      ...prev,
+      { type: "loading" as const, id: loadingId, elapsed: 0, isVideo: false, phase: "storyboard", videoStatus: t("AI 编剧分镜中…", "Writing storyboard…") },
+    ]);
+    const t0 = Date.now();
+    const timer = setInterval(() => {
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { ...m, elapsed: Math.floor((Date.now() - t0) / 1000) } : m));
+    }, 1000);
+    const setStatus = (label: string) =>
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { ...m, videoStatus: label } : m));
+
+    // 硬超时:LLM 偶发卡死时不让「编剧分镜中」永远转,到点中止报错。
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 180_000);
+    try {
+      const res = await fetch("/api/video-storyboard", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          brief: userText,
+          subject: userText,
+          platform: wf.platform || undefined,
+          durationS: wf.videoDuration || 0,
+          language: outputLang,
+          presenter: wf.presenter ?? undefined, // 空 → 引擎按平台/题材默认
+        }),
+      });
+      if (!res.ok || !res.body) {
+        let msg = t("分镜生成失败", "Storyboard generation failed");
+        try { const j = await res.json(); if (j?.error) msg = j.error; } catch { /* keep default */ }
+        throw new Error(msg);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let batch: StoryboardBatch | null = null;
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.type === "progress") {
+            if (evt.phase === "start") setStatus(t(`AI 编剧分镜中(${evt.candidates} 个方案)…`, `Writing ${evt.candidates} storyboards…`));
+            else if (evt.phase === "candidate") setStatus(t(`生成方案 ${evt.done}/${evt.total}…`, `Draft ${evt.done}/${evt.total}…`));
+            else if (evt.phase === "judging") setStatus(t("评优中…", "Judging…"));
+          } else if (evt.type === "result") {
+            batch = evt.batch as StoryboardBatch;
+          } else if (evt.type === "error") {
+            errMsg = (evt.error as string) || t("分镜生成失败", "Storyboard generation failed");
+          }
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      if (!batch || !batch.top?.length) throw new Error(t("未能生成分镜", "No storyboard produced"));
+      const finalBatch = batch;
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { type: "storyboard" as const, batch: finalBatch, context, ratio: ratioSnapshot, chosen: 0 }
+          : m));
+    } catch (err) {
+      const msg = ac.signal.aborted ? t("编剧分镜超时,请重试", "Storyboard timed out, retry") : err instanceof Error ? err.message : String(err);
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { type: "error" as const, text: msg }
+          : m));
+    } finally {
+      clearTimeout(killer);
+      clearInterval(timer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
+  // ── 逐镜首帧图生成(多镜成片 · 第④步,SSE)──────────────────────────────────────
+  // 调 /api/storyboard-frames:逐镜并行出首帧,流式回填到 storyboard-frames 卡片供审帧。
+  const handleGenerateFrames = async (sb: Storyboard, presenter: PresenterMode, context: string, ratio: string) => {
+    if (isGenerating) return;
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const framesId = `frames-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const shots = sb.shots.map((s) => ({ index: s.index, scene: s.scene, camera: s.camera, dialogue: s.dialogue, durationS: s.durationS }));
+    setMessages((prev) => [
+      ...prev,
+      { type: "storyboard-frames" as const, id: framesId, frames: new Array(shots.length).fill(null), shots, presenter, ratio, context },
+    ]);
+    const patch = (fn: (m: Extract<Message, { type: "storyboard-frames" }>) => Extract<Message, { type: "storyboard-frames" }>) =>
+      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === framesId ? fn(m) : m)));
+
+    // 硬超时:LLM/出图偶发卡死时不让 UI 永远转圈,到点中止并报错。
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 300_000);
+    try {
+      const res = await fetch("/api/storyboard-frames", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shots: sb.shots.map((s) => ({ index: s.index, scene: s.scene, camera: s.camera, firstFramePrompt: s.firstFramePrompt, anchorHint: s.anchorHint })),
+          presenter,
+          subject: lastUserTextRef.current || sb.hook,
+          platform: wf.platform || undefined,
+          ecomType,
+          outputLanguage: outputLang,
+          productImageUrl: uploadedImageUrl || undefined,
+        }),
+      });
+      if (!res.ok || !res.body) throw new Error(t("逐镜首帧生成失败", "Per-shot frame generation failed"));
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.event === "frame" && typeof evt.index === "number") {
+            const idx = evt.index as number;
+            const url = (typeof evt.url === "string" ? evt.url : null) as string | null;
+            patch((m) => ({ ...m, frames: m.frames.map((f, i) => (i === idx ? url : f)) }));
+          } else if (evt.event === "done") {
+            patch((m) => ({ ...m, done: true }));
+          } else if (evt.event === "error") {
+            errMsg = (evt.message as string) || t("逐镜首帧生成失败", "Per-shot frame generation failed");
+          }
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      patch((m) => ({ ...m, done: true }));
+    } catch (err) {
+      patch((m) => ({ ...m, done: true, failed: true }));
+      showToast(ac.signal.aborted ? t("逐镜首帧超时,请重试", "Frame generation timed out, retry") : err instanceof Error ? err.message : String(err));
+    } finally {
+      clearTimeout(killer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
+  // ── 逐镜图生视频 + 拼接成片(多镜成片 · 第⑤+⑥步,SSE)──────────────────────────
+  // 拿审帧通过的首帧 → /api/storyboard-video:逐镜火山 image-to-video + ffmpeg 硬切拼接。
+  const handleGenerateFilm = async (fm: Extract<Message, { type: "storyboard-frames" }>) => {
+    if (isGenerating) return;
+    const shotsWithFrames = fm.shots
+      .map((s, i) => ({ ...s, frameUrl: fm.frames[i] }))
+      .filter((s): s is typeof s & { frameUrl: string } => !!s.frameUrl);
+    if (!shotsWithFrames.length) { showToast(t("没有可用首帧,先逐镜出首帧", "No frames yet")); return; }
+
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const setFilm = (label: string | undefined) =>
+      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === fm.id ? { ...m, filmStatus: label } : m)));
+    setFilm(t("逐镜出片中…", "Rendering clips…"));
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 600_000);
+    try {
+      const res = await fetch("/api/storyboard-video", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shots: shotsWithFrames.map((s) => ({ index: s.index, frameUrl: s.frameUrl, scene: s.scene, camera: s.camera, dialogue: s.dialogue, durationS: s.durationS })),
+          presenter: fm.presenter,
+          ratio: fm.ratio,
+          resolution: RESOLUTION_MAP[resolution] ?? "720p",
+        }),
+      });
+      if (!res.ok || !res.body) {
+        let msg = t("成片失败", "Film failed");
+        try { const j = await res.json(); if (j?.error) msg = j.error; } catch { /* keep default */ }
+        throw new Error(msg);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let total = shotsWithFrames.length;
+      let doneN = 0;
+      let finalUrl = "";
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.event === "start") total = (evt.count as number) || total;
+          else if (evt.event === "clip" && evt.status === "done") { doneN += 1; setFilm(t(`逐镜出片 ${doneN}/${total}…`, `Clips ${doneN}/${total}…`)); }
+          else if (evt.event === "stitching") setFilm(t("拼接成片中…", "Stitching…"));
+          else if (evt.event === "done") finalUrl = (evt.videoUrl as string) || "";
+          else if (evt.event === "error") errMsg = (evt.message as string) || t("成片失败", "Film failed");
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      if (!finalUrl) throw new Error(t("未能生成成片", "No film produced"));
+      setFilm(undefined);
+      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === fm.id ? { ...m, filmDone: true } : m)));
+      setMessages((prev) => [...prev, { type: "video" as const, videoUrl: finalUrl, context: fm.context }]);
+    } catch (err) {
+      setFilm(undefined);
+      showToast(ac.signal.aborted ? t("成片超时,请重试", "Film timed out, retry") : err instanceof Error ? err.message : String(err));
+    } finally {
+      clearTimeout(killer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
   const handleGenerateMultiModalVideo = async (userText: string) => {
     if (isGenerating) return;
     const { effectiveRatio } = orchestration;
@@ -2825,6 +3109,19 @@ export default function InspirationPage() {
     // mode editSourceUrl is always null, so this collapses to the upload as before.
     const hasImage = !!editImageUrl;
     const modelKey = isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2";
+
+    // ── 视频「AI 编剧分镜」路径(替换视频的 2-变体提示词选择器)──────────────────────
+    // 文生视频(非多模态 image→video,那条已在最上面 return)在视频生成模式下,先走题材分流
+    // 编剧分镜引擎(best-of-N + 评优),在聊天流里渲染分镜审改卡片。用户在卡片里「用这版」
+    // 才继续交给现有视频生成。逐镜首帧→图生视频→拼接是后续阶段。
+    if (isVideoMode) {
+      setMessages((prev) => [
+        ...prev,
+        { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
+      ]);
+      handleGenerateStoryboard(userText, context, effectiveRatio);
+      return;
+    }
 
     // If AI optimization is off (or the 创意 handoff requested direct mode),
     // skip expand-prompt entirely → direct generation.
@@ -2995,7 +3292,15 @@ export default function InspirationPage() {
   handleGenerateRef.current = handleGenerate;
 
   // ── Phase 2: generate with chosen prompt ────────────────────────────────────
-  const handleGenerateWithPrompt = async (chosenPrompt: string, isVideo: boolean, context: string, _ratioSnapshot: string, expandFirst?: boolean) => {
+  const handleGenerateWithPrompt = async (
+    chosenPrompt: string,
+    isVideo: boolean,
+    context: string,
+    _ratioSnapshot: string,
+    expandFirst?: boolean,
+    // 分镜「用这版」专用:把已审定分镜当「必遵分镜表」+ 出镜方式,经 expand-prompt 过 buildVideoCOTSystemPrompt 框架。
+    videoOpts?: { shotPlan?: string; presenter?: PresenterMode },
+  ) => {
     // Always use current effective ratio at generation time, not the snapshot from prompt-select
     const ratio = orchestration.effectiveRatio;
     if (isGenerating) return;
@@ -3009,11 +3314,13 @@ export default function InspirationPage() {
     // Custom tab: run user's short description through LLM expansion first
     // so it gets full e-commerce + product context before hitting the image model
     let finalPrompt = chosenPrompt;
-    if (expandFirst) {
+    const shotPlan = videoOpts?.shotPlan;
+    if (expandFirst || shotPlan) {
       const userText = lastUserTextRef.current;
-      const combinedInput = userText
-        ? `${userText}，风格要求：${chosenPrompt}`
-        : chosenPrompt;
+      // 分镜路径:brief 作 userInput、分镜作 shotPlan(必遵);自定义路径:沿用"风格要求"拼接。
+      const combinedInput = shotPlan
+        ? (userText || chosenPrompt)
+        : userText ? `${userText}，风格要求：${chosenPrompt}` : chosenPrompt;
       try {
         const res = await fetch("/api/expand-prompt", {
           method: "POST",
@@ -3027,7 +3334,10 @@ export default function InspirationPage() {
             audience: wf.audience ?? "",
             outputLanguage: outputLang,
             imageModel: isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2",
+            ...(isVideo ? { videoDuration: wf.videoDuration } : {}),
             ...(isVideo && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
+            // 分镜引擎:出镜方式锁定 + 必遵分镜表,让 buildVideoCOTSystemPrompt 按你的框架扩写。
+            ...(shotPlan ? { shotPlan, presenter: videoOpts?.presenter } : {}),
             // Memory in the custom (自定义) expand too, so it stays context-aware.
             ...((() => { const h = buildChatHistory(messages); return { history: h.history, assetManifest: h.assetManifest, assetList: h.assetList }; })()),
           }),
@@ -3957,7 +4267,7 @@ export default function InspirationPage() {
     value: p,
     label: t(p, enLabel(p)),
     dot: PLATFORM_CONFIGS[p].color,
-    iconSrc: PLATFORM_ICON_SLUGS[p] ? `/platform-icons/${PLATFORM_ICON_SLUGS[p]}.svg` : undefined,
+    iconSrc: PLATFORM_ICON_SLUGS[p] ? `https://engintel-assets.oss-cn-beijing.aliyuncs.com/platform-icons/${PLATFORM_ICON_SLUGS[p]}.svg` : undefined,
     badge: PLATFORM_CONFIGS[p].ratioDefault,
   }));
 
@@ -3979,7 +4289,8 @@ export default function InspirationPage() {
     { value: "high", label: t("精细", "Best"), sub: t("最佳质量", "Top quality"), badge: "~60s" },
   ];
   const resolutionOptions: DropOption[] = ["480P", "720P", "1080P"].map((r) => ({ value: r, label: r }));
-  const durationOptions: DropOption[] = (wf.videoModel === "veo3" ? [4, 6, 8] : [5, 8, 10, 15]).map((s) => ({ value: String(s), label: `${s}秒` }));
+  // 视频模式现以多镜成片为主线,时长 = 目标【成片总时长】(引擎据此推算镜头数)。短档=单镜/短种草,长档=宣传片。
+  const durationOptions: DropOption[] = (wf.videoModel === "veo3" ? [8, 15, 30, 45, 60] : [10, 15, 30, 45, 60]).map((s) => ({ value: String(s), label: `${s}秒` }));
 
   // 受众 / 情绪 / 风格 — moved out of the pill row into the settings panel.
   const settingsTagGroups: { label: string; opts: DropOption[]; val: string | null; set: (v: string | null) => void }[] = [
@@ -4114,7 +4425,7 @@ export default function InspirationPage() {
             ))}
 
             {Object.keys(kbEntries).length === 0 && !kbAnalysis && (
-              <div style={{ color: "rgba(var(--et-ink-rgb),0.25)", fontSize: 12, textAlign: "center", fontFamily: "'Noto Sans SC', sans-serif" }}>知识库为空 — 上传广告图片开始学习</div>
+              <div style={{ color: "rgba(var(--et-ink-rgb),0.25)", fontSize: 12, textAlign: "center", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("知识库为空 — 上传广告图片开始学习", "Knowledge base is empty — upload reference ad images to start learning")}</div>
             )}
           </div>
         </div>
@@ -4177,7 +4488,7 @@ export default function InspirationPage() {
           {/* New conversation = new project */}
           <button
             onClick={handleNewProject}
-            title="新建对话（新项目）"
+            title={t("新建对话（新项目）", "New conversation")}
             style={{
               height: 30, padding: "0 12px",
               display: "flex", alignItems: "center", gap: 6,
@@ -4191,13 +4502,13 @@ export default function InspirationPage() {
             }}
           >
             <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-            新对话
+            {t("新对话", "New Chat")}
           </button>
           {/* History flyout — lists projects, click to reopen */}
           <div style={{ position: "relative", flexShrink: 0 }}>
             <button
               onClick={() => { if (!showHistory) { setProjectList(listProjectsLocal()); fetchProjects().then(setProjectList).catch(() => {}); } setShowHistory((v) => !v); }}
-              title="历史记录"
+              title={t("历史记录", "History")}
               style={{
                 height: 30, padding: "0 11px",
                 display: "flex", alignItems: "center", gap: 5,
@@ -4211,20 +4522,20 @@ export default function InspirationPage() {
               }}
             >
               <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
-              历史
+              {t("历史", "History")}
             </button>
             {showHistory && (
               <>
                 <div onClick={() => setShowHistory(false)} style={{ position: "fixed", inset: 0, zIndex: 130 }} />
                 <div style={{ position: "absolute", top: 38, left: 0, width: 300, maxHeight: 420, overflowY: "auto", zIndex: 131, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 12, backdropFilter: "blur(16px)", boxShadow: "0 16px 50px rgba(0,0,0,0.6)", padding: 6 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 8px 8px" }}>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.8)", fontFamily: "'Noto Sans SC', sans-serif" }}>历史对话</span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.8)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("历史对话", "Conversations")}</span>
                     <Link href="/agent/asset" style={{ textDecoration: "none" }}>
-                      <span style={{ fontSize: 10, color: "var(--et-accent-soft)", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>我的项目 ›</span>
+                      <span style={{ fontSize: 10, color: "var(--et-accent-soft)", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("我的项目 ›", "My Projects ›")}</span>
                     </Link>
                   </div>
                   {projectList.length === 0 && (
-                    <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>暂无历史对话</div>
+                    <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("暂无历史对话", "No conversations yet")}</div>
                   )}
                   {projectList.map((p) => (
                     <button key={p.id} onClick={() => openProject(p.id)}
@@ -4238,7 +4549,7 @@ export default function InspirationPage() {
                         <div style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.85)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
                         <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{relativeTime(p.updatedAt)}</div>
                       </div>
-                      {p.id === currentProjectId && <span style={{ fontSize: 9, color: "var(--et-accent-soft)", flexShrink: 0 }}>当前</span>}
+                      {p.id === currentProjectId && <span style={{ fontSize: 9, color: "var(--et-accent-soft)", flexShrink: 0 }}>{t("当前", "Current")}</span>}
                     </button>
                   ))}
                 </div>
@@ -4267,7 +4578,7 @@ export default function InspirationPage() {
             }}
           >
             <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20M4 19.5A2.5 2.5 0 006.5 22H20V2H6.5A2.5 2.5 0 004 4.5v15z" /></svg>
-            知识库
+            {t("知识库", "Knowledge Base")}
           </button>
           <button
             onClick={() => setLeftPanelCollapsed(true)}
@@ -4337,7 +4648,7 @@ export default function InspirationPage() {
                 <div key={i} style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
                   <div>
                     <div style={{ textAlign: "right", fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)", marginBottom: 3, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                      {msg.context} · {msg.ratio}
+                      {msg.context.split(" · ").map(p => lang === "en" ? (enLabel(p) || p) : p).join(" · ")} · {msg.ratio}
                     </div>
                     {/* reference image(s) attached to this turn (Bug 5) — thumbnails
                         above the text, right-aligned to the bubble; tap to enlarge. */}
@@ -4381,6 +4692,9 @@ export default function InspirationPage() {
               // and not yet in the subtitle-overlay phase. 火山/fal 不返回真实进度，所以
               // 这里走「诚实指示」——只显示已用时 + 阶段文案 + 不确定态进度条，绝不显示假百分比。
               const isVideoRender = !!msg.isVideo && !isThinking && !isOverlay;
+              // AI 编剧分镜:纯 LLM、无真实百分比 → 复用「不确定态」进度条 + videoStatus 当文案。
+              const isStoryboard = msg.phase === "storyboard";
+              const indeterminate = isVideoRender || isStoryboard;
 
               // 图片：保留原有「平滑、单调、封顶 95%」曲线（不动）。视频不参与本计算。
               const estTotal = imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
@@ -4396,7 +4710,9 @@ export default function InspirationPage() {
                 if (s === "COMPLETED") return t("即将完成...", "Almost done...");
                 return t("视频渲染中...", "Rendering video...");
               })();
-              const phaseLabel = isOverlay
+              const phaseLabel = isStoryboard
+                ? (msg.videoStatus || t("AI 编剧分镜中…", "Writing storyboard…"))
+                : isOverlay
                 ? t("添加字幕中...", "Adding captions...")
                 : isThinking
                   ? (deepThink && !msg.isVideo
@@ -4438,7 +4754,7 @@ export default function InspirationPage() {
                     </div>
                     {/* Progress bar */}
                     <div style={{ height: 3, background: "rgba(var(--et-ink-rgb),0.07)", borderRadius: 99, overflow: "hidden", marginBottom: 6 }}>
-                      {isVideoRender ? (
+                      {indeterminate ? (
                         // Indeterminate: a 40%-wide segment sweeps across — no fake fill width.
                         <div style={{
                           height: "100%",
@@ -4459,7 +4775,11 @@ export default function InspirationPage() {
                       )}
                     </div>
                     {/* Bottom row */}
-                    {isVideoRender ? (
+                    {isStoryboard ? (
+                      <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif", minHeight: 13 }}>
+                        {t("多方案编剧 + 评优,约 10–40 秒", "Multi-draft writing + judging, ~10–40s")}
+                      </div>
+                    ) : isVideoRender ? (
                       // Honest video footer: phase hint only, never a percentage.
                       <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif", minHeight: 13 }}>
                         {slowHint || (msg.videoStatus === "COMPLETED" ? t("正在收尾...", "Finishing up...") : t("视频生成可能需要几分钟", "Video can take a few minutes"))}
@@ -4475,20 +4795,191 @@ export default function InspirationPage() {
               );
             }
 
+            if (msg.type === "storyboard") {
+              const b = msg.batch;
+              const tops = b.top ?? [];
+              const sel = Math.min(msg.chosen ?? 0, Math.max(0, tops.length - 1));
+              const sb = tops[sel];
+              if (!sb) return null;
+              const stamp = (patch: Partial<Extract<Message, { type: "storyboard" }>>) =>
+                setMessages((prev) => prev.map((mm, idx) => (idx === i && mm.type === "storyboard" ? { ...mm, ...patch } : mm)));
+              const planLabel = (k: number) => `方案${["一", "二", "三", "四", "五", "六"][k] ?? k + 1}`;
+              return (
+                <div key={i} style={{ marginBottom: 12, maxWidth: 340 }}>
+                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
+                    {t(`AI 编剧分镜 · 题材【${b.genre}】· 出镜【${PRESENTER_LABELS[b.presenter] ?? "纯产品"}】· ${tops.length} 版方案,选一版`, `AI storyboard · ${b.genre} · ${PRESENTER_LABELS[b.presenter] ?? "product"} · pick one of ${tops.length}`)}
+                  </div>
+                  <div style={{ background: "var(--et-surface-2)", border: "1px solid rgba(var(--et-accent-rgb),0.18)", borderRadius: 14, overflow: "hidden" }}>
+                    {/* Plan tabs (top-K) */}
+                    {tops.length > 1 && (
+                      <div style={{ display: "flex", background: "rgba(var(--et-ink-rgb),0.03)", borderBottom: "1px solid rgba(var(--et-ink-rgb),0.05)" }}>
+                        {tops.map((_, k) => (
+                          <button
+                            key={k}
+                            onClick={() => stamp({ chosen: k })}
+                            style={{
+                              flex: 1, padding: "9px 0", background: "transparent", border: "none",
+                              borderBottom: sel === k ? "2px solid var(--et-accent)" : "2px solid transparent",
+                              color: sel === k ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.28)",
+                              fontSize: 11, fontWeight: sel === k ? 700 : 400, cursor: "pointer",
+                              fontFamily: "'Noto Sans SC', sans-serif", transition: "all 0.12s ease",
+                            }}
+                          >
+                            {planLabel(k)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {/* Body */}
+                    <div style={{ padding: "12px 14px" }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>
+                        🎬 {sb.hook || planLabel(sel)}
+                      </div>
+                      <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.4)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 10 }}>
+                        {sb.tone}{sb.tone ? " · " : ""}{sb.totalDurationS}s / {sb.shots.length}{t("镜", " shots")}
+                      </div>
+                      {/* Shots */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        {sb.shots.map((s, j) => (
+                          <div key={j} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                            <div style={{ flexShrink: 0, width: 34, textAlign: "center" }}>
+                              <div style={{ fontSize: 11, fontWeight: 700, color: "#c4b5ff", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("镜", "")}{j + 1}</div>
+                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{s.durationS}s</div>
+                            </div>
+                            <div style={{ flex: 1, borderLeft: "1px solid rgba(var(--et-accent-rgb),0.18)", paddingLeft: 9 }}>
+                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.32)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>{s.camera}</div>
+                              <div style={{ fontSize: 11.5, color: "rgba(var(--et-ink-rgb),0.72)", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.45 }}>{s.scene}</div>
+                              {s.dialogue && (
+                                <div style={{ fontSize: 10.5, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>🎙 {s.dialogue}</div>
+                              )}
+                              {s.caption && (
+                                <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.38)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{t("字幕", "Caption")} {s.caption}</div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {/* Judge note */}
+                      {b.judge?.why && (
+                        <div style={{ marginTop: 11, padding: "8px 10px", background: "rgba(var(--et-accent-rgb),0.07)", borderRadius: 9, fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.5 }}>
+                          <span style={{ color: "#c4b5ff", fontWeight: 600 }}>{t("评优", "Verdict")} · </span>{b.judge.why}
+                        </div>
+                      )}
+                      {/* Action — 主线:逐镜出首帧(多镜成片第④步)*/}
+                      <button
+                        onClick={() => handleGenerateFrames(sb, b.presenter, msg.context, msg.ratio)}
+                        style={{
+                          width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,
+                          background: "var(--et-accent)", border: "none", color: "#fff",
+                          fontSize: 12, fontWeight: 600, cursor: "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif", transition: "opacity 0.12s",
+                        }}
+                      >
+                        {t("🎬 逐镜出首帧", "🎬 Generate per-shot frames")}
+                      </button>
+                      {/* 次要:快速出一段单镜视频(旧路径)*/}
+                      <button
+                        onClick={() => {
+                          const plan = composeStoryboardPrompt(sb);
+                          handleGenerateWithPrompt(plan, true, msg.context, msg.ratio, true, { shotPlan: plan, presenter: b.presenter });
+                        }}
+                        style={{
+                          width: "100%", marginTop: 6, padding: "6px 0", borderRadius: 8,
+                          background: "transparent", border: "1px solid rgba(var(--et-ink-rgb),0.1)",
+                          color: "rgba(var(--et-ink-rgb),0.4)", fontSize: 11, cursor: "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                        }}
+                      >
+                        {t("或:快速出一段(单镜)", "or: quick single clip")}
+                      </button>
+                      <div style={{ marginTop: 7, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
+                        {t("逐镜出首帧 → 审帧 → 图生视频 → 拼接成片(多镜)", "Per-shot frames → review → video → stitch")}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "storyboard-frames") {
+              const total = msg.frames.length;
+              const doneCount = msg.frames.filter(Boolean).length;
+              const failedCount = msg.done ? total - doneCount : 0;
+              return (
+                <div key={i} style={{ marginBottom: 12, maxWidth: 360 }}>
+                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
+                    {msg.done
+                      ? t(`逐镜首帧 · ${total} 镜${failedCount ? ` · ${failedCount} 镜失败` : ""} · 审帧`, `Per-shot frames · ${total}${failedCount ? ` · ${failedCount} failed` : ""}`)
+                      : t(`逐镜出首帧中 · ${doneCount}/${total}…`, `Generating frames · ${doneCount}/${total}…`)}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {msg.shots.map((shot, idx) => {
+                      const url = msg.frames[idx];
+                      return (
+                        <div key={idx} style={{ width: 102 }}>
+                          <div style={{ position: "relative", width: 102, aspectRatio: "9 / 16", borderRadius: 8, overflow: "hidden", background: "var(--et-surface)", border: "1px solid rgba(var(--et-accent-rgb),0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            {url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={url} alt={`镜${idx + 1}`} onClick={() => setMobileModalImage(url)} style={{ width: "100%", height: "100%", objectFit: "cover", cursor: "zoom-in" }} />
+                            ) : msg.done ? (
+                              <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("失败", "failed")}</span>
+                            ) : (
+                              <div style={{ width: 16, height: 16, border: "2px solid rgba(var(--et-accent-rgb),0.25)", borderTopColor: "var(--et-accent-soft)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+                            )}
+                            <span style={{ position: "absolute", top: 4, left: 4, fontSize: 9, fontWeight: 700, color: "#fff", background: "rgba(0,0,0,0.45)", borderRadius: 4, padding: "1px 5px", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                              {t("镜", "S")}{idx + 1}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.32)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 3, lineHeight: 1.3, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+                            {shot.scene}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {msg.done && doneCount > 0 && (
+                    <>
+                      <button
+                        disabled={isGenerating || !!msg.filmStatus}
+                        onClick={() => handleGenerateFilm(msg)}
+                        style={{
+                          width: "100%", marginTop: 10, padding: "9px 0", borderRadius: 9,
+                          background: msg.filmStatus ? "rgba(var(--et-ink-rgb),0.06)" : "var(--et-accent)",
+                          border: "none", color: msg.filmStatus ? "rgba(var(--et-ink-rgb),0.4)" : "#fff",
+                          fontSize: 12, fontWeight: 600, cursor: msg.filmStatus || isGenerating ? "default" : "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif", display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+                        }}
+                      >
+                        {msg.filmStatus ? (
+                          <>
+                            <span style={{ width: 12, height: 12, border: "2px solid rgba(var(--et-ink-rgb),0.2)", borderTopColor: "var(--et-accent-soft)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+                            {msg.filmStatus}
+                          </>
+                        ) : msg.filmDone ? t("✓ 已成片(可重出)", "✓ Film done (re-run)") : t("▶ 逐镜出片 · 拼接成片", "▶ Render & stitch film")}
+                      </button>
+                      <div style={{ marginTop: 6, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
+                        {t("点图看大图 · 出片约 2–4 分钟(逐镜火山出片 + 拼接)", "Tap to enlarge · ~2–4 min (per-shot render + stitch)")}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            }
+
             if (msg.type === "prompt-select") {
               const isLatest = i === messages.length - 1;
               // New (ungenerated) cards default to EXPANDED so the user can review/edit the AI
               // prompt; once generated (chosenStyle stamped) they auto-collapse to a strip. The
               // manual expand toggle (expandedPromptCards) re-opens a collapsed card.
               const isCollapsed = msg.chosenStyle != null && !expandedPromptCards.has(i);
-              const tabLabels = ["风格一", "风格二", "自定义"];
+              const tabLabels = [t("风格一", "Style A"), t("风格二", "Style B"), t("自定义", "Custom")];
 
               // Collapsed strip — compact one-liner to save space
               if (isCollapsed) {
                 // This card's OWN chosen style (stamped at generate), NOT the shared promptTab —
                 // so switching the latest card's style doesn't relabel every earlier card's strip.
                 const cardStyle = msg.chosenStyle ?? promptTab;
-                const chosenLabel = cardStyle === 2 ? "自定义方案" : tabLabels[cardStyle];
+                const chosenLabel = cardStyle === 2 ? t("自定义方案", "Custom") : tabLabels[cardStyle];
                 return (
                   <div key={i} style={{ marginBottom: 8, maxWidth: 300 }}>
                     <div
@@ -4507,7 +4998,7 @@ export default function InspirationPage() {
                       onMouseEnter={(e) => { e.currentTarget.style.borderColor = "rgba(var(--et-accent-rgb),0.35)"; }}
                       onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(var(--et-accent-rgb),0.12)"; }}
                     >
-                      <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>已选</span>
+                      <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("已选", "Used")}</span>
                       <span style={{ flex: 1, fontSize: 11, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.55)", fontFamily: "'Noto Sans SC', sans-serif" }}>{chosenLabel}</span>
                       <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)" }}>▸</span>
                     </div>
@@ -4540,7 +5031,7 @@ export default function InspirationPage() {
                 <div key={i} style={{ marginBottom: 12, maxWidth: 300 }}>
                   <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
                     <span style={{ flex: 1, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.22)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
-                      AI 准备了 2 种创作风格，选一个或自定义
+                      {t("AI 准备了 2 种创作风格，选一个或自定义", "AI prepared 2 styles — pick one or customize")}
                     </span>
                     <button
                         onClick={() => setExpandedPromptCards((prev) => { const n = new Set(prev); n.delete(i); return n; })}
@@ -4550,7 +5041,7 @@ export default function InspirationPage() {
                           padding: "2px 8px", fontFamily: "'Noto Sans SC', sans-serif",
                         }}
                       >
-                        收起 ▲
+                        {t("收起 ▲", "Collapse ▲")}
                       </button>
                   </div>
                   <div style={{ background: "var(--et-surface-2)", border: "1px solid rgba(var(--et-accent-rgb),0.18)", borderRadius: 14, overflow: "hidden" }}>
@@ -4583,7 +5074,7 @@ export default function InspirationPage() {
                         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                           {/* Style chips */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>画面风格</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("画面风格", "Visual style")}</div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
                               {STYLE_CHIPS.map(s => (
                                 <button key={s} onClick={() => setCustomStyle(customStyle === s ? "" : s)}
@@ -4601,7 +5092,7 @@ export default function InspirationPage() {
 
                           {/* Background chips */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>背景环境</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("背景环境", "Background")}</div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
                               {BG_CHIPS.map(b => (
                                 <button key={b} onClick={() => setCustomBg(customBg === b ? "" : b)}
@@ -4619,11 +5110,11 @@ export default function InspirationPage() {
 
                           {/* Product highlight */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>重点展示什么？</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("重点展示什么？", "What to highlight?")}</div>
                             <input
                               value={customHighlight}
                               onChange={e => setCustomHighlight(e.target.value)}
-                              placeholder="例：产品细节、颜色、使用场景"
+                              placeholder={t("例：产品细节、颜色、使用场景", "e.g. product details, color, usage scene")}
                               style={{
                                 width: "100%", background: "rgba(var(--et-ink-rgb),0.05)",
                                 border: "1px solid rgba(var(--et-accent-rgb),0.2)", borderRadius: 7,
@@ -4636,11 +5127,11 @@ export default function InspirationPage() {
 
                           {/* Optional extra */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>其他要求（可选）</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("其他要求（可选）", "Other requirements (optional)")}</div>
                             <input
                               value={customExtra}
                               onChange={e => setCustomExtra(e.target.value)}
-                              placeholder="例：加上价格标签、适合618大促"
+                              placeholder={t("例：加上价格标签、适合618大促", "e.g. add price tag, promo campaign style")}
                               style={{
                                 width: "100%", background: "rgba(var(--et-ink-rgb),0.05)",
                                 border: "1px solid rgba(var(--et-accent-rgb),0.2)", borderRadius: 7,
@@ -4654,7 +5145,7 @@ export default function InspirationPage() {
                           {/* Preview assembled prompt */}
                           {builtCustomPrompt && (
                             <div style={{ padding: "6px 9px", background: "rgba(var(--et-accent-rgb),0.08)", borderRadius: 6, border: "1px solid rgba(var(--et-accent-rgb),0.15)" }}>
-                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", marginBottom: 2, fontFamily: "'Noto Sans SC', sans-serif" }}>生成描述预览</div>
+                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", marginBottom: 2, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("生成描述预览", "Prompt preview")}</div>
                               <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.55)", lineHeight: 1.5, fontFamily: "'Noto Sans SC', sans-serif" }}>{builtCustomPrompt}</div>
                             </div>
                           )}
@@ -4664,11 +5155,17 @@ export default function InspirationPage() {
                         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                           {/* Tip */}
                           <div style={{ padding: "7px 10px", background: "rgba(var(--et-accent-rgb),0.07)", borderRadius: 7, border: "1px solid rgba(var(--et-accent-rgb),0.15)" }}>
-                            <div style={{ fontSize: 9, color: "#9b7eff", marginBottom: 3, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>提示词小贴士</div>
+                            <div style={{ fontSize: 9, color: "#9b7eff", marginBottom: 3, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>{t("提示词小贴士", "Prompt Tips")}</div>
                             <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.38)", lineHeight: 1.6, fontFamily: "'Noto Sans SC', sans-serif" }}>
                               {msg.isVideo
-                                ? <>AI 已生成专业视频提示词，包含<span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>时间戳分镜</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>镜头运动</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>声音设计</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>禁止项</span>。检查参考图约束后可直接用于生成。</>
-                                : <>好的电商提示词包含：<span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>产品材质/颜色</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>背景环境</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>拍摄角度</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>光线氛围</span></>
+                                ? t(
+                                    "AI 已生成专业视频提示词，包含时间戳分镜 + 镜头运动 + 声音设计 + 禁止项。检查参考图约束后可直接用于生成。",
+                                    "AI generated a pro video prompt with timestamps · camera motion · sound design · prohibitions. Review reference constraints then generate."
+                                  )
+                                : t(
+                                    "好的电商提示词包含：产品材质/颜色 + 背景环境 + 拍摄角度 + 光线氛围",
+                                    "Good e-commerce prompts include: material/color + background + angle + lighting"
+                                  )
                               }
                             </div>
                           </div>
@@ -4712,9 +5209,9 @@ export default function InspirationPage() {
                                   body: JSON.stringify({ platform, promptText: chosenPrompt }),
                                 });
                                 const d = await res.json();
-                                if (d.success) alert(`已保存到知识库（${platform || "通用"}，共${d.total}条）`);
-                                else alert("保存失败：" + d.error);
-                              } catch { alert("保存失败，请重试"); }
+                                if (d.success) alert(t(`已保存到知识库（${platform || "通用"}，共${d.total}条）`, `Saved to knowledge base (${platform || "general"}, ${d.total} total)`));
+                                else alert(t("保存失败：", "Save failed: ") + d.error);
+                              } catch { alert(t("保存失败，请重试", "Save failed, please retry")); }
                             }}
                             style={{
                               width: "100%", padding: "7px 0",
@@ -4725,7 +5222,7 @@ export default function InspirationPage() {
                               fontFamily: "'Noto Sans SC', sans-serif",
                             }}
                           >
-                            保存为示例（训练知识库）
+                            {t("保存为示例（训练知识库）", "Save as example (train knowledge base)")}
                           </button>
                         )}
                         <button
@@ -4769,7 +5266,7 @@ export default function InspirationPage() {
                             opacity: !customIsReady ? 0.5 : 1,
                           }}
                         >
-                          {isGenerating ? "生成中..." : promptTab === 2 ? "用我的方案生成" : `用${tabLabels[promptTab]}生成`}
+                          {isGenerating ? t("生成中...", "Generating...") : promptTab === 2 ? t("用我的方案生成", "Generate with my style") : t(`用${tabLabels[promptTab]}生成`, `Generate with ${tabLabels[promptTab]}`)}
                         </button>
                       </div>
                     )}
@@ -4849,7 +5346,7 @@ export default function InspirationPage() {
                         <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                           <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
                         </svg>
-                        {editSourceUrl === batchSelectedUrl ? "正在编辑这张" : "继续编辑"}
+                        {editSourceUrl === batchSelectedUrl ? t("正在编辑这张", "Editing") : t("继续编辑", "Edit")}
                       </button>
                       <button
                         onClick={() => handleMakeVideo(batchSelectedUrl)}
@@ -4873,7 +5370,7 @@ export default function InspirationPage() {
                         <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                           <polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" />
                         </svg>
-                        {isGenerating ? "生成中..." : "直接生成视频"}
+                        {isGenerating ? t("生成中...", "Generating...") : t("直接生成视频", "Make Video")}
                       </button>
                     </div>
                   </div>
@@ -4964,7 +5461,7 @@ export default function InspirationPage() {
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    {msg.label ?? "详情图"} · {msg.sections.length} 张
+                    {t(msg.label ?? "详情图", enLabel(msg.label ?? "详情图"))} · {msg.sections.length} {t("张", "images")}
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, maxWidth: 290 }}>
                     {msg.sections.map((s, si) => (
@@ -4980,7 +5477,7 @@ export default function InspirationPage() {
                       >
                         <img src={s.url} alt={s.title} style={{ width: "100%", display: "block", aspectRatio: "2/3", objectFit: "cover" }} />
                         <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.4)", textAlign: "center", padding: "2px 0", background: "rgba(0,0,0,0.4)", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                          {s.title}
+                          {lang === "en" ? enLabel(s.title) : s.title}
                         </div>
                       </div>
                     ))}
@@ -5002,7 +5499,7 @@ export default function InspirationPage() {
                       fontFamily: "'Noto Sans SC', sans-serif",
                     }}
                   >
-                    <div style={{ fontSize: 12, color: "rgba(255,120,120,0.9)", fontWeight: 600, marginBottom: 3 }}>生成未成功</div>
+                    <div style={{ fontSize: 12, color: "rgba(255,120,120,0.9)", fontWeight: 600, marginBottom: 3 }}>{t("生成未成功", "Generation failed")}</div>
                     <div style={{ fontSize: 11, color: "rgba(255,150,150,0.6)", lineHeight: 1.5 }}>{msg.text}</div>
                   </div>
                 </div>
@@ -5139,6 +5636,19 @@ export default function InspirationPage() {
               {/* VIDEO MODE: full settings panel */}
               {orchestration.isVideoMode && (
                 <>
+                  {/* 视频模板 — 常规生成 vs 数字人主播宣传片(后者进入专属向导,避免把多步输入塞进通用面板)。 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>视频模板</div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <span style={{ padding: "5px 12px", background: "rgba(var(--et-accent-rgb),0.2)", border: "1px solid rgba(var(--et-accent-rgb),0.6)", borderRadius: 8, color: "#c4b5ff", fontSize: 12, fontFamily: "'Noto Sans SC', sans-serif" }}>常规视频</span>
+                      <Link href="/agent/hotel-promo" style={{ textDecoration: "none" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 12px", background: "rgba(var(--et-ink-rgb),0.04)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.55)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                          {t("数字人主播宣传片", "AI-host promo")} <span style={{ fontSize: 10, opacity: 0.7 }}>→</span>
+                        </span>
+                      </Link>
+                    </div>
+                  </div>
+
                   {/* 视频类型 */}
                   <div style={{ marginBottom: 14 }}>
                     <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>视频类型</div>
@@ -5184,6 +5694,51 @@ export default function InspirationPage() {
 
                   {/* 电商类型 + 电商平台 (shared with image mode) */}
                   {renderEcomTypeAndPlatform()}
+
+                  {/* 出镜方式 — 真人口播带货 / 真人场景 / 数字人 / 纯产品(驱动分镜编剧) */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      出镜方式
+                    </div>
+                    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                      <button
+                        key="_auto"
+                        onClick={() => wf.setPresenter(null)}
+                        title={t("跟随平台/题材默认", "Follow platform default")}
+                        style={{
+                          padding: "5px 11px", borderRadius: 7, fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                          background: !wf.presenter ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+                          border: `1px solid ${!wf.presenter ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
+                          color: !wf.presenter ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", transition: "all 0.12s",
+                        }}
+                      >
+                        {t("自动", "Auto")}
+                      </button>
+                      {PRESENTER_MODES_UI.map(({ mode, label, hint }) => {
+                        const sel = wf.presenter === mode;
+                        return (
+                          <button
+                            key={mode}
+                            onClick={() => wf.setPresenter(mode)}
+                            title={hint}
+                            style={{
+                              padding: "5px 11px", borderRadius: 7, fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                              background: sel ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+                              border: `1px solid ${sel ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
+                              color: sel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", transition: "all 0.12s",
+                            }}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.25)", marginTop: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      {wf.presenter
+                        ? t(`已选:${PRESENTER_LABELS[wf.presenter]}`, `Selected: ${PRESENTER_LABELS[wf.presenter]}`)
+                        : t(`自动:${wf.platform || "未选平台"} → ${PRESENTER_LABELS[defaultPresenter(wf.platform || undefined)]}`, `Auto: ${wf.platform || "no platform"} → ${PRESENTER_LABELS[defaultPresenter(wf.platform || undefined)]}`)}
+                    </div>
+                  </div>
 
                   {/* 语言 is now a pill in the control bar (see pill row). */}
 
@@ -5345,6 +5900,7 @@ export default function InspirationPage() {
                   }}
                 >
                   {(["图片生成", "视频生成", "智能体模式"] as const).map((e) => {
+                    const engineLabel: Record<string, string> = { "图片生成": t("图片生成", "Images"), "视频生成": t("视频生成", "Videos"), "智能体模式": t("智能体模式", "Agent") };
                     const isAgentTab = e === "智能体模式";
                     const active = isAgentTab ? agentMode : (!agentMode && wf.engine === e);
                     const onTab = () => {
@@ -5392,7 +5948,7 @@ export default function InspirationPage() {
                             <path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
                           </svg>
                         )}
-                        {e}
+                        {engineLabel[e]}
                         {e === "视频生成" && (
                           <span style={{ fontSize: 9, background: "#E8132C", color: "#fff", padding: "1px 5px", borderRadius: 4, fontWeight: 700, marginLeft: 2 }}>
                             New
@@ -5417,11 +5973,11 @@ export default function InspirationPage() {
                   <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "4px 6px 4px 4px", background: "rgba(var(--et-accent-rgb),0.12)", border: "1px solid rgba(var(--et-accent-rgb),0.4)", borderRadius: 999, maxWidth: "100%" }}>
                     <img src={editSourceUrl} alt="编辑源" style={{ width: 24, height: 24, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "1px solid rgba(var(--et-ink-rgb),0.15)" }} />
                     <span style={{ fontSize: 11, color: "#c4b5ff", fontWeight: 600, fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap" }}>
-                      正在编辑这张图
+                      {t("正在编辑这张图", "Editing this image")}
                     </span>
                     <button
                       onClick={() => setEditSourceUrl(null)}
-                      title="取消编辑这张图"
+                      title={t("取消编辑这张图", "Cancel edit")}
                       style={{ width: 18, height: 18, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(var(--et-ink-rgb),0.08)", border: "none", borderRadius: "50%", color: "rgba(var(--et-ink-rgb),0.6)", cursor: "pointer", padding: 0 }}
                     >
                       <svg width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
@@ -5498,7 +6054,7 @@ export default function InspirationPage() {
                     <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
                   </svg>
                   <span style={{ fontSize: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    {orchestration.isVideoMode ? "素材" : "图片"}
+                    {orchestration.isVideoMode ? t("素材", "Media") : t("图片", "Image")}
                   </span>
                 </div>
 
@@ -5509,12 +6065,12 @@ export default function InspirationPage() {
                   suppressContentEditableWarning
                   data-placeholder={
                     editSourceUrl && !uploadedImageUrl
-                      ? "描述想怎么改，例如：换个角度 / 背景换成原木桌面"
+                      ? t("描述想怎么改，例如：换个角度 / 背景换成原木桌面", "Describe the edit, e.g. different angle / wood background")
                       : uploadedImageUrl
-                      ? "描述你想要的风格、背景或效果"
+                      ? t("描述你想要的风格、背景或效果", "Describe the style, background or effect you want")
                       : orchestration.isVideoMode
-                      ? "描述视频场景，或将图片拖放到此处"
-                      : "描述产品，或将图片拖放到此处"
+                      ? t("描述视频场景，或将图片拖放到此处", "Describe the video scene, or drag an image here")
+                      : t("描述产品，或将图片拖放到此处", "Describe your product, or drag an image here")
                   }
                   onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
                   onDrop={handleDrop}
@@ -5592,7 +6148,7 @@ export default function InspirationPage() {
                     background: useAIOptimization ? "var(--et-accent)" : "rgba(var(--et-ink-rgb),0.2)",
                     transition: "all 0.12s",
                   }} />
-                  AI 优化
+                  {t("AI 优化", "AI Enhance")}
                 </button>
 
                 {/* 深入思考 — multi-step reasoning in expand-prompt. Only meaningful
@@ -5600,7 +6156,7 @@ export default function InspirationPage() {
                 {useAIOptimization && !orchestration.isVideoMode && !agentMode && (
                   <button
                     onClick={() => setDeepThink((v) => !v)}
-                    title="深入思考：多步推理打磨提示词，更强但多花几秒"
+                    title={t("深入思考：多步推理打磨提示词，更强但多花几秒", "Deep Think: multi-step reasoning for stronger prompts (takes a few extra seconds)")}
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -5621,13 +6177,13 @@ export default function InspirationPage() {
                       background: deepThink ? "var(--et-accent)" : "rgba(var(--et-ink-rgb),0.2)",
                       transition: "all 0.12s",
                     }} />
-                    深入思考
+                    {t("深入思考", "Deep Think")}
                   </button>
                 )}
 
                 {!useAIOptimization && hasInputText && !agentMode && (
                   <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.22)", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    跳过AI优化，直接用原始提示词生成
+                    {t("跳过AI优化，直接用原始提示词生成", "Skipping AI enhancement — using your prompt directly")}
                   </span>
                 )}
                 {(useAIOptimization && hasInputText) && (
@@ -5680,7 +6236,7 @@ export default function InspirationPage() {
                       transition: "all 0.12s",
                     }}
                   >
-                    {aiRewriteLoading ? "优化中..." : "AI 重写 ✦"}
+                    {aiRewriteLoading ? t("优化中...", "Enhancing...") : t("AI 重写 ✦", "AI Rewrite ✦")}
                   </button>
                 )}
               </div>
@@ -5700,7 +6256,7 @@ export default function InspirationPage() {
               >
                 {/* Type — engine-aware */}
                 <DropdownPill
-                  label="类型"
+                  label={t("类型", "Type")}
                   selectedValue={wf.deliverable}
                   selectedLabel={wf.deliverable ? DELIVERABLE_SHORT[wf.deliverable] : null}
                   options={deliverableOptions}
@@ -5713,7 +6269,7 @@ export default function InspirationPage() {
                     的可见等价物;span 只为给引导一个 bounding box,不改 pill 结构/样式)。 */}
                 <span data-tour="ecomtype" style={{ display: "inline-flex", flexShrink: 0 }}>
                   <DropdownPill
-                    label="平台"
+                    label={t("平台", "Platform")}
                     selectedValue={wf.platform}
                     options={platformOptions}
                     onChange={(v) => wf.setPlatform(v as Platform | null)}
@@ -5727,7 +6283,7 @@ export default function InspirationPage() {
                 {!orchestration.isVideoMode ? (
                   <>
                     <DropdownPill
-                      label="语言"
+                      label={t("语言", "Language")}
                       selectedValue={langChosen ? outputLang : null}
                       options={imageLangOptions}
                       onChange={(v) => {
@@ -5741,7 +6297,7 @@ export default function InspirationPage() {
                       alignRight
                     />
                     <DropdownPill
-                      label="画质"
+                      label={t("画质", "Quality")}
                       selectedValue={qualityChosen ? imageQuality : null}
                       selectedLabel={qualityChosen ? (imageQuality === "low" ? "快速" : imageQuality === "medium" ? "标准" : "精细") : null}
                       options={qualityOptions}
@@ -5829,7 +6385,7 @@ export default function InspirationPage() {
                     <circle cx="12" cy="12" r="3" />
                     <path d="M19.07 4.93a10 10 0 010 14.14M4.93 4.93a10 10 0 000 14.14" />
                   </svg>
-                  {orchestration.isVideoMode ? "视频设置" : "图片设置"}
+                  {orchestration.isVideoMode ? t("视频设置", "Video Settings") : t("图片设置", "Image Settings")}
                 </button>
 
                 {/* Active context trail */}
@@ -5899,8 +6455,8 @@ export default function InspirationPage() {
                   ))}
                   <span>
                     {agentMode
-                      ? (agentStatus === "planning" ? "规划中..." : agentStatus === "running" ? "执行中..." : "启动智能体")
-                      : genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : orchestration.isVideoMode ? "生成视频" : "生成图片"}
+                      ? (agentStatus === "planning" ? t("规划中...", "Planning...") : agentStatus === "running" ? t("执行中...", "Running...") : t("启动智能体", "Launch Agent"))
+                      : genPhase === "thinking" ? t("分析中...", "Analyzing...") : genPhase === "generating" ? t("生成中...", "Generating...") : orchestration.isVideoMode ? t("生成视频", "Generate Video") : t("生成图片", "Generate")}
                   </span>
                   {!busy && !agentMode && (() => {
                     // Cost + rough ETA. In 视频生成 the multi-modal route owns the
@@ -5909,11 +6465,11 @@ export default function InspirationPage() {
                     const cost = orchestration.isVideoMode && videoRoute.useGenerateVideo ? videoRoute.cost : displayCost;
                     const eta = orchestration.isVideoMode
                       ? videoRoute.etaLabel
-                      : `约 ${15 + (effectiveNumImages - 1) * 8}s`;
+                      : `${t("约", "~")} ${15 + (effectiveNumImages - 1) * 8}s`;
                     return (
                       <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
                         <span style={{ fontSize: 10, opacity: 0.85, background: "rgba(var(--et-ink-rgb),0.12)", padding: "1px 5px", borderRadius: 999 }}>
-                          {cost}算力
+                          {t(`${cost}算力`, `${cost} cr`)}
                         </span>
                         <span style={{ fontSize: 9, opacity: 0.6 }}>{eta}</span>
                       </span>
@@ -6153,14 +6709,14 @@ export default function InspirationPage() {
               {!isDetailGenerating && (
                 <button onClick={handleDownloadDetailPage} style={{ height: 32, padding: "0 12px", background: "rgba(var(--et-ink-rgb),0.07)", border: "1px solid rgba(var(--et-ink-rgb),0.12)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.7)", fontSize: 12, cursor: "pointer", display: "flex", alignItems: "center", gap: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>
                   <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
-                  下载全部
+                  {t("下载全部", "Download All")}
                 </button>
               )}
               <button onClick={(e) => { e.stopPropagation(); setDetailSections([]); setDetailProductName(""); }}
-                style={{ height: 32, padding: "0 12px", background: "rgba(0,0,0,0.4)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>关闭</button>
+                style={{ height: 32, padding: "0 12px", background: "rgba(0,0,0,0.4)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("关闭", "Close")}</button>
             </div>
             {detailProductName && (
-              <div style={{ position: "absolute", top: 16, left: 16, fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif", pointerEvents: "none", zIndex: 210 }}>{detailProductName} · 详情图</div>
+              <div style={{ position: "absolute", top: 16, left: 16, fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif", pointerEvents: "none", zIndex: 210 }}>{detailProductName} · {t("详情图", "Detail Page")}</div>
             )}
           </>
         )}
@@ -6379,14 +6935,14 @@ export default function InspirationPage() {
                 return (
                   <Fragment key={r.label}>
                     {r.divider && <div style={{ height: 1, background: "rgba(var(--et-ink-rgb),0.07)", margin: "5px 8px" }} />}
-                    <button disabled={disabled} title={r.soon ? "即将上线" : r.reason || ""}
+                    <button disabled={disabled} title={r.soon ? t("即将上线", "Coming soon") : r.reason || ""}
                       onClick={() => { if (!disabled && r.on) r.on(); }}
                       onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "rgba(var(--et-accent-rgb),0.14)"; }}
                       onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                       style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", padding: "7px 9px", background: "transparent", border: "none", borderRadius: 8, color: dim ? "rgba(var(--et-ink-rgb),0.3)" : "rgba(var(--et-ink-rgb),0.85)", fontSize: 12.5, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left", transition: "background 0.12s" }}>
                       <span style={{ display: "flex", color: dim ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.55)" }}>{r.icon}</span>
-                      <span style={{ flex: 1 }}>{r.label}</span>
-                      <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)" }}>{r.soon ? "即将上线" : r.cost ? `${r.cost}算力` : ""}</span>
+                      <span style={{ flex: 1 }}>{t(r.label, enLabel(r.label))}</span>
+                      <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)" }}>{r.soon ? t("即将上线", "Soon") : r.cost ? `${r.cost}${t("算力", " cr")}` : ""}</span>
                     </button>
                   </Fragment>
                 );
@@ -6404,10 +6960,10 @@ export default function InspirationPage() {
             onClick={(e) => e.stopPropagation()}>
             <input value={scenePrompt} onChange={(e) => setScenePrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); } }}
-              placeholder="描述新背景，如：海边沙滩、城市夜景..."
+              placeholder={t("描述新背景，如：海边沙滩、城市夜景...", "Describe new scene, e.g. beach, city night...")}
               style={{ width: 240, padding: "6px 10px", background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 7, color: "var(--et-text)", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); }}
-              style={{ padding: "5px 12px", height: 31, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
+              style={{ padding: "5px 12px", height: 31, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("确认", "Apply")}</button>
           </div>
           );
         })()}
@@ -6421,10 +6977,10 @@ export default function InspirationPage() {
             onClick={(e) => e.stopPropagation()}>
             <input value={recolorPrompt} onChange={(e) => setRecolorPrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); } }}
-              placeholder="描述新颜色，如：红色、深蓝色金属..."
+              placeholder={t("描述新颜色，如：红色、深蓝色金属...", "Describe new color, e.g. red, metallic navy...")}
               style={{ width: 240, padding: "6px 10px", background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 7, color: "var(--et-text)", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); }}
-              style={{ padding: "5px 12px", height: 31, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
+              style={{ padding: "5px 12px", height: 31, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("确认", "Apply")}</button>
           </div>
           );
         })()}
@@ -6437,7 +6993,7 @@ export default function InspirationPage() {
           const LANGS = ["英文", "日文", "中文", "西班牙文", "法文", "德文", "韩文", "阿拉伯文"];
           return (
             <div style={{ ...panelAnchorStyle(img, 320), width: 320, display: "flex", flexWrap: "wrap", gap: 6, padding: 10, background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 10, backdropFilter: "blur(12px)" }} onClick={(e) => e.stopPropagation()}>
-              <span style={{ width: "100%", fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>把图中文字翻译为：</span>
+              <span style={{ width: "100%", fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>{t("把图中文字翻译为：", "Translate image text to:")}</span>
               {LANGS.map((l) => (
                 <button key={l} onClick={() => { applyAITool("/api/ai-tool/translate", { imageUrl: img.url, targetLang: l }, img, "图片翻译"); setShowTranslateInput(false); }}
                   style={{ padding: "5px 12px", background: "rgba(var(--et-ink-rgb),0.06)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 7, color: "var(--et-text)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{l}</button>
@@ -6451,19 +7007,19 @@ export default function InspirationPage() {
           const id = [...canvasSelectedIds][0];
           const img = canvasItems.find((ci): ci is ImageItem => ci.id === id && ci.kind === "image");
           if (!img) return null;
-          const dirs: [string, typeof outpaintDir][] = [["四周", "all"], ["上", "up"], ["下", "down"], ["左", "left"], ["右", "right"]];
+          const dirs: [string, typeof outpaintDir][] = [[t("四周", "All"), "all"], [t("上", "Up"), "up"], [t("下", "Down"), "down"], [t("左", "Left"), "left"], [t("右", "Right"), "right"]];
           return (
             <div style={{ ...panelAnchorStyle(img, 290), padding: 12, background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 10, backdropFilter: "blur(12px)", width: 290, fontFamily: "'Noto Sans SC', sans-serif" }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", marginBottom: 6 }}>延展方向</div>
+              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", marginBottom: 6 }}>{t("延展方向", "Direction")}</div>
               <div style={{ display: "flex", gap: 5, marginBottom: 12 }}>
                 {dirs.map(([lbl, d]) => (
                   <button key={d} onClick={() => setOutpaintDir(d)} style={{ flex: 1, height: 30, borderRadius: 7, border: outpaintDir === d ? "1px solid var(--et-accent)" : "1px solid rgba(var(--et-ink-rgb),0.1)", background: outpaintDir === d ? "rgba(var(--et-accent-rgb),0.22)" : "rgba(var(--et-ink-rgb),0.05)", color: outpaintDir === d ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{lbl}</button>
                 ))}
               </div>
-              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", marginBottom: 6 }}>延展幅度 {outpaintAmount}px</div>
+              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", marginBottom: 6 }}>{t("延展幅度", "Amount")} {outpaintAmount}px</div>
               <input type="range" min={64} max={700} value={outpaintAmount} onChange={(e) => setOutpaintAmount(Number(e.target.value))} style={{ width: "100%", marginBottom: 12, accentColor: "var(--et-accent)" }} />
               <button onClick={() => { applyAITool("/api/ai-tool/outpaint", { imageUrl: img.url, direction: outpaintDir, amount: outpaintAmount }, img, "智能延展"); setShowOutpaintPanel(false); }}
-                style={{ width: "100%", height: 32, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>开始延展</button>
+                style={{ width: "100%", height: 32, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("开始延展", "Expand")}</button>
             </div>
           );
         })()}
@@ -6482,7 +7038,7 @@ export default function InspirationPage() {
           <>
             <div style={{ position: "fixed", top: 22, left: "50%", transform: "translateX(-50%)", zIndex: 320 }} onMouseDown={(e) => e.stopPropagation()}>
               <input value={inpaintPrompt} onChange={(e) => setInpaintPrompt(e.target.value)} autoFocus
-                placeholder="涂抹要重绘的区域，并描述新内容（如：换成红色 / 加个logo）"
+                placeholder={t("涂抹要重绘的区域，并描述新内容（如：换成红色 / 加个logo）", "Paint the area to repaint, then describe the change (e.g. red color / add logo)")}
                 style={{ width: 360, padding: "9px 14px", background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.45)", borderRadius: 9, color: "var(--et-text)", fontSize: 12, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }} />
             </div>
             <MaskBrush
@@ -6490,7 +7046,7 @@ export default function InspirationPage() {
               naturalWidth={1024}
               naturalHeight={Math.round(1024 * (inpaintTarget.aspect || 0.75))}
               onCancel={() => setInpaintTarget(null)}
-              onConfirm={(blob) => { if (!inpaintPrompt.trim()) { showToast("请先输入重绘描述"); return; } runInpaint(inpaintTarget, blob, inpaintPrompt); }}
+              onConfirm={(blob) => { if (!inpaintPrompt.trim()) { showToast(t("请先输入重绘描述", "Please enter a description first")); return; } runInpaint(inpaintTarget, blob, inpaintPrompt); }}
             />
           </>
         )}
@@ -6499,14 +7055,14 @@ export default function InspirationPage() {
         {!selectedVideo && detailSections.length === 0 && canvasItems.length === 0 && (
           <div style={{ textAlign: "center", width: 440, maxWidth: "calc(100% - 32px)", padding: "0 16px", position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)" }} onClick={(e) => e.stopPropagation()}>
             <p style={{ color: "rgba(var(--et-ink-rgb),0.18)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 24 }}>
-              {orchestration.isVideoMode ? "输入场景描述，生成商业视频" : "选择一种创作模式开始"}
+              {orchestration.isVideoMode ? t("输入场景描述，生成商业视频", "Describe the scene to generate a commercial video") : t("选择一种创作模式开始", "Choose a mode to get started")}
             </p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               {[
-                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>, title: "爆款图片", sub: "一键生成爆款主图", color: "var(--et-accent)", onClick: () => { wf.setDeliverable("产品主图"); } },
-                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" /></svg>, title: "视频生成", sub: "商业产品视频", color: "#EE1D52", onClick: () => { wf.setEngine("视频生成"); wf.setDeliverable("主图视频"); } },
-                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>, title: "详情图", sub: "电商详情页设计", color: "#3B82F6", onClick: () => { wf.setDeliverable("详情图"); } },
-                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>, title: "换背景", sub: "产品一键换背景", color: "#10B981", onClick: () => { wf.setDeliverable("白底主图"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>, title: t("爆款图片", "Hero Image"), sub: t("一键生成爆款主图", "One-click bestseller hero"), color: "var(--et-accent)", onClick: () => { wf.setDeliverable("产品主图"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" /></svg>, title: t("视频生成", "Video"), sub: t("商业产品视频", "Commercial product video"), color: "#EE1D52", onClick: () => { wf.setEngine("视频生成"); wf.setDeliverable("主图视频"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>, title: t("详情图", "Detail Page"), sub: t("电商详情页设计", "E-commerce detail page"), color: "#3B82F6", onClick: () => { wf.setDeliverable("详情图"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>, title: t("换背景", "Scene Swap"), sub: t("产品一键换背景", "One-click background swap"), color: "#10B981", onClick: () => { wf.setDeliverable("白底主图"); } },
               ].map((card, idx) => (
                 <button key={idx} onClick={card.onClick}
                   style={{
@@ -6600,10 +7156,10 @@ export default function InspirationPage() {
             {/* top-right: canvas actions (队列任务 / 邀请好友 / 图层 / 导出图片) */}
             <div style={{ position: "absolute", top: 16, right: 16, display: "flex", gap: 8, zIndex: 120 }} onClick={(e) => e.stopPropagation()}>
               <div style={{ position: "relative" }}>
-                <button onClick={() => setShowQueuePanel(!showQueuePanel)} title="队列任务"
+                <button onClick={() => setShowQueuePanel(!showQueuePanel)} title={t("队列任务", "Queue")}
                   style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: showQueuePanel ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: showQueuePanel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: showQueuePanel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                   <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
-                  队列任务
+                  {t("队列任务", "Queue")}
                 </button>
                 {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
               </div>
@@ -6614,7 +7170,7 @@ export default function InspirationPage() {
                   <button onClick={() => setAgentOpen((v) => !v)} title={t("智能体步骤", "Agent steps")}
                     style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: agentOpen ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: agentOpen ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: agentOpen ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                     <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                    智能体
+                    {t("智能体", "Agent")}
                     {(agentStatus === "planning" || agentStatus === "running") && (
                       <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--et-accent)", boxShadow: "0 0 6px var(--et-accent)" }} />
                     )}
@@ -6640,16 +7196,16 @@ export default function InspirationPage() {
               )}
 
               <Link href="/agent/invite" style={{ textDecoration: "none" }}>
-                <button title="邀请好友"
+                <button title={t("邀请好友", "Invite")}
                   style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                   <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM19 8v6M22 11h-6" /></svg>
-                  邀请好友
+                  {t("邀请好友", "Invite")}
                 </button>
               </Link>
               <button onClick={() => setShowLayerPanel((v) => !v)}
                 style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: showLayerPanel ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: showLayerPanel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: showLayerPanel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-                图层
+                {t("图层", "Layers")}
               </button>
               {(() => {
                 const noExportable = canvasItems.filter((it) => (it.kind === "image" || it.kind === "video") && !it.hidden && !(it.kind === "image" && it.placeholder)).length === 0;
@@ -6657,7 +7213,7 @@ export default function InspirationPage() {
                   <button onClick={openCanvasExport} disabled={noExportable}
                     style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: noExportable ? "rgba(var(--et-ink-rgb),0.28)" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: noExportable ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-                    导出图片
+                    {t("导出图片", "Export")}
                   </button>
                 );
               })()}
@@ -6668,12 +7224,12 @@ export default function InspirationPage() {
               <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}
                 style={{ position: "absolute", top: 60, right: 16, width: 248, maxHeight: "calc(100% - 140px)", display: "flex", flexDirection: "column", zIndex: 118, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)", overflow: "hidden" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", borderBottom: "1px solid rgba(var(--et-ink-rgb),0.07)" }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif" }}>图层 ({canvasItems.length})</span>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("图层", "Layers")} ({canvasItems.length})</span>
                   <button onClick={() => setShowLayerPanel(false)} style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(var(--et-ink-rgb),0.4)", fontSize: 13, cursor: "pointer" }}>✕</button>
                 </div>
                 <div style={{ overflowY: "auto", padding: 6 }}>
                   {canvasItems.length === 0 && (
-                    <div style={{ padding: "20px 12px", textAlign: "center", fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>画布为空</div>
+                    <div style={{ padding: "20px 12px", textAlign: "center", fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("画布为空", "Canvas is empty")}</div>
                   )}
                   {canvasItems.map((_unused, ri) => {
                     // Display front → back: front-most (last in array) at the top.
@@ -6681,10 +7237,10 @@ export default function InspirationPage() {
                     const it = canvasItems[arrIdx];
                     const sel = canvasSelectedIds.has(it.id);
                     const name = it.kind === "text"
-                      ? (it.text || "文字").slice(0, 14)
+                      ? (it.text || t("文字", "Text")).slice(0, 14)
                       : it.kind === "video"
-                        ? `视频 ${arrIdx + 1}`
-                        : (it.sourcePrompt ? it.sourcePrompt.slice(0, 14) : `图层 ${arrIdx + 1}`);
+                        ? `${t("视频", "Video")} ${arrIdx + 1}`
+                        : (it.sourcePrompt ? it.sourcePrompt.slice(0, 14) : `${t("图层", "Layer")} ${arrIdx + 1}`);
                     const isFront = arrIdx === canvasItems.length - 1;
                     const isBack = arrIdx === 0;
                     return (
@@ -6703,7 +7259,7 @@ export default function InspirationPage() {
                         </div>
                         <span style={{ flex: 1, fontSize: 11, color: it.hidden ? "rgba(var(--et-ink-rgb),0.35)" : "rgba(var(--et-ink-rgb),0.78)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
                         {/* visibility */}
-                        <button title={it.hidden ? "显示" : "隐藏"}
+                        <button title={it.hidden ? t("显示", "Show") : t("隐藏", "Hide")}
                           onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.map((ci) => ci.id === it.id ? { ...ci, hidden: !ci.hidden } : ci)); }}
                           style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 5, color: "rgba(var(--et-ink-rgb),0.5)", cursor: "pointer", flexShrink: 0 }}>
                           {it.hidden
@@ -6711,15 +7267,15 @@ export default function InspirationPage() {
                             : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>}
                         </button>
                         {/* bring forward (↑) */}
-                        <button title="上移一层" disabled={isFront}
+                        <button title={t("上移一层", "Bring forward")} disabled={isFront}
                           onClick={(e) => { e.stopPropagation(); if (isFront) return; commitHistory(); setCanvasItems((prev) => { const n = [...prev]; [n[arrIdx], n[arrIdx + 1]] = [n[arrIdx + 1], n[arrIdx]]; return n; }); }}
                           style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isFront ? "rgba(var(--et-ink-rgb),0.18)" : "rgba(var(--et-ink-rgb),0.5)", cursor: isFront ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↑</button>
                         {/* send backward (↓) */}
-                        <button title="下移一层" disabled={isBack}
+                        <button title={t("下移一层", "Send backward")} disabled={isBack}
                           onClick={(e) => { e.stopPropagation(); if (isBack) return; commitHistory(); setCanvasItems((prev) => { const n = [...prev]; [n[arrIdx], n[arrIdx - 1]] = [n[arrIdx - 1], n[arrIdx]]; return n; }); }}
                           style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isBack ? "rgba(var(--et-ink-rgb),0.18)" : "rgba(var(--et-ink-rgb),0.5)", cursor: isBack ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↓</button>
                         {/* delete */}
-                        <button title="删除"
+                        <button title={t("删除", "Delete")}
                           onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== it.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(it.id); return n; }); }}
                           style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: "rgba(255,120,120,0.5)", cursor: "pointer", flexShrink: 0, fontSize: 11 }}>✕</button>
                       </div>
@@ -6733,13 +7289,13 @@ export default function InspirationPage() {
             <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}
               onClick={(e) => e.stopPropagation()}>
               {[
-                { key: "select", title: "选择 (V)", active: canvasTool === "select" && !spaceHeld, onClick: () => setCanvasTool("select"),
+                { key: "select", title: t("选择 (V)", "Select (V)"), active: canvasTool === "select" && !spaceHeld, onClick: () => setCanvasTool("select"),
                   icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 3l7.5 18 2.6-7.9L22 10.5 4 3z"/></svg> },
-                { key: "hand", title: "抓手 (空格)", active: canvasTool === "hand" || spaceHeld, onClick: () => setCanvasTool("hand"),
+                { key: "hand", title: t("抓手 (空格)", "Pan (Space)"), active: canvasTool === "hand" || spaceHeld, onClick: () => setCanvasTool("hand"),
                   icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6.5a1.5 1.5 0 00-3 0V11m0-5.5v-2a1.5 1.5 0 00-3 0V11m0-6.5a1.5 1.5 0 00-3 0V13m9-2v-1a1.5 1.5 0 013 0v4a8 8 0 01-8 8h-1c-2.8 0-4.5-1.4-5.8-3.6L4.3 14.2a1.6 1.6 0 012.7-1.6L9 15"/></svg> },
-                { key: "add", title: "加图", active: false, onClick: () => addImageInputRef.current?.click(),
+                { key: "add", title: t("加图", "Add Image"), active: false, onClick: () => addImageInputRef.current?.click(),
                   icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg> },
-                { key: "text", title: "文字 (T)", active: canvasTool === "text", onClick: () => setCanvasTool("text"),
+                { key: "text", title: t("文字 (T)", "Text (T)"), active: canvasTool === "text", onClick: () => setCanvasTool("text"),
                   icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg> },
               ].map((t) => (
                 <button key={t.key} onClick={t.onClick} title={t.title}
@@ -6748,13 +7304,13 @@ export default function InspirationPage() {
                   style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: t.active ? "rgba(var(--et-accent-rgb),0.25)" : "transparent", border: "none", borderRadius: 8, color: t.active ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", cursor: "pointer", transition: "background 0.15s" }}>{t.icon}</button>
               ))}
               <div style={{ width: 1, height: 18, background: "rgba(var(--et-ink-rgb),0.1)", margin: "0 4px" }} />
-              <button disabled={past.length === 0} onClick={undo} title="撤销 (⌘Z)"
+              <button disabled={past.length === 0} onClick={undo} title={t("撤销 (⌘Z)", "Undo (⌘Z)")}
                 onMouseEnter={(e) => { if (past.length > 0) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: past.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.72)", cursor: past.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 00-15-6.7L3 13"/></svg>
               </button>
-              <button disabled={future.length === 0} onClick={redo} title="重做 (⇧⌘Z)"
+              <button disabled={future.length === 0} onClick={redo} title={t("重做 (⇧⌘Z)", "Redo (⇧⌘Z)")}
                 onMouseEnter={(e) => { if (future.length > 0) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: future.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.72)", cursor: future.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
@@ -6764,19 +7320,19 @@ export default function InspirationPage() {
 
             {/* bottom-left: unified zoom capsule */}
             <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }} onClick={(e) => e.stopPropagation()}>
-              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title="缩小"
+              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title={t("缩小", "Zoom out")}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>−</button>
-              <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }} title="重置视图"
+              <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }} title={t("重置视图", "Reset view")}
                 style={{ minWidth: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{Math.round(canvasZoom * 100)}%</button>
-              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title="放大"
+              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title={t("放大", "Zoom in")}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>+</button>
               <div style={{ width: 1, height: 18, background: "rgba(var(--et-ink-rgb),0.1)", margin: "0 4px" }} />
-              <button disabled={canvasItems.length === 0} title="清空画布"
-                onClick={() => { if (window.confirm("确定清空画布上的所有内容？(可撤销)")) { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); } }}
+              <button disabled={canvasItems.length === 0} title={t("清空画布", "Clear canvas")}
+                onClick={() => { if (window.confirm(t("确定清空画布上的所有内容？(可撤销)", "Clear all canvas items? (undoable)"))) { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); } }}
                 onMouseEnter={(e) => { if (canvasItems.length > 0) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(var(--et-ink-rgb),0.22)" : "rgba(var(--et-ink-rgb),0.5)", cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
@@ -6789,7 +7345,7 @@ export default function InspirationPage() {
               disabled={canvasItems.length === 0}
               onClick={(e) => { e.stopPropagation(); const all = canvasItems.filter((it) => !it.hidden); if (all.length > 0 && canvasSelectedIds.size === all.length) setCanvasSelectedIds(new Set()); else setCanvasSelectedIds(new Set(all.map((it) => it.id))); }}
               style={{ position: "absolute", bottom: 16, right: 70, height: 36, padding: "0 16px", zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, color: canvasItems.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}>
-              {canvasItems.length > 0 && canvasSelectedIds.size === canvasItems.filter((it) => !it.hidden).length ? "取消全选" : "全选"}
+              {canvasItems.length > 0 && canvasSelectedIds.size === canvasItems.filter((it) => !it.hidden).length ? t("取消全选", "Deselect All") : t("全选", "Select All")}
             </button>
           </>
         )}
@@ -6852,7 +7408,7 @@ export default function InspirationPage() {
               <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                 <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
               </svg>
-              继续编辑这张图
+              {t("继续编辑这张图", "Continue editing")}
             </button>
           )}
           <button

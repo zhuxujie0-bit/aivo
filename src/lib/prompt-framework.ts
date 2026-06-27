@@ -284,6 +284,10 @@ export interface VideoCOTParams {
   duration?: number;
   ratio?: string;
   seedanceSkillContext?: string;
+  /** 出镜方式(分镜引擎传入):锁定纯产品/真人口播/真人场景/数字人,覆盖 LLM 自行判断"有没有人"。 */
+  presenter?: "product" | "real-host" | "real-scene" | "digital-host";
+  /** 已审定的「必遵分镜表」(分镜引擎传入):框架据此扩写、不自行重排镜头。 */
+  shotPlan?: string;
 }
 
 const VEO3_PROHIBITED = "Prohibited: subtitles, logos, watermarks, distortion, color shift, gibberish text, mouth not moving during speech, lip sync mismatch, person not looking at camera, AI-look, plastic/waxy skin, over-smoothed or over-retouched skin, beauty-filter face, zero-pore flawless skin, influencer face, distorted or morphing features, misaligned/drifting eyes, heavy fake eyelashes, heavy makeup, cartoon/CG/anime look, unrealistic strobe flicker, overexposure, blown-out highlights, shaky face, wild/dizzy camera shake, low-quality hair";
@@ -416,12 +420,33 @@ Describe audio SEPARATELY from visuals:
 - No competitor logos/brands, political/religious content, copyrighted characters, misleading claims, QR codes, URLs.
 - Model cannot render readable text — never describe text overlays, subtitles, or burned-in captions.`;
 
+  // ── 分镜引擎覆盖块(出镜方式锁定 + 必遵分镜表)──────────────────────────────────
+  // 由 video-storyboard 引擎经 expand-prompt 传入。空时返回空串 → 对旧流程零影响。
+  // 出镜方式锁定:覆盖上面"只有产品时 / 有人物出镜时"的 LLM 自行判断。
+  const presenterLock = (() => {
+    switch (params.presenter) {
+      case "product":
+        return "出镜方式锁定=【纯产品·无真人】:本片不出现任何人物,走「只有产品」路径,产品为绝对主体,台词仅作画外旁白或留空,严禁凭空生成人物。";
+      case "real-host":
+        return "出镜方式锁定=【真人口播带货】:本片必须真人全程出镜、对镜口播,§4b/§4c/§4d 全部生效——开口说话+口型同步+反AI真人质感强制写入输出。";
+      case "real-scene":
+        return "出镜方式锁定=【真人场景使用】:本片有真人出镜、以真实场景中自然使用产品为主、代入感强;口播可少可无(§4d 真人质感仍强制),不必每镜对镜讲。";
+      case "digital-host":
+        return "出镜方式锁定=【数字人口播】:数字人主播对镜口播讲解,开口说话+口型同步(§4b),专业亲和;§4d 真人质感同样适用。";
+      default:
+        return "";
+    }
+  })();
+  const overrideBlock = (params.presenter || params.shotPlan)
+    ? `\n# ★★ 最高优先级覆盖(分镜引擎传入,必须服从) ★★\n${presenterLock ? presenterLock + "\n" : ""}${params.shotPlan ? `【必遵分镜表】以下是用户已审定确认的镜头方案,你【必须严格遵守】:镜号、时长、每镜画面与台词照此执行,【不要自行重排、增删或替换镜头】。你的任务是把它【扩写】成符合本提示词全部规则的最终视频提示词——补全口播/口型/真实感/语速/音色/音效/光影等细节,镜头骨架保持不变。\n分镜表:\n${params.shotPlan}\n` : ""}`
+    : "";
+
   // ── Veo 3 (English) ─────────────────────────────────────────────────────
   if (model === "veo3") {
     return `You are a video prompt engineer for SeedDance 2.0 / Google Veo 3. Output a complete, production-ready video prompt in ENGLISH.
 
 ${sharedMethodology}
-
+${overrideBlock}
 ## Market & Platform
 Market: ${market} — ${marketRule}
 Platform: ${platformRule || "General video ad — product-forward, clean composition."}
@@ -485,7 +510,7 @@ CRITICAL:
   return `你是字节跳动 SeedDance 2.0 / 即梦视频提示词工程师。输出可直接使用的完整中文视频提示词。
 
 ${sharedMethodology}
-
+${overrideBlock}
 ## SeedDance 特有硬约束
 - 提示词上限 2000 字符（中文每字=1字符，Python len() 实测），目标 ≤1900 留余量
 - 禁止 BGM 用词：爵士钢琴 / Jazz Piano / Lounge / Bossa Nova / Smooth Jazz / 萨克斯独奏 / 夜店电子乐
@@ -586,6 +611,10 @@ export function buildScriptRewritePrompt(params: ScriptRewriteParams): string {
   const secs = targetSeconds && targetSeconds > 0 ? Math.round(targetSeconds) : 0;
   // ≈3.5 中文字/秒 spoken-pace budget (matches video-script-pipeline CHARS_PER_SECOND).
   const charBudget = secs ? Math.round(secs * 3.5) : 0;
+  // Short clips (≤14s) can't fit the full 钩子→痛点→卖点→CTA structure within budget — the
+  // model overshoots ~+30–54% trying to keep all beats. For those, explicitly drop the
+  // structure so the script actually matches the clip length.
+  const short = secs > 0 && secs <= 14;
 
   return `你是给真人博主写口播稿的操盘手，最擅长把话写得「不像稿子、像真人随口说」。任务：把用户给的「参考口播脚本」改写成一条**全新原创**的口播稿，用于用户**自己的产品**，由数字人对着镜头自然地说出来。
 
@@ -617,10 +646,14 @@ export function buildScriptRewritePrompt(params: ScriptRewriteParams): string {
 - 第一句就是钩子（一个画面/一种感受/一句大白话），不要"大家好"开场。
 - 全程围绕用户的产品和卖点。
 
-# 语速与字数预算（决定念起来自然还是赶）
+# 时长与字数：硬性上限（这是对口型短视频，超字口型就对不上）
 ${
   charBudget
-    ? `- 目标时长约 ${secs} 秒，按口语自然语速 ≈3.5 字/秒，**全文控制在约 ${charBudget} 个汉字以内**（可上下浮动 10%）。宁可短，不要塞满。`
+    ? `- 目标时长 ${secs} 秒，按口语 ≈3.5 字/秒，**全文（含标点）绝对不得超过 ${charBudget} 个汉字**——这是硬上限，不是建议。宁可只写 ${Math.max(8, charBudget - 8)} 字，也绝不超过 ${charBudget} 字。写完默数字数，超了就删到上限以内再输出。${
+        short
+          ? `\n- 时长很短：**放弃完整套路结构**，只挑最有冲击力的「一句钩子 + 一句为什么好/行动理由」，不要铺垫、不要痛点展开、不要过渡句，两三句话说完。`
+          : ``
+      }`
     : `- 控制在适合短视频口播的长度（一般 15–40 秒，约 50–140 字），不要写成长文。`
 }
 - 句子要短、顺口、好念；少用从句堆叠。

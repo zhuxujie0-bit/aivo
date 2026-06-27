@@ -722,7 +722,7 @@ function StudioMockup({ onCTA }: { onCTA: () => void }) {
         }}
       >
         <img
-          src="/enterprise/v1-hero-product.jpg"
+          src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-hero-product.jpg"
           alt="AI-generated premium silk camisole — hero product"
           style={{
             position: "absolute",
@@ -885,7 +885,7 @@ function VideoEditorMockup({ onCTA }: { onCTA: () => void }) {
         }}
       >
         <img
-          src="/enterprise/v3-video-storyboard.jpg"
+          src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-video-storyboard.jpg"
           alt=""
           aria-hidden
           style={{
@@ -1125,10 +1125,10 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
     { label: "种草笔记", w: "30%", h: "26%", style: { bottom: "26%", right: "10%" } },
   ];
   const REUSE_THUMBS: Record<string, string> = {
-    "主图":    "/enterprise/v2-solution-shelf.jpg",
-    "详情页":  "/enterprise/v2-detail-garment.jpg",
-    "短视频":  "/enterprise/v3-reuse-video.jpg",
-    "种草笔记": "/enterprise/v3-reuse-note.jpg",
+    "主图":    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-solution-shelf.jpg",
+    "详情页":  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-detail-garment.jpg",
+    "短视频":  "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-reuse-video.jpg",
+    "种草笔记": "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-reuse-note.jpg",
   };
   return (
     <MockupFrame
@@ -1170,7 +1170,7 @@ function RepurposeMockup({ onCTA }: { onCTA: () => void }) {
         }}
       >
         <img
-          src="/enterprise/v1-hero-product.jpg"
+          src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-hero-product.jpg"
           alt=""
           aria-hidden
           style={{
@@ -1303,7 +1303,7 @@ function ContentAnalysisMockup({ onCTA }: { onCTA: () => void }) {
         }}
       >
         <img
-          src="/enterprise/v1-hero-product.jpg"
+          src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-hero-product.jpg"
           alt="AI 分析样品"
           style={{
             position: "absolute",
@@ -1486,14 +1486,14 @@ function DataMgmtMockup({ onCTA }: { onCTA: () => void }) {
   const tags = ["#夏季新品", "#高转化", "#小红书", "#TikTok"];
   // Real marketing assets filling the library grid (8 tiles).
   const assetImages = [
-    "/gallery/serum-1.jpg",
-    "/enterprise/v1-hero-product.jpg",
-    "/enterprise/v1-showcase-studio-final.jpg",
-    "/enterprise/v2-detail-garment.jpg",
-    "/gallery/serum-2.jpg",
-    "/enterprise/v1-showcase-studio-scene.jpg",
-    "/enterprise/v2-solution-shelf.jpg",
-    "/gallery/ginseng.jpg",
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/gallery/serum-1.jpg",
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-hero-product.jpg",
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-showcase-studio-final.jpg",
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-detail-garment.jpg",
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/gallery/serum-2.jpg",
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-showcase-studio-scene.jpg",
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-solution-shelf.jpg",
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/gallery/ginseng.jpg",
   ];
   return (
     <MockupFrame
@@ -1686,14 +1686,14 @@ function ToolkitMockup({ onCTA }: { onCTA: () => void }) {
     { label: "去水印", state: "ready" },
   ];
   const TOOL_THUMBS = [
-    "/enterprise/v1-hero-product.jpg",      // AI 抠图 — reuse hero camisole
-    "/enterprise/v3-tool-upscale.jpg",      // 超清放大
-    "/enterprise/v3-tool-inpaint.jpg",      // 局部重绘
-    "/enterprise/v3-tool-outpaint.jpg",     // 智能延展
-    "/enterprise/v3-tool-scene.jpg",        // 场景替换
-    "/enterprise/v2-solution-shelf.jpg",    // 商品换色 — reuse color-rich camisole
-    "/enterprise/v3-tool-translate.jpg",    // 图片翻译
-    "/enterprise/v3-tool-unwatermark.jpg",  // 去水印
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-hero-product.jpg",      // AI 抠图 — reuse hero camisole
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-tool-upscale.jpg",      // 超清放大
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-tool-inpaint.jpg",      // 局部重绘
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-tool-outpaint.jpg",     // 智能延展
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-tool-scene.jpg",        // 场景替换
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-solution-shelf.jpg",    // 商品换色 — reuse color-rich camisole
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-tool-translate.jpg",    // 图片翻译
+    "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-tool-unwatermark.jpg",  // 去水印
   ];
   return (
     <MockupFrame

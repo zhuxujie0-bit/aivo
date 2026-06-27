@@ -7,11 +7,11 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 
 const TOOLS = [
-  { label: "AI抠图", labelEn: "AI Cutout", sub: "自动识别前景，精准智能抠图", subEn: "Auto-detects the subject for precise smart cutout", badge: null, image: "/tool-demos/tool-cutout.jpg", grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout", cardClass: "tool-card-cutout", effectOverlayClass: null },
-  { label: "无损放大", labelEn: "Lossless Upscale", sub: "4× 无损放大，保持原图清晰度", subEn: "4× lossless upscaling, keeps original sharpness", badge: null, image: "/tool-demos/tool-upscale.jpg", grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale", cardClass: "tool-card-upscale", effectOverlayClass: null },
-  { label: "AI超清", labelEn: "AI Enhance", sub: "智能提升画质，让模糊变清晰", subEn: "Smart quality boost that turns blur into clarity", badge: null, image: "/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance", cardClass: "tool-card-enhance", effectOverlayClass: "enhance-blur-overlay" },
-  { label: "场景替换", labelEn: "Scene Swap", sub: "AI智能替换产品背景场景", subEn: "AI replaces the product background scene", badge: null, image: "/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene", cardClass: "tool-card-scene", effectOverlayClass: "scene-before-overlay" },
-  { label: "商品换色", labelEn: "Product Recolor", sub: "智能改变产品颜色，保持材质光泽", subEn: "Change product colors while keeping material sheen", badge: null, image: "/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor", cardClass: "tool-card-recolor", effectOverlayClass: null },
+  { label: "AI抠图", labelEn: "AI Cutout", sub: "自动识别前景，精准智能抠图", subEn: "Auto-detects the subject for precise smart cutout", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-cutout.jpg", grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout", cardClass: "tool-card-cutout", effectOverlayClass: null },
+  { label: "无损放大", labelEn: "Lossless Upscale", sub: "4× 无损放大，保持原图清晰度", subEn: "4× lossless upscaling, keeps original sharpness", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-upscale.jpg", grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale", cardClass: "tool-card-upscale", effectOverlayClass: null },
+  { label: "AI超清", labelEn: "AI Enhance", sub: "智能提升画质，让模糊变清晰", subEn: "Smart quality boost that turns blur into clarity", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance", cardClass: "tool-card-enhance", effectOverlayClass: "enhance-blur-overlay" },
+  { label: "场景替换", labelEn: "Scene Swap", sub: "AI智能替换产品背景场景", subEn: "AI replaces the product background scene", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene", cardClass: "tool-card-scene", effectOverlayClass: "scene-before-overlay" },
+  { label: "商品换色", labelEn: "Product Recolor", sub: "智能改变产品颜色，保持材质光泽", subEn: "Change product colors while keeping material sheen", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor", cardClass: "tool-card-recolor", effectOverlayClass: null },
 ];
 
 export default function AIToolPage() {
@@ -90,7 +90,7 @@ export default function AIToolPage() {
         .enhance-blur-overlay {
           position: absolute;
           inset: 0;
-          background-image: url('/tool-demos/tool-enhance.jpg');
+          background-image: url('https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-enhance.jpg');
           background-size: cover;
           background-position: center;
           filter: blur(7px) brightness(0.6);
@@ -106,7 +106,7 @@ export default function AIToolPage() {
         .scene-before-overlay {
           position: absolute;
           inset: 0;
-          background-image: url('/tool-demos/tool-scene.jpg');
+          background-image: url('https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-scene.jpg');
           background-size: cover;
           background-position: center;
           filter: sepia(90%) hue-rotate(-20deg) brightness(0.8) saturate(0.7);

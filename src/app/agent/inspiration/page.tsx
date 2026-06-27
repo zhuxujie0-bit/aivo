@@ -4849,7 +4849,7 @@ export default function InspirationPage() {
                         <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                           <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
                         </svg>
-                        {editSourceUrl === batchSelectedUrl ? "正在编辑这张" : "继续编辑"}
+                        {editSourceUrl === batchSelectedUrl ? t("正在编辑这张", "Editing") : t("继续编辑", "Edit")}
                       </button>
                       <button
                         onClick={() => handleMakeVideo(batchSelectedUrl)}
@@ -4873,7 +4873,7 @@ export default function InspirationPage() {
                         <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                           <polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" />
                         </svg>
-                        {isGenerating ? "生成中..." : "直接生成视频"}
+                        {isGenerating ? t("生成中...", "Generating...") : t("直接生成视频", "Make Video")}
                       </button>
                     </div>
                   </div>
@@ -6380,14 +6380,14 @@ export default function InspirationPage() {
                 return (
                   <Fragment key={r.label}>
                     {r.divider && <div style={{ height: 1, background: "rgba(var(--et-ink-rgb),0.07)", margin: "5px 8px" }} />}
-                    <button disabled={disabled} title={r.soon ? "即将上线" : r.reason || ""}
+                    <button disabled={disabled} title={r.soon ? t("即将上线", "Coming soon") : r.reason || ""}
                       onClick={() => { if (!disabled && r.on) r.on(); }}
                       onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "rgba(var(--et-accent-rgb),0.14)"; }}
                       onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                       style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", padding: "7px 9px", background: "transparent", border: "none", borderRadius: 8, color: dim ? "rgba(var(--et-ink-rgb),0.3)" : "rgba(var(--et-ink-rgb),0.85)", fontSize: 12.5, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "left", transition: "background 0.12s" }}>
                       <span style={{ display: "flex", color: dim ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.55)" }}>{r.icon}</span>
-                      <span style={{ flex: 1 }}>{r.label}</span>
-                      <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)" }}>{r.soon ? "即将上线" : r.cost ? `${r.cost}算力` : ""}</span>
+                      <span style={{ flex: 1 }}>{t(r.label, enLabel(r.label))}</span>
+                      <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)" }}>{r.soon ? t("即将上线", "Soon") : r.cost ? `${r.cost}${t("算力", " cr")}` : ""}</span>
                     </button>
                   </Fragment>
                 );
@@ -6405,10 +6405,10 @@ export default function InspirationPage() {
             onClick={(e) => e.stopPropagation()}>
             <input value={scenePrompt} onChange={(e) => setScenePrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); } }}
-              placeholder="描述新背景，如：海边沙滩、城市夜景..."
+              placeholder={t("描述新背景，如：海边沙滩、城市夜景...", "Describe new scene, e.g. beach, city night...")}
               style={{ width: 240, padding: "6px 10px", background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 7, color: "var(--et-text)", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/scene", { imageUrl: img.url, prompt: scenePrompt }, img, "换背景"); setShowSceneInput(false); setScenePrompt(""); }}
-              style={{ padding: "5px 12px", height: 31, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
+              style={{ padding: "5px 12px", height: 31, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("确认", "Apply")}</button>
           </div>
           );
         })()}
@@ -6422,10 +6422,10 @@ export default function InspirationPage() {
             onClick={(e) => e.stopPropagation()}>
             <input value={recolorPrompt} onChange={(e) => setRecolorPrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); } }}
-              placeholder="描述新颜色，如：红色、深蓝色金属..."
+              placeholder={t("描述新颜色，如：红色、深蓝色金属...", "Describe new color, e.g. red, metallic navy...")}
               style={{ width: 240, padding: "6px 10px", background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 7, color: "var(--et-text)", fontSize: 11, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(12px)" }} />
             <button onClick={() => { const id = [...canvasSelectedIds][0]; const img = canvasItems.find((ci) => ci.id === id); if (img && img.kind === "image") applyAITool("/api/ai-tool/recolor", { imageUrl: img.url, prompt: recolorPrompt }, img, "换色"); setShowRecolorInput(false); setRecolorPrompt(""); }}
-              style={{ padding: "5px 12px", height: 31, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>确认</button>
+              style={{ padding: "5px 12px", height: 31, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("确认", "Apply")}</button>
           </div>
           );
         })()}
@@ -6438,7 +6438,7 @@ export default function InspirationPage() {
           const LANGS = ["英文", "日文", "中文", "西班牙文", "法文", "德文", "韩文", "阿拉伯文"];
           return (
             <div style={{ ...panelAnchorStyle(img, 320), width: 320, display: "flex", flexWrap: "wrap", gap: 6, padding: 10, background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 10, backdropFilter: "blur(12px)" }} onClick={(e) => e.stopPropagation()}>
-              <span style={{ width: "100%", fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>把图中文字翻译为：</span>
+              <span style={{ width: "100%", fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>{t("把图中文字翻译为：", "Translate image text to:")}</span>
               {LANGS.map((l) => (
                 <button key={l} onClick={() => { applyAITool("/api/ai-tool/translate", { imageUrl: img.url, targetLang: l }, img, "图片翻译"); setShowTranslateInput(false); }}
                   style={{ padding: "5px 12px", background: "rgba(var(--et-ink-rgb),0.06)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 7, color: "var(--et-text)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{l}</button>
@@ -6452,19 +6452,19 @@ export default function InspirationPage() {
           const id = [...canvasSelectedIds][0];
           const img = canvasItems.find((ci): ci is ImageItem => ci.id === id && ci.kind === "image");
           if (!img) return null;
-          const dirs: [string, typeof outpaintDir][] = [["四周", "all"], ["上", "up"], ["下", "down"], ["左", "left"], ["右", "right"]];
+          const dirs: [string, typeof outpaintDir][] = [[t("四周", "All"), "all"], [t("上", "Up"), "up"], [t("下", "Down"), "down"], [t("左", "Left"), "left"], [t("右", "Right"), "right"]];
           return (
             <div style={{ ...panelAnchorStyle(img, 290), padding: 12, background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.3)", borderRadius: 10, backdropFilter: "blur(12px)", width: 290, fontFamily: "'Noto Sans SC', sans-serif" }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", marginBottom: 6 }}>延展方向</div>
+              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", marginBottom: 6 }}>{t("延展方向", "Direction")}</div>
               <div style={{ display: "flex", gap: 5, marginBottom: 12 }}>
                 {dirs.map(([lbl, d]) => (
                   <button key={d} onClick={() => setOutpaintDir(d)} style={{ flex: 1, height: 30, borderRadius: 7, border: outpaintDir === d ? "1px solid var(--et-accent)" : "1px solid rgba(var(--et-ink-rgb),0.1)", background: outpaintDir === d ? "rgba(var(--et-accent-rgb),0.22)" : "rgba(var(--et-ink-rgb),0.05)", color: outpaintDir === d ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.7)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{lbl}</button>
                 ))}
               </div>
-              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", marginBottom: 6 }}>延展幅度 {outpaintAmount}px</div>
+              <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", marginBottom: 6 }}>{t("延展幅度", "Amount")} {outpaintAmount}px</div>
               <input type="range" min={64} max={700} value={outpaintAmount} onChange={(e) => setOutpaintAmount(Number(e.target.value))} style={{ width: "100%", marginBottom: 12, accentColor: "var(--et-accent)" }} />
               <button onClick={() => { applyAITool("/api/ai-tool/outpaint", { imageUrl: img.url, direction: outpaintDir, amount: outpaintAmount }, img, "智能延展"); setShowOutpaintPanel(false); }}
-                style={{ width: "100%", height: 32, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>开始延展</button>
+                style={{ width: "100%", height: 32, background: "var(--et-accent)", border: "none", borderRadius: 7, color: "#fff", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("开始延展", "Expand")}</button>
             </div>
           );
         })()}
@@ -6483,7 +6483,7 @@ export default function InspirationPage() {
           <>
             <div style={{ position: "fixed", top: 22, left: "50%", transform: "translateX(-50%)", zIndex: 320 }} onMouseDown={(e) => e.stopPropagation()}>
               <input value={inpaintPrompt} onChange={(e) => setInpaintPrompt(e.target.value)} autoFocus
-                placeholder="涂抹要重绘的区域，并描述新内容（如：换成红色 / 加个logo）"
+                placeholder={t("涂抹要重绘的区域，并描述新内容（如：换成红色 / 加个logo）", "Paint the area to repaint, then describe the change (e.g. red color / add logo)")}
                 style={{ width: 360, padding: "9px 14px", background: "var(--et-surface-3)", border: "1px solid rgba(var(--et-accent-rgb),0.45)", borderRadius: 9, color: "var(--et-text)", fontSize: 12, outline: "none", fontFamily: "'Noto Sans SC', sans-serif", boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }} />
             </div>
             <MaskBrush
@@ -6491,7 +6491,7 @@ export default function InspirationPage() {
               naturalWidth={1024}
               naturalHeight={Math.round(1024 * (inpaintTarget.aspect || 0.75))}
               onCancel={() => setInpaintTarget(null)}
-              onConfirm={(blob) => { if (!inpaintPrompt.trim()) { showToast("请先输入重绘描述"); return; } runInpaint(inpaintTarget, blob, inpaintPrompt); }}
+              onConfirm={(blob) => { if (!inpaintPrompt.trim()) { showToast(t("请先输入重绘描述", "Please enter a description first")); return; } runInpaint(inpaintTarget, blob, inpaintPrompt); }}
             />
           </>
         )}

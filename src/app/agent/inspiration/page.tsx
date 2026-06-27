@@ -566,6 +566,30 @@ const EN_LABELS: Record<string, string> = {
   "顶对齐": "Align top", "底对齐": "Align bottom", "垂直居中": "Center V",
   // upload labels
   "上传产品图": "Upload product photo", "上传参考图": "Upload reference image", "上传品牌素材": "Upload brand asset",
+  // message context labels
+  "图片生成": "Image", "视频生成": "Video", "创作": "Create",
+  // detail-sections msg.label
+  "主图套图": "Product Images",
+  // platform section titles — main roles
+  "搜索首图": "Search Hero", "卖点对比图": "Key Selling", "场景种草图": "Lifestyle Scene",
+  "信任背书图": "Trust Badge", "纯白底图": "White BG", "纯白底识别图": "White BG (ID)",
+  "核心卖点图": "Key Selling", "细节做工图": "Detail Craft", "使用场景图": "Usage Scene",
+  "信任质保图": "Trust & Warranty", "低价首图": "Low-Price Hero", "痛点竞品图": "Pain vs Competition",
+  "大容量场景图": "Capacity Scene", "规格多SKU图": "Multi-SKU", "商城首图": "Shop Hero",
+  "实测对比图": "Test Comparison", "真人种草图": "Lifestyle Photo", "材质特写图": "Material Close-up",
+  "真人首图": "Real Person Hero", "痛点效果图": "Pain Effect", "细节溯源图": "Detail Traceability",
+  "搜索封面首图": "Search Cover", "差异化对比图": "Differentiation", "工厂资质图": "Factory Credentials",
+  // platform section titles — detail modules
+  "首屏KV海报": "Hero KV Banner", "痛点共鸣": "Pain Point", "核心卖点矩阵": "Key Selling Points",
+  "细节特写举证": "Detail Close-up", "多场景种草": "Multi-Scene", "竞品对比": "Vs Competition",
+  "信任背书": "Trust Badge", "规格参数": "Specifications", "常见问题": "FAQ", "售后保障": "After-sales",
+  "首屏低价海报": "Low-Price Hero", "痛点竞品": "Pain vs Competition", "核心卖点": "Key Selling",
+  "细节举证": "Detail Proof", "大容量场景": "Capacity Scene", "首屏氛围海报": "Atmosphere Hero",
+  "实测对比": "Test Comparison", "真人种草": "Lifestyle Photo", "材质特写": "Material Close-up",
+  "送礼场景": "Gift Scene", "首屏真人海报": "Real Person Hero", "痛点效果": "Pain Effect",
+  "细节溯源": "Detail Traceability", "首屏货源海报": "Source Hero", "差异化对比": "Differentiation",
+  "规格多SKU": "Multi-SKU", "细节做工": "Craftsmanship", "工厂资质": "Factory Credentials",
+  "代发服务": "Dropship Service",
 };
 const enLabel = (zh: string) => EN_LABELS[zh] ?? zh;
 
@@ -895,7 +919,7 @@ export default function InspirationPage() {
   // up-to-date mode without re-creating the callback on every engine switch.
   const wfRef = useRef(wf);
   wfRef.current = wf;
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { tokens, mode } = useTheme();
   const isMobile = useIsMobile();
   const videoType = wf.deliverable === "种草视频" ? "grass" : wf.deliverable === "品牌宣传" ? "brand" : "main";
@@ -4624,7 +4648,7 @@ export default function InspirationPage() {
                 <div key={i} style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
                   <div>
                     <div style={{ textAlign: "right", fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)", marginBottom: 3, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                      {msg.context} · {msg.ratio}
+                      {msg.context.split(" · ").map(p => lang === "en" ? (enLabel(p) || p) : p).join(" · ")} · {msg.ratio}
                     </div>
                     {/* reference image(s) attached to this turn (Bug 5) — thumbnails
                         above the text, right-aligned to the bubble; tap to enlarge. */}
@@ -4948,14 +4972,14 @@ export default function InspirationPage() {
               // prompt; once generated (chosenStyle stamped) they auto-collapse to a strip. The
               // manual expand toggle (expandedPromptCards) re-opens a collapsed card.
               const isCollapsed = msg.chosenStyle != null && !expandedPromptCards.has(i);
-              const tabLabels = ["风格一", "风格二", "自定义"];
+              const tabLabels = [t("风格一", "Style A"), t("风格二", "Style B"), t("自定义", "Custom")];
 
               // Collapsed strip — compact one-liner to save space
               if (isCollapsed) {
                 // This card's OWN chosen style (stamped at generate), NOT the shared promptTab —
                 // so switching the latest card's style doesn't relabel every earlier card's strip.
                 const cardStyle = msg.chosenStyle ?? promptTab;
-                const chosenLabel = cardStyle === 2 ? "自定义方案" : tabLabels[cardStyle];
+                const chosenLabel = cardStyle === 2 ? t("自定义方案", "Custom") : tabLabels[cardStyle];
                 return (
                   <div key={i} style={{ marginBottom: 8, maxWidth: 300 }}>
                     <div
@@ -4974,7 +4998,7 @@ export default function InspirationPage() {
                       onMouseEnter={(e) => { e.currentTarget.style.borderColor = "rgba(var(--et-accent-rgb),0.35)"; }}
                       onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(var(--et-accent-rgb),0.12)"; }}
                     >
-                      <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>已选</span>
+                      <span style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("已选", "Used")}</span>
                       <span style={{ flex: 1, fontSize: 11, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.55)", fontFamily: "'Noto Sans SC', sans-serif" }}>{chosenLabel}</span>
                       <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)" }}>▸</span>
                     </div>
@@ -5007,7 +5031,7 @@ export default function InspirationPage() {
                 <div key={i} style={{ marginBottom: 12, maxWidth: 300 }}>
                   <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
                     <span style={{ flex: 1, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.22)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>
-                      AI 准备了 2 种创作风格，选一个或自定义
+                      {t("AI 准备了 2 种创作风格，选一个或自定义", "AI prepared 2 styles — pick one or customize")}
                     </span>
                     <button
                         onClick={() => setExpandedPromptCards((prev) => { const n = new Set(prev); n.delete(i); return n; })}
@@ -5017,7 +5041,7 @@ export default function InspirationPage() {
                           padding: "2px 8px", fontFamily: "'Noto Sans SC', sans-serif",
                         }}
                       >
-                        收起 ▲
+                        {t("收起 ▲", "Collapse ▲")}
                       </button>
                   </div>
                   <div style={{ background: "var(--et-surface-2)", border: "1px solid rgba(var(--et-accent-rgb),0.18)", borderRadius: 14, overflow: "hidden" }}>
@@ -5050,7 +5074,7 @@ export default function InspirationPage() {
                         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                           {/* Style chips */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>画面风格</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("画面风格", "Visual style")}</div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
                               {STYLE_CHIPS.map(s => (
                                 <button key={s} onClick={() => setCustomStyle(customStyle === s ? "" : s)}
@@ -5068,7 +5092,7 @@ export default function InspirationPage() {
 
                           {/* Background chips */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>背景环境</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("背景环境", "Background")}</div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
                               {BG_CHIPS.map(b => (
                                 <button key={b} onClick={() => setCustomBg(customBg === b ? "" : b)}
@@ -5086,11 +5110,11 @@ export default function InspirationPage() {
 
                           {/* Product highlight */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>重点展示什么？</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("重点展示什么？", "What to highlight?")}</div>
                             <input
                               value={customHighlight}
                               onChange={e => setCustomHighlight(e.target.value)}
-                              placeholder="例：产品细节、颜色、使用场景"
+                              placeholder={t("例：产品细节、颜色、使用场景", "e.g. product details, color, usage scene")}
                               style={{
                                 width: "100%", background: "rgba(var(--et-ink-rgb),0.05)",
                                 border: "1px solid rgba(var(--et-accent-rgb),0.2)", borderRadius: 7,
@@ -5103,11 +5127,11 @@ export default function InspirationPage() {
 
                           {/* Optional extra */}
                           <div>
-                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>其他要求（可选）</div>
+                            <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.35)", marginBottom: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("其他要求（可选）", "Other requirements (optional)")}</div>
                             <input
                               value={customExtra}
                               onChange={e => setCustomExtra(e.target.value)}
-                              placeholder="例：加上价格标签、适合618大促"
+                              placeholder={t("例：加上价格标签、适合618大促", "e.g. add price tag, promo campaign style")}
                               style={{
                                 width: "100%", background: "rgba(var(--et-ink-rgb),0.05)",
                                 border: "1px solid rgba(var(--et-accent-rgb),0.2)", borderRadius: 7,
@@ -5121,7 +5145,7 @@ export default function InspirationPage() {
                           {/* Preview assembled prompt */}
                           {builtCustomPrompt && (
                             <div style={{ padding: "6px 9px", background: "rgba(var(--et-accent-rgb),0.08)", borderRadius: 6, border: "1px solid rgba(var(--et-accent-rgb),0.15)" }}>
-                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", marginBottom: 2, fontFamily: "'Noto Sans SC', sans-serif" }}>生成描述预览</div>
+                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", marginBottom: 2, fontFamily: "'Noto Sans SC', sans-serif" }}>{t("生成描述预览", "Prompt preview")}</div>
                               <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.55)", lineHeight: 1.5, fontFamily: "'Noto Sans SC', sans-serif" }}>{builtCustomPrompt}</div>
                             </div>
                           )}
@@ -5131,11 +5155,17 @@ export default function InspirationPage() {
                         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                           {/* Tip */}
                           <div style={{ padding: "7px 10px", background: "rgba(var(--et-accent-rgb),0.07)", borderRadius: 7, border: "1px solid rgba(var(--et-accent-rgb),0.15)" }}>
-                            <div style={{ fontSize: 9, color: "#9b7eff", marginBottom: 3, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>提示词小贴士</div>
+                            <div style={{ fontSize: 9, color: "#9b7eff", marginBottom: 3, fontWeight: 700, fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px" }}>{t("提示词小贴士", "Prompt Tips")}</div>
                             <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.38)", lineHeight: 1.6, fontFamily: "'Noto Sans SC', sans-serif" }}>
                               {msg.isVideo
-                                ? <>AI 已生成专业视频提示词，包含<span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>时间戳分镜</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>镜头运动</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>声音设计</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>禁止项</span>。检查参考图约束后可直接用于生成。</>
-                                : <>好的电商提示词包含：<span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>产品材质/颜色</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>背景环境</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>拍摄角度</span> + <span style={{ color: "rgba(var(--et-ink-rgb),0.55)" }}>光线氛围</span></>
+                                ? t(
+                                    "AI 已生成专业视频提示词，包含时间戳分镜 + 镜头运动 + 声音设计 + 禁止项。检查参考图约束后可直接用于生成。",
+                                    "AI generated a pro video prompt with timestamps · camera motion · sound design · prohibitions. Review reference constraints then generate."
+                                  )
+                                : t(
+                                    "好的电商提示词包含：产品材质/颜色 + 背景环境 + 拍摄角度 + 光线氛围",
+                                    "Good e-commerce prompts include: material/color + background + angle + lighting"
+                                  )
                               }
                             </div>
                           </div>
@@ -5179,9 +5209,9 @@ export default function InspirationPage() {
                                   body: JSON.stringify({ platform, promptText: chosenPrompt }),
                                 });
                                 const d = await res.json();
-                                if (d.success) alert(`已保存到知识库（${platform || "通用"}，共${d.total}条）`);
-                                else alert("保存失败：" + d.error);
-                              } catch { alert("保存失败，请重试"); }
+                                if (d.success) alert(t(`已保存到知识库（${platform || "通用"}，共${d.total}条）`, `Saved to knowledge base (${platform || "general"}, ${d.total} total)`));
+                                else alert(t("保存失败：", "Save failed: ") + d.error);
+                              } catch { alert(t("保存失败，请重试", "Save failed, please retry")); }
                             }}
                             style={{
                               width: "100%", padding: "7px 0",
@@ -5236,7 +5266,7 @@ export default function InspirationPage() {
                             opacity: !customIsReady ? 0.5 : 1,
                           }}
                         >
-                          {isGenerating ? "生成中..." : promptTab === 2 ? "用我的方案生成" : `用${tabLabels[promptTab]}生成`}
+                          {isGenerating ? t("生成中...", "Generating...") : promptTab === 2 ? t("用我的方案生成", "Generate with my style") : t(`用${tabLabels[promptTab]}生成`, `Generate with ${tabLabels[promptTab]}`)}
                         </button>
                       </div>
                     )}
@@ -5431,7 +5461,7 @@ export default function InspirationPage() {
               return (
                 <div key={i} style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.18)", marginBottom: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    {msg.label ?? "详情图"} · {msg.sections.length} 张
+                    {t(msg.label ?? "详情图", enLabel(msg.label ?? "详情图"))} · {msg.sections.length} {t("张", "images")}
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, maxWidth: 290 }}>
                     {msg.sections.map((s, si) => (
@@ -5447,7 +5477,7 @@ export default function InspirationPage() {
                       >
                         <img src={s.url} alt={s.title} style={{ width: "100%", display: "block", aspectRatio: "2/3", objectFit: "cover" }} />
                         <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.4)", textAlign: "center", padding: "2px 0", background: "rgba(0,0,0,0.4)", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                          {s.title}
+                          {lang === "en" ? enLabel(s.title) : s.title}
                         </div>
                       </div>
                     ))}
@@ -5469,7 +5499,7 @@ export default function InspirationPage() {
                       fontFamily: "'Noto Sans SC', sans-serif",
                     }}
                   >
-                    <div style={{ fontSize: 12, color: "rgba(255,120,120,0.9)", fontWeight: 600, marginBottom: 3 }}>生成未成功</div>
+                    <div style={{ fontSize: 12, color: "rgba(255,120,120,0.9)", fontWeight: 600, marginBottom: 3 }}>{t("生成未成功", "Generation failed")}</div>
                     <div style={{ fontSize: 11, color: "rgba(255,150,150,0.6)", lineHeight: 1.5 }}>{msg.text}</div>
                   </div>
                 </div>
@@ -6022,12 +6052,12 @@ export default function InspirationPage() {
                   suppressContentEditableWarning
                   data-placeholder={
                     editSourceUrl && !uploadedImageUrl
-                      ? "描述想怎么改，例如：换个角度 / 背景换成原木桌面"
+                      ? t("描述想怎么改，例如：换个角度 / 背景换成原木桌面", "Describe the edit, e.g. different angle / wood background")
                       : uploadedImageUrl
-                      ? "描述你想要的风格、背景或效果"
+                      ? t("描述你想要的风格、背景或效果", "Describe the style, background or effect you want")
                       : orchestration.isVideoMode
-                      ? "描述视频场景，或将图片拖放到此处"
-                      : "描述产品，或将图片拖放到此处"
+                      ? t("描述视频场景，或将图片拖放到此处", "Describe the video scene, or drag an image here")
+                      : t("描述产品，或将图片拖放到此处", "Describe your product, or drag an image here")
                   }
                   onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
                   onDrop={handleDrop}
@@ -6666,14 +6696,14 @@ export default function InspirationPage() {
               {!isDetailGenerating && (
                 <button onClick={handleDownloadDetailPage} style={{ height: 32, padding: "0 12px", background: "rgba(var(--et-ink-rgb),0.07)", border: "1px solid rgba(var(--et-ink-rgb),0.12)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.7)", fontSize: 12, cursor: "pointer", display: "flex", alignItems: "center", gap: 5, fontFamily: "'Noto Sans SC', sans-serif" }}>
                   <svg width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
-                  下载全部
+                  {t("下载全部", "Download All")}
                 </button>
               )}
               <button onClick={(e) => { e.stopPropagation(); setDetailSections([]); setDetailProductName(""); }}
-                style={{ height: 32, padding: "0 12px", background: "rgba(0,0,0,0.4)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>关闭</button>
+                style={{ height: 32, padding: "0 12px", background: "rgba(0,0,0,0.4)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("关闭", "Close")}</button>
             </div>
             {detailProductName && (
-              <div style={{ position: "absolute", top: 16, left: 16, fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif", pointerEvents: "none", zIndex: 210 }}>{detailProductName} · 详情图</div>
+              <div style={{ position: "absolute", top: 16, left: 16, fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif", pointerEvents: "none", zIndex: 210 }}>{detailProductName} · {t("详情图", "Detail Page")}</div>
             )}
           </>
         )}

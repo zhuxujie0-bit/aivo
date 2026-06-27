@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useI18n } from '@/components/uiPrefs';
 
 /**
  * AIToolGallery — 1:1 复刻 Flyelep「创意」落地页底部的 "AI工具" 画廊。
@@ -112,8 +113,26 @@ interface Props {
   onToolClick?: (key: string) => void;
 }
 
+const TOOL_TITLES_EN: Record<string, string> = {
+  'hit-image': 'Viral Image Replication',
+  'hit-video': 'Viral Video Replication',
+  'scene-replace': 'Scene Swap',
+  'partial-repaint': 'Inpainting',
+  'product-replace': 'Product Swap',
+  'cutout': 'AI Cutout',
+};
+const TOOL_DESCS_EN: Record<string, string> = {
+  'hit-image': 'Replicate bestselling images in one click',
+  'hit-video': 'Replicate viral videos in one click',
+  'scene-replace': 'AI-powered scene replacement for multi-scene product shots',
+  'partial-repaint': 'Fine-tune details with flexible local edits',
+  'product-replace': 'Swap the product in any image while keeping background and layout',
+  'cutout': 'Mark regions for precise AI-powered cutout',
+};
+
 export default function AIToolGallery({ onToolClick }: Props) {
   const [hovered, setHovered] = useState<string | null>(null);
+  const { t } = useI18n();
 
   return (
     <section style={{ width: '100%', fontFamily: FONT }}>
@@ -129,7 +148,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
           letterSpacing: '.02em',
         }}
       >
-        AI工具
+        {t('AI工具', 'AI Tools')}
       </h2>
 
       <div
@@ -221,7 +240,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
                     WebkitBackdropFilter: 'blur(2px)',
                   }}
                 >
-                  批量操作
+                  {t('批量操作', 'Batch')}
                 </span>
               )}
 
@@ -296,7 +315,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
                       lineHeight: 1.3,
                     }}
                   >
-                    {tool.title}
+                    {t(tool.title, TOOL_TITLES_EN[tool.key] ?? tool.title)}
                   </span>
                 </div>
 
@@ -316,7 +335,7 @@ export default function AIToolGallery({ onToolClick }: Props) {
                     pointerEvents: 'none',
                   }}
                 >
-                  {tool.desc}
+                  {t(tool.desc, TOOL_DESCS_EN[tool.key] ?? tool.desc)}
                 </span>
               </div>
             </button>

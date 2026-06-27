@@ -120,6 +120,69 @@ def stage_b(shots):
           f"nSpace={done.get('nSpace') if done else '?'}{RESET}")
 
 
+def stage_c_live():
+    """PAID. Exercises the two real failure paths the dry-run can't reach:
+       · host clip  → synthesizeSpeech → HeyGen submitImageToVideo (the 422 fix:
+         forced 16:9 now retries at natural ratio before failing)
+       · stitch     → ffmpeg (the ENOENT fix: probe-by-run picks a working binary)
+    Needs real keys on the dev server (HEYGEN_API_KEY, FAL_KEY, ARK_*) and:
+       HOTEL_AVATAR  = a clear frontal-face portrait url (fal/https)
+       HOTEL_FRAME   = a hotel space photo url (for the Ark space b-roll)
+       HOTEL_VOICE   = TTS voice id (default: a MiniMax preset)
+    """
+    avatar = os.environ.get("HOTEL_AVATAR", "")
+    frame = os.environ.get("HOTEL_FRAME", "")
+    voice = os.environ.get("HOTEL_VOICE", "Chinese (Mandarin)_Warm_Girl")
+    if not avatar:
+        print(f"\n{DIM}=== Stage C/D (live) skipped — set HOTEL_AVATAR=<portrait url> "
+              f"(and HOTEL_FRAME=<space photo url>) to run the paid path ==={RESET}")
+        return
+
+    # C: a single HOST shot → isolates the HeyGen host-clip fix + single-clip stitch.
+    print(f"\n=== Stage C — one host clip (PAID) ===")
+    _live_run("C(host-only)", [
+        {"index": 0, "kind": "host", "dialogue": "欢迎来到我们的酒店,我带您看看。", "durationS": 5},
+    ], avatar, frame, voice)
+
+    # D: host → space → host → interleave + concat + (optional) BGM through ffmpeg.
+    if frame:
+        print(f"\n=== Stage D — full small run host/space/host (PAID) ===")
+        _live_run("D(full)", [
+            {"index": 0, "kind": "host", "dialogue": "欢迎来到我们的酒店。", "durationS": 4},
+            {"index": 1, "kind": "space", "anchorHint": "大堂", "camera": "缓慢推进", "scene": "宽敞明亮的大堂", "frameUrl": frame, "durationS": 5},
+            {"index": 2, "kind": "host", "dialogue": "期待您的入住。", "durationS": 4},
+        ], avatar, frame, voice)
+    else:
+        print(f"{DIM}  Stage D skipped — set HOTEL_FRAME=<space photo url> to test interleave+stitch.{RESET}")
+
+
+def _live_run(tag, shots, avatar, frame, voice):
+    code, events = sse_post("/api/hotel-promo/generate", {
+        "ratio": "16:9", "avatarUrl": avatar, "voiceId": voice, "targetLang": "",
+        "shots": shots,
+    }, timeout=600)
+    if code != 200:
+        fail(f"{tag}: HTTP {code}: {events[:1]}"); return
+    for e in events:
+        ev = e.get("event")
+        if ev == "clip":
+            c = GREEN if e.get("status") == "done" else (RED if e.get("status") == "failed" else DIM)
+            print(f"{c}    clip #{e.get('index')} {e.get('status')}{RESET} {e.get('message') or e.get('url') or ''}")
+        elif ev == "stitching":
+            print(f"{DIM}    stitching {e.get('clips')} clip(s)…{RESET}")
+        elif ev == "error":
+            print(f"{RED}    error: {e.get('message')}{RESET}")
+    done = next((e for e in events if e.get("event") == "done"), None)
+    err = next((e for e in events if e.get("event") == "error"), None)
+    failed_clips = [e for e in events if e.get("event") == "clip" and e.get("status") == "failed"]
+    (ok if done and done.get("videoUrl") else fail)(f"{tag}: produced a final videoUrl")
+    if done and done.get("videoUrl"):
+        print(f"{GREEN}    成片: {done.get('videoUrl')}{RESET}")
+    (ok if not failed_clips else fail)(f"{tag}: no host/space clip failed ({len(failed_clips)} failed)")
+    if err and not done:
+        print(f"{RED}    overall error: {err.get('message')}{RESET}")
+
+
 def main():
     print(f"Target: {BASE}  (Stages A+B are free; C/D paid, --live)")
     try:
@@ -128,6 +191,8 @@ def main():
         print(f"{RED}dev server not reachable at {BASE}: {e}{RESET}"); sys.exit(2)
     shots = stage_a()
     stage_b(shots)
+    if "--live" in sys.argv:
+        stage_c_live()
     print("\n" + ("=" * 40))
     if FAILURES:
         print(f"{RED}{len(FAILURES)} check(s) failed:{RESET}")

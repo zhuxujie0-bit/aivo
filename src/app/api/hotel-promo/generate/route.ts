@@ -72,6 +72,25 @@ function buildSpacePrompt(shot: ShotIn): string {
   return `${scene}。${cam}电影感空间空镜 b-roll,无人物口播、无旁白。真实实拍质感、自然光影、画面稳定不变形,镜头克制不乱晃,无字幕无文字。`;
 }
 
+// 主播口播镜:HeyGen 照片数字人(image+audio)。优先按 16:9 出片;但 HeyGen 的照片数字人
+// 对竖版正脸头像常拒绝强制 16:9(422 Unprocessable),所以一旦遇 4xx 就退一次"自然比例"
+// 重试 —— 拼接阶段每段都会缩放补边进 1920×1080,所以即便头像出竖版也照样落进 16:9 成片,
+// 不影响最终画幅。两次都失败才抛错(多半是头像非清晰正脸)。
+async function submitHostClip(avatarUrl: string, audioUrl: string): Promise<string> {
+  try {
+    return await submitImageToVideo({ imageUrl: avatarUrl, audioUrl, ratio: "16:9", resolution: "720p" });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    // 仅对【422 无法处理】退化重试(多为强制 16:9 + 竖版头像被拒)。401/403 等鉴权错误重试无意义,
+    // 直接抛出 —— 否则会把"key 无效"误当成"比例问题"白白多打一次。
+    if (/\b422\b|unprocessable/i.test(msg)) {
+      // 退化:不强制比例(heygenAspect → "auto"),让 HeyGen 按头像自然比例出片。
+      return await submitImageToVideo({ imageUrl: avatarUrl, audioUrl, resolution: "720p" });
+    }
+    throw e;
+  }
+}
+
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown> = {};
   try { body = (await req.json()) as Record<string, unknown>; } catch { /* 空 body → 400 */ }
@@ -190,12 +209,7 @@ export async function POST(req: NextRequest) {
                 if (!line) throw new Error("主播镜缺少口播台词(dialogue)");
                 if (needsTranslation(targetLang)) line = await translateScript(line, targetLang);
                 const { audioUrl } = await synthesizeSpeech(line, voiceId, speed);
-                const id = await submitImageToVideo({
-                  imageUrl: avatarUrl,
-                  audioUrl,
-                  ratio: "16:9",
-                  resolution: "720p",
-                });
+                const id = await submitHostClip(avatarUrl, audioUrl);
                 meta.set(id, { pos, provider: "heygen" });
               } else {
                 const frame = asStr(shot.frameUrl);
@@ -211,7 +225,15 @@ export async function POST(req: NextRequest) {
               }
               send({ event: "clip", index: shot.index, status: "submitted" });
             } catch (e) {
-              send({ event: "clip", index: shot.index, status: "failed", message: e instanceof Error ? e.message : String(e) });
+              let message = e instanceof Error ? e.message : String(e);
+              // 主播镜 422 多为头像不合规(HeyGen 找不到清晰人脸)→ 给可执行提示。
+              // 注意:【只】对 422 改写;401/403 是 key 鉴权问题,必须原样透出,绝不误导成"换头像"。
+              if (shot.kind === "host" && /\b422\b|unprocessable/i.test(message)) {
+                message = "主播头像无法生成口播(HeyGen 未识别到清晰人脸)。请换一张清晰正脸、单人、光线充足的头像照片,或改用预置主播。";
+              } else if (shot.kind === "host" && /\b401\b|unauthorized/i.test(message)) {
+                message = "口播生成失败:HeyGen 密钥无效或未授权(401)。请检查服务器 HEYGEN_API_KEY。";
+              }
+              send({ event: "clip", index: shot.index, status: "failed", message });
             }
           }),
         );

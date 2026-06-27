@@ -14,23 +14,40 @@ import { fal } from "@fal-ai/client";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
-function resolveFfmpeg(): string {
+// 解析一个【真正能跑起来】的 ffmpeg 路径。关键教训:线上 ffmpeg-static 的二进制虽在,
+// 但常因部署架构/ELF loader 不匹配而无法 exec —— existsSync/可执行位都会"假阳性"通过,
+// spawn 时才报 ENOENT。所以这里逐个候选【真的 spawn `-version`】,取第一个 exit 0 的,
+// 一次解析后缓存。涵盖"缺失/错架构/坏 loader"三种坏档,优先用捆绑版,坏了再退系统 ffmpeg。
+let _ffmpeg: string | null = null;
+function probe(bin: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    let p;
+    try {
+      p = spawn(bin, ["-version"], { stdio: "ignore" });
+    } catch { resolve(false); return; }
+    p.on("error", () => resolve(false));
+    p.on("close", (code) => resolve(code === 0));
+  });
+}
+async function ffmpegBin(): Promise<string> {
+  if (_ffmpeg) return _ffmpeg;
   const candidates = [
     ffmpegPath as unknown as string,
     path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
     "/usr/bin/ffmpeg",
     "/usr/local/bin/ffmpeg",
+    "ffmpeg",
   ].filter((p): p is string => typeof p === "string" && p.length > 0);
   for (const c of candidates) {
-    try { if (existsSync(c)) return c; } catch { /* keep trying */ }
+    if (await probe(c)) return (_ffmpeg = c);
   }
-  return "ffmpeg";
+  throw new Error("找不到可用的 ffmpeg —— 服务器需安装系统 ffmpeg(apt-get install -y ffmpeg)");
 }
-const FFMPEG = resolveFfmpeg();
 
-function runFfmpeg(args: string[]): Promise<{ code: number | null; stderr: string }> {
+async function runFfmpeg(args: string[]): Promise<{ code: number | null; stderr: string }> {
+  const bin = await ffmpegBin();
   return new Promise((resolve, reject) => {
-    const p = spawn(FFMPEG, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
     p.stderr.on("data", (d) => { stderr += d.toString(); });
     p.on("error", reject);

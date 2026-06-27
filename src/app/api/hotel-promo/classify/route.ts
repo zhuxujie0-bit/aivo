@@ -20,7 +20,10 @@ let _client: OpenAI | null = null;
 function client(): OpenAI {
   return (_client ??= new OpenAI({
     apiKey: process.env.OPENAI_IMAGE_API_KEY || process.env.OPENAI_API_KEY,
-    baseURL: process.env.OPENAI_BASE_URL || undefined, // 默认 api.openai.com(新加坡可直连)
+    // 与 openai-image.ts 完全相同的接入路径(线上已验证可用):OPENAI_IMAGE_BASE_URL 或直连
+    // api.openai.com。【绝不】回退到 OPENAI_BASE_URL —— 线上它常被设成 DeepSeek/代理基址(供
+    // 文本 LLM 用),gpt-4o 视觉打到那里会失败 → 识别降级为空标签。这正是"线上识别不出来"的根因。
+    baseURL: process.env.OPENAI_IMAGE_BASE_URL || "https://api.openai.com/v1",
   }));
 }
 

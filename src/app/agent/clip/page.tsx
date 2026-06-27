@@ -1,0 +1,1507 @@
+"use client";
+
+// AI 视频剪辑 / Video Studio — HeyGen 长视频自动切片向导。
+//
+// 一条长视频 → N 条带字幕的爆款短片，按 viralityScore 排序。异步（提交 → 轮询）。
+// Wired against .team/contracts/heygen-ai-clipping.md:
+//   ① 选择视频（上传 Vercel Blob 直传，501 → 自动回退「粘贴链接」）
+//   ② 剪辑设置（时长 / 比例 / 字幕 / 语言 / 创意提示）
+//   ③ 生成中（POST /api/heygen/clip → 轮询 /api/heygen/clip-status）
+//   ④ 完成（按爆款分排序的片段网格 + 下载）
+//
+// Brand-locked: 仅用 tokens（bg / sidebar / card / accent #6B4EFF）+ Noto Sans SC，
+// 全内联样式，无组件库，无新颜色。双语全部走 t(zh,en)。
+
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { upload } from "@vercel/blob/client";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import { useI18n, useTheme, type ThemeTokens } from "@/components/uiPrefs";
+
+const FONT = "'Noto Sans SC', sans-serif";
+const CLIP_COST = 150;
+
+// 选中态统一用紫色半透明（与侧栏 rgba(107,78,255,…) 一致），不引入新颜色。
+const ACCENT_TINT = "rgba(107,78,255,0.14)";
+const ACCENT_TINT_SOFT = "rgba(107,78,255,0.08)";
+const ACCENT_BORDER = "rgba(107,78,255,0.45)";
+
+type DurationType = "30" | "60" | "180" | "long";
+type AspectRatio = "portrait" | "landscape" | "square";
+type CaptionStyle = "classic" | "bold";
+type SourceMethod = "upload" | "link";
+type JobStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
+
+interface ClipResult {
+  id: string;
+  status: "pending" | "completed" | "failed";
+  durationSeconds: number;
+  aspectRatio: AspectRatio;
+  title: string;
+  viralityScore: number;
+  thumbnailUrl: string;
+  videoUrl: string;
+}
+
+interface ClipStatusResponse {
+  status: JobStatus;
+  progress: number;
+  clips: ClipResult[];
+}
+
+// 顶部工作室分区：仅 AI 剪辑可用，其余为「即将上线」占位。
+const STUDIO_TABS = [
+  { id: "clips", zh: "AI 剪辑", en: "Clips", enabled: true },
+  { id: "translate", zh: "视频翻译", en: "Translate", enabled: false },
+  { id: "captions", zh: "字幕", en: "Captions", enabled: false },
+  { id: "lipsync", zh: "对口型", en: "Lipsync", enabled: false },
+] as const;
+
+export default function ClipStudioPage() {
+  const isMobile = useIsMobile();
+  const { t } = useI18n();
+  const { tokens } = useTheme();
+  const c = useMemo(() => makeColors(tokens), [tokens]);
+
+  // ── 工作室分区（仅 clips 有逻辑）──────────────────────────────────────────
+  const [studioTab, setStudioTab] = useState<string>("clips");
+
+  // ── 向导位置 ────────────────────────────────────────────────────────────
+  const [step, setStep] = useState(1);
+  const [maxStep, setMaxStep] = useState(1);
+
+  // ── ① 来源 ───────────────────────────────────────────────────────────────
+  const [method, setMethod] = useState<SourceMethod>("upload");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [linkInput, setLinkInput] = useState("");
+  const [title, setTitle] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [uploadedName, setUploadedName] = useState("");
+  const [fallbackNote, setFallbackNote] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+
+  // ── ② 设置 ───────────────────────────────────────────────────────────────
+  const [durations, setDurations] = useState<DurationType[]>(["30", "60"]);
+  const [aspect, setAspect] = useState<AspectRatio>("portrait");
+  const [captions, setCaptions] = useState(true);
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyle>("classic");
+  const [language, setLanguage] = useState(""); // "" = 自动检测 (omit field)
+  const [editorial, setEditorial] = useState("");
+
+  // ── ③ 生成 / 轮询 ───────────────────────────────────────────────────────
+  const [jobStatus, setJobStatus] = useState<JobStatus>("pending");
+  const [progress, setProgress] = useState(0);
+  const [clips, setClips] = useState<ClipResult[]>([]);
+
+  // ── 共享 ─────────────────────────────────────────────────────────────────
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [insufficient, setInsufficient] = useState<{ balance: number; needed: number } | null>(null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const jobIdRef = useRef<string>("");
+
+  const stopPolling = useCallback(() => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  }, []);
+
+  // 卸载时清理轮询。
+  useEffect(() => () => stopPolling(), [stopPolling]);
+
+  // 离开第③步（如用户跳回上一步）时停止轮询，避免任务完成把人「拽」到第④步。
+  useEffect(() => {
+    if (step !== 3) stopPolling();
+  }, [step, stopPolling]);
+
+  function goStep(n: number) {
+    setError("");
+    setStep(n);
+    setMaxStep((m) => Math.max(m, n));
+  }
+
+  // ── ① 上传（Vercel Blob 直传）+ 501 回退 ─────────────────────────────────
+  const handleFile = useCallback(
+    async (file: File | undefined | null) => {
+      if (!file) return;
+      if (!file.type.startsWith("video/")) {
+        setError(t("请选择视频文件", "Please choose a video file"));
+        return;
+      }
+      setError("");
+      setFallbackNote("");
+      setUploading(true);
+      setUploadPct(0);
+      setUploadedName(file.name);
+      try {
+        const blob = await upload(file.name, file, {
+          access: "public",
+          handleUploadUrl: "/api/heygen/upload-token",
+          contentType: file.type,
+          onUploadProgress: (e) => setUploadPct(Math.round(e.percentage)),
+        });
+        setSourceUrl(blob.url);
+        if (!title.trim()) setTitle(file.name);
+      } catch {
+        // 上传未配置（路由返回 501）或令牌签发失败 → 自动切到「粘贴链接」。
+        setMethod("link");
+        setSourceUrl("");
+        setUploadedName("");
+        setFallbackNote(
+          t(
+            "上传未配置，请粘贴视频链接。",
+            "Upload unavailable — paste a video link instead.",
+          ),
+        );
+      } finally {
+        setUploading(false);
+        setUploadPct(null);
+      }
+    },
+    [t, title],
+  );
+
+  function applyLink() {
+    const url = linkInput.trim();
+    if (!/^https:\/\//i.test(url)) {
+      setError(t("请输入以 https:// 开头的公开视频直链", "Enter a public https:// direct video URL"));
+      return;
+    }
+    setError("");
+    setSourceUrl(url);
+  }
+
+  // ── ③ 提交剪辑任务 + 轮询 ────────────────────────────────────────────────
+  async function startJob() {
+    if (!sourceUrl) {
+      setError(t("请先提供视频来源", "Provide a video source first"));
+      return;
+    }
+    if (durations.length === 0) {
+      setError(t("请至少选择一个片段时长", "Select at least one clip length"));
+      return;
+    }
+    setError("");
+    setInsufficient(null);
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = {
+        videoUrl: sourceUrl,
+        durationTypes: durations,
+        aspectRatio: aspect,
+        captions,
+      };
+      if (title.trim()) body.title = title.trim().slice(0, 255);
+      if (language) body.inputLanguage = language;
+      if (captions) body.captionStyle = captionStyle;
+      if (editorial.trim()) body.prompt = editorial.trim().slice(0, 500);
+
+      const res = await fetch("/api/heygen/clip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 402) {
+        setInsufficient({
+          balance: typeof data.balance === "number" ? data.balance : 0,
+          needed: typeof data.needed === "number" ? data.needed : CLIP_COST,
+        });
+        setBusy(false);
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(data.error || t(`提交失败 (${res.status})`, `Submit failed (${res.status})`));
+      }
+
+      const clipJobId: string = data.clipJobId;
+      if (!clipJobId) throw new Error(t("未返回任务 ID", "No job id returned"));
+      jobIdRef.current = clipJobId;
+
+      // 进入生成步骤并开始轮询。
+      setJobStatus("pending");
+      setProgress(0);
+      setClips([]);
+      goStep(3);
+      startPolling(clipJobId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const poll = useCallback(
+    async (id: string) => {
+      try {
+        const res = await fetch(`/api/heygen/clip-status?id=${encodeURIComponent(id)}`);
+        if (!res.ok) return; // 瞬时错误 — 继续轮询
+        const data = (await res.json()) as ClipStatusResponse;
+        setJobStatus(data.status);
+        setProgress(typeof data.progress === "number" ? data.progress : 0);
+        if (Array.isArray(data.clips)) setClips(data.clips);
+
+        if (data.status === "completed" || data.status === "failed" || data.status === "cancelled") {
+          stopPolling();
+          if (data.status === "completed") {
+            goStep(4);
+          } else {
+            setError(
+              data.status === "cancelled"
+                ? t("任务已取消。", "The job was cancelled.")
+                : t("生成失败，请重试。", "Generation failed — please try again."),
+            );
+          }
+        }
+      } catch {
+        // 网络抖动 — 保持轮询
+      }
+    },
+    [stopPolling, t],
+  );
+
+  function startPolling(id: string) {
+    stopPolling();
+    void poll(id); // 立即拉一次
+    pollRef.current = setInterval(() => void poll(id), 4000);
+  }
+
+  function retryJob() {
+    setError("");
+    stopPolling();
+    goStep(2);
+  }
+
+  function resetAll() {
+    stopPolling();
+    jobIdRef.current = "";
+    setStep(1);
+    setMaxStep(1);
+    setMethod("upload");
+    setSourceUrl("");
+    setLinkInput("");
+    setTitle("");
+    setUploadedName("");
+    setFallbackNote("");
+    setDurations(["30", "60"]);
+    setAspect("portrait");
+    setCaptions(true);
+    setCaptionStyle("classic");
+    setLanguage("");
+    setEditorial("");
+    setJobStatus("pending");
+    setProgress(0);
+    setClips([]);
+    setError("");
+    setInsufficient(null);
+    setPlayingId(null);
+  }
+
+  const completedClips = useMemo(
+    () => clips.filter((cl) => cl.status === "completed"),
+    [clips],
+  );
+  const sortedClips = useMemo(
+    () => [...completedClips].sort((a, b) => b.viralityScore - a.viralityScore),
+    [completedClips],
+  );
+
+  // ── render ────────────────────────────────────────────────────────────────
+  return (
+    <div style={{ minHeight: "100dvh", background: "transparent", fontFamily: FONT, color: c.text }}>
+      <div
+        style={{
+          maxWidth: 1040,
+          margin: "0 auto",
+          padding: isMobile ? "18px 14px 100px" : "32px 28px 80px",
+        }}
+      >
+        {/* header */}
+        <div style={{ marginBottom: 14 }}>
+          <h1 style={{ fontSize: isMobile ? 22 : 28, fontWeight: 800, margin: 0, letterSpacing: 0.5 }}>
+            {t("AI 视频剪辑", "AI Video Studio")}
+          </h1>
+          <p style={{ color: c.sub, fontSize: 13, marginTop: 6, lineHeight: 1.6 }}>
+            {t(
+              "上传一条长视频，AI 自动剪出多条带字幕的爆款短片，并按爆款指数排序。",
+              "Drop one long video — AI auto-cuts multiple caption-burned short clips, ranked by virality.",
+            )}
+          </p>
+        </div>
+
+        {/* studio tab bar */}
+        <div style={{ display: "flex", gap: isMobile ? 6 : 10, flexWrap: "wrap", marginBottom: 18 }}>
+          {STUDIO_TABS.map((tab) => {
+            const active = tab.id === studioTab && tab.enabled;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => tab.enabled && setStudioTab(tab.id)}
+                disabled={!tab.enabled}
+                style={{
+                  position: "relative",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: isMobile ? "8px 12px" : "9px 16px",
+                  borderRadius: 10,
+                  border: `1px solid ${active ? ACCENT_BORDER : c.border}`,
+                  background: active ? ACCENT_TINT : "transparent",
+                  color: active ? c.accent : tab.enabled ? c.text : c.faint,
+                  fontSize: isMobile ? 13 : 14,
+                  fontWeight: active ? 700 : 500,
+                  cursor: tab.enabled ? "pointer" : "not-allowed",
+                  fontFamily: FONT,
+                  opacity: tab.enabled ? 1 : 0.7,
+                }}
+              >
+                {t(tab.zh, tab.en)}
+                {!tab.enabled && (
+                  <span
+                    style={{
+                      fontSize: 9,
+                      fontWeight: 700,
+                      padding: "2px 6px",
+                      borderRadius: 999,
+                      background: ACCENT_TINT_SOFT,
+                      color: c.accent,
+                      letterSpacing: 0.3,
+                    }}
+                  >
+                    {t("即将上线", "Soon")}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* stepper */}
+        <Stepper step={step} maxStep={maxStep} onJump={goStep} isMobile={isMobile} c={c} t={t} />
+
+        {/* error banner */}
+        {error && (
+          <div
+            style={{
+              margin: "16px 0 0",
+              padding: "12px 14px",
+              background: c.dangerTint,
+              border: `1px solid ${c.danger}`,
+              borderRadius: 10,
+              color: c.danger,
+              fontSize: 13,
+              lineHeight: 1.6,
+            }}
+          >
+            {error}
+          </div>
+        )}
+
+        {/* main work area */}
+        <div
+          style={{
+            marginTop: 18,
+            background: c.panel,
+            border: `1px solid ${c.border}`,
+            borderRadius: 16,
+            padding: isMobile ? 16 : 28,
+            minHeight: 340,
+            position: "relative",
+          }}
+        >
+          {busy && <BusyOverlay msg={t("正在提交…", "Submitting…")} c={c} />}
+
+          {/* ─────────── STEP 1 — 来源 ─────────── */}
+          {step === 1 && (
+            <div>
+              <SectionTitle n={1} title={t("选择视频", "Source video")} c={c} />
+
+              {/* method toggle */}
+              <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+                <SegBtn
+                  active={method === "upload"}
+                  onClick={() => setMethod("upload")}
+                  c={c}
+                >
+                  {t("上传视频", "Upload")}
+                </SegBtn>
+                <SegBtn
+                  active={method === "link"}
+                  onClick={() => setMethod("link")}
+                  c={c}
+                >
+                  {t("粘贴链接", "Paste link")}
+                </SegBtn>
+              </div>
+
+              {fallbackNote && (
+                <div
+                  style={{
+                    marginBottom: 14,
+                    padding: "10px 14px",
+                    background: ACCENT_TINT_SOFT,
+                    border: `1px solid ${ACCENT_BORDER}`,
+                    borderRadius: 10,
+                    color: c.sub,
+                    fontSize: 12.5,
+                    lineHeight: 1.6,
+                  }}
+                >
+                  ⓘ {fallbackNote}
+                </div>
+              )}
+
+              {method === "upload" && (
+                <div>
+                  <input
+                    id="clip-file-input"
+                    type="file"
+                    accept="video/*"
+                    style={{ display: "none" }}
+                    onChange={(e) => handleFile(e.target.files?.[0])}
+                  />
+                  <label
+                    htmlFor="clip-file-input"
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOver(true);
+                    }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOver(false);
+                      handleFile(e.dataTransfer.files?.[0]);
+                    }}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 10,
+                      padding: isMobile ? "32px 16px" : "44px 20px",
+                      borderRadius: 14,
+                      border: `1.5px dashed ${dragOver || sourceUrl ? ACCENT_BORDER : c.border}`,
+                      background: dragOver ? ACCENT_TINT : sourceUrl ? ACCENT_TINT_SOFT : c.card,
+                      cursor: "pointer",
+                      textAlign: "center",
+                      transition: "background 0.15s, border-color 0.15s",
+                    }}
+                  >
+                    <svg width="38" height="38" fill="none" stroke={c.accent} strokeWidth="1.6" viewBox="0 0 24 24">
+                      <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" />
+                      <path d="M12 11v6M9 14l3-3 3 3" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    {uploading ? (
+                      <div style={{ width: "100%", maxWidth: 320 }}>
+                        <div style={{ fontSize: 13, color: c.text, fontWeight: 600 }}>
+                          {t("上传中…", "Uploading…")} {uploadPct !== null ? `${uploadPct}%` : ""}
+                        </div>
+                        <div
+                          style={{
+                            marginTop: 10,
+                            height: 6,
+                            borderRadius: 999,
+                            background: c.card,
+                            overflow: "hidden",
+                            border: `1px solid ${c.border}`,
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: `${uploadPct ?? 0}%`,
+                              height: "100%",
+                              background: c.accent,
+                              transition: "width 0.2s ease",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : sourceUrl ? (
+                      <>
+                        <div style={{ fontSize: 14, color: c.accent, fontWeight: 700 }}>
+                          ✓ {t("已上传", "Uploaded")}
+                        </div>
+                        <div style={{ fontSize: 12, color: c.sub, wordBreak: "break-all" }}>
+                          {uploadedName}
+                        </div>
+                        <div style={{ fontSize: 11, color: c.faint }}>
+                          {t("点击可重新选择", "Click to replace")}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ fontSize: 14, color: c.text, fontWeight: 600 }}>
+                          {t("拖放视频到此处，或点击选择", "Drag & drop a video, or click to choose")}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: c.faint, lineHeight: 1.5 }}>
+                          {t(
+                            "支持 MP4 / MOV 等视频格式 · 大文件上传可能较慢",
+                            "MP4 / MOV and more · large files may take a while",
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </label>
+                </div>
+              )}
+
+              {method === "link" && (
+                <div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <input
+                      value={linkInput}
+                      onChange={(e) => setLinkInput(e.target.value)}
+                      onBlur={applyLink}
+                      placeholder={t("https://....mp4", "https://....mp4")}
+                      style={{ ...inputStyle(c), flex: 1, minWidth: 200 }}
+                    />
+                    <button onClick={applyLink} style={ghostBtnStyle(c, false)}>
+                      {t("确认", "Use link")}
+                    </button>
+                  </div>
+                  {sourceUrl && method === "link" && (
+                    <div style={{ marginTop: 8, fontSize: 12, color: c.accent }}>
+                      ✓ {t("已设置视频链接", "Video link set")}
+                    </div>
+                  )}
+                  <p style={{ color: c.faint, fontSize: 11.5, marginTop: 8, lineHeight: 1.6 }}>
+                    {t(
+                      "必须是公开、可直接访问的视频直链（如 .mp4）。YouTube/抖音 页面链接无法识别。",
+                      "Must be a public, direct video link (e.g. .mp4). YouTube/social page links won't work.",
+                    )}
+                  </p>
+                </div>
+              )}
+
+              {/* optional title */}
+              <div style={{ marginTop: 18 }}>
+                <Label c={c}>{t("标题（可选）", "Title (optional)")}</Label>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  maxLength={255}
+                  placeholder={t("给这次剪辑起个名字…", "Name this clip job…")}
+                  style={inputStyle(c)}
+                />
+              </div>
+
+              <NavRow
+                c={c}
+                right={{
+                  label: t("下一步：设置 →", "Next: Settings →"),
+                  onClick: () => goStep(2),
+                  disabled: !sourceUrl,
+                }}
+              />
+            </div>
+          )}
+
+          {/* ─────────── STEP 2 — 设置 ─────────── */}
+          {step === 2 && (
+            <div>
+              <SectionTitle n={2} title={t("剪辑设置", "Clip settings")} c={c} />
+
+              {/* clip lengths */}
+              <Label c={c}>{t("片段时长（可多选）", "Clip lengths (multi-select)")}</Label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {DURATION_OPTIONS.map((opt) => {
+                  const on = durations.includes(opt.id);
+                  return (
+                    <Chip
+                      key={opt.id}
+                      active={on}
+                      c={c}
+                      onClick={() =>
+                        setDurations((prev) =>
+                          prev.includes(opt.id)
+                            ? prev.filter((d) => d !== opt.id)
+                            : [...prev, opt.id],
+                        )
+                      }
+                    >
+                      {t(opt.zh, opt.en)}
+                    </Chip>
+                  );
+                })}
+              </div>
+
+              <div style={{ height: 22 }} />
+
+              {/* aspect ratio */}
+              <Label c={c}>{t("画面比例", "Aspect ratio")}</Label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {ASPECT_OPTIONS.map((opt) => {
+                  const on = aspect === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      onClick={() => setAspect(opt.id)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "9px 14px",
+                        borderRadius: 10,
+                        border: `1px solid ${on ? ACCENT_BORDER : c.border}`,
+                        background: on ? ACCENT_TINT : c.card,
+                        color: on ? c.accent : c.sub,
+                        fontSize: 13,
+                        cursor: "pointer",
+                        fontFamily: FONT,
+                      }}
+                    >
+                      <RatioIcon kind={opt.id} color={on ? c.accent : c.sub} />
+                      {t(opt.zh, opt.en)}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ height: 22 }} />
+
+              {/* captions */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <Label c={c} noMargin>{t("烧录字幕", "Burn-in captions")}</Label>
+                <Toggle on={captions} onChange={setCaptions} c={c} />
+              </div>
+              {captions && (
+                <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+                  {CAPTION_STYLES.map((opt) => (
+                    <Chip
+                      key={opt.id}
+                      active={captionStyle === opt.id}
+                      c={c}
+                      onClick={() => setCaptionStyle(opt.id)}
+                    >
+                      {t(opt.zh, opt.en)}
+                    </Chip>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ height: 22 }} />
+
+              {/* language */}
+              <Label c={c}>{t("视频语言", "Spoken language")}</Label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                style={{
+                  ...inputStyle(c),
+                  cursor: "pointer",
+                  maxWidth: 240,
+                }}
+              >
+                <option value="" style={{ background: c.card }}>
+                  {t("自动检测", "Auto-detect")}
+                </option>
+                {LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code} style={{ background: c.card }}>
+                    {t(l.zh, l.en)}
+                  </option>
+                ))}
+              </select>
+
+              <div style={{ height: 22 }} />
+
+              {/* editorial prompt */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <Label c={c} noMargin>{t("创意提示（可选）", "Editorial prompt (optional)")}</Label>
+                <span style={{ fontSize: 11, color: c.faint }}>{editorial.length}/500</span>
+              </div>
+              <textarea
+                value={editorial}
+                onChange={(e) => setEditorial(e.target.value.slice(0, 500))}
+                placeholder={t(
+                  "告诉 AI 重点关注哪些片段，例如：突出产品卖点、保留高能反转…",
+                  "Tell the AI which moments to focus on…",
+                )}
+                style={{ ...inputStyle(c), height: 96, resize: "vertical", lineHeight: 1.6, marginTop: 8 }}
+              />
+
+              {/* cost */}
+              <div
+                style={{
+                  marginTop: 20,
+                  padding: "12px 16px",
+                  borderRadius: 12,
+                  background: ACCENT_TINT_SOFT,
+                  border: `1px solid ${ACCENT_BORDER}`,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <span style={{ fontSize: 14, color: c.accent }}>✦</span>
+                <span style={{ fontSize: 13.5, color: c.text, fontWeight: 600 }}>
+                  {t(`本次消耗 ${CLIP_COST} 算力`, `Costs ${CLIP_COST} credits`)}
+                </span>
+              </div>
+
+              <NavRow
+                c={c}
+                left={{ label: t("← 上一步", "← Back"), onClick: () => goStep(1) }}
+                right={{
+                  label: t("开始生成 →", "Generate →"),
+                  onClick: startJob,
+                  disabled: durations.length === 0 || !sourceUrl,
+                }}
+              />
+
+              {/* insufficient credits inline */}
+              {insufficient && (
+                <div
+                  style={{
+                    marginTop: 16,
+                    padding: "14px 16px",
+                    borderRadius: 12,
+                    background: c.dangerTint,
+                    border: `1px solid ${c.danger}`,
+                    fontSize: 13,
+                    lineHeight: 1.7,
+                    color: c.text,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: c.danger, marginBottom: 4 }}>
+                    {t("算力不足", "Not enough credits")}
+                  </div>
+                  {t(
+                    `本次需 ${insufficient.needed} 算力，当前余额 ${insufficient.balance}。请点击左侧 ✦ 充值后再试。`,
+                    `This job needs ${insufficient.needed} credits; your balance is ${insufficient.balance}. Top up via the ✦ wallet in the sidebar and try again.`,
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ─────────── STEP 3 — 生成中 ─────────── */}
+          {step === 3 && (
+            <div style={{ textAlign: "center", padding: "10px 0" }}>
+              <SectionTitle n={3} title={t("生成中", "Generating")} c={c} center />
+
+              <div style={{ maxWidth: 480, margin: "0 auto" }}>
+                <div style={{ fontSize: 14, color: c.text, fontWeight: 600, marginBottom: 4 }}>
+                  {jobStatus === "pending"
+                    ? t("排队中…", "Queued…")
+                    : t("AI 正在剪辑你的视频…", "AI is cutting your clips…")}
+                </div>
+                <div style={{ fontSize: 12.5, color: c.sub, marginBottom: 16 }}>
+                  {t("通常需要几分钟，请勿关闭页面。", "Usually a few minutes — keep this page open.")}
+                </div>
+
+                {/* progress bar */}
+                <div
+                  style={{
+                    height: 10,
+                    borderRadius: 999,
+                    background: c.card,
+                    overflow: "hidden",
+                    border: `1px solid ${c.border}`,
+                    position: "relative",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.max(4, Math.min(100, progress))}%`,
+                      height: "100%",
+                      background: c.accent,
+                      borderRadius: 999,
+                      transition: "width 0.4s ease",
+                    }}
+                  />
+                </div>
+                <div style={{ fontSize: 12, color: c.faint, marginTop: 8 }}>
+                  {Math.round(progress)}% · {statusLabel(jobStatus, t)}
+                </div>
+              </div>
+
+              {/* partial results as they arrive */}
+              {completedClips.length > 0 && (
+                <div style={{ marginTop: 26 }}>
+                  <div style={{ fontSize: 12.5, color: c.sub, marginBottom: 12 }}>
+                    {t(`已生成 ${completedClips.length} 个片段`, `${completedClips.length} clips ready`)}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 10,
+                      flexWrap: "wrap",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {completedClips.slice(0, 6).map((cl) => (
+                      <div
+                        key={cl.id}
+                        style={{
+                          width: 64,
+                          height: 64,
+                          borderRadius: 8,
+                          overflow: "hidden",
+                          border: `1px solid ${c.border}`,
+                          background: c.card,
+                        }}
+                      >
+                        {cl.thumbnailUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={cl.thumbnailUrl}
+                            alt={cl.title}
+                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                          />
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(jobStatus === "failed" || jobStatus === "cancelled") && (
+                <div style={{ marginTop: 22 }}>
+                  <button onClick={retryJob} style={ghostBtnStyle(c, false)}>
+                    {t("重试", "Retry")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ─────────── STEP 4 — 完成 ─────────── */}
+          {step === 4 && (
+            <div>
+              <SectionTitle n={4} title={t("完成 🎉", "Done 🎉")} c={c} />
+              <p style={{ color: c.sub, fontSize: 13, marginTop: -8, marginBottom: 18, lineHeight: 1.6 }}>
+                {t(
+                  `共 ${sortedClips.length} 个片段，已按爆款指数排序，并自动保存到「我的资产」。`,
+                  `${sortedClips.length} clips, ranked by virality and auto-saved to My Assets.`,
+                )}
+              </p>
+
+              {sortedClips.length === 0 ? (
+                <div style={{ color: c.faint, fontSize: 13, padding: "30px 0", textAlign: "center" }}>
+                  {t("没有可用的片段。", "No clips were produced.")}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: isMobile
+                      ? "repeat(auto-fill, minmax(150px, 1fr))"
+                      : "repeat(auto-fill, minmax(220px, 1fr))",
+                    gap: 16,
+                  }}
+                >
+                  {sortedClips.map((cl) => (
+                    <ClipCard
+                      key={cl.id}
+                      clip={cl}
+                      c={c}
+                      t={t}
+                      playing={playingId === cl.id}
+                      onPlay={() => setPlayingId(cl.id)}
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div style={{ marginTop: 26, display: "flex", justifyContent: "center" }}>
+                <button onClick={resetAll} style={primaryBtnStyle(c, false)}>
+                  {t("再剪一个", "New job")}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── option data ──────────────────────────────────────────────────────────────
+const DURATION_OPTIONS: { id: DurationType; zh: string; en: string }[] = [
+  { id: "30", zh: "30 秒", en: "30s" },
+  { id: "60", zh: "60 秒", en: "60s" },
+  { id: "180", zh: "180 秒", en: "180s" },
+  { id: "long", zh: "长视频", en: "Long" },
+];
+
+const ASPECT_OPTIONS: { id: AspectRatio; zh: string; en: string }[] = [
+  { id: "portrait", zh: "竖屏", en: "Portrait" },
+  { id: "landscape", zh: "横屏", en: "Landscape" },
+  { id: "square", zh: "方形", en: "Square" },
+];
+
+const CAPTION_STYLES: { id: CaptionStyle; zh: string; en: string }[] = [
+  { id: "classic", zh: "经典", en: "Classic" },
+  { id: "bold", zh: "加粗", en: "Bold" },
+];
+
+const LANGUAGES: { code: string; zh: string; en: string }[] = [
+  { code: "en", zh: "英语", en: "English" },
+  { code: "zh", zh: "中文", en: "Chinese" },
+  { code: "es", zh: "西班牙语", en: "Spanish" },
+  { code: "ja", zh: "日语", en: "Japanese" },
+  { code: "ko", zh: "韩语", en: "Korean" },
+  { code: "fr", zh: "法语", en: "French" },
+  { code: "de", zh: "德语", en: "German" },
+  { code: "pt", zh: "葡萄牙语", en: "Portuguese" },
+];
+
+function statusLabel(s: JobStatus, t: (zh: string, en: string) => string): string {
+  switch (s) {
+    case "pending":
+      return t("排队中", "Queued");
+    case "running":
+      return t("处理中", "Processing");
+    case "completed":
+      return t("已完成", "Completed");
+    case "failed":
+      return t("失败", "Failed");
+    case "cancelled":
+      return t("已取消", "Cancelled");
+    default:
+      return s;
+  }
+}
+
+// ── color map derived from tokens (no new colors) ────────────────────────────
+interface Colors {
+  bg: string;
+  panel: string;
+  card: string;
+  accent: string;
+  text: string;
+  sub: string;
+  faint: string;
+  border: string;
+  danger: string;
+  dangerTint: string;
+}
+
+function makeColors(tokens: ThemeTokens): Colors {
+  return {
+    bg: tokens.bg,
+    panel: tokens.card,
+    card: tokens.inset,
+    accent: tokens.accent,
+    text: tokens.text,
+    sub: tokens.textAlpha(0.7),
+    faint: tokens.textAlpha(0.45),
+    border: tokens.border,
+    danger: tokens.danger,
+    dangerTint: "rgba(255,107,107,0.12)",
+  };
+}
+
+// ── presentational helpers ───────────────────────────────────────────────────
+function Stepper({
+  step,
+  maxStep,
+  onJump,
+  isMobile,
+  c,
+  t,
+}: {
+  step: number;
+  maxStep: number;
+  onJump: (n: number) => void;
+  isMobile: boolean;
+  c: Colors;
+  t: (zh: string, en: string) => string;
+}) {
+  const steps = [
+    { n: 1, label: t("来源", "Source") },
+    { n: 2, label: t("设置", "Settings") },
+    { n: 3, label: t("生成", "Generate") },
+    { n: 4, label: t("完成", "Done") },
+  ];
+  return (
+    <div style={{ display: "flex", alignItems: "center", marginTop: 4, gap: isMobile ? 2 : 6 }}>
+      {steps.map((s, i) => {
+        const active = s.n === step;
+        const reached = s.n <= maxStep;
+        return (
+          <div key={s.n} style={{ display: "flex", alignItems: "center", flex: i < steps.length - 1 ? 1 : "0 0 auto" }}>
+            <button
+              onClick={() => reached && onJump(s.n)}
+              disabled={!reached}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                background: "none",
+                border: "none",
+                cursor: reached ? "pointer" : "default",
+                padding: 0,
+                fontFamily: FONT,
+              }}
+            >
+              <span
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: "50%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  background: active ? c.accent : reached ? ACCENT_TINT : c.card,
+                  color: active ? "#fff" : reached ? c.accent : c.faint,
+                  border: `1px solid ${active || reached ? ACCENT_BORDER : c.border}`,
+                  flexShrink: 0,
+                }}
+              >
+                {s.n}
+              </span>
+              {!isMobile && (
+                <span style={{ fontSize: 13, color: active ? c.text : reached ? c.sub : c.faint, fontWeight: active ? 700 : 400 }}>
+                  {s.label}
+                </span>
+              )}
+            </button>
+            {i < steps.length - 1 && (
+              <div
+                style={{
+                  flex: 1,
+                  height: 1,
+                  margin: isMobile ? "0 3px" : "0 8px",
+                  background: s.n < maxStep ? c.accent : c.border,
+                }}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SectionTitle({ n, title, c, center }: { n: number; title: string; c: Colors; center?: boolean }) {
+  return (
+    <h2
+      style={{
+        fontSize: 18,
+        fontWeight: 700,
+        margin: "0 0 18px",
+        textAlign: center ? "center" : "left",
+      }}
+    >
+      <span style={{ color: c.accent, marginRight: 8 }}>{`0${n}`}</span>
+      {title}
+    </h2>
+  );
+}
+
+function Label({ children, c, noMargin }: { children: React.ReactNode; c: Colors; noMargin?: boolean }) {
+  return (
+    <div style={{ fontSize: 13, color: c.sub, marginBottom: noMargin ? 0 : 8, fontWeight: 600 }}>
+      {children}
+    </div>
+  );
+}
+
+function inputStyle(c: Colors): React.CSSProperties {
+  return {
+    width: "100%",
+    padding: "11px 14px",
+    background: c.card,
+    border: `1px solid ${c.border}`,
+    borderRadius: 10,
+    color: c.text,
+    fontSize: 14,
+    fontFamily: FONT,
+    outline: "none",
+    boxSizing: "border-box",
+  };
+}
+
+function SegBtn({
+  active,
+  onClick,
+  c,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  c: Colors;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        padding: "9px 18px",
+        borderRadius: 10,
+        border: `1px solid ${active ? ACCENT_BORDER : c.border}`,
+        background: active ? ACCENT_TINT : "transparent",
+        color: active ? c.accent : c.sub,
+        fontSize: 13.5,
+        fontWeight: active ? 700 : 500,
+        cursor: "pointer",
+        fontFamily: FONT,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Chip({
+  active,
+  onClick,
+  c,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  c: Colors;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        padding: "8px 16px",
+        borderRadius: 999,
+        border: `1px solid ${active ? ACCENT_BORDER : c.border}`,
+        background: active ? ACCENT_TINT : c.card,
+        color: active ? c.accent : c.sub,
+        fontSize: 13,
+        fontWeight: active ? 700 : 500,
+        cursor: "pointer",
+        fontFamily: FONT,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Toggle({ on, onChange, c }: { on: boolean; onChange: (v: boolean) => void; c: Colors }) {
+  return (
+    <button
+      onClick={() => onChange(!on)}
+      aria-pressed={on}
+      style={{
+        width: 46,
+        height: 26,
+        borderRadius: 999,
+        border: `1px solid ${on ? ACCENT_BORDER : c.border}`,
+        background: on ? c.accent : c.card,
+        position: "relative",
+        cursor: "pointer",
+        padding: 0,
+        transition: "background 0.15s",
+      }}
+    >
+      <span
+        style={{
+          position: "absolute",
+          top: 2,
+          left: on ? 22 : 2,
+          width: 20,
+          height: 20,
+          borderRadius: "50%",
+          background: "#fff",
+          transition: "left 0.15s",
+        }}
+      />
+    </button>
+  );
+}
+
+function RatioIcon({ kind, color }: { kind: AspectRatio; color: string }) {
+  const dims =
+    kind === "portrait"
+      ? { w: 12, h: 18 }
+      : kind === "landscape"
+        ? { w: 18, h: 11 }
+        : { w: 15, h: 15 };
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+      <rect
+        x={(24 - dims.w) / 2}
+        y={(24 - dims.h) / 2}
+        width={dims.w}
+        height={dims.h}
+        rx="2"
+        stroke={color}
+        strokeWidth="1.7"
+      />
+    </svg>
+  );
+}
+
+function NavRow({
+  left,
+  right,
+  c,
+}: {
+  left?: { label: string; onClick: () => void };
+  right?: { label: string; onClick: () => void; disabled?: boolean };
+  c: Colors;
+}) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 28, gap: 12 }}>
+      <div>
+        {left && (
+          <button onClick={left.onClick} style={ghostBtnStyle(c, false)}>
+            {left.label}
+          </button>
+        )}
+      </div>
+      <div>
+        {right && (
+          <button onClick={right.onClick} disabled={right.disabled} style={primaryBtnStyle(c, !!right.disabled)}>
+            {right.label}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function primaryBtnStyle(c: Colors, disabled: boolean): React.CSSProperties {
+  return {
+    padding: "11px 24px",
+    background: c.accent,
+    border: "none",
+    borderRadius: 10,
+    color: "#fff",
+    fontSize: 14,
+    fontWeight: 700,
+    cursor: disabled ? "not-allowed" : "pointer",
+    fontFamily: FONT,
+    opacity: disabled ? 0.5 : 1,
+  };
+}
+
+function ghostBtnStyle(c: Colors, disabled: boolean): React.CSSProperties {
+  return {
+    padding: "10px 18px",
+    background: "transparent",
+    border: `1px solid ${c.border}`,
+    borderRadius: 10,
+    color: disabled ? c.faint : c.text,
+    fontSize: 13,
+    cursor: disabled ? "not-allowed" : "pointer",
+    fontFamily: FONT,
+    opacity: disabled ? 0.6 : 1,
+  };
+}
+
+function ClipCard({
+  clip,
+  c,
+  t,
+  playing,
+  onPlay,
+}: {
+  clip: ClipResult;
+  c: Colors;
+  t: (zh: string, en: string) => string;
+  playing: boolean;
+  onPlay: () => void;
+}) {
+  const aspectZh =
+    clip.aspectRatio === "portrait" ? "竖屏" : clip.aspectRatio === "landscape" ? "横屏" : "方形";
+  const aspectEn =
+    clip.aspectRatio === "portrait" ? "Portrait" : clip.aspectRatio === "landscape" ? "Landscape" : "Square";
+  return (
+    <div
+      style={{
+        background: c.card,
+        border: `1px solid ${c.border}`,
+        borderRadius: 14,
+        overflow: "hidden",
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
+      {/* media */}
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          aspectRatio: clip.aspectRatio === "portrait" ? "9 / 16" : clip.aspectRatio === "landscape" ? "16 / 9" : "1 / 1",
+          background: "#000",
+        }}
+      >
+        {playing ? (
+          <video
+            src={clip.videoUrl}
+            controls
+            autoPlay
+            playsInline
+            style={{ width: "100%", height: "100%", objectFit: "contain", background: "#000" }}
+          />
+        ) : (
+          <button
+            onClick={onPlay}
+            aria-label={t("播放预览", "Play preview")}
+            style={{
+              position: "absolute",
+              inset: 0,
+              border: "none",
+              padding: 0,
+              cursor: "pointer",
+              background: "#000",
+            }}
+          >
+            {clip.thumbnailUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={clip.thumbnailUrl}
+                alt={clip.title}
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
+            ) : null}
+            <span
+              style={{
+                position: "absolute",
+                top: "50%",
+                left: "50%",
+                transform: "translate(-50%,-50%)",
+                width: 46,
+                height: 46,
+                borderRadius: "50%",
+                background: "rgba(0,0,0,0.5)",
+                border: "1px solid rgba(255,255,255,0.6)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff">
+                <polygon points="8,5 19,12 8,19" />
+              </svg>
+            </span>
+            {/* virality badge */}
+            <span
+              style={{
+                position: "absolute",
+                top: 8,
+                left: 8,
+                padding: "3px 8px",
+                borderRadius: 999,
+                background: viralityBg(clip.viralityScore),
+                color: "#fff",
+                fontSize: 12,
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                gap: 3,
+              }}
+            >
+              🔥 {clip.viralityScore}
+            </span>
+          </button>
+        )}
+      </div>
+
+      {/* meta */}
+      <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10, flex: 1 }}>
+        <div
+          style={{
+            fontSize: 13,
+            fontWeight: 600,
+            color: c.text,
+            lineHeight: 1.45,
+            display: "-webkit-box",
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical",
+            overflow: "hidden",
+          }}
+        >
+          {clip.title || t("未命名片段", "Untitled clip")}
+        </div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <MetaChip c={c}>{clip.durationSeconds}s</MetaChip>
+          <MetaChip c={c}>{t(aspectZh, aspectEn)}</MetaChip>
+        </div>
+        <a
+          href={clip.videoUrl}
+          download
+          target="_blank"
+          rel="noreferrer"
+          style={{
+            marginTop: "auto",
+            textDecoration: "none",
+            textAlign: "center",
+            padding: "9px 0",
+            borderRadius: 9,
+            border: `1px solid ${ACCENT_BORDER}`,
+            background: ACCENT_TINT,
+            color: c.accent,
+            fontSize: 13,
+            fontWeight: 700,
+            fontFamily: FONT,
+          }}
+        >
+          {t("下载", "Download")}
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function MetaChip({ children, c }: { children: React.ReactNode; c: Colors }) {
+  return (
+    <span
+      style={{
+        padding: "3px 9px",
+        borderRadius: 999,
+        background: c.bg,
+        border: `1px solid ${c.border}`,
+        color: c.sub,
+        fontSize: 11,
+        fontWeight: 600,
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
+// 爆款分越高紫色越实（不引入新色相，仅调透明度）。
+function viralityBg(score: number): string {
+  if (score >= 80) return "rgba(107,78,255,0.92)";
+  if (score >= 60) return "rgba(107,78,255,0.72)";
+  return "rgba(107,78,255,0.5)";
+}
+
+function BusyOverlay({ msg, c }: { msg: string; c: Colors }) {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        background: "rgba(0,0,0,0.5)",
+        borderRadius: 16,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 5,
+        backdropFilter: "blur(2px)",
+      }}
+    >
+      <div
+        style={{
+          width: 34,
+          height: 34,
+          border: `3px solid ${c.border}`,
+          borderTopColor: c.accent,
+          borderRadius: "50%",
+          animation: "clip-spin 0.8s linear infinite",
+        }}
+      />
+      <p style={{ color: c.sub, fontSize: 13, marginTop: 14 }}>{msg}</p>
+      <style>{`@keyframes clip-spin{to{transform:rotate(360deg)}}`}</style>
+    </div>
+  );
+}

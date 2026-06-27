@@ -14,7 +14,7 @@
 import { fal } from "@fal-ai/client";
 import { getArkTask, type NormalizedStatus } from "@/lib/ark-video";
 import { markDone, markFailed, type GeneratedAsset } from "@/lib/generated-assets";
-import { getHeyGenStatus, heygenKindFromModel } from "@/lib/heygen";
+import { getHeyGenStatus, heygenKindFromModel, HEYGEN_CLIP_MODEL } from "@/lib/heygen";
 import { refundCredits } from "@/lib/credits";
 
 export interface CaptureOutcome {
@@ -94,6 +94,12 @@ function inferProvider(provider: string | null | undefined, requestId: string): 
  * the next poll/sweep retries (a transient error must not strand the job).
  */
 export async function captureVideoAsset(asset: GeneratedAsset): Promise<CaptureOutcome> {
+  // AI-clipping job rows are captured by /api/heygen/clip-status, NOT this sweeper:
+  // the clip job lives at a different HeyGen endpoint (getAiClippingStatus), so
+  // routing it through getHeyGenStatus here would mis-handle it. Stay pending.
+  if (asset.model === HEYGEN_CLIP_MODEL) {
+    return { status: "IN_PROGRESS" };
+  }
   if (!asset.request_id) return { status: "IN_PROGRESS" };
   try {
     const outcome = await pollVideoProvider({

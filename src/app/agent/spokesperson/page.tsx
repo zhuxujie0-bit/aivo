@@ -763,7 +763,11 @@ export default function SpokespersonPage() {
                   { id: "clone", label: t("克隆我的声音 (+15)", "Clone my voice (+15)") },
                 ]}
                 active={voiceMode}
-                onChange={(id) => setVoiceMode(id as typeof voiceMode)}
+                onChange={(id) => {
+                  const next = id as typeof voiceMode;
+                  setVoiceMode(next);
+                  if (next === "clone" && !clonedVoiceId) handleCloneVoice();
+                }}
               />
 
               {voiceMode === "preset" && (

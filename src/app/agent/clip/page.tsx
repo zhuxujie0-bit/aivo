@@ -112,8 +112,12 @@ export default function ClipStudioPage() {
   const [dragOver, setDragOver] = useState(false);
 
   // ── ② 设置 ───────────────────────────────────────────────────────────────
-  const [durations, setDurations] = useState<DurationType[]>(["30", "60"]);
-  const [aspect, setAspect] = useState<AspectRatio>("portrait");
+  // 片段时长：单选（HeyGen duration_types 接受 1-4 个，这里固定送单档）。
+  const [duration, setDuration] = useState<DurationType>("30");
+  // 发布平台：单选；每个平台硬编码到对应画面比例（HeyGen 仅 portrait/landscape/square）。
+  const [platform, setPlatform] = useState<string>("douyin");
+  const aspect: AspectRatio =
+    PLATFORM_OPTIONS.find((p) => p.id === platform)?.ratio ?? "portrait";
   const [captions, setCaptions] = useState(true);
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle>("classic");
   const [language, setLanguage] = useState(""); // "" = 自动检测 (omit field)
@@ -215,8 +219,8 @@ export default function ClipStudioPage() {
       setError(t("请先提供视频来源", "Provide a video source first"));
       return;
     }
-    if (durations.length === 0) {
-      setError(t("请至少选择一个片段时长", "Select at least one clip length"));
+    if (!duration) {
+      setError(t("请选择片段时长", "Select a clip length"));
       return;
     }
     setError("");
@@ -225,7 +229,7 @@ export default function ClipStudioPage() {
     try {
       const body: Record<string, unknown> = {
         videoUrl: sourceUrl,
-        durationTypes: durations,
+        durationTypes: [duration],
         aspectRatio: aspect,
         captions,
       };
@@ -322,8 +326,8 @@ export default function ClipStudioPage() {
     setTitle("");
     setUploadedName("");
     setFallbackNote("");
-    setDurations(["30", "60"]);
-    setAspect("portrait");
+    setDuration("30");
+    setPlatform("douyin");
     setCaptions(true);
     setCaptionStyle("classic");
     setLanguage("");
@@ -640,23 +644,17 @@ export default function ClipStudioPage() {
             <div>
               <SectionTitle n={2} title={t("剪辑设置", "Clip settings")} c={c} />
 
-              {/* clip lengths */}
-              <Label c={c}>{t("片段时长（可多选）", "Clip lengths (multi-select)")}</Label>
+              {/* clip length — single select */}
+              <Label c={c}>{t("片段时长", "Clip length")}</Label>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {DURATION_OPTIONS.map((opt) => {
-                  const on = durations.includes(opt.id);
+                  const on = duration === opt.id;
                   return (
                     <Chip
                       key={opt.id}
                       active={on}
                       c={c}
-                      onClick={() =>
-                        setDurations((prev) =>
-                          prev.includes(opt.id)
-                            ? prev.filter((d) => d !== opt.id)
-                            : [...prev, opt.id],
-                        )
-                      }
+                      onClick={() => setDuration(opt.id)}
                     >
                       {t(opt.zh, opt.en)}
                     </Chip>
@@ -666,15 +664,15 @@ export default function ClipStudioPage() {
 
               <div style={{ height: 22 }} />
 
-              {/* aspect ratio */}
-              <Label c={c}>{t("画面比例", "Aspect ratio")}</Label>
+              {/* publish platform — single select; each maps to a fixed ratio */}
+              <Label c={c}>{t("发布平台", "Publish platform")}</Label>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {ASPECT_OPTIONS.map((opt) => {
-                  const on = aspect === opt.id;
+                {PLATFORM_OPTIONS.map((opt) => {
+                  const on = platform === opt.id;
                   return (
                     <button
                       key={opt.id}
-                      onClick={() => setAspect(opt.id)}
+                      onClick={() => setPlatform(opt.id)}
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -689,8 +687,11 @@ export default function ClipStudioPage() {
                         fontFamily: FONT,
                       }}
                     >
-                      <RatioIcon kind={opt.id} color={on ? c.accent : c.sub} />
-                      {t(opt.zh, opt.en)}
+                      <RatioIcon kind={opt.ratio} color={on ? c.accent : c.sub} />
+                      <span>{t(opt.zh, opt.en)}</span>
+                      <span style={{ fontSize: 11, color: on ? c.accent : c.faint }}>
+                        {RATIO_LABEL[opt.ratio]}
+                      </span>
                     </button>
                   );
                 })}
@@ -783,7 +784,7 @@ export default function ClipStudioPage() {
                 right={{
                   label: t("开始生成 →", "Generate →"),
                   onClick: startJob,
-                  disabled: durations.length === 0 || !sourceUrl,
+                  disabled: !duration || !sourceUrl,
                 }}
               />
 
@@ -963,10 +964,27 @@ const DURATION_OPTIONS: { id: DurationType; zh: string; en: string }[] = [
   { id: "long", zh: "长视频", en: "Long" },
 ];
 
-const ASPECT_OPTIONS: { id: AspectRatio; zh: string; en: string }[] = [
-  { id: "portrait", zh: "竖屏", en: "Portrait" },
-  { id: "landscape", zh: "横屏", en: "Landscape" },
-  { id: "square", zh: "方形", en: "Square" },
+// Short ratio label shown on each platform pill.
+const RATIO_LABEL: Record<AspectRatio, string> = {
+  portrait: "9:16",
+  landscape: "16:9",
+  square: "1:1",
+};
+
+// Publish-platform presets — SOCIAL MEDIA only (no e-commerce). Each platform is
+// hardcoded to its native video aspect ratio (HeyGen supports portrait/landscape/
+// square). Selecting a platform sets the output ratio.
+const PLATFORM_OPTIONS: { id: string; zh: string; en: string; ratio: AspectRatio }[] = [
+  { id: "douyin", zh: "抖音", en: "Douyin", ratio: "portrait" },
+  { id: "xiaohongshu", zh: "小红书", en: "Xiaohongshu", ratio: "portrait" },
+  { id: "kuaishou", zh: "快手", en: "Kuaishou", ratio: "portrait" },
+  { id: "shipinhao", zh: "视频号", en: "WeChat Channels", ratio: "portrait" },
+  { id: "tiktok", zh: "TikTok", en: "TikTok", ratio: "portrait" },
+  { id: "reels", zh: "Instagram Reels", en: "Instagram Reels", ratio: "portrait" },
+  { id: "shorts", zh: "YouTube Shorts", en: "YouTube Shorts", ratio: "portrait" },
+  { id: "youtube", zh: "YouTube", en: "YouTube", ratio: "landscape" },
+  { id: "bilibili", zh: "B 站", en: "Bilibili", ratio: "landscape" },
+  { id: "ig_post", zh: "Instagram 帖子", en: "Instagram Post", ratio: "square" },
 ];
 
 const CAPTION_STYLES: { id: CaptionStyle; zh: string; en: string }[] = [

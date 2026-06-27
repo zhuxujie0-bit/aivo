@@ -282,7 +282,17 @@ export default function ClipStudioPage() {
         const data = (await res.json()) as ClipStatusResponse;
         setJobStatus(data.status);
         setProgress(typeof data.progress === "number" ? data.progress : 0);
-        if (Array.isArray(data.clips)) setClips(data.clips);
+        if (Array.isArray(data.clips)) {
+          // HeyGen sometimes returns an empty aspect_ratio on a clip; fall back to
+          // the ratio the user selected so the card labels + frames it correctly.
+          setClips(
+            data.clips.map((cl) =>
+              cl.aspectRatio === "portrait" || cl.aspectRatio === "landscape" || cl.aspectRatio === "square"
+                ? cl
+                : { ...cl, aspectRatio: aspect },
+            ),
+          );
+        }
 
         if (data.status === "completed" || data.status === "failed" || data.status === "cancelled") {
           stopPolling();
@@ -300,7 +310,7 @@ export default function ClipStudioPage() {
         // 网络抖动 — 保持轮询
       }
     },
-    [stopPolling, t],
+    [stopPolling, t, aspect],
   );
 
   function startPolling(id: string) {

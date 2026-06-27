@@ -49,6 +49,20 @@ export const REWRITE_SCRIPT_COST = 5; // 文案 AI 改写（1-2 次 LLM）
 export const TTS_COST = 10; // 一段配音（MiniMax 预置音色）
 export const VOICE_CLONE_SURCHARGE = 15; // 声音克隆附加（比预置音色更贵/更敏感）
 
+// ── 酒店/空间宣传片（/api/hotel-promo/generate） ─────────────────────────────
+// 一条数字人宣传片 = N 段口播（HeyGen talkingAvatar 出片 + 每段一次 TTS 配音）
+//   + M 段空间 b-roll（Ark/SeedDance 参考图生视频，无配音）。
+// 复用此表已有常量，不引入新数字；编排路由一次性预扣此值。
+export function hotelPromoCost(nHost: number, nSpace: number): number {
+  const hosts = Math.max(0, Math.floor(nHost) || 0);
+  const spaces = Math.max(0, Math.floor(nSpace) || 0);
+  return (
+    hosts * HEYGEN_TALKING_AVATAR_COST + // 口播出片（HeyGen，120/段）
+    hosts * TTS_COST + // 口播配音（10/段）
+    spaces * SEEDANCE_COST // 空间 b-roll（SeedDance/Ark，50/段）
+  );
+}
+
 // ── AI 画布工具（/api/ai-tool/*） ────────────────────────────────────────────
 // 数字来自画布菜单的「N算力」标签（page.tsx 4671+）。
 // crop 是本地 sharp 裁剪，标 0 算力 → 不扣费。

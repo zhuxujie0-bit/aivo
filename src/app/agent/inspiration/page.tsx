@@ -9,6 +9,9 @@ import type { StoryboardBatch } from "@/lib/video-storyboard";
 import type { Storyboard, PresenterMode } from "@/lib/video-genres";
 // video-genres 是纯 TS(无服务端依赖),可作为值导入。
 import { PRESENTER_LABELS, PRESENTER_MODES_UI, defaultPresenter } from "@/lib/video-genres";
+// 数字人主播宣传片(hotel promo)模板用:形象库 + 音色库均为纯数据,客户端可值导入。
+import { PRESET_AVATARS } from "@/lib/avatar-library";
+import { TTS_VOICES, DEFAULT_VOICE_ID } from "@/lib/tts-voices";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import AgentTimeline, { type UIStep, type UIRunStatus } from "@/components/Agent/AgentTimeline";
@@ -87,6 +90,51 @@ function composeStoryboardPrompt(sb: Storyboard): string {
   return `钩子:${sb.hook}\n调性:${sb.tone}\n${shots}`;
 }
 
+// ── 数字人主播宣传片(hotel promo)模板常量 ──────────────────────────────────────
+// genreId 必须传【id】而非展示 label:label「数字人主播宣传片」不在 aliases 里,
+// getVideoGenre 会解析失败。只用 id 串接,展示文案另用 label。
+const HOTEL_PROMO_GENRE_ID = "数字人宣传片";
+// 空间标签快捷选项(酒店/空间题材常见区域)。
+const HOTEL_SPACE_CHIPS = ["大堂", "客房", "餐厅", "宴会厅", "会议室", "泳池", "外观", "健身房", "SPA", "前台"];
+// BGM 垫乐 allowlist —— 必须与路由 resolveBgmPath 的 id 一致。
+const HOTEL_BGM_OPTIONS: { id: "" | "calm" | "uplift" | "elegant"; label: string }[] = [
+  { id: "", label: "无垫乐" },
+  { id: "calm", label: "舒缓" },
+  { id: "uplift", label: "上扬" },
+  { id: "elegant", label: "高雅" },
+];
+
+// 默认「空间镜 → 上传图」指派:先精确匹配 anchorHint==label,再子串匹配,最后轮询补齐
+// (优先未被用过的图,确保每张上传图至少被用到一次)。返回 shotIndex → 图片 url。
+function assignHotelImages(
+  spaceShots: { index: number; anchorHint?: string }[],
+  images: { url: string }[],
+  labels: string[],
+): Record<number, string> {
+  const result: Record<number, string> = {};
+  if (images.length === 0) return result;
+  const used = new Set<number>();
+  let rr = 0;
+  // 第一轮:精确 → 子串
+  for (const s of spaceShots) {
+    const hint = (s.anchorHint || "").trim();
+    let pick = -1;
+    if (hint) {
+      pick = labels.findIndex((l) => l === hint);
+      if (pick === -1) pick = labels.findIndex((l) => !!l && (l.includes(hint) || hint.includes(l)));
+    }
+    if (pick !== -1) { result[s.index] = images[pick].url; used.add(pick); }
+  }
+  // 第二轮:未指派的镜 → 优先选未用过的图,否则轮询
+  for (const s of spaceShots) {
+    if (result[s.index]) continue;
+    let pick = images.findIndex((_, idx) => !used.has(idx));
+    if (pick === -1) { pick = rr % images.length; rr += 1; }
+    result[s.index] = images[pick].url; used.add(pick);
+  }
+  return result;
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type Message =
@@ -129,7 +177,9 @@ type Message =
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number }
   // 视频「AI 编剧分镜」卡片:替换视频的 2-变体提示词选择器。batch=best-of-N+评优结果,
   // chosen=用户当前在看的第几版 top 方案,ratio=点「用这版」时交给视频生成的比例快照。
-  | { type: "storyboard"; batch: StoryboardBatch; context: string; ratio: string; chosen?: number; used?: boolean }
+  // hotel = 数字人主播宣传片模板(走 /api/hotel-promo/generate);hpEdits 按 shot.index 存
+  // 用户改过的口播台词(host)与背图指派(space.frameUrl);hpFilmStatus/hpFilmDone = 成片进度。
+  | { type: "storyboard"; batch: StoryboardBatch; context: string; ratio: string; chosen?: number; used?: boolean; hotel?: boolean; hpEdits?: Record<number, { dialogue?: string; frameUrl?: string }>; hpFilmStatus?: string; hpFilmDone?: boolean }
   // 逐镜首帧图(多镜成片第④步):frames[i] = 第 i 镜首帧 url(生成中为 null);shots 含逐镜信息
   // 供第⑤步图生视频用;presenter/ratio 透传给成片请求。filmStatus = 出片/拼接进度文案。
   | { type: "storyboard-frames"; id: string; frames: (string | null)[]; shots: { index: number; scene: string; camera?: string; dialogue?: string; durationS?: number }[]; presenter: PresenterMode; ratio: string; context: string; done?: boolean; failed?: boolean; filmStatus?: string; filmDone?: boolean }
@@ -963,6 +1013,19 @@ export default function InspirationPage() {
   // anchored to the FIRST image via an effect so every existing flow
   // (image-edit, expand-prompt, 详情图, image→video) keeps working untouched.
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
+  // ── 数字人主播宣传片(hotel promo)模板状态 ───────────────────────────────────
+  // 仅当 hotelMode=true(视频模式下选了该模板)时启用,其余流程完全不受影响。
+  const [hotelMode, setHotelMode] = useState(false);
+  const [hpImageLabels, setHpImageLabels] = useState<Record<string, string>>({}); // 上传图 id → 空间标签
+  const [hpAvatarUrl, setHpAvatarUrl] = useState<string>("");        // 主播头像(fal url)
+  const [hpAvatarUploading, setHpAvatarUploading] = useState(false);
+  const [hpVoiceMode, setHpVoiceMode] = useState<"preset" | "clone">("preset");
+  const [hpVoiceId, setHpVoiceId] = useState<string>(DEFAULT_VOICE_ID); // 预设音色
+  const [hpClonedVoiceId, setHpClonedVoiceId] = useState<string>("");   // 克隆音色 id
+  const [hpVoiceCloning, setHpVoiceCloning] = useState(false);
+  const [hpDuration, setHpDuration] = useState(45);                  // 目标总时长(驱动分镜数)
+  const [hpBgm, setHpBgm] = useState<"" | "calm" | "uplift" | "elegant">("");
+  const hpAvatarInputRef = useRef<HTMLInputElement>(null);
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [genPhase, setGenPhase] = useState<"idle" | "thinking" | "generating">("idle");
@@ -2956,6 +3019,245 @@ export default function InspirationPage() {
     }
   };
 
+  // ── 数字人主播宣传片(hotel promo)· 脚本步 ─────────────────────────────────────
+  // 走现有 /api/video-storyboard,但显式传 genreId=数字人宣传片 + presenter=digital-host
+  // + assetLabels(上传图标签)。完成后落成 hotel:true 的分镜卡片,并按 anchorHint 预指派背图。
+  const handleGenerateHotelStoryboard = async (userText: string, context: string, ratioSnapshot: string) => {
+    if (isGenerating) return;
+    // 上传图 → 标签:用户填的标签,否则空间N。空间镜需要背图,无图也允许出脚本(出片步再兜底)。
+    const images = readyImages.map((f) => ({ id: f.id, url: f.url ?? "" }));
+    const labels = images.map((im, i) => (hpImageLabels[im.id]?.trim() || `空间${i + 1}`));
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const loadingId = newLoadingId();
+    setMessages((prev) => [
+      ...prev,
+      { type: "loading" as const, id: loadingId, elapsed: 0, isVideo: false, phase: "storyboard", videoStatus: t("AI 编剧分镜中…", "Writing storyboard…") },
+    ]);
+    const t0 = Date.now();
+    const timer = setInterval(() => {
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { ...m, elapsed: Math.floor((Date.now() - t0) / 1000) } : m));
+    }, 1000);
+    const setStatus = (label: string) =>
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { ...m, videoStatus: label } : m));
+
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 180_000);
+    try {
+      const res = await fetch("/api/video-storyboard", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          brief: userText,
+          subject: userText,
+          assetLabels: labels,
+          sellingPoints: [],
+          platform: wf.platform || undefined,
+          genreId: HOTEL_PROMO_GENRE_ID, // 显式传 id,避免 detectGenre 关键词误路由
+          presenter: "digital-host",
+          durationS: hpDuration,
+          language: outputLang,
+        }),
+      });
+      if (!res.ok || !res.body) {
+        let msg = t("分镜生成失败", "Storyboard generation failed");
+        try { const j = await res.json(); if (j?.error) msg = j.error; } catch { /* keep default */ }
+        throw new Error(msg);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let batch: StoryboardBatch | null = null;
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.type === "progress") {
+            if (evt.phase === "start") setStatus(t(`AI 编剧分镜中(${evt.candidates} 个方案)…`, `Writing ${evt.candidates} storyboards…`));
+            else if (evt.phase === "candidate") setStatus(t(`生成方案 ${evt.done}/${evt.total}…`, `Draft ${evt.done}/${evt.total}…`));
+            else if (evt.phase === "judging") setStatus(t("评优中…", "Judging…"));
+          } else if (evt.type === "result") {
+            batch = evt.batch as StoryboardBatch;
+          } else if (evt.type === "error") {
+            errMsg = (evt.error as string) || t("分镜生成失败", "Storyboard generation failed");
+          }
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      if (!batch || !batch.top?.length) throw new Error(t("未能生成分镜", "No storyboard produced"));
+      const finalBatch = batch;
+      // 默认背图指派:取 top[0] 的空间镜 + anchorHint,按标签匹配/轮询补齐。
+      const top0 = finalBatch.top[0];
+      const spaceShots = top0.shots.filter((s) => s.kind !== "host").map((s) => ({ index: s.index, anchorHint: s.anchorHint }));
+      const assign = assignHotelImages(spaceShots, images, labels);
+      const hpEdits: Record<number, { dialogue?: string; frameUrl?: string }> = {};
+      for (const s of top0.shots) {
+        if (s.kind !== "host" && assign[s.index]) hpEdits[s.index] = { frameUrl: assign[s.index] };
+      }
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { type: "storyboard" as const, batch: finalBatch, context, ratio: ratioSnapshot, chosen: 0, hotel: true, hpEdits }
+          : m));
+    } catch (err) {
+      const msg = ac.signal.aborted ? t("编剧分镜超时,请重试", "Storyboard timed out, retry") : err instanceof Error ? err.message : String(err);
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: msg } : m));
+    } finally {
+      clearTimeout(killer);
+      clearInterval(timer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
+  // ── 数字人主播宣传片(hotel promo)· 成片步 ─────────────────────────────────────
+  // 把编辑后的分镜(host 口播 / space 背图)POST 给 /api/hotel-promo/generate(SSE),
+  // 复用逐镜进度文案 + 末尾 video 结果卡片。ratio 固定 16:9,无顶层 durationS(路由按镜读)。
+  const handleGenerateHotelPromo = async (msg: Extract<Message, { type: "storyboard" }>, msgIndex: number) => {
+    if (isGenerating) return;
+    const chosen = msg.batch.top[0];
+    if (!chosen) return;
+    if (!hpAvatarUrl) { showToast(t("请先选择或上传主播头像", "Pick or upload a host avatar first")); return; }
+    const voiceId = (hpVoiceMode === "clone" ? hpClonedVoiceId : hpVoiceId) || DEFAULT_VOICE_ID;
+    if (hpVoiceMode === "clone" && !hpClonedVoiceId) { showToast(t("请先克隆音色,或切回预设音色", "Clone a voice first, or use a preset")); return; }
+
+    // 组装出片 shots:host→口播(取编辑后台词,无 frameUrl);space→背图(无 dialogue)。
+    const shots = chosen.shots.map((s) => {
+      const e = msg.hpEdits?.[s.index];
+      if (s.kind === "host") {
+        return { index: s.index, kind: "host" as const, dialogue: (e?.dialogue ?? s.dialogue ?? ""), camera: s.camera, scene: s.scene, durationS: s.durationS };
+      }
+      return { index: s.index, kind: "space" as const, frameUrl: (e?.frameUrl ?? ""), camera: s.camera, scene: s.scene, durationS: s.durationS };
+    });
+    const missingFrame = shots.some((s) => s.kind === "space" && !s.frameUrl);
+    if (missingFrame) { showToast(t("有空间镜未指派背图,请在卡片里选择上传图", "Some space shots have no image — assign one")); return; }
+
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const setFilm = (label: string | undefined) =>
+      setMessages((prev) => prev.map((mm, idx) => (idx === msgIndex && mm.type === "storyboard" ? { ...mm, hpFilmStatus: label } : mm)));
+    setFilm(t("逐镜出片中…", "Rendering clips…"));
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 600_000);
+    try {
+      const res = await fetch("/api/hotel-promo/generate", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobId: (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : `hp-${Date.now()}`,
+          ratio: "16:9",
+          avatarUrl: hpAvatarUrl,
+          voiceId,
+          bgm: hpBgm || undefined,
+          shots,
+        }),
+      });
+      if (!res.ok || !res.body) {
+        let m = t("成片失败", "Film failed");
+        try { const j = await res.json(); if (j?.error) m = j.error; } catch { /* keep default */ }
+        throw new Error(m);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let total = shots.length;
+      let doneN = 0;
+      let finalUrl = "";
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.event === "start") total = (evt.count as number) || total;
+          else if (evt.event === "clip" && evt.status === "done") { doneN += 1; setFilm(t(`逐镜出片 ${doneN}/${total}…`, `Clips ${doneN}/${total}…`)); }
+          else if (evt.event === "stitching") setFilm(t("拼接成片中…", "Stitching…"));
+          else if (evt.event === "done") finalUrl = (evt.videoUrl as string) || "";
+          else if (evt.event === "error") {
+            errMsg = evt.code === "insufficient_credits"
+              ? t("算力不足", "Insufficient credits")
+              : (evt.message as string) || t("成片失败", "Film failed");
+          }
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      if (!finalUrl) throw new Error(t("未能生成成片", "No film produced"));
+      setFilm(undefined);
+      setMessages((prev) => prev.map((mm, idx) => (idx === msgIndex && mm.type === "storyboard" ? { ...mm, hpFilmDone: true } : mm)));
+      setMessages((prev) => [...prev, { type: "video" as const, videoUrl: finalUrl, context: msg.context }]);
+    } catch (err) {
+      setFilm(undefined);
+      showToast(ac.signal.aborted ? t("成片超时,请重试", "Film timed out, retry") : err instanceof Error ? err.message : String(err));
+    } finally {
+      clearTimeout(killer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
+  // ── 主播头像上传(数字人模板)→ /api/upload → fal url。复用上传接口,独立于 tray。
+  const handleHotelAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (e.target) e.target.value = "";
+    if (!file) return;
+    setHpAvatarUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("files", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      const url: string | undefined = data.files?.[0]?.url ?? data.url;
+      if (!url) throw new Error("no url");
+      setHpAvatarUrl(url);
+    } catch {
+      showToast(t("头像上传失败,请重试", "Avatar upload failed, retry"));
+    } finally {
+      setHpAvatarUploading(false);
+    }
+  };
+
+  // ── 音色克隆(数字人模板)→ /api/voice-clone(复用上传 tray 里的音频)。
+  const handleHotelVoiceClone = async () => {
+    if (hpVoiceCloning) return;
+    if (!audioFile?.url) { showToast(t("请先在上传区上传一段音频样本", "Upload a voice sample audio first")); return; }
+    setHpVoiceCloning(true);
+    try {
+      const res = await fetch("/api/voice-clone", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audioUrl: audioFile.url }),
+      });
+      const j = await res.json();
+      if (!res.ok || !j?.voiceId) throw new Error(j?.error || String(res.status));
+      setHpClonedVoiceId(j.voiceId as string);
+      setHpVoiceMode("clone");
+      showToast(t("音色克隆成功", "Voice cloned"));
+    } catch (err) {
+      showToast(t("音色克隆失败:", "Voice clone failed: ") + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setHpVoiceCloning(false);
+    }
+  };
+
   const handleGenerateMultiModalVideo = async (userText: string) => {
     if (isGenerating) return;
     const { effectiveRatio } = orchestration;
@@ -3095,7 +3397,9 @@ export default function InspirationPage() {
         ...prev,
         { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
       ]);
-      handleGenerateStoryboard(userText, context, effectiveRatio);
+      // 数字人主播宣传片模板:走 hotel-promo 专属脚本步(显式 genreId + assetLabels),其余沿用通用编剧。
+      if (hotelMode) handleGenerateHotelStoryboard(userText, context, effectiveRatio);
+      else handleGenerateStoryboard(userText, context, effectiveRatio);
       return;
     }
 
@@ -4780,6 +5084,105 @@ export default function InspirationPage() {
               const stamp = (patch: Partial<Extract<Message, { type: "storyboard" }>>) =>
                 setMessages((prev) => prev.map((mm, idx) => (idx === i && mm.type === "storyboard" ? { ...mm, ...patch } : mm)));
               const planLabel = (k: number) => `方案${["一", "二", "三", "四", "五", "六"][k] ?? k + 1}`;
+
+              // ── 数字人主播宣传片(hotel promo)卡片 ──────────────────────────────
+              // 固定用 top[0];host 镜可编辑口播台词,space 镜显示 anchorHint + 可选背图下拉。
+              if (msg.hotel) {
+                const hsb = (b.top ?? [])[0];
+                if (!hsb) return null;
+                const hpImages = readyImages.map((f, idx) => ({ id: f.id, url: f.url ?? "", label: hpImageLabels[f.id]?.trim() || `空间${idx + 1}` }));
+                const setEdit = (shotIndex: number, patch: { dialogue?: string; frameUrl?: string }) =>
+                  stamp({ hpEdits: { ...(msg.hpEdits ?? {}), [shotIndex]: { ...(msg.hpEdits?.[shotIndex] ?? {}), ...patch } } });
+                const filmBusy = !!msg.hpFilmStatus;
+                return (
+                  <div key={i} style={{ marginBottom: 12, maxWidth: 360 }}>
+                    <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
+                      {t(`数字人主播宣传片 · ${hsb.shots.length} 镜 · 主播口播 + 空间空镜`, `Digital-host promo · ${hsb.shots.length} shots`)}
+                    </div>
+                    <div style={{ background: "var(--et-surface-2)", border: "1px solid rgba(var(--et-accent-rgb),0.18)", borderRadius: 14, overflow: "hidden" }}>
+                      <div style={{ padding: "12px 14px" }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>
+                          🎬 {hsb.hook || t("数字人主播宣传片", "Digital-host promo")}
+                        </div>
+                        <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.4)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 10 }}>
+                          {hsb.tone}{hsb.tone ? " · " : ""}{hsb.totalDurationS}s / {hsb.shots.length}{t("镜", " shots")}
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                          {hsb.shots.map((s, j) => {
+                            const isHost = s.kind === "host";
+                            const edit = msg.hpEdits?.[s.index];
+                            return (
+                              <div key={j} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                                <div style={{ flexShrink: 0, width: 40, textAlign: "center" }}>
+                                  <div style={{ fontSize: 10, fontWeight: 700, color: isHost ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif" }}>{isHost ? t("主播", "Host") : t("空镜", "B-roll")}</div>
+                                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{s.durationS}s</div>
+                                </div>
+                                <div style={{ flex: 1, borderLeft: `1px solid ${isHost ? "rgba(var(--et-accent-rgb),0.3)" : "rgba(var(--et-ink-rgb),0.12)"}`, paddingLeft: 9 }}>
+                                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.32)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>{s.camera}</div>
+                                  <div style={{ fontSize: 11.5, color: "rgba(var(--et-ink-rgb),0.72)", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.45 }}>{s.scene}</div>
+                                  {isHost ? (
+                                    <textarea
+                                      value={edit?.dialogue ?? s.dialogue ?? ""}
+                                      onChange={(ev) => setEdit(s.index, { dialogue: ev.target.value })}
+                                      placeholder={t("主播口播台词", "Host narration line")}
+                                      rows={2}
+                                      style={{ width: "100%", marginTop: 4, padding: "6px 8px", borderRadius: 7, resize: "vertical", background: "rgba(var(--et-ink-rgb),0.04)", border: "1px solid rgba(var(--et-accent-rgb),0.2)", color: "rgba(var(--et-ink-rgb),0.82)", fontSize: 11, lineHeight: 1.5, fontFamily: "'Noto Sans SC', sans-serif", outline: "none", boxSizing: "border-box" }}
+                                    />
+                                  ) : (
+                                    <>
+                                      {s.anchorHint && (
+                                        <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.45)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 3 }}>📍 {s.anchorHint}</div>
+                                      )}
+                                      <select
+                                        value={edit?.frameUrl ?? ""}
+                                        onChange={(ev) => setEdit(s.index, { frameUrl: ev.target.value })}
+                                        style={{ width: "100%", marginTop: 4, padding: "5px 8px", borderRadius: 7, background: "rgba(var(--et-ink-rgb),0.04)", border: "1px solid rgba(var(--et-ink-rgb),0.12)", color: "rgba(var(--et-ink-rgb),0.72)", fontSize: 11, fontFamily: "'Noto Sans SC', sans-serif", outline: "none", boxSizing: "border-box" }}
+                                      >
+                                        {hpImages.length === 0 && <option value="">{t("无上传图", "no image")}</option>}
+                                        {hpImages.map((im, k) => (
+                                          <option key={im.id} value={im.url}>{`${t("图", "Img")}${k + 1} · ${im.label}`}</option>
+                                        ))}
+                                      </select>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {b.judge?.why && (
+                          <div style={{ marginTop: 11, padding: "8px 10px", background: "rgba(var(--et-accent-rgb),0.07)", borderRadius: 9, fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.5 }}>
+                            <span style={{ color: "#c4b5ff", fontWeight: 600 }}>{t("评优", "Verdict")} · </span>{b.judge.why}
+                          </div>
+                        )}
+                        <button
+                          disabled={isGenerating || filmBusy}
+                          onClick={() => handleGenerateHotelPromo(msg, i)}
+                          style={{
+                            width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,
+                            background: filmBusy ? "rgba(var(--et-ink-rgb),0.06)" : "var(--et-accent)",
+                            border: "none", color: filmBusy ? "rgba(var(--et-ink-rgb),0.4)" : "#fff",
+                            fontSize: 12, fontWeight: 600, cursor: filmBusy || isGenerating ? "default" : "pointer",
+                            fontFamily: "'Noto Sans SC', sans-serif", display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+                          }}
+                        >
+                          {filmBusy ? (
+                            <>
+                              <span style={{ width: 12, height: 12, border: "2px solid rgba(var(--et-ink-rgb),0.2)", borderTopColor: "var(--et-accent-soft)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+                              {msg.hpFilmStatus}
+                            </>
+                          ) : msg.hpFilmDone ? t("✓ 已成片(可重出)", "✓ Film done (re-run)") : t("▶ 生成成片(数字人主播)", "▶ Generate film (digital host)")}
+                        </button>
+                        <div style={{ marginTop: 7, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
+                          {!hpAvatarUrl
+                            ? t("⚠ 先在上方选择主播头像", "⚠ Pick a host avatar above first")
+                            : t("16:9 · 主播口播 + 空间空镜 + 垫乐,出片约 3–6 分钟", "16:9 · host + b-roll + BGM · ~3–6 min")}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
               return (
                 <div key={i} style={{ marginBottom: 12, maxWidth: 340 }}>
                   <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
@@ -5606,6 +6009,139 @@ export default function InspirationPage() {
               {/* VIDEO MODE: full settings panel */}
               {orchestration.isVideoMode && (
                 <>
+                  {/* 视频模板 — 常规 / 数字人主播宣传片(hotel promo)。选后展开专属选项条。 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>视频模板</div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {([
+                        { value: false, label: "常规视频" },
+                        { value: true, label: "数字人主播宣传片" },
+                      ] as const).map((opt) => {
+                        const selT = hotelMode === opt.value;
+                        return (
+                          <button key={String(opt.value)} onClick={() => setHotelMode(opt.value)} style={{ padding: "5px 12px", background: selT ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)", border: `1px solid ${selT ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`, borderRadius: 8, color: selT ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* ── 数字人主播宣传片(hotel promo)专属选项条 ── */}
+                  {hotelMode && (
+                    <div style={{ marginBottom: 14, padding: "12px", background: "rgba(var(--et-accent-rgb),0.05)", border: "1px solid rgba(var(--et-accent-rgb),0.18)", borderRadius: 12 }}>
+                      {/* (a) 上传图标签 + 快捷区域 chips */}
+                      <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>空间照片标签</div>
+                      {readyImages.length === 0 ? (
+                        <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.32)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 10 }}>
+                          {t("先在下方上传区上传空间照片(大堂/客房/餐厅…),再为每张打标签", "Upload space photos below, then label each")}
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
+                          {readyImages.map((f, idx) => (
+                            <div key={f.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={f.url ?? f.preview} alt={`图${idx + 1}`} style={{ width: 34, height: 34, borderRadius: 6, objectFit: "cover", flexShrink: 0, border: "1px solid rgba(var(--et-accent-rgb),0.15)" }} />
+                              <input
+                                value={hpImageLabels[f.id] ?? ""}
+                                onChange={(ev) => setHpImageLabels((prev) => ({ ...prev, [f.id]: ev.target.value }))}
+                                placeholder={t(`空间${idx + 1}(如:大堂)`, `Space ${idx + 1}`)}
+                                style={{ flex: 1, minWidth: 0, padding: "5px 8px", borderRadius: 7, background: "rgba(var(--et-ink-rgb),0.04)", border: "1px solid rgba(var(--et-ink-rgb),0.12)", color: "rgba(var(--et-ink-rgb),0.82)", fontSize: 11, fontFamily: "'Noto Sans SC', sans-serif", outline: "none" }}
+                              />
+                            </div>
+                          ))}
+                          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                            {HOTEL_SPACE_CHIPS.map((chip) => (
+                              <button
+                                key={chip}
+                                onClick={() => {
+                                  // 填到第一张还没标签的图;都标了则填最后一张。
+                                  const target = readyImages.find((f) => !(hpImageLabels[f.id]?.trim())) ?? readyImages[readyImages.length - 1];
+                                  if (target) setHpImageLabels((prev) => ({ ...prev, [target.id]: chip }));
+                                }}
+                                style={{ padding: "3px 9px", borderRadius: 999, background: "rgba(var(--et-ink-rgb),0.04)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", color: "rgba(var(--et-ink-rgb),0.45)", fontSize: 10, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
+                              >
+                                {chip}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* (b) 主播头像 — 预设网格(空则隐藏)/ 上传 */}
+                      <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, margin: "4px 0 8px", fontFamily: "'Noto Sans SC', sans-serif" }}>主播头像</div>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+                        {PRESET_AVATARS.map((av) => {
+                          const selA = hpAvatarUrl === av.imageUrl;
+                          return (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img key={av.id} src={av.imageUrl} alt={av.name} onClick={() => setHpAvatarUrl(av.imageUrl)} style={{ width: 44, height: 44, borderRadius: 8, objectFit: "cover", cursor: "pointer", border: `2px solid ${selA ? "var(--et-accent)" : "rgba(var(--et-ink-rgb),0.1)"}` }} />
+                          );
+                        })}
+                        {hpAvatarUrl && !PRESET_AVATARS.some((a) => a.imageUrl === hpAvatarUrl) && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={hpAvatarUrl} alt="avatar" style={{ width: 44, height: 44, borderRadius: 8, objectFit: "cover", border: "2px solid var(--et-accent)" }} />
+                        )}
+                        <button
+                          onClick={() => hpAvatarInputRef.current?.click()}
+                          disabled={hpAvatarUploading}
+                          style={{ padding: "0 12px", height: 44, borderRadius: 8, background: "rgba(var(--et-ink-rgb),0.05)", border: "1px dashed rgba(var(--et-ink-rgb),0.18)", color: "rgba(var(--et-ink-rgb),0.45)", fontSize: 11, cursor: hpAvatarUploading ? "default" : "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
+                        >
+                          {hpAvatarUploading ? t("上传中…", "Uploading…") : hpAvatarUrl ? t("更换头像", "Change") : t("上传头像", "Upload portrait")}
+                        </button>
+                        <input ref={hpAvatarInputRef} type="file" accept="image/*" onChange={handleHotelAvatarUpload} style={{ display: "none" }} />
+                      </div>
+
+                      {/* (c) 音色 — 预设 + 可选克隆 */}
+                      <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, margin: "4px 0 8px", fontFamily: "'Noto Sans SC', sans-serif" }}>音色</div>
+                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 6 }}>
+                        {TTS_VOICES.map((v) => {
+                          const selV = hpVoiceMode === "preset" && hpVoiceId === v.id;
+                          return (
+                            <button key={v.id} onClick={() => { setHpVoiceMode("preset"); setHpVoiceId(v.id); }} style={{ padding: "4px 10px", borderRadius: 999, background: selV ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)", border: `1px solid ${selV ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.1)"}`, color: selV ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.45)", fontSize: 10, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                              {v.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+                        <button
+                          onClick={handleHotelVoiceClone}
+                          disabled={hpVoiceCloning}
+                          style={{ padding: "4px 10px", borderRadius: 999, background: hpVoiceMode === "clone" && hpClonedVoiceId ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)", border: `1px solid ${hpVoiceMode === "clone" && hpClonedVoiceId ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.1)"}`, color: hpVoiceMode === "clone" && hpClonedVoiceId ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.45)", fontSize: 10, cursor: hpVoiceCloning ? "default" : "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}
+                        >
+                          {hpVoiceCloning ? t("克隆中…", "Cloning…") : hpClonedVoiceId ? t("✓ 已克隆音色", "✓ Cloned voice") : t("克隆音色(用上传音频)", "Clone voice (uploaded audio)")}
+                        </button>
+                      </div>
+
+                      {/* (d) 比例固定 16:9 + 时长 30/45/60 + 垫乐 */}
+                      <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, margin: "4px 0 8px", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("时长 · 比例 16:9", "Duration · 16:9")}</div>
+                      <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+                        {[30, 45, 60].map((d) => {
+                          const selD = hpDuration === d;
+                          return (
+                            <button key={d} onClick={() => setHpDuration(d)} style={{ padding: "5px 14px", borderRadius: 8, background: selD ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)", border: `1px solid ${selD ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`, color: selD ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                              {d}s
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* 垫乐 */}
+                      <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>背景垫乐</div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {HOTEL_BGM_OPTIONS.map((opt) => {
+                          const selB = hpBgm === opt.id;
+                          return (
+                            <button key={opt.id || "none"} onClick={() => setHpBgm(opt.id)} style={{ padding: "5px 12px", borderRadius: 8, background: selB ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)", border: `1px solid ${selB ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`, color: selB ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* 视频类型 */}
                   <div style={{ marginBottom: 14 }}>
                     <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>视频类型</div>

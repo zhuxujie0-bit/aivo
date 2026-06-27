@@ -20,6 +20,8 @@ export interface StoryboardShot {
   firstFramePrompt: string;
   /** 该镜首帧应锚定的上传素材线索(场所题材:空间标签;产品题材:角度/状态)。 */
   anchorHint?: string;
+  /** 数字人宣传片:host=主播出镜口播镜;space=空镜b-roll(静音)。空=按 space 处理(向后兼容)。 */
+  kind?: "host" | "space";
 }
 
 export interface Storyboard {

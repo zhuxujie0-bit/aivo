@@ -59,18 +59,20 @@ async function hasAudio(p: string): Promise<boolean> {
  *       → concat demuxer `-c copy` 快速拼接(参数一致才安全;copy 失败再退化重编码)。
  *       这样既保留每段的口播声,又不会被个别静音段搞崩。
  */
-export async function stitchVideos(urls: string[], opts?: { width?: number; height?: number; fps?: number }): Promise<string> {
+export async function stitchVideos(urls: string[], opts?: { width?: number; height?: number; fps?: number; bgm?: string }): Promise<string> {
   const clean = urls.filter((u) => typeof u === "string" && u.startsWith("http"));
   if (clean.length === 0) throw new Error("没有可拼接的有效片段");
   const W = opts?.width ?? 1080;
   const H = opts?.height ?? 1920;
   const fps = opts?.fps ?? 30;
+  const bgm = typeof opts?.bgm === "string" ? opts.bgm.trim() : "";
   const vf = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`;
 
   const temps: string[] = [];
   const normed: string[] = [];
   const listFile = path.join(os.tmpdir(), `sblist-${randomUUID()}.txt`);
   const out = path.join(os.tmpdir(), `sbfilm-${randomUUID()}.mp4`);
+  const out2 = path.join(os.tmpdir(), `sbbgm-${randomUUID()}.mp4`);
   try {
     // ① 下载
     for (let i = 0; i < clean.length; i++) temps.push(await downloadToTemp(clean[i], i));
@@ -100,10 +102,24 @@ export async function stitchVideos(urls: string[], opts?: { width?: number; heig
       result = out;
     }
 
+    // ④ 背景音乐(可选):循环垫乐并压低音量,叠在成片自带音轨(口播声)之下。
+    //    传入的 bgm 必须是本地文件路径(由调用方 allowlist,不接受网络地址)。无 bgm 则跳过。
+    if (bgm && existsSync(bgm)) {
+      const r = await runFfmpeg([
+        "-y", "-loglevel", "error",
+        "-i", result, "-stream_loop", "-1", "-i", bgm,
+        "-filter_complex", "[1:a]volume=0.18[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=0[a]",
+        "-map", "0:v", "-map", "[a]",
+        "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", out2,
+      ]);
+      if (r.code === 0 && existsSync(out2)) result = out2;
+      else console.warn(`[video-stitch] 背景音乐合成失败,改用无垫乐成片:`, r.stderr.slice(-300));
+    }
+
     const bytes = await fs.readFile(result);
     const blob = new Blob([new Uint8Array(bytes)], { type: "video/mp4" });
     return await fal.storage.upload(blob);
   } finally {
-    for (const tp of [...temps, ...normed, listFile, out]) { try { await fs.unlink(tp); } catch { /* ignore */ } }
+    for (const tp of [...temps, ...normed, listFile, out, out2]) { try { await fs.unlink(tp); } catch { /* ignore */ } }
   }
 }

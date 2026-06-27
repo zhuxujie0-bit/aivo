@@ -552,12 +552,6 @@ export default function SpokespersonPage() {
           <h1 style={{ fontSize: isMobile ? 22 : 28, fontWeight: 800, margin: 0, letterSpacing: 0.5 }}>
             {t("口播数字人 · 一键复刻", "AI Spokesperson · One-Click Clone")}
           </h1>
-          <p style={{ color: C.sub, fontSize: 13, marginTop: 6, lineHeight: 1.6 }}>
-            {t(
-              "上传你的口播片段，借鉴爆款结构生成你自己产品的原创口播视频。约 75 算力 / 条。",
-              "Upload your talking-head clip, then generate an original product video in the same viral style. ~75 credits / video."
-            )}
-          </p>
         </div>
 
         {/* stepper */}
@@ -763,64 +757,29 @@ export default function SpokespersonPage() {
           {step === 3 && (
             <div>
               <SectionTitle n={3} title={t("配音 (TTS)", "Voice (TTS)")} />
-              <TabRow
-                tabs={[
-                  { id: "preset", label: t("预置音色", "Preset voice") },
-                  { id: "clone", label: t("克隆我的声音 (+15)", "Clone my voice (+15)") },
-                ]}
-                active={voiceMode}
-                onChange={(id) => setVoiceMode(id as typeof voiceMode)}
-              />
-
-              {voiceMode === "preset" && (
-                <div style={{ marginTop: 12 }}>
-                  <Label>{t("音色", "Voice")}</Label>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {TTS_VOICES.map((v) => (
-                      <button
-                        key={v.id}
-                        onClick={() => setVoiceId(v.id)}
-                        style={{
-                          padding: "8px 14px",
-                          borderRadius: 999,
-                          border: `1px solid ${voiceId === v.id ? C.primary : C.border}`,
-                          background: voiceId === v.id ? "var(--et-accent-soft)" : C.card,
-                          color: voiceId === v.id ? "var(--et-accent)" : C.sub,
-                          fontSize: 13,
-                          cursor: "pointer",
-                          fontFamily: FONT,
-                        }}
-                      >
-                        {v.label}
-                      </button>
-                    ))}
-                  </div>
+              <div style={{ marginTop: 12 }}>
+                <Label>{t("音色", "Voice")}</Label>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {TTS_VOICES.map((v) => (
+                    <button
+                      key={v.id}
+                      onClick={() => setVoiceId(v.id)}
+                      style={{
+                        padding: "8px 14px",
+                        borderRadius: 999,
+                        border: `1px solid ${voiceId === v.id ? C.primary : C.border}`,
+                        background: voiceId === v.id ? "var(--et-accent-soft)" : C.card,
+                        color: voiceId === v.id ? "var(--et-accent)" : C.sub,
+                        fontSize: 13,
+                        cursor: "pointer",
+                        fontFamily: FONT,
+                      }}
+                    >
+                      {v.label}
+                    </button>
+                  ))}
                 </div>
-              )}
-
-              {voiceMode === "clone" && (
-                <div style={{ marginTop: 12 }}>
-                  <p style={{ color: C.sub, fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
-                    {t(
-                      "用你上传的片段 / 音频克隆音色（需 ≥10 秒清晰人声）。请确保你已获授权使用该声音。",
-                      "Clone a voice from your uploaded clip / audio (≥10 s of clear speech required). Make sure you have the rights to use this voice."
-                    )}
-                  </p>
-                  <GhostBtn onClick={handleCloneVoice}>
-                    {clonedVoiceId ? t("重新克隆", "Re-clone") : t("克隆我的声音", "Clone my voice")}
-                  </GhostBtn>
-                  {clonedVoiceId && (
-                    <span style={{ marginLeft: 12, color: C.ok, fontSize: 12 }}>
-                      {t("✓ 已克隆", "✓ Cloned")}
-                    </span>
-                  )}
-                  {voicePreviewUrl && (
-                    <div style={{ marginTop: 10 }}>
-                      <audio src={voicePreviewUrl} controls style={{ width: "100%", height: 38 }} />
-                    </div>
-                  )}
-                </div>
-              )}
+              </div>
 
               <div style={{ height: 18 }} />
               <Label>{t("配音语言", "Dubbing language")}</Label>

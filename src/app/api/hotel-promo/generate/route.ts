@@ -89,13 +89,16 @@ export async function POST(req: NextRequest) {
     return json400(`不支持的配音语言: ${targetLang}`);
   }
 
-  // ① 截断 → 按 index 排序 → 强制首尾为 host(主播开场/收尾)。
+  // ① 截断 → 按 index 排序。首尾应为 host(主播开场/收尾,由编剧 prompt 铁律保证),
+  //   但这里【只在该镜确有口播台词时】才确认为 host —— 绝不把"无台词的空镜"强转成 host,
+  //   否则该镜会因缺 dialogue 必然失败(付费换空)。编剧若偶尔违例,首/尾退化为空镜即可,不崩。
   const shots = rawShots
     .slice(0, MAX_SHOTS)
     .map((s, i) => ({ ...s, index: asNum(s.index) ?? i, kind: normKind(s.kind) as ShotKind }))
     .sort((a, b) => a.index - b.index);
-  shots[0].kind = "host";
-  shots[shots.length - 1].kind = "host";
+  if (asStr(shots[0].dialogue)) shots[0].kind = "host";
+  const lastShot = shots[shots.length - 1];
+  if (asStr(lastShot.dialogue)) lastShot.kind = "host";
   const nHost = shots.filter((s) => s.kind === "host").length;
   const nSpace = shots.length - nHost;
   const cost = hotelPromoCost(nHost, nSpace);

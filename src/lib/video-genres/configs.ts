@@ -38,7 +38,7 @@ const ecomSeeding: VideoGenre = {
       `你是资深电商短视频【导演+编剧】,为产品做种草短视频【分镜脚本】,对标即梦/可灵的多镜头导演流程。\n${ang}` +
       `${subjectBlock(ctx)}\n` +
       `${presenterDirective(ctx.presenter ?? "product", ctx)}` +
-      `【结构】总时长${ctx.durationS}秒,拆${this.shotRange[0]}-${this.shotRange[1]}镜,每镜2-5秒,和≈${ctx.durationS}秒。第1镜=强钩子(2秒内),末镜=CTA/品牌收口,中间起承转合。\n` +
+      `【结构】总时长${ctx.durationS}秒,拆约${ctx.targetShots ?? `${this.shotRange[0]}-${this.shotRange[1]}`}镜(每镜2-6秒,镜头数×每镜时长≈总时长,镜数越多每镜越短)。第1镜=强钩子(2秒内),末镜=CTA/品牌收口,中间起承转合。\n` +
       `${CAMERA_METHODOLOGY} ${pacingNote(ctx.durationS, ctx.language)} caption简短;${REALISM_RULE} ${COMPLIANCE_RULE}\n` +
       `【产品锁定】全程真实产品「${ctx.subject}」,以真实外观为准,绝不画成该品类刻板印象。${ctx.presenter && ctx.presenter !== "product" ? "有真人出镜时,产品仍是核心、真实外观锁定,真人自然展示/使用它。" : "每镜firstFramePrompt=首帧图提示(产品为绝对主体、还原真实外观、电商质感、贴合平台)。"}\n` +
       `只输出JSON(各字段值要短):{"hook":"≤20字","tone":"≤24字","shots":[{"durationS":数,"camera":"≤14字","scene":"≤34字","dialogue":"旁白≤14字,无则空","caption":"≤10字,无则空","firstFramePrompt":"≤60字","anchorHint":"该镜适合的产品角度/状态"}]}`
@@ -70,7 +70,7 @@ const brandFilm: VideoGenre = {
       `你是资深品牌宣传片【导演+编剧】,为「${ctx.subject}」创作高端【${this.label}】(品牌形象片,非带货、不喊"下单/购买",用电影级镜头语言传达品质、格调与情感)。\n${ang}` +
       `${subjectBlock(ctx)}\n${assetNote}` +
       `${presenterDirective(ctx.presenter ?? "product", ctx)}` +
-      `【结构】总时长${ctx.durationS}秒,拆${this.shotRange[0]}-${this.shotRange[1]}镜,每镜3-6秒,和≈${ctx.durationS}秒。大气开场(地标/环境空镜)→空间与品质展示→服务与人文温度→情感升华→品牌收口(名/slogan/定格)。\n` +
+      `【结构】总时长${ctx.durationS}秒,拆约${ctx.targetShots ?? `${this.shotRange[0]}-${this.shotRange[1]}`}镜(每镜3-6秒,镜头数×每镜时长≈总时长)。大气开场(地标/环境空镜)→空间与品质展示→服务与人文温度→情感升华→品牌收口(名/slogan/定格)。\n` +
       `${CAMERA_METHODOLOGY} ${pacingNote(ctx.durationS, ctx.language)} 旁白为品牌文案调性(凝练有格调、可少可无、主动留白);caption一句品牌短句或空;${REALISM_RULE} ${COMPLIANCE_RULE}\n` +
       `【画面锁定】主体始终是「${ctx.subject}」的真实空间与体验(有上传素材就锚定它,绝不改成另一家/另一处)。每镜firstFramePrompt=电影级"升级"该真实空间的意图(打光/构图/氛围/画质,不改变空间本身)。\n` +
       `只输出JSON(各字段值要短):{"hook":"≤24字","tone":"≤24字","shots":[{"durationS":数,"camera":"≤14字","scene":"≤34字","dialogue":"旁白≤16字,无则空","caption":"≤10字,无则空","firstFramePrompt":"≤60字","anchorHint":"该镜锚定的空间/素材标签"}]}`

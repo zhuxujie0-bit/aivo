@@ -41,9 +41,11 @@ export interface ScreenwriterCtx {
   /** 场所题材:用户上传的空间标签(大堂/客房/餐厅…),用于素材驱动排镜。 */
   assetLabels?: string[];
   platform?: string;          // 抖音/小红书/Amazon…(影响比例/调性 + 默认出镜方式)
-  durationS: number;
+  durationS: number;          // 目标【成片总时长】(秒);多镜成片据此规划镜头数
   language: string;           // 中文/English…
   brief: string;              // 用户原始简报
+  /** 目标镜头数(由总时长推算,generateStoryboards 计算后注入);空=用题材 shotRange。 */
+  targetShots?: number;
   /** 出镜方式:决定有没有真人/数字人出镜、是否口播。空=按平台默认。 */
   presenter?: PresenterMode;
   /** 出镜真人/数字人的描述(预置模特/上传锚定提炼/AI生成设定);空=AI按真实感生成。 */
@@ -144,6 +146,14 @@ export interface VideoGenre {
 
 // ── 共享方法论(所有题材拼用)────────────────────────────────────────────────────
 export const CHARS_PER_SECOND = 3.5; // 每秒口播字数预算(留呼吸/停顿),与旧 video-script-pipeline 一致
+export const SECONDS_PER_SHOT = 5;   // 平均每镜秒数,用总时长 ÷ 它推算镜头数
+export const MAX_SHOTS = 12;         // 多镜成片硬上限(与 storyboard-frames/video 路由一致)
+
+/** 由目标总时长推算镜头数:总时长 ÷ 每镜秒数,夹在题材下限与硬上限之间。 */
+export function shotsForDuration(durationS: number, genre: VideoGenre): number {
+  const lo = genre.shotRange[0];
+  return Math.max(lo, Math.min(MAX_SHOTS, Math.round(durationS / SECONDS_PER_SHOT)));
+}
 
 /** 电影级运镜词库提示。 */
 export const CAMERA_METHODOLOGY =

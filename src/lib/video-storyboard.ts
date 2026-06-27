@@ -9,7 +9,7 @@
 
 import { chatCompletionWithFallback } from "@/lib/llm";
 import {
-  detectGenre, getVideoGenre, buildJudgePrompt, defaultPresenter,
+  detectGenre, getVideoGenre, buildJudgePrompt, defaultPresenter, shotsForDuration,
   type VideoGenre, type ScreenwriterCtx, type Storyboard, type StoryboardShot, type JudgeResult, type PresenterMode,
 } from "@/lib/video-genres";
 
@@ -23,10 +23,10 @@ function parseObj(text: string): Record<string, unknown> | null {
   try { return JSON.parse(m[0]) as Record<string, unknown>; } catch { return null; }
 }
 
-function normalizeShots(raw: unknown, genre: VideoGenre, targetS: number): StoryboardShot[] {
+function normalizeShots(raw: unknown, genre: VideoGenre, maxShots: number): StoryboardShot[] {
   const arr = Array.isArray(raw) ? raw : [];
-  const [minN, maxN] = genre.shotRange;
-  const shots: StoryboardShot[] = arr.slice(0, maxN).map((s, i) => {
+  const [minN] = genre.shotRange;
+  const shots: StoryboardShot[] = arr.slice(0, maxShots).map((s, i) => {
     const o = (s ?? {}) as Record<string, unknown>;
     const dur = Math.max(2, Math.min(6, Number(o.durationS) || 4));
     const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -59,7 +59,7 @@ async function genOneCandidate(
     });
     const obj = parseObj(res.choices[0]?.message?.content ?? "");
     if (!obj) return null;
-    const shots = normalizeShots(obj.shots, genre, ctx.durationS);
+    const shots = normalizeShots(obj.shots, genre, ctx.targetShots ?? genre.shotRange[1]);
     if (!shots.length) return null;
     return {
       genre: genre.id,
@@ -114,11 +114,14 @@ export async function generateStoryboards(input: {
   const genre = getVideoGenre(input.genreId) ?? detectGenre(input.ctx.brief, input.genreId);
   // 出镜方式:用户没指定就按平台/题材默认(小红书/抖音种草→真人口播,货架电商→纯产品…)。
   const presenter: PresenterMode = input.ctx.presenter ?? defaultPresenter(input.ctx.platform, genre.id);
+  // 目标总时长 → 推算镜头数(总时长 ÷ ~5s/镜),让成片长度真正跟随用户选的时长。
+  const totalDurationS = input.ctx.durationS || genre.defaultDurationS;
   const ctx: ScreenwriterCtx = {
     ...input.ctx,
-    durationS: input.ctx.durationS || genre.defaultDurationS,
+    durationS: totalDurationS,
     language: input.ctx.language || "中文",
     presenter,
+    targetShots: shotsForDuration(totalDurationS, genre),
   };
   const n = Math.max(2, Math.min(input.candidates ?? genre.angles.length, 6));
   const pick = Math.max(1, Math.min(input.pick ?? 2, n));

@@ -231,7 +231,16 @@ export default function SpokespersonPage() {
   }
 
   function fail(e: unknown) {
-    setError(e instanceof Error ? e.message : String(e));
+    const msg = e instanceof Error ? e.message : String(e);
+    // Map known English API errors to localised messages
+    if (msg.includes("Voice clone limit reached")) {
+      setError(t(
+        "声音克隆数量已达上限，请联系客服删除旧克隆后重试。",
+        "Voice clone limit reached. Please contact support to delete unused clones."
+      ));
+    } else {
+      setError(msg);
+    }
   }
 
   // ── ① extract / resolve the original script ──────────────────────────────
@@ -763,11 +772,7 @@ export default function SpokespersonPage() {
                   { id: "clone", label: t("克隆我的声音 (+15)", "Clone my voice (+15)") },
                 ]}
                 active={voiceMode}
-                onChange={(id) => {
-                  const next = id as typeof voiceMode;
-                  setVoiceMode(next);
-                  if (next === "clone" && !clonedVoiceId) handleCloneVoice();
-                }}
+                onChange={(id) => setVoiceMode(id as typeof voiceMode)}
               />
 
               {voiceMode === "preset" && (
@@ -804,8 +809,11 @@ export default function SpokespersonPage() {
                       "Clone a voice from your uploaded clip / audio (≥10 s of clear speech required). Make sure you have the rights to use this voice."
                     )}
                   </p>
+                  <GhostBtn onClick={handleCloneVoice}>
+                    {clonedVoiceId ? t("重新克隆", "Re-clone") : t("开始克隆", "Start cloning")}
+                  </GhostBtn>
                   {clonedVoiceId && (
-                    <span style={{ color: C.ok, fontSize: 12 }}>
+                    <span style={{ marginLeft: 12, color: C.ok, fontSize: 12 }}>
                       {t("✓ 已克隆", "✓ Cloned")}
                     </span>
                   )}

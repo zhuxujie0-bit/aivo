@@ -1455,7 +1455,7 @@ export default function InspirationPage() {
       localStorage.removeItem("szyqai_canvas");
     } catch {}
     setShowHistory(false);
-    showToast("已新建对话");
+    showToast(t("已新建对话", "New conversation started"));
   }, []);
 
   // Open an existing project: flush current, load target into state.
@@ -4401,7 +4401,7 @@ export default function InspirationPage() {
             ))}
 
             {Object.keys(kbEntries).length === 0 && !kbAnalysis && (
-              <div style={{ color: "rgba(var(--et-ink-rgb),0.25)", fontSize: 12, textAlign: "center", fontFamily: "'Noto Sans SC', sans-serif" }}>知识库为空 — 上传广告图片开始学习</div>
+              <div style={{ color: "rgba(var(--et-ink-rgb),0.25)", fontSize: 12, textAlign: "center", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("知识库为空 — 上传广告图片开始学习", "Knowledge base is empty — upload reference ad images to start learning")}</div>
             )}
           </div>
         </div>
@@ -4464,7 +4464,7 @@ export default function InspirationPage() {
           {/* New conversation = new project */}
           <button
             onClick={handleNewProject}
-            title="新建对话（新项目）"
+            title={t("新建对话（新项目）", "New conversation")}
             style={{
               height: 30, padding: "0 12px",
               display: "flex", alignItems: "center", gap: 6,
@@ -4478,13 +4478,13 @@ export default function InspirationPage() {
             }}
           >
             <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-            新对话
+            {t("新对话", "New Chat")}
           </button>
           {/* History flyout — lists projects, click to reopen */}
           <div style={{ position: "relative", flexShrink: 0 }}>
             <button
               onClick={() => { if (!showHistory) { setProjectList(listProjectsLocal()); fetchProjects().then(setProjectList).catch(() => {}); } setShowHistory((v) => !v); }}
-              title="历史记录"
+              title={t("历史记录", "History")}
               style={{
                 height: 30, padding: "0 11px",
                 display: "flex", alignItems: "center", gap: 5,
@@ -4498,20 +4498,20 @@ export default function InspirationPage() {
               }}
             >
               <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
-              历史
+              {t("历史", "History")}
             </button>
             {showHistory && (
               <>
                 <div onClick={() => setShowHistory(false)} style={{ position: "fixed", inset: 0, zIndex: 130 }} />
                 <div style={{ position: "absolute", top: 38, left: 0, width: 300, maxHeight: 420, overflowY: "auto", zIndex: 131, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 12, backdropFilter: "blur(16px)", boxShadow: "0 16px 50px rgba(0,0,0,0.6)", padding: 6 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 8px 8px" }}>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.8)", fontFamily: "'Noto Sans SC', sans-serif" }}>历史对话</span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.8)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("历史对话", "Conversations")}</span>
                     <Link href="/agent/asset" style={{ textDecoration: "none" }}>
-                      <span style={{ fontSize: 10, color: "var(--et-accent-soft)", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>我的项目 ›</span>
+                      <span style={{ fontSize: 10, color: "var(--et-accent-soft)", cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("我的项目 ›", "My Projects ›")}</span>
                     </Link>
                   </div>
                   {projectList.length === 0 && (
-                    <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>暂无历史对话</div>
+                    <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("暂无历史对话", "No conversations yet")}</div>
                   )}
                   {projectList.map((p) => (
                     <button key={p.id} onClick={() => openProject(p.id)}
@@ -4525,7 +4525,7 @@ export default function InspirationPage() {
                         <div style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.85)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
                         <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{relativeTime(p.updatedAt)}</div>
                       </div>
-                      {p.id === currentProjectId && <span style={{ fontSize: 9, color: "var(--et-accent-soft)", flexShrink: 0 }}>当前</span>}
+                      {p.id === currentProjectId && <span style={{ fontSize: 9, color: "var(--et-accent-soft)", flexShrink: 0 }}>{t("当前", "Current")}</span>}
                     </button>
                   ))}
                 </div>
@@ -4554,7 +4554,7 @@ export default function InspirationPage() {
             }}
           >
             <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20M4 19.5A2.5 2.5 0 006.5 22H20V2H6.5A2.5 2.5 0 004 4.5v15z" /></svg>
-            知识库
+            {t("知识库", "Knowledge Base")}
           </button>
           <button
             onClick={() => setLeftPanelCollapsed(true)}
@@ -5192,7 +5192,7 @@ export default function InspirationPage() {
                               fontFamily: "'Noto Sans SC', sans-serif",
                             }}
                           >
-                            保存为示例（训练知识库）
+                            {t("保存为示例（训练知识库）", "Save as example (train knowledge base)")}
                           </button>
                         )}
                         <button
@@ -5857,6 +5857,7 @@ export default function InspirationPage() {
                   }}
                 >
                   {(["图片生成", "视频生成", "智能体模式"] as const).map((e) => {
+                    const engineLabel: Record<string, string> = { "图片生成": t("图片生成", "Images"), "视频生成": t("视频生成", "Videos"), "智能体模式": t("智能体模式", "Agent") };
                     const isAgentTab = e === "智能体模式";
                     const active = isAgentTab ? agentMode : (!agentMode && wf.engine === e);
                     const onTab = () => {
@@ -5904,7 +5905,7 @@ export default function InspirationPage() {
                             <path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
                           </svg>
                         )}
-                        {e}
+                        {engineLabel[e]}
                         {e === "视频生成" && (
                           <span style={{ fontSize: 9, background: "#E8132C", color: "#fff", padding: "1px 5px", borderRadius: 4, fontWeight: 700, marginLeft: 2 }}>
                             New
@@ -5929,11 +5930,11 @@ export default function InspirationPage() {
                   <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "4px 6px 4px 4px", background: "rgba(var(--et-accent-rgb),0.12)", border: "1px solid rgba(var(--et-accent-rgb),0.4)", borderRadius: 999, maxWidth: "100%" }}>
                     <img src={editSourceUrl} alt="编辑源" style={{ width: 24, height: 24, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: "1px solid rgba(var(--et-ink-rgb),0.15)" }} />
                     <span style={{ fontSize: 11, color: "#c4b5ff", fontWeight: 600, fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap" }}>
-                      正在编辑这张图
+                      {t("正在编辑这张图", "Editing this image")}
                     </span>
                     <button
                       onClick={() => setEditSourceUrl(null)}
-                      title="取消编辑这张图"
+                      title={t("取消编辑这张图", "Cancel edit")}
                       style={{ width: 18, height: 18, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(var(--et-ink-rgb),0.08)", border: "none", borderRadius: "50%", color: "rgba(var(--et-ink-rgb),0.6)", cursor: "pointer", padding: 0 }}
                     >
                       <svg width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
@@ -6010,7 +6011,7 @@ export default function InspirationPage() {
                     <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
                   </svg>
                   <span style={{ fontSize: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    {orchestration.isVideoMode ? "素材" : "图片"}
+                    {orchestration.isVideoMode ? t("素材", "Media") : t("图片", "Image")}
                   </span>
                 </div>
 
@@ -6104,7 +6105,7 @@ export default function InspirationPage() {
                     background: useAIOptimization ? "var(--et-accent)" : "rgba(var(--et-ink-rgb),0.2)",
                     transition: "all 0.12s",
                   }} />
-                  AI 优化
+                  {t("AI 优化", "AI Enhance")}
                 </button>
 
                 {/* 深入思考 — multi-step reasoning in expand-prompt. Only meaningful
@@ -6112,7 +6113,7 @@ export default function InspirationPage() {
                 {useAIOptimization && !orchestration.isVideoMode && !agentMode && (
                   <button
                     onClick={() => setDeepThink((v) => !v)}
-                    title="深入思考：多步推理打磨提示词，更强但多花几秒"
+                    title={t("深入思考：多步推理打磨提示词，更强但多花几秒", "Deep Think: multi-step reasoning for stronger prompts (takes a few extra seconds)")}
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -6133,13 +6134,13 @@ export default function InspirationPage() {
                       background: deepThink ? "var(--et-accent)" : "rgba(var(--et-ink-rgb),0.2)",
                       transition: "all 0.12s",
                     }} />
-                    深入思考
+                    {t("深入思考", "Deep Think")}
                   </button>
                 )}
 
                 {!useAIOptimization && hasInputText && !agentMode && (
                   <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.22)", fontFamily: "'Noto Sans SC', sans-serif" }}>
-                    跳过AI优化，直接用原始提示词生成
+                    {t("跳过AI优化，直接用原始提示词生成", "Skipping AI enhancement — using your prompt directly")}
                   </span>
                 )}
                 {(useAIOptimization && hasInputText) && (
@@ -6192,7 +6193,7 @@ export default function InspirationPage() {
                       transition: "all 0.12s",
                     }}
                   >
-                    {aiRewriteLoading ? "优化中..." : "AI 重写 ✦"}
+                    {aiRewriteLoading ? t("优化中...", "Enhancing...") : t("AI 重写 ✦", "AI Rewrite ✦")}
                   </button>
                 )}
               </div>
@@ -6212,7 +6213,7 @@ export default function InspirationPage() {
               >
                 {/* Type — engine-aware */}
                 <DropdownPill
-                  label="类型"
+                  label={t("类型", "Type")}
                   selectedValue={wf.deliverable}
                   selectedLabel={wf.deliverable ? DELIVERABLE_SHORT[wf.deliverable] : null}
                   options={deliverableOptions}
@@ -6225,7 +6226,7 @@ export default function InspirationPage() {
                     的可见等价物;span 只为给引导一个 bounding box,不改 pill 结构/样式)。 */}
                 <span data-tour="ecomtype" style={{ display: "inline-flex", flexShrink: 0 }}>
                   <DropdownPill
-                    label="平台"
+                    label={t("平台", "Platform")}
                     selectedValue={wf.platform}
                     options={platformOptions}
                     onChange={(v) => wf.setPlatform(v as Platform | null)}
@@ -6239,7 +6240,7 @@ export default function InspirationPage() {
                 {!orchestration.isVideoMode ? (
                   <>
                     <DropdownPill
-                      label="语言"
+                      label={t("语言", "Language")}
                       selectedValue={langChosen ? outputLang : null}
                       options={imageLangOptions}
                       onChange={(v) => {
@@ -6253,7 +6254,7 @@ export default function InspirationPage() {
                       alignRight
                     />
                     <DropdownPill
-                      label="画质"
+                      label={t("画质", "Quality")}
                       selectedValue={qualityChosen ? imageQuality : null}
                       selectedLabel={qualityChosen ? (imageQuality === "low" ? "快速" : imageQuality === "medium" ? "标准" : "精细") : null}
                       options={qualityOptions}
@@ -6341,7 +6342,7 @@ export default function InspirationPage() {
                     <circle cx="12" cy="12" r="3" />
                     <path d="M19.07 4.93a10 10 0 010 14.14M4.93 4.93a10 10 0 000 14.14" />
                   </svg>
-                  {orchestration.isVideoMode ? "视频设置" : "图片设置"}
+                  {orchestration.isVideoMode ? t("视频设置", "Video Settings") : t("图片设置", "Image Settings")}
                 </button>
 
                 {/* Active context trail */}
@@ -6411,8 +6412,8 @@ export default function InspirationPage() {
                   ))}
                   <span>
                     {agentMode
-                      ? (agentStatus === "planning" ? "规划中..." : agentStatus === "running" ? "执行中..." : "启动智能体")
-                      : genPhase === "thinking" ? "分析中..." : genPhase === "generating" ? "生成中..." : orchestration.isVideoMode ? "生成视频" : "生成图片"}
+                      ? (agentStatus === "planning" ? t("规划中...", "Planning...") : agentStatus === "running" ? t("执行中...", "Running...") : t("启动智能体", "Launch Agent"))
+                      : genPhase === "thinking" ? t("分析中...", "Analyzing...") : genPhase === "generating" ? t("生成中...", "Generating...") : orchestration.isVideoMode ? t("生成视频", "Generate Video") : t("生成图片", "Generate")}
                   </span>
                   {!busy && !agentMode && (() => {
                     // Cost + rough ETA. In 视频生成 the multi-modal route owns the
@@ -6421,11 +6422,11 @@ export default function InspirationPage() {
                     const cost = orchestration.isVideoMode && videoRoute.useGenerateVideo ? videoRoute.cost : displayCost;
                     const eta = orchestration.isVideoMode
                       ? videoRoute.etaLabel
-                      : `约 ${15 + (effectiveNumImages - 1) * 8}s`;
+                      : `${t("约", "~")} ${15 + (effectiveNumImages - 1) * 8}s`;
                     return (
                       <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
                         <span style={{ fontSize: 10, opacity: 0.85, background: "rgba(var(--et-ink-rgb),0.12)", padding: "1px 5px", borderRadius: 999 }}>
-                          {cost}算力
+                          {t(`${cost}算力`, `${cost} cr`)}
                         </span>
                         <span style={{ fontSize: 9, opacity: 0.6 }}>{eta}</span>
                       </span>
@@ -7011,14 +7012,14 @@ export default function InspirationPage() {
         {!selectedVideo && detailSections.length === 0 && canvasItems.length === 0 && (
           <div style={{ textAlign: "center", width: 440, maxWidth: "calc(100% - 32px)", padding: "0 16px", position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)" }} onClick={(e) => e.stopPropagation()}>
             <p style={{ color: "rgba(var(--et-ink-rgb),0.18)", fontSize: 13, fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 24 }}>
-              {orchestration.isVideoMode ? "输入场景描述，生成商业视频" : "选择一种创作模式开始"}
+              {orchestration.isVideoMode ? t("输入场景描述，生成商业视频", "Describe the scene to generate a commercial video") : t("选择一种创作模式开始", "Choose a mode to get started")}
             </p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               {[
-                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>, title: "爆款图片", sub: "一键生成爆款主图", color: "var(--et-accent)", onClick: () => { wf.setDeliverable("产品主图"); } },
-                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" /></svg>, title: "视频生成", sub: "商业产品视频", color: "#EE1D52", onClick: () => { wf.setEngine("视频生成"); wf.setDeliverable("主图视频"); } },
-                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>, title: "详情图", sub: "电商详情页设计", color: "#3B82F6", onClick: () => { wf.setDeliverable("详情图"); } },
-                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>, title: "换背景", sub: "产品一键换背景", color: "#10B981", onClick: () => { wf.setDeliverable("白底主图"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>, title: t("爆款图片", "Hero Image"), sub: t("一键生成爆款主图", "One-click bestseller hero"), color: "var(--et-accent)", onClick: () => { wf.setDeliverable("产品主图"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" /></svg>, title: t("视频生成", "Video"), sub: t("商业产品视频", "Commercial product video"), color: "#EE1D52", onClick: () => { wf.setEngine("视频生成"); wf.setDeliverable("主图视频"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>, title: t("详情图", "Detail Page"), sub: t("电商详情页设计", "E-commerce detail page"), color: "#3B82F6", onClick: () => { wf.setDeliverable("详情图"); } },
+                { icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>, title: t("换背景", "Scene Swap"), sub: t("产品一键换背景", "One-click background swap"), color: "#10B981", onClick: () => { wf.setDeliverable("白底主图"); } },
               ].map((card, idx) => (
                 <button key={idx} onClick={card.onClick}
                   style={{
@@ -7112,10 +7113,10 @@ export default function InspirationPage() {
             {/* top-right: canvas actions (队列任务 / 邀请好友 / 图层 / 导出图片) */}
             <div style={{ position: "absolute", top: 16, right: 16, display: "flex", gap: 8, zIndex: 120 }} onClick={(e) => e.stopPropagation()}>
               <div style={{ position: "relative" }}>
-                <button onClick={() => setShowQueuePanel(!showQueuePanel)} title="队列任务"
+                <button onClick={() => setShowQueuePanel(!showQueuePanel)} title={t("队列任务", "Queue")}
                   style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: showQueuePanel ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: showQueuePanel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: showQueuePanel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                   <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
-                  队列任务
+                  {t("队列任务", "Queue")}
                 </button>
                 {showQueuePanel && <QueuePanel onClose={() => setShowQueuePanel(false)} />}
               </div>
@@ -7126,7 +7127,7 @@ export default function InspirationPage() {
                   <button onClick={() => setAgentOpen((v) => !v)} title={t("智能体步骤", "Agent steps")}
                     style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: agentOpen ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: agentOpen ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: agentOpen ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                     <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                    智能体
+                    {t("智能体", "Agent")}
                     {(agentStatus === "planning" || agentStatus === "running") && (
                       <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--et-accent)", boxShadow: "0 0 6px var(--et-accent)" }} />
                     )}
@@ -7152,16 +7153,16 @@ export default function InspirationPage() {
               )}
 
               <Link href="/agent/invite" style={{ textDecoration: "none" }}>
-                <button title="邀请好友"
+                <button title={t("邀请好友", "Invite")}
                   style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                   <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM19 8v6M22 11h-6" /></svg>
-                  邀请好友
+                  {t("邀请好友", "Invite")}
                 </button>
               </Link>
               <button onClick={() => setShowLayerPanel((v) => !v)}
                 style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: showLayerPanel ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: showLayerPanel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: showLayerPanel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-                图层
+                {t("图层", "Layers")}
               </button>
               {(() => {
                 const noExportable = canvasItems.filter((it) => (it.kind === "image" || it.kind === "video") && !it.hidden && !(it.kind === "image" && it.placeholder)).length === 0;
@@ -7169,7 +7170,7 @@ export default function InspirationPage() {
                   <button onClick={openCanvasExport} disabled={noExportable}
                     style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: noExportable ? "rgba(var(--et-ink-rgb),0.28)" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: noExportable ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-                    导出图片
+                    {t("导出图片", "Export")}
                   </button>
                 );
               })()}
@@ -7180,12 +7181,12 @@ export default function InspirationPage() {
               <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}
                 style={{ position: "absolute", top: 60, right: 16, width: 248, maxHeight: "calc(100% - 140px)", display: "flex", flexDirection: "column", zIndex: 118, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)", overflow: "hidden" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", borderBottom: "1px solid rgba(var(--et-ink-rgb),0.07)" }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif" }}>图层 ({canvasItems.length})</span>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("图层", "Layers")} ({canvasItems.length})</span>
                   <button onClick={() => setShowLayerPanel(false)} style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(var(--et-ink-rgb),0.4)", fontSize: 13, cursor: "pointer" }}>✕</button>
                 </div>
                 <div style={{ overflowY: "auto", padding: 6 }}>
                   {canvasItems.length === 0 && (
-                    <div style={{ padding: "20px 12px", textAlign: "center", fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>画布为空</div>
+                    <div style={{ padding: "20px 12px", textAlign: "center", fontSize: 11, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("画布为空", "Canvas is empty")}</div>
                   )}
                   {canvasItems.map((_unused, ri) => {
                     // Display front → back: front-most (last in array) at the top.
@@ -7193,10 +7194,10 @@ export default function InspirationPage() {
                     const it = canvasItems[arrIdx];
                     const sel = canvasSelectedIds.has(it.id);
                     const name = it.kind === "text"
-                      ? (it.text || "文字").slice(0, 14)
+                      ? (it.text || t("文字", "Text")).slice(0, 14)
                       : it.kind === "video"
-                        ? `视频 ${arrIdx + 1}`
-                        : (it.sourcePrompt ? it.sourcePrompt.slice(0, 14) : `图层 ${arrIdx + 1}`);
+                        ? `${t("视频", "Video")} ${arrIdx + 1}`
+                        : (it.sourcePrompt ? it.sourcePrompt.slice(0, 14) : `${t("图层", "Layer")} ${arrIdx + 1}`);
                     const isFront = arrIdx === canvasItems.length - 1;
                     const isBack = arrIdx === 0;
                     return (
@@ -7215,7 +7216,7 @@ export default function InspirationPage() {
                         </div>
                         <span style={{ flex: 1, fontSize: 11, color: it.hidden ? "rgba(var(--et-ink-rgb),0.35)" : "rgba(var(--et-ink-rgb),0.78)", fontFamily: "'Noto Sans SC', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
                         {/* visibility */}
-                        <button title={it.hidden ? "显示" : "隐藏"}
+                        <button title={it.hidden ? t("显示", "Show") : t("隐藏", "Hide")}
                           onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.map((ci) => ci.id === it.id ? { ...ci, hidden: !ci.hidden } : ci)); }}
                           style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 5, color: "rgba(var(--et-ink-rgb),0.5)", cursor: "pointer", flexShrink: 0 }}>
                           {it.hidden
@@ -7223,15 +7224,15 @@ export default function InspirationPage() {
                             : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>}
                         </button>
                         {/* bring forward (↑) */}
-                        <button title="上移一层" disabled={isFront}
+                        <button title={t("上移一层", "Bring forward")} disabled={isFront}
                           onClick={(e) => { e.stopPropagation(); if (isFront) return; commitHistory(); setCanvasItems((prev) => { const n = [...prev]; [n[arrIdx], n[arrIdx + 1]] = [n[arrIdx + 1], n[arrIdx]]; return n; }); }}
                           style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isFront ? "rgba(var(--et-ink-rgb),0.18)" : "rgba(var(--et-ink-rgb),0.5)", cursor: isFront ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↑</button>
                         {/* send backward (↓) */}
-                        <button title="下移一层" disabled={isBack}
+                        <button title={t("下移一层", "Send backward")} disabled={isBack}
                           onClick={(e) => { e.stopPropagation(); if (isBack) return; commitHistory(); setCanvasItems((prev) => { const n = [...prev]; [n[arrIdx], n[arrIdx - 1]] = [n[arrIdx - 1], n[arrIdx]]; return n; }); }}
                           style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: isBack ? "rgba(var(--et-ink-rgb),0.18)" : "rgba(var(--et-ink-rgb),0.5)", cursor: isBack ? "not-allowed" : "pointer", flexShrink: 0, fontSize: 12 }}>↓</button>
                         {/* delete */}
-                        <button title="删除"
+                        <button title={t("删除", "Delete")}
                           onClick={(e) => { e.stopPropagation(); commitHistory(); setCanvasItems((prev) => prev.filter((ci) => ci.id !== it.id)); setCanvasSelectedIds((prev) => { const n = new Set(prev); n.delete(it.id); return n; }); }}
                           style={{ width: 18, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", color: "rgba(255,120,120,0.5)", cursor: "pointer", flexShrink: 0, fontSize: 11 }}>✕</button>
                       </div>
@@ -7245,13 +7246,13 @@ export default function InspirationPage() {
             <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}
               onClick={(e) => e.stopPropagation()}>
               {[
-                { key: "select", title: "选择 (V)", active: canvasTool === "select" && !spaceHeld, onClick: () => setCanvasTool("select"),
+                { key: "select", title: t("选择 (V)", "Select (V)"), active: canvasTool === "select" && !spaceHeld, onClick: () => setCanvasTool("select"),
                   icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 3l7.5 18 2.6-7.9L22 10.5 4 3z"/></svg> },
-                { key: "hand", title: "抓手 (空格)", active: canvasTool === "hand" || spaceHeld, onClick: () => setCanvasTool("hand"),
+                { key: "hand", title: t("抓手 (空格)", "Pan (Space)"), active: canvasTool === "hand" || spaceHeld, onClick: () => setCanvasTool("hand"),
                   icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6.5a1.5 1.5 0 00-3 0V11m0-5.5v-2a1.5 1.5 0 00-3 0V11m0-6.5a1.5 1.5 0 00-3 0V13m9-2v-1a1.5 1.5 0 013 0v4a8 8 0 01-8 8h-1c-2.8 0-4.5-1.4-5.8-3.6L4.3 14.2a1.6 1.6 0 012.7-1.6L9 15"/></svg> },
-                { key: "add", title: "加图", active: false, onClick: () => addImageInputRef.current?.click(),
+                { key: "add", title: t("加图", "Add Image"), active: false, onClick: () => addImageInputRef.current?.click(),
                   icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg> },
-                { key: "text", title: "文字 (T)", active: canvasTool === "text", onClick: () => setCanvasTool("text"),
+                { key: "text", title: t("文字 (T)", "Text (T)"), active: canvasTool === "text", onClick: () => setCanvasTool("text"),
                   icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg> },
               ].map((t) => (
                 <button key={t.key} onClick={t.onClick} title={t.title}
@@ -7260,13 +7261,13 @@ export default function InspirationPage() {
                   style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: t.active ? "rgba(var(--et-accent-rgb),0.25)" : "transparent", border: "none", borderRadius: 8, color: t.active ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", cursor: "pointer", transition: "background 0.15s" }}>{t.icon}</button>
               ))}
               <div style={{ width: 1, height: 18, background: "rgba(var(--et-ink-rgb),0.1)", margin: "0 4px" }} />
-              <button disabled={past.length === 0} onClick={undo} title="撤销 (⌘Z)"
+              <button disabled={past.length === 0} onClick={undo} title={t("撤销 (⌘Z)", "Undo (⌘Z)")}
                 onMouseEnter={(e) => { if (past.length > 0) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: past.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.72)", cursor: past.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 00-15-6.7L3 13"/></svg>
               </button>
-              <button disabled={future.length === 0} onClick={redo} title="重做 (⇧⌘Z)"
+              <button disabled={future.length === 0} onClick={redo} title={t("重做 (⇧⌘Z)", "Redo (⇧⌘Z)")}
                 onMouseEnter={(e) => { if (future.length > 0) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: future.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.72)", cursor: future.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
@@ -7276,19 +7277,19 @@ export default function InspirationPage() {
 
             {/* bottom-left: unified zoom capsule */}
             <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }} onClick={(e) => e.stopPropagation()}>
-              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title="缩小"
+              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title={t("缩小", "Zoom out")}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>−</button>
-              <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }} title="重置视图"
+              <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }} title={t("重置视图", "Reset view")}
                 style={{ minWidth: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{Math.round(canvasZoom * 100)}%</button>
-              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title="放大"
+              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title={t("放大", "Zoom in")}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>+</button>
               <div style={{ width: 1, height: 18, background: "rgba(var(--et-ink-rgb),0.1)", margin: "0 4px" }} />
-              <button disabled={canvasItems.length === 0} title="清空画布"
-                onClick={() => { if (window.confirm("确定清空画布上的所有内容？(可撤销)")) { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); } }}
+              <button disabled={canvasItems.length === 0} title={t("清空画布", "Clear canvas")}
+                onClick={() => { if (window.confirm(t("确定清空画布上的所有内容？(可撤销)", "Clear all canvas items? (undoable)"))) { commitHistory(); setCanvasItems([]); setCanvasSelectedIds(new Set()); } }}
                 onMouseEnter={(e) => { if (canvasItems.length > 0) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: canvasItems.length === 0 ? "rgba(var(--et-ink-rgb),0.22)" : "rgba(var(--et-ink-rgb),0.5)", cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", transition: "background 0.15s" }}>
@@ -7301,7 +7302,7 @@ export default function InspirationPage() {
               disabled={canvasItems.length === 0}
               onClick={(e) => { e.stopPropagation(); const all = canvasItems.filter((it) => !it.hidden); if (all.length > 0 && canvasSelectedIds.size === all.length) setCanvasSelectedIds(new Set()); else setCanvasSelectedIds(new Set(all.map((it) => it.id))); }}
               style={{ position: "absolute", bottom: 16, right: 70, height: 36, padding: "0 16px", zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, color: canvasItems.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}>
-              {canvasItems.length > 0 && canvasSelectedIds.size === canvasItems.filter((it) => !it.hidden).length ? "取消全选" : "全选"}
+              {canvasItems.length > 0 && canvasSelectedIds.size === canvasItems.filter((it) => !it.hidden).length ? t("取消全选", "Deselect All") : t("全选", "Select All")}
             </button>
           </>
         )}
@@ -7364,7 +7365,7 @@ export default function InspirationPage() {
               <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                 <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
               </svg>
-              继续编辑这张图
+              {t("继续编辑这张图", "Continue editing")}
             </button>
           )}
           <button

@@ -8,6 +8,7 @@ import {
 } from '@/lib/workflow'
 import type { Engine, Deliverable, Platform, StyleTag, Audience, Mood } from '@/lib/workflow'
 import type { TemplateLang } from '@/lib/prompt-templates-i18n'
+import type { PresenterMode } from '@/lib/video-genres'
 
 // `promptLang` (optional) overrides the FALLBACK template language. When omitted,
 // deriveOrchestration derives it from market (China → zh, Western → en). Pass a
@@ -27,9 +28,11 @@ export function useWorkflow(
   const [mood, setMood] = useState<Mood | null>(null)
   const [numImages, setNumImages] = useState(1)
   const [ratio, setRatio] = useState('智能比例')
-  const [videoDuration, setVideoDuration] = useState(5)
+  const [videoDuration, setVideoDuration] = useState(15) // 多镜成片的【目标总时长】(秒)
   const [videoModel, setVideoModelRaw] = useState<'seeddance' | 'veo3'>('seeddance')
   const [seedanceSkill, setSeedanceSkill] = useState<string | null>(null)
+  // 出镜方式(视频)。null = 跟随平台/题材默认(引擎里 defaultPresenter 决定)。
+  const [presenter, setPresenter] = useState<PresenterMode | null>(null)
 
   // Engine switch clears any deliverable that belongs to the wrong mode
   const setEngine = (e: Engine) => {
@@ -71,7 +74,7 @@ export function useWorkflow(
 
   return {
     engine, deliverable, platform, style, audience, mood,
-    numImages, ratio, videoDuration, videoModel, seedanceSkill,
+    numImages, ratio, videoDuration, videoModel, seedanceSkill, presenter,
     availableDeliverables,
     setEngine,
     setDeliverable,
@@ -84,6 +87,7 @@ export function useWorkflow(
     setVideoDuration,
     setVideoModel,
     setSeedanceSkill,
+    setPresenter,
     orchestration,
     contextTrail,
   }

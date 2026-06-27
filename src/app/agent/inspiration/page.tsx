@@ -4,6 +4,11 @@ import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch
 import { listProjectsLocal, getProjectLocal, fetchProjects, fetchProject, pushProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectData, type ProjectMeta } from "@/lib/projects";
 import type { SaveGenerationInput } from "@/lib/generations";
 import { isSupportedPlatform } from "@/lib/platform-templates";
+// 类型仅用于渲染分镜卡片;import type 在编译期擦除,不会把 video-storyboard 的服务端依赖打进客户端包。
+import type { StoryboardBatch } from "@/lib/video-storyboard";
+import type { Storyboard, PresenterMode } from "@/lib/video-genres";
+// video-genres 是纯 TS(无服务端依赖),可作为值导入。
+import { PRESENTER_LABELS, PRESENTER_MODES_UI, defaultPresenter } from "@/lib/video-genres";
 import Link from "next/link";
 import QueuePanel from "@/components/QueuePanel";
 import AgentTimeline, { type UIStep, type UIRunStatus } from "@/components/Agent/AgentTimeline";
@@ -71,6 +76,17 @@ function newLoadingId(): string {
   return `vload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+// 把一版分镜压成一句「导演简报」式视频提示词,交给现有单段视频生成(veo3/seeddance)。
+// 逐镜首帧→图生视频→ffmpeg 拼接的多镜成片是后续阶段;这里先让「用这版」能真的出一段视频。
+// 把一版分镜压成「必遵分镜表」,交给 buildVideoCOTSystemPrompt 框架扩写。
+// 口播/口型/真实感/语速等由框架按出镜方式补全(presenter 单独传),这里只给镜头骨架。
+function composeStoryboardPrompt(sb: Storyboard): string {
+  const shots = sb.shots
+    .map((s, i) => `镜${i + 1}(${s.durationS}秒,${s.camera}):${s.scene}${s.dialogue ? `|台词:${s.dialogue}` : ""}${s.caption ? `|字幕:${s.caption}` : ""}`)
+    .join("\n");
+  return `钩子:${sb.hook}\n调性:${sb.tone}\n${shots}`;
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type Message =
@@ -81,7 +97,7 @@ type Message =
       type: "loading";
       elapsed: number;
       isVideo: boolean;
-      phase?: "generating" | "overlay";
+      phase?: "generating" | "overlay" | "storyboard";
       // ── Video job resume fields (Bug D) ──────────────────────────────────
       // Stable id so an in-flight video poll can target THIS loading message by
       // id (multiple jobs can co-exist). Persisted with the project so a
@@ -111,6 +127,12 @@ type Message =
       imagePrompt?: string;
     }
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number }
+  // 视频「AI 编剧分镜」卡片:替换视频的 2-变体提示词选择器。batch=best-of-N+评优结果,
+  // chosen=用户当前在看的第几版 top 方案,ratio=点「用这版」时交给视频生成的比例快照。
+  | { type: "storyboard"; batch: StoryboardBatch; context: string; ratio: string; chosen?: number; used?: boolean }
+  // 逐镜首帧图(多镜成片第④步):frames[i] = 第 i 镜首帧 url(生成中为 null);shots 含逐镜信息
+  // 供第⑤步图生视频用;presenter/ratio 透传给成片请求。filmStatus = 出片/拼接进度文案。
+  | { type: "storyboard-frames"; id: string; frames: (string | null)[]; shots: { index: number; scene: string; camera?: string; dialogue?: string; durationS?: number }[]; presenter: PresenterMode; ratio: string; context: string; done?: boolean; failed?: boolean; filmStatus?: string; filmDone?: boolean }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string; label?: string }
@@ -2696,6 +2718,244 @@ export default function InspirationPage() {
   // auto-selects the fal model, returns { requestId, model, cost }, then we
   // poll the existing /api/video-status until COMPLETED and drop the clip on
   // the canvas — reusing the same result/save plumbing as the legacy path.
+  // ── 视频「AI 编剧分镜」生成(SSE)──────────────────────────────────────────────
+  // 调 /api/video-storyboard,流式读进度(编剧中/评优中)更新 loading 条,完成后把 loading
+  // 替换成 storyboard 审改卡片。纯 LLM、不出图不出视频、不扣算力。
+  const handleGenerateStoryboard = async (userText: string, context: string, ratioSnapshot: string) => {
+    if (isGenerating) return;
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const loadingId = newLoadingId();
+    setMessages((prev) => [
+      ...prev,
+      { type: "loading" as const, id: loadingId, elapsed: 0, isVideo: false, phase: "storyboard", videoStatus: t("AI 编剧分镜中…", "Writing storyboard…") },
+    ]);
+    const t0 = Date.now();
+    const timer = setInterval(() => {
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { ...m, elapsed: Math.floor((Date.now() - t0) / 1000) } : m));
+    }, 1000);
+    const setStatus = (label: string) =>
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { ...m, videoStatus: label } : m));
+
+    // 硬超时:LLM 偶发卡死时不让「编剧分镜中」永远转,到点中止报错。
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 180_000);
+    try {
+      const res = await fetch("/api/video-storyboard", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          brief: userText,
+          subject: userText,
+          platform: wf.platform || undefined,
+          durationS: wf.videoDuration || 0,
+          language: outputLang,
+          presenter: wf.presenter ?? undefined, // 空 → 引擎按平台/题材默认
+        }),
+      });
+      if (!res.ok || !res.body) {
+        let msg = t("分镜生成失败", "Storyboard generation failed");
+        try { const j = await res.json(); if (j?.error) msg = j.error; } catch { /* keep default */ }
+        throw new Error(msg);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let batch: StoryboardBatch | null = null;
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.type === "progress") {
+            if (evt.phase === "start") setStatus(t(`AI 编剧分镜中(${evt.candidates} 个方案)…`, `Writing ${evt.candidates} storyboards…`));
+            else if (evt.phase === "candidate") setStatus(t(`生成方案 ${evt.done}/${evt.total}…`, `Draft ${evt.done}/${evt.total}…`));
+            else if (evt.phase === "judging") setStatus(t("评优中…", "Judging…"));
+          } else if (evt.type === "result") {
+            batch = evt.batch as StoryboardBatch;
+          } else if (evt.type === "error") {
+            errMsg = (evt.error as string) || t("分镜生成失败", "Storyboard generation failed");
+          }
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      if (!batch || !batch.top?.length) throw new Error(t("未能生成分镜", "No storyboard produced"));
+      const finalBatch = batch;
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { type: "storyboard" as const, batch: finalBatch, context, ratio: ratioSnapshot, chosen: 0 }
+          : m));
+    } catch (err) {
+      const msg = ac.signal.aborted ? t("编剧分镜超时,请重试", "Storyboard timed out, retry") : err instanceof Error ? err.message : String(err);
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId
+          ? { type: "error" as const, text: msg }
+          : m));
+    } finally {
+      clearTimeout(killer);
+      clearInterval(timer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
+  // ── 逐镜首帧图生成(多镜成片 · 第④步,SSE)──────────────────────────────────────
+  // 调 /api/storyboard-frames:逐镜并行出首帧,流式回填到 storyboard-frames 卡片供审帧。
+  const handleGenerateFrames = async (sb: Storyboard, presenter: PresenterMode, context: string, ratio: string) => {
+    if (isGenerating) return;
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const framesId = `frames-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const shots = sb.shots.map((s) => ({ index: s.index, scene: s.scene, camera: s.camera, dialogue: s.dialogue, durationS: s.durationS }));
+    setMessages((prev) => [
+      ...prev,
+      { type: "storyboard-frames" as const, id: framesId, frames: new Array(shots.length).fill(null), shots, presenter, ratio, context },
+    ]);
+    const patch = (fn: (m: Extract<Message, { type: "storyboard-frames" }>) => Extract<Message, { type: "storyboard-frames" }>) =>
+      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === framesId ? fn(m) : m)));
+
+    // 硬超时:LLM/出图偶发卡死时不让 UI 永远转圈,到点中止并报错。
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 300_000);
+    try {
+      const res = await fetch("/api/storyboard-frames", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shots: sb.shots.map((s) => ({ index: s.index, scene: s.scene, camera: s.camera, firstFramePrompt: s.firstFramePrompt, anchorHint: s.anchorHint })),
+          presenter,
+          subject: lastUserTextRef.current || sb.hook,
+          platform: wf.platform || undefined,
+          ecomType,
+          outputLanguage: outputLang,
+          productImageUrl: uploadedImageUrl || undefined,
+        }),
+      });
+      if (!res.ok || !res.body) throw new Error(t("逐镜首帧生成失败", "Per-shot frame generation failed"));
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.event === "frame" && typeof evt.index === "number") {
+            const idx = evt.index as number;
+            const url = (typeof evt.url === "string" ? evt.url : null) as string | null;
+            patch((m) => ({ ...m, frames: m.frames.map((f, i) => (i === idx ? url : f)) }));
+          } else if (evt.event === "done") {
+            patch((m) => ({ ...m, done: true }));
+          } else if (evt.event === "error") {
+            errMsg = (evt.message as string) || t("逐镜首帧生成失败", "Per-shot frame generation failed");
+          }
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      patch((m) => ({ ...m, done: true }));
+    } catch (err) {
+      patch((m) => ({ ...m, done: true, failed: true }));
+      showToast(ac.signal.aborted ? t("逐镜首帧超时,请重试", "Frame generation timed out, retry") : err instanceof Error ? err.message : String(err));
+    } finally {
+      clearTimeout(killer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
+  // ── 逐镜图生视频 + 拼接成片(多镜成片 · 第⑤+⑥步,SSE)──────────────────────────
+  // 拿审帧通过的首帧 → /api/storyboard-video:逐镜火山 image-to-video + ffmpeg 硬切拼接。
+  const handleGenerateFilm = async (fm: Extract<Message, { type: "storyboard-frames" }>) => {
+    if (isGenerating) return;
+    const shotsWithFrames = fm.shots
+      .map((s, i) => ({ ...s, frameUrl: fm.frames[i] }))
+      .filter((s): s is typeof s & { frameUrl: string } => !!s.frameUrl);
+    if (!shotsWithFrames.length) { showToast(t("没有可用首帧,先逐镜出首帧", "No frames yet")); return; }
+
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const setFilm = (label: string | undefined) =>
+      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === fm.id ? { ...m, filmStatus: label } : m)));
+    setFilm(t("逐镜出片中…", "Rendering clips…"));
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 600_000);
+    try {
+      const res = await fetch("/api/storyboard-video", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shots: shotsWithFrames.map((s) => ({ index: s.index, frameUrl: s.frameUrl, scene: s.scene, camera: s.camera, dialogue: s.dialogue, durationS: s.durationS })),
+          presenter: fm.presenter,
+          ratio: fm.ratio,
+          resolution: RESOLUTION_MAP[resolution] ?? "720p",
+        }),
+      });
+      if (!res.ok || !res.body) {
+        let msg = t("成片失败", "Film failed");
+        try { const j = await res.json(); if (j?.error) msg = j.error; } catch { /* keep default */ }
+        throw new Error(msg);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let total = shotsWithFrames.length;
+      let doneN = 0;
+      let finalUrl = "";
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.event === "start") total = (evt.count as number) || total;
+          else if (evt.event === "clip" && evt.status === "done") { doneN += 1; setFilm(t(`逐镜出片 ${doneN}/${total}…`, `Clips ${doneN}/${total}…`)); }
+          else if (evt.event === "stitching") setFilm(t("拼接成片中…", "Stitching…"));
+          else if (evt.event === "done") finalUrl = (evt.videoUrl as string) || "";
+          else if (evt.event === "error") errMsg = (evt.message as string) || t("成片失败", "Film failed");
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      if (!finalUrl) throw new Error(t("未能生成成片", "No film produced"));
+      setFilm(undefined);
+      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === fm.id ? { ...m, filmDone: true } : m)));
+      setMessages((prev) => [...prev, { type: "video" as const, videoUrl: finalUrl, context: fm.context }]);
+    } catch (err) {
+      setFilm(undefined);
+      showToast(ac.signal.aborted ? t("成片超时,请重试", "Film timed out, retry") : err instanceof Error ? err.message : String(err));
+    } finally {
+      clearTimeout(killer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
   const handleGenerateMultiModalVideo = async (userText: string) => {
     if (isGenerating) return;
     const { effectiveRatio } = orchestration;
@@ -2825,6 +3085,19 @@ export default function InspirationPage() {
     // mode editSourceUrl is always null, so this collapses to the upload as before.
     const hasImage = !!editImageUrl;
     const modelKey = isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2";
+
+    // ── 视频「AI 编剧分镜」路径(替换视频的 2-变体提示词选择器)──────────────────────
+    // 文生视频(非多模态 image→video,那条已在最上面 return)在视频生成模式下,先走题材分流
+    // 编剧分镜引擎(best-of-N + 评优),在聊天流里渲染分镜审改卡片。用户在卡片里「用这版」
+    // 才继续交给现有视频生成。逐镜首帧→图生视频→拼接是后续阶段。
+    if (isVideoMode) {
+      setMessages((prev) => [
+        ...prev,
+        { type: "user", text: userText, context, ratio: effectiveRatio, ...userImages },
+      ]);
+      handleGenerateStoryboard(userText, context, effectiveRatio);
+      return;
+    }
 
     // If AI optimization is off (or the 创意 handoff requested direct mode),
     // skip expand-prompt entirely → direct generation.
@@ -2995,7 +3268,15 @@ export default function InspirationPage() {
   handleGenerateRef.current = handleGenerate;
 
   // ── Phase 2: generate with chosen prompt ────────────────────────────────────
-  const handleGenerateWithPrompt = async (chosenPrompt: string, isVideo: boolean, context: string, _ratioSnapshot: string, expandFirst?: boolean) => {
+  const handleGenerateWithPrompt = async (
+    chosenPrompt: string,
+    isVideo: boolean,
+    context: string,
+    _ratioSnapshot: string,
+    expandFirst?: boolean,
+    // 分镜「用这版」专用:把已审定分镜当「必遵分镜表」+ 出镜方式,经 expand-prompt 过 buildVideoCOTSystemPrompt 框架。
+    videoOpts?: { shotPlan?: string; presenter?: PresenterMode },
+  ) => {
     // Always use current effective ratio at generation time, not the snapshot from prompt-select
     const ratio = orchestration.effectiveRatio;
     if (isGenerating) return;
@@ -3009,11 +3290,13 @@ export default function InspirationPage() {
     // Custom tab: run user's short description through LLM expansion first
     // so it gets full e-commerce + product context before hitting the image model
     let finalPrompt = chosenPrompt;
-    if (expandFirst) {
+    const shotPlan = videoOpts?.shotPlan;
+    if (expandFirst || shotPlan) {
       const userText = lastUserTextRef.current;
-      const combinedInput = userText
-        ? `${userText}，风格要求：${chosenPrompt}`
-        : chosenPrompt;
+      // 分镜路径:brief 作 userInput、分镜作 shotPlan(必遵);自定义路径:沿用"风格要求"拼接。
+      const combinedInput = shotPlan
+        ? (userText || chosenPrompt)
+        : userText ? `${userText}，风格要求：${chosenPrompt}` : chosenPrompt;
       try {
         const res = await fetch("/api/expand-prompt", {
           method: "POST",
@@ -3027,7 +3310,10 @@ export default function InspirationPage() {
             audience: wf.audience ?? "",
             outputLanguage: outputLang,
             imageModel: isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2",
+            ...(isVideo ? { videoDuration: wf.videoDuration } : {}),
             ...(isVideo && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
+            // 分镜引擎:出镜方式锁定 + 必遵分镜表,让 buildVideoCOTSystemPrompt 按你的框架扩写。
+            ...(shotPlan ? { shotPlan, presenter: videoOpts?.presenter } : {}),
             // Memory in the custom (自定义) expand too, so it stays context-aware.
             ...((() => { const h = buildChatHistory(messages); return { history: h.history, assetManifest: h.assetManifest, assetList: h.assetList }; })()),
           }),
@@ -3979,7 +4265,8 @@ export default function InspirationPage() {
     { value: "high", label: t("精细", "Best"), sub: t("最佳质量", "Top quality"), badge: "~60s" },
   ];
   const resolutionOptions: DropOption[] = ["480P", "720P", "1080P"].map((r) => ({ value: r, label: r }));
-  const durationOptions: DropOption[] = (wf.videoModel === "veo3" ? [4, 6, 8] : [5, 8, 10, 15]).map((s) => ({ value: String(s), label: `${s}秒` }));
+  // 视频模式现以多镜成片为主线,时长 = 目标【成片总时长】(引擎据此推算镜头数)。短档=单镜/短种草,长档=宣传片。
+  const durationOptions: DropOption[] = (wf.videoModel === "veo3" ? [8, 15, 30, 45, 60] : [10, 15, 30, 45, 60]).map((s) => ({ value: String(s), label: `${s}秒` }));
 
   // 受众 / 情绪 / 风格 — moved out of the pill row into the settings panel.
   const settingsTagGroups: { label: string; opts: DropOption[]; val: string | null; set: (v: string | null) => void }[] = [
@@ -4381,6 +4668,9 @@ export default function InspirationPage() {
               // and not yet in the subtitle-overlay phase. 火山/fal 不返回真实进度，所以
               // 这里走「诚实指示」——只显示已用时 + 阶段文案 + 不确定态进度条，绝不显示假百分比。
               const isVideoRender = !!msg.isVideo && !isThinking && !isOverlay;
+              // AI 编剧分镜:纯 LLM、无真实百分比 → 复用「不确定态」进度条 + videoStatus 当文案。
+              const isStoryboard = msg.phase === "storyboard";
+              const indeterminate = isVideoRender || isStoryboard;
 
               // 图片：保留原有「平滑、单调、封顶 95%」曲线（不动）。视频不参与本计算。
               const estTotal = imageQuality === "low" ? 60 : imageQuality === "medium" ? 120 : 180;
@@ -4396,7 +4686,9 @@ export default function InspirationPage() {
                 if (s === "COMPLETED") return t("即将完成...", "Almost done...");
                 return t("视频渲染中...", "Rendering video...");
               })();
-              const phaseLabel = isOverlay
+              const phaseLabel = isStoryboard
+                ? (msg.videoStatus || t("AI 编剧分镜中…", "Writing storyboard…"))
+                : isOverlay
                 ? t("添加字幕中...", "Adding captions...")
                 : isThinking
                   ? (deepThink && !msg.isVideo
@@ -4438,7 +4730,7 @@ export default function InspirationPage() {
                     </div>
                     {/* Progress bar */}
                     <div style={{ height: 3, background: "rgba(var(--et-ink-rgb),0.07)", borderRadius: 99, overflow: "hidden", marginBottom: 6 }}>
-                      {isVideoRender ? (
+                      {indeterminate ? (
                         // Indeterminate: a 40%-wide segment sweeps across — no fake fill width.
                         <div style={{
                           height: "100%",
@@ -4459,7 +4751,11 @@ export default function InspirationPage() {
                       )}
                     </div>
                     {/* Bottom row */}
-                    {isVideoRender ? (
+                    {isStoryboard ? (
+                      <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif", minHeight: 13 }}>
+                        {t("多方案编剧 + 评优,约 10–40 秒", "Multi-draft writing + judging, ~10–40s")}
+                      </div>
+                    ) : isVideoRender ? (
                       // Honest video footer: phase hint only, never a percentage.
                       <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.28)", fontFamily: "'Noto Sans SC', sans-serif", minHeight: 13 }}>
                         {slowHint || (msg.videoStatus === "COMPLETED" ? t("正在收尾...", "Finishing up...") : t("视频生成可能需要几分钟", "Video can take a few minutes"))}
@@ -4471,6 +4767,177 @@ export default function InspirationPage() {
                       </div>
                     )}
                   </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "storyboard") {
+              const b = msg.batch;
+              const tops = b.top ?? [];
+              const sel = Math.min(msg.chosen ?? 0, Math.max(0, tops.length - 1));
+              const sb = tops[sel];
+              if (!sb) return null;
+              const stamp = (patch: Partial<Extract<Message, { type: "storyboard" }>>) =>
+                setMessages((prev) => prev.map((mm, idx) => (idx === i && mm.type === "storyboard" ? { ...mm, ...patch } : mm)));
+              const planLabel = (k: number) => `方案${["一", "二", "三", "四", "五", "六"][k] ?? k + 1}`;
+              return (
+                <div key={i} style={{ marginBottom: 12, maxWidth: 340 }}>
+                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
+                    {t(`AI 编剧分镜 · 题材【${b.genre}】· 出镜【${PRESENTER_LABELS[b.presenter] ?? "纯产品"}】· ${tops.length} 版方案,选一版`, `AI storyboard · ${b.genre} · ${PRESENTER_LABELS[b.presenter] ?? "product"} · pick one of ${tops.length}`)}
+                  </div>
+                  <div style={{ background: "var(--et-surface-2)", border: "1px solid rgba(var(--et-accent-rgb),0.18)", borderRadius: 14, overflow: "hidden" }}>
+                    {/* Plan tabs (top-K) */}
+                    {tops.length > 1 && (
+                      <div style={{ display: "flex", background: "rgba(var(--et-ink-rgb),0.03)", borderBottom: "1px solid rgba(var(--et-ink-rgb),0.05)" }}>
+                        {tops.map((_, k) => (
+                          <button
+                            key={k}
+                            onClick={() => stamp({ chosen: k })}
+                            style={{
+                              flex: 1, padding: "9px 0", background: "transparent", border: "none",
+                              borderBottom: sel === k ? "2px solid var(--et-accent)" : "2px solid transparent",
+                              color: sel === k ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.28)",
+                              fontSize: 11, fontWeight: sel === k ? 700 : 400, cursor: "pointer",
+                              fontFamily: "'Noto Sans SC', sans-serif", transition: "all 0.12s ease",
+                            }}
+                          >
+                            {planLabel(k)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {/* Body */}
+                    <div style={{ padding: "12px 14px" }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>
+                        🎬 {sb.hook || planLabel(sel)}
+                      </div>
+                      <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.4)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 10 }}>
+                        {sb.tone}{sb.tone ? " · " : ""}{sb.totalDurationS}s / {sb.shots.length}{t("镜", " shots")}
+                      </div>
+                      {/* Shots */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        {sb.shots.map((s, j) => (
+                          <div key={j} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                            <div style={{ flexShrink: 0, width: 34, textAlign: "center" }}>
+                              <div style={{ fontSize: 11, fontWeight: 700, color: "#c4b5ff", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("镜", "")}{j + 1}</div>
+                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{s.durationS}s</div>
+                            </div>
+                            <div style={{ flex: 1, borderLeft: "1px solid rgba(var(--et-accent-rgb),0.18)", paddingLeft: 9 }}>
+                              <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.32)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>{s.camera}</div>
+                              <div style={{ fontSize: 11.5, color: "rgba(var(--et-ink-rgb),0.72)", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.45 }}>{s.scene}</div>
+                              {s.dialogue && (
+                                <div style={{ fontSize: 10.5, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>🎙 {s.dialogue}</div>
+                              )}
+                              {s.caption && (
+                                <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.38)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{t("字幕", "Caption")} {s.caption}</div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {/* Judge note */}
+                      {b.judge?.why && (
+                        <div style={{ marginTop: 11, padding: "8px 10px", background: "rgba(var(--et-accent-rgb),0.07)", borderRadius: 9, fontSize: 10, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.5 }}>
+                          <span style={{ color: "#c4b5ff", fontWeight: 600 }}>{t("评优", "Verdict")} · </span>{b.judge.why}
+                        </div>
+                      )}
+                      {/* Action — 主线:逐镜出首帧(多镜成片第④步)*/}
+                      <button
+                        onClick={() => handleGenerateFrames(sb, b.presenter, msg.context, msg.ratio)}
+                        style={{
+                          width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,
+                          background: "var(--et-accent)", border: "none", color: "#fff",
+                          fontSize: 12, fontWeight: 600, cursor: "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif", transition: "opacity 0.12s",
+                        }}
+                      >
+                        {t("🎬 逐镜出首帧", "🎬 Generate per-shot frames")}
+                      </button>
+                      {/* 次要:快速出一段单镜视频(旧路径)*/}
+                      <button
+                        onClick={() => {
+                          const plan = composeStoryboardPrompt(sb);
+                          handleGenerateWithPrompt(plan, true, msg.context, msg.ratio, true, { shotPlan: plan, presenter: b.presenter });
+                        }}
+                        style={{
+                          width: "100%", marginTop: 6, padding: "6px 0", borderRadius: 8,
+                          background: "transparent", border: "1px solid rgba(var(--et-ink-rgb),0.1)",
+                          color: "rgba(var(--et-ink-rgb),0.4)", fontSize: 11, cursor: "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                        }}
+                      >
+                        {t("或:快速出一段(单镜)", "or: quick single clip")}
+                      </button>
+                      <div style={{ marginTop: 7, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
+                        {t("逐镜出首帧 → 审帧 → 图生视频 → 拼接成片(多镜)", "Per-shot frames → review → video → stitch")}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.type === "storyboard-frames") {
+              const total = msg.frames.length;
+              const doneCount = msg.frames.filter(Boolean).length;
+              const failedCount = msg.done ? total - doneCount : 0;
+              return (
+                <div key={i} style={{ marginBottom: 12, maxWidth: 360 }}>
+                  <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
+                    {msg.done
+                      ? t(`逐镜首帧 · ${total} 镜${failedCount ? ` · ${failedCount} 镜失败` : ""} · 审帧`, `Per-shot frames · ${total}${failedCount ? ` · ${failedCount} failed` : ""}`)
+                      : t(`逐镜出首帧中 · ${doneCount}/${total}…`, `Generating frames · ${doneCount}/${total}…`)}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {msg.shots.map((shot, idx) => {
+                      const url = msg.frames[idx];
+                      return (
+                        <div key={idx} style={{ width: 102 }}>
+                          <div style={{ position: "relative", width: 102, aspectRatio: "9 / 16", borderRadius: 8, overflow: "hidden", background: "var(--et-surface)", border: "1px solid rgba(var(--et-accent-rgb),0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            {url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={url} alt={`镜${idx + 1}`} onClick={() => setMobileModalImage(url)} style={{ width: "100%", height: "100%", objectFit: "cover", cursor: "zoom-in" }} />
+                            ) : msg.done ? (
+                              <span style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.3)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("失败", "failed")}</span>
+                            ) : (
+                              <div style={{ width: 16, height: 16, border: "2px solid rgba(var(--et-accent-rgb),0.25)", borderTopColor: "var(--et-accent-soft)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+                            )}
+                            <span style={{ position: "absolute", top: 4, left: 4, fontSize: 9, fontWeight: 700, color: "#fff", background: "rgba(0,0,0,0.45)", borderRadius: 4, padding: "1px 5px", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                              {t("镜", "S")}{idx + 1}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.32)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 3, lineHeight: 1.3, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+                            {shot.scene}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {msg.done && doneCount > 0 && (
+                    <>
+                      <button
+                        disabled={isGenerating || !!msg.filmStatus}
+                        onClick={() => handleGenerateFilm(msg)}
+                        style={{
+                          width: "100%", marginTop: 10, padding: "9px 0", borderRadius: 9,
+                          background: msg.filmStatus ? "rgba(var(--et-ink-rgb),0.06)" : "var(--et-accent)",
+                          border: "none", color: msg.filmStatus ? "rgba(var(--et-ink-rgb),0.4)" : "#fff",
+                          fontSize: 12, fontWeight: 600, cursor: msg.filmStatus || isGenerating ? "default" : "pointer",
+                          fontFamily: "'Noto Sans SC', sans-serif", display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+                        }}
+                      >
+                        {msg.filmStatus ? (
+                          <>
+                            <span style={{ width: 12, height: 12, border: "2px solid rgba(var(--et-ink-rgb),0.2)", borderTopColor: "var(--et-accent-soft)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+                            {msg.filmStatus}
+                          </>
+                        ) : msg.filmDone ? t("✓ 已成片(可重出)", "✓ Film done (re-run)") : t("▶ 逐镜出片 · 拼接成片", "▶ Render & stitch film")}
+                      </button>
+                      <div style={{ marginTop: 6, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
+                        {t("点图看大图 · 出片约 2–4 分钟(逐镜火山出片 + 拼接)", "Tap to enlarge · ~2–4 min (per-shot render + stitch)")}
+                      </div>
+                    </>
+                  )}
                 </div>
               );
             }
@@ -5184,6 +5651,51 @@ export default function InspirationPage() {
 
                   {/* 电商类型 + 电商平台 (shared with image mode) */}
                   {renderEcomTypeAndPlatform()}
+
+                  {/* 出镜方式 — 真人口播带货 / 真人场景 / 数字人 / 纯产品(驱动分镜编剧) */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      出镜方式
+                    </div>
+                    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                      <button
+                        key="_auto"
+                        onClick={() => wf.setPresenter(null)}
+                        title={t("跟随平台/题材默认", "Follow platform default")}
+                        style={{
+                          padding: "5px 11px", borderRadius: 7, fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                          background: !wf.presenter ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+                          border: `1px solid ${!wf.presenter ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
+                          color: !wf.presenter ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", transition: "all 0.12s",
+                        }}
+                      >
+                        {t("自动", "Auto")}
+                      </button>
+                      {PRESENTER_MODES_UI.map(({ mode, label, hint }) => {
+                        const sel = wf.presenter === mode;
+                        return (
+                          <button
+                            key={mode}
+                            onClick={() => wf.setPresenter(mode)}
+                            title={hint}
+                            style={{
+                              padding: "5px 11px", borderRadius: 7, fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
+                              background: sel ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)",
+                              border: `1px solid ${sel ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`,
+                              color: sel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", transition: "all 0.12s",
+                            }}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.25)", marginTop: 6, fontFamily: "'Noto Sans SC', sans-serif" }}>
+                      {wf.presenter
+                        ? t(`已选:${PRESENTER_LABELS[wf.presenter]}`, `Selected: ${PRESENTER_LABELS[wf.presenter]}`)
+                        : t(`自动:${wf.platform || "未选平台"} → ${PRESENTER_LABELS[defaultPresenter(wf.platform || undefined)]}`, `Auto: ${wf.platform || "no platform"} → ${PRESENTER_LABELS[defaultPresenter(wf.platform || undefined)]}`)}
+                    </div>
+                  </div>
 
                   {/* 语言 is now a pill in the control bar (see pill row). */}
 

@@ -284,6 +284,10 @@ export interface VideoCOTParams {
   duration?: number;
   ratio?: string;
   seedanceSkillContext?: string;
+  /** 出镜方式(分镜引擎传入):锁定纯产品/真人口播/真人场景/数字人,覆盖 LLM 自行判断"有没有人"。 */
+  presenter?: "product" | "real-host" | "real-scene" | "digital-host";
+  /** 已审定的「必遵分镜表」(分镜引擎传入):框架据此扩写、不自行重排镜头。 */
+  shotPlan?: string;
 }
 
 const VEO3_PROHIBITED = "Prohibited: subtitles, logos, watermarks, distortion, color shift, gibberish text, mouth not moving during speech, lip sync mismatch, person not looking at camera, AI-look, plastic/waxy skin, over-smoothed or over-retouched skin, beauty-filter face, zero-pore flawless skin, influencer face, distorted or morphing features, misaligned/drifting eyes, heavy fake eyelashes, heavy makeup, cartoon/CG/anime look, unrealistic strobe flicker, overexposure, blown-out highlights, shaky face, wild/dizzy camera shake, low-quality hair";
@@ -416,12 +420,33 @@ Describe audio SEPARATELY from visuals:
 - No competitor logos/brands, political/religious content, copyrighted characters, misleading claims, QR codes, URLs.
 - Model cannot render readable text — never describe text overlays, subtitles, or burned-in captions.`;
 
+  // ── 分镜引擎覆盖块(出镜方式锁定 + 必遵分镜表)──────────────────────────────────
+  // 由 video-storyboard 引擎经 expand-prompt 传入。空时返回空串 → 对旧流程零影响。
+  // 出镜方式锁定:覆盖上面"只有产品时 / 有人物出镜时"的 LLM 自行判断。
+  const presenterLock = (() => {
+    switch (params.presenter) {
+      case "product":
+        return "出镜方式锁定=【纯产品·无真人】:本片不出现任何人物,走「只有产品」路径,产品为绝对主体,台词仅作画外旁白或留空,严禁凭空生成人物。";
+      case "real-host":
+        return "出镜方式锁定=【真人口播带货】:本片必须真人全程出镜、对镜口播,§4b/§4c/§4d 全部生效——开口说话+口型同步+反AI真人质感强制写入输出。";
+      case "real-scene":
+        return "出镜方式锁定=【真人场景使用】:本片有真人出镜、以真实场景中自然使用产品为主、代入感强;口播可少可无(§4d 真人质感仍强制),不必每镜对镜讲。";
+      case "digital-host":
+        return "出镜方式锁定=【数字人口播】:数字人主播对镜口播讲解,开口说话+口型同步(§4b),专业亲和;§4d 真人质感同样适用。";
+      default:
+        return "";
+    }
+  })();
+  const overrideBlock = (params.presenter || params.shotPlan)
+    ? `\n# ★★ 最高优先级覆盖(分镜引擎传入,必须服从) ★★\n${presenterLock ? presenterLock + "\n" : ""}${params.shotPlan ? `【必遵分镜表】以下是用户已审定确认的镜头方案,你【必须严格遵守】:镜号、时长、每镜画面与台词照此执行,【不要自行重排、增删或替换镜头】。你的任务是把它【扩写】成符合本提示词全部规则的最终视频提示词——补全口播/口型/真实感/语速/音色/音效/光影等细节,镜头骨架保持不变。\n分镜表:\n${params.shotPlan}\n` : ""}`
+    : "";
+
   // ── Veo 3 (English) ─────────────────────────────────────────────────────
   if (model === "veo3") {
     return `You are a video prompt engineer for SeedDance 2.0 / Google Veo 3. Output a complete, production-ready video prompt in ENGLISH.
 
 ${sharedMethodology}
-
+${overrideBlock}
 ## Market & Platform
 Market: ${market} — ${marketRule}
 Platform: ${platformRule || "General video ad — product-forward, clean composition."}
@@ -485,7 +510,7 @@ CRITICAL:
   return `你是字节跳动 SeedDance 2.0 / 即梦视频提示词工程师。输出可直接使用的完整中文视频提示词。
 
 ${sharedMethodology}
-
+${overrideBlock}
 ## SeedDance 特有硬约束
 - 提示词上限 2000 字符（中文每字=1字符，Python len() 实测），目标 ≤1900 留余量
 - 禁止 BGM 用词：爵士钢琴 / Jazz Piano / Lounge / Bossa Nova / Smooth Jazz / 萨克斯独奏 / 夜店电子乐

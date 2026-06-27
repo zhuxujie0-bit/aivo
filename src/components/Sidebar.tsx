@@ -53,6 +53,18 @@ const navItems = [
   {
     icon: (
       <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+        <rect x="2.5" y="6.5" width="19" height="14" rx="2" />
+        <path d="M2.5 10.5h19" />
+        <path d="M5 6.5l2.2-3 3 3M10 6.5l2.2-3 3 3M15 6.5l2.2-3 3 3" strokeLinejoin="round" />
+      </svg>
+    ),
+    labelZh: "视频剪辑",
+    labelEn: "Clips",
+    href: "/agent/clip",
+  },
+  {
+    icon: (
+      <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
         <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" />
         <polygon points="9,17 9,11 15,14" fill="currentColor" stroke="none" />
       </svg>

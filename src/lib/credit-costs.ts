@@ -10,6 +10,8 @@
 import { COMPUTE_COST } from "@/lib/fal-media";
 import { HEYGEN_TALKING_AVATAR_COST, HEYGEN_LIPSYNC_COST } from "@/lib/heygen";
 
+// 复用上面已 import 的 HEYGEN_* 约定。HEYGEN_CLIP_COST 见文件下方常量区。
+
 // ── 图片生成（/api/generate-stream） ─────────────────────────────────────────
 // workflow.ts 里主图/场景图 = 20，白底图 = 15。生成多张时按张数计费，避免少扣。
 export const IMAGE_COST = 20;
@@ -34,6 +36,11 @@ export const HEYGEN_VIDEO_COST = {
   talkingAvatar: HEYGEN_TALKING_AVATAR_COST,
   lipsync: HEYGEN_LIPSYNC_COST,
 } as const;
+
+// AI 切片（/api/heygen/clip）：一条长视频 → 多条短视频。HeyGen 按整个 job 计费，
+// 提交时还不知道会切出几条（clip 数未知），所以这里按「每个 job 固定 150 算力」收
+// 取，不按 clip 数量缩放（与现有「扣费在提交前一次性发生」的模型一致）。
+export const HEYGEN_CLIP_COST = 150;
 
 // veo3：文生视频 / 图生视频走 textToVideo / imageToVideo 档（40）。
 export const VEO3_COST = COMPUTE_COST.textToVideo; // 40

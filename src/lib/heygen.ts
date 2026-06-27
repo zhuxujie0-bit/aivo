@@ -173,6 +173,151 @@ export function heygenKindFromModel(model: string | null | undefined): HeyGenKin
   return null;
 }
 
+// ── AI Clipping (长视频自动切片 → 多条可发布短视频) ──────────────────────────────
+//
+// HeyGen AI Clipping takes ONE long source video (a public https url OR a HeyGen
+// asset_id) and returns N short, caption-burned clips ranked by a virality score.
+// Async, two-call shape like the avatar paths:
+//   submit:  POST /v3/ai-clipping            → data.ai_clipping_id   (HTTP 202)
+//   poll:    GET  /v3/ai-clipping/{id}        → data.{status,progress,clips[]}
+// Reuses heygenFetch (x-api-key auth + base url + non-2xx throw) — no new client.
+
+// model string round-tripped through generated_assets (no "/" so it never
+// collides with a fal request_id). Persisted per-clip in /api/heygen/clip-status.
+export const HEYGEN_CLIP_MODEL = "heygen-clip";
+
+export interface SubmitAiClippingArgs {
+  videoUrl?: string;
+  assetId?: string;
+  title?: string;
+  inputLanguage?: string; // ISO-639-1; omit = HeyGen auto-detect.
+  durationTypes?: string[]; // subset of "30" | "60" | "180" | "long"
+  aspectRatio?: "portrait" | "landscape" | "square";
+  captions?: boolean;
+  captionStyle?: string; // "classic" | "bold"
+  prompt?: string; // editorial guidance, <=500 chars
+}
+
+// POST /v3/ai-clipping → data.ai_clipping_id. Validates EXACTLY ONE source
+// (videoUrl xor assetId). Title clamped <=255, prompt <=500. Defaults match the
+// documented API: aspect_ratio "portrait", captions true, duration_types
+// ["30","60"] when none given.
+export async function submitAiClipping(args: SubmitAiClippingArgs): Promise<string> {
+  const hasUrl = !!args.videoUrl;
+  const hasAsset = !!args.assetId;
+  if (hasUrl === hasAsset) {
+    throw new Error("submitAiClipping: provide exactly one of videoUrl or assetId");
+  }
+
+  const video = hasUrl
+    ? { type: "url", url: args.videoUrl }
+    : { type: "asset_id", asset_id: args.assetId };
+
+  const durationTypes =
+    Array.isArray(args.durationTypes) && args.durationTypes.length
+      ? args.durationTypes.slice(0, 4)
+      : ["30", "60"];
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const output_settings: Record<string, any> = {
+    duration_types: durationTypes,
+    aspect_ratio: args.aspectRatio || "portrait",
+    captions: args.captions !== false,
+  };
+  if (args.captionStyle) output_settings.caption_style = args.captionStyle;
+  if (args.prompt) output_settings.prompt = args.prompt.slice(0, 500);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const body: Record<string, any> = { video, output_settings };
+  if (args.title) body.title = args.title.slice(0, 255);
+  if (args.inputLanguage) body.input_language = args.inputLanguage;
+
+  const json = await heygenFetch("/v3/ai-clipping", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  // Defensive about nesting: documented under data, tolerate top-level too.
+  const id = json?.data?.ai_clipping_id ?? json?.ai_clipping_id;
+  if (!id) {
+    throw new Error(`HeyGen /v3/ai-clipping: no ai_clipping_id in response: ${JSON.stringify(json)}`);
+  }
+  return String(id);
+}
+
+export type ClipItemStatus = "pending" | "completed" | "failed";
+export interface ClipResult {
+  id: string;
+  status: ClipItemStatus;
+  durationSeconds: number;
+  aspectRatio: string;
+  title: string;
+  viralityScore: number; // 0-100
+  thumbnailUrl: string;
+  videoUrl: string;
+}
+
+export type AiClippingJobStatus =
+  | "pending"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface AiClippingStatus {
+  status: AiClippingJobStatus;
+  progress: number; // 0-100
+  clips: ClipResult[];
+}
+
+const JOB_STATUSES: AiClippingJobStatus[] = [
+  "pending",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+];
+const CLIP_STATUSES: ClipItemStatus[] = ["pending", "completed", "failed"];
+
+function clampPercent(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
+
+// GET /v3/ai-clipping/{id} → normalized camelCase status. Defensive about shape:
+// reads json.data first, falls back to json. Unknown job status → "running"
+// (keep polling); unknown clip status → "pending". Never throws on a missing
+// field — only heygenFetch's non-2xx throws propagate.
+export async function getAiClippingStatus(id: string): Promise<AiClippingStatus> {
+  const json = await heygenFetch(`/v3/ai-clipping/${id}`, { method: "GET" });
+  const d = json?.data ?? json ?? {};
+
+  const rawStatus = String(d.status || "").toLowerCase();
+  const status: AiClippingJobStatus = (JOB_STATUSES as string[]).includes(rawStatus)
+    ? (rawStatus as AiClippingJobStatus)
+    : "running";
+
+  const rawClips = Array.isArray(d.clips) ? d.clips : [];
+  const clips: ClipResult[] = rawClips.map((c: Record<string, unknown>) => {
+    const cs = String(c?.status || "").toLowerCase();
+    const clipStatus: ClipItemStatus = (CLIP_STATUSES as string[]).includes(cs)
+      ? (cs as ClipItemStatus)
+      : "pending";
+    return {
+      id: String(c?.id ?? ""),
+      status: clipStatus,
+      durationSeconds: Number(c?.duration_seconds ?? 0) || 0,
+      aspectRatio: String(c?.aspect_ratio ?? ""),
+      title: String(c?.title ?? ""),
+      viralityScore: clampPercent(c?.virality_score),
+      thumbnailUrl: String(c?.thumbnail_url ?? ""),
+      videoUrl: String(c?.video_url ?? ""),
+    };
+  });
+
+  return { status, progress: clampPercent(d.progress), clips };
+}
+
 // ── Voice clone + TTS (口播 stages 2 & 4 move from fal/MiniMax to HeyGen) ───────
 //
 // Why: the avatar render (stage 5) is already HeyGen, and a HeyGen cloned voice

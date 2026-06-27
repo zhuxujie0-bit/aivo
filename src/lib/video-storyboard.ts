@@ -39,6 +39,7 @@ function normalizeShots(raw: unknown, genre: VideoGenre, maxShots: number): Stor
       caption: str(o.caption) || undefined,
       firstFramePrompt: str(o.firstFramePrompt) || str(o.scene),
       anchorHint: str(o.anchorHint) || undefined,
+      kind: (o.kind === "host" || o.kind === "space") ? (o.kind as "host" | "space") : undefined,
     };
   }).filter((s) => s.scene || s.firstFramePrompt);
   void minN; // 下限仅作参考;不足也返回(候选筛选/重试由 generateStoryboards 决定)

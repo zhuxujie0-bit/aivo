@@ -5636,6 +5636,19 @@ export default function InspirationPage() {
               {/* VIDEO MODE: full settings panel */}
               {orchestration.isVideoMode && (
                 <>
+                  {/* 视频模板 — 常规生成 vs 数字人主播宣传片(后者进入专属向导,避免把多步输入塞进通用面板)。 */}
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>视频模板</div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <span style={{ padding: "5px 12px", background: "rgba(var(--et-accent-rgb),0.2)", border: "1px solid rgba(var(--et-accent-rgb),0.6)", borderRadius: 8, color: "#c4b5ff", fontSize: 12, fontFamily: "'Noto Sans SC', sans-serif" }}>常规视频</span>
+                      <Link href="/agent/hotel-promo" style={{ textDecoration: "none" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 12px", background: "rgba(var(--et-ink-rgb),0.04)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.55)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                          {t("数字人主播宣传片", "AI-host promo")} <span style={{ fontSize: 10, opacity: 0.7 }}>→</span>
+                        </span>
+                      </Link>
+                    </div>
+                  </div>
+
                   {/* 视频类型 */}
                   <div style={{ marginBottom: 14 }}>
                     <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>视频类型</div>

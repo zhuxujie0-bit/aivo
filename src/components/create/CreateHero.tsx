@@ -98,7 +98,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
             }}
           />
           <span style={{ position: 'relative', textAlign: 'center', lineHeight: 1.4 }}>
-            {t("重磅上新 ENGINTEL AI 视频公测 · 主图 ✦ 种草视频零门槛一键生成", "New: ENGINTEL AI Video Beta · Hero + Viral Videos generated in one click")}
+            {t("重磅上新 AIVO AI 视频公测 · 主图 ✦ 种草视频零门槛一键生成", "New: AIVO AI Video Beta · Hero + Viral Videos generated in one click")}
           </span>
           <button
             type="button"
@@ -159,7 +159,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
               letterSpacing: '-0.5px',
             }}
           >
-            ENGINTEL
+            AIVO
           </span>
           <span
             style={{

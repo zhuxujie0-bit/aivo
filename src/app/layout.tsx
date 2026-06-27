@@ -9,8 +9,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Engintel — 超级卖家首选AI设计师",
-  description: "Engintel Agent Platform for e-commerce sellers",
+  title: "Aivo — 超级aigc智能体",
+  description: "Aivo Agent Platform for e-commerce sellers",
 };
 
 export default function RootLayout({

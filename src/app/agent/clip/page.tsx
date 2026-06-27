@@ -4,7 +4,7 @@
 //
 // 一条长视频 → N 条带字幕的爆款短片，按 viralityScore 排序。异步（提交 → 轮询）。
 // Wired against .team/contracts/heygen-ai-clipping.md:
-//   ① 选择视频（上传 Vercel Blob 直传，501 → 自动回退「粘贴链接」）
+//   ① 选择视频（上传 → /api/upload 存 fal 存储拿公开直链；失败 → 回退「粘贴链接」）
 //   ② 剪辑设置（时长 / 比例 / 字幕 / 语言 / 创意提示）
 //   ③ 生成中（POST /api/heygen/clip → 轮询 /api/heygen/clip-status）
 //   ④ 完成（按爆款分排序的片段网格 + 下载）
@@ -13,11 +13,42 @@
 // 全内联样式，无组件库，无新颜色。双语全部走 t(zh,en)。
 
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { upload } from "@vercel/blob/client";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useI18n, useTheme, type ThemeTokens } from "@/components/uiPrefs";
 
 const FONT = "'Noto Sans SC', sans-serif";
+
+// 视频上传上限（与后端 fal-media MAX_VIDEO_BYTES 对齐：100MB）。
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+
+// 上传视频 → 复用现有 /api/upload（音视频原样存入 fal.storage，返回公开 CDN 直链）。
+// 用 XHR 拿真实上传进度（fetch 无上传进度事件）。返回公开 https url 给 HeyGen 直取。
+function uploadVideo(file: File, onProgress: (pct: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/upload");
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const d = JSON.parse(xhr.responseText);
+          if (d && typeof d.url === "string" && d.url) resolve(d.url);
+          else reject(new Error(d?.error || "upload returned no url"));
+        } catch {
+          reject(new Error("bad upload response"));
+        }
+      } else {
+        reject(new Error(`upload failed: HTTP ${xhr.status}`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("upload network error"));
+    xhr.send(fd);
+  });
+}
 const CLIP_COST = 150;
 
 // 选中态统一用紫色半透明（与侧栏 rgba(107,78,255,…) 一致），不引入新颜色。
@@ -123,12 +154,21 @@ export default function ClipStudioPage() {
     setMaxStep((m) => Math.max(m, n));
   }
 
-  // ── ① 上传（Vercel Blob 直传）+ 501 回退 ─────────────────────────────────
+  // ── ① 上传（→ /api/upload → fal.storage 公开直链）+ 失败回退「粘贴链接」 ──────
   const handleFile = useCallback(
     async (file: File | undefined | null) => {
       if (!file) return;
       if (!file.type.startsWith("video/")) {
         setError(t("请选择视频文件", "Please choose a video file"));
+        return;
+      }
+      if (file.size > MAX_VIDEO_BYTES) {
+        setError(
+          t(
+            "视频超过 100MB 上限，请压缩后再传或改用「粘贴链接」。",
+            "Video exceeds the 100MB limit — compress it or use “Paste link”.",
+          ),
+        );
         return;
       }
       setError("");
@@ -137,23 +177,18 @@ export default function ClipStudioPage() {
       setUploadPct(0);
       setUploadedName(file.name);
       try {
-        const blob = await upload(file.name, file, {
-          access: "public",
-          handleUploadUrl: "/api/heygen/upload-token",
-          contentType: file.type,
-          onUploadProgress: (e) => setUploadPct(Math.round(e.percentage)),
-        });
-        setSourceUrl(blob.url);
+        const url = await uploadVideo(file, (pct) => setUploadPct(pct));
+        setSourceUrl(url);
         if (!title.trim()) setTitle(file.name);
       } catch {
-        // 上传未配置（路由返回 501）或令牌签发失败 → 自动切到「粘贴链接」。
+        // 上传失败 → 自动切到「粘贴链接」，用户不被卡住。
         setMethod("link");
         setSourceUrl("");
         setUploadedName("");
         setFallbackNote(
           t(
-            "上传未配置，请粘贴视频链接。",
-            "Upload unavailable — paste a video link instead.",
+            "上传失败，请改用「粘贴链接」提供公开视频直链。",
+            "Upload failed — paste a public video link instead.",
           ),
         );
       } finally {

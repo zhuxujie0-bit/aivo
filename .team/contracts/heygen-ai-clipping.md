@@ -114,58 +114,42 @@ doubles as the 我的资产 entry AND the refund anchor. On poll:
 
 ---
 
-## 3) Upload-token (client-direct video upload)
+## 3) Video upload (source file → public url)
 
-- **Method:** POST
-- **Path:** `/api/heygen/upload-token`
-
-This route is the `handleUploadUrl` callback for `@vercel/blob/client`'s
-`upload()`. The frontend uploads the (large) source video DIRECTLY to Vercel Blob
-from the browser — bytes never pass through our serverless function (avoids body-
-size + 60s limits). The flow:
+The "Upload from computer" path **reuses the existing `/api/upload` route** — no new
+route, no extra dependency. That route already accepts audio/video and stores it in
+fal.storage (cap: `MAX_VIDEO_BYTES = 100MB`), returning a public CDN url. The clip
+wizard posts the file there and feeds the returned url straight into route 1.
 
 ```ts
-import { upload } from "@vercel/blob/client";
-
-const blob = await upload(file.name, file, {
-  access: "public",
-  handleUploadUrl: "/api/heygen/upload-token",
-  contentType: file.type, // a video/* type
-});
-// then submit the clip job with the returned public url:
+// POST multipart to /api/upload (field name "file") — returns { url }
+const fd = new FormData();
+fd.append("file", file);            // a video/* file, ≤ 100MB
+const r = await fetch("/api/upload", { method: "POST", body: fd });
+const { url } = await r.json();     // public fal CDN https url
+// then submit the clip job with that url:
 await fetch("/api/heygen/clip", {
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ videoUrl: blob.url, title: file.name }),
+  body: JSON.stringify({ videoUrl: url, title: file.name }),
 });
 ```
 
-Token policy: `allowedContentTypes: ["video/*"]`, `maximumSizeInBytes: 5 GB`,
-`addRandomSuffix: true`.
+The wizard uses `XMLHttpRequest` for the upload so it can show real upload progress
+(`fetch` has no upload-progress event), and on any upload failure auto-falls-back to
+the **paste-a-link** input. Bytes pass through the app server — fine, because prod
+runs as a long-lived **ECS/pm2 Node process** (see `src/instrumentation.ts`), not
+Vercel serverless, so there is no ~4.5MB request-body cap. (Large files in the 100MB
+range therefore upload fine in prod, not just locally.)
 
-### Fallback (IMPORTANT for frontend)
-If `BLOB_READ_WRITE_TOKEN` is not configured on the server, this route returns:
-```json
-{ "error": "upload_not_configured" }   // HTTP 501
-```
-On a 501, the UI must fall back to the **paste-a-link** flow (user pastes a public
-https video url straight into `videoUrl`). `upload()` will reject when the token
-mint fails — catch it and show the paste-link input.
-
-### Errors
-| Status | Body | When |
-|--------|------|------|
-| 400 | `{ "error": "invalid_body" }` | malformed callback body |
-| 400 | `{ "error": "<message>" }` | blob token generation failed |
-| 501 | `{ "error": "upload_not_configured" }` | `BLOB_READ_WRITE_TOKEN` unset → use paste-link |
+`/api/upload` is already registered in `proxy.ts` PROTECTED_PREFIXES.
 
 ---
 
 ## Env vars
-- **`BLOB_READ_WRITE_TOKEN`** — NEW. Required for client-direct upload (route 3).
-  Without it, the upload route returns 501 and the UI falls back to paste-link.
-  (Announced to Winston.)
-- `HEYGEN_API_KEY` — already used by the existing HeyGen avatar/lipsync paths.
+- `HEYGEN_API_KEY` — already used by the existing HeyGen avatar/lipsync paths;
+  the AI-clipping routes reuse it. (Must be valid + the HeyGen prepaid wallet funded.)
+- No new env var is required — upload reuses `FAL_KEY` via `/api/upload`.
 
 ## Known limitations (flagged for code-review / Winston)
 1. **RESOLVED — job-tracking row + status-poll refund.** Submit now persists one

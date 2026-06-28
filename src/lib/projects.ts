@@ -323,6 +323,8 @@ function deriveThumbnail(data: ProjectData): string {
   if (Array.isArray(msgs)) {
     for (const m of msgs) {
       if (m?.type === "result" && Array.isArray(m.images) && m.images[0]) return m.images[0] as string;
+      // 视频消息携带的封面(口播数字人成片把 clip 首帧放在 thumbnail 里)。
+      if (m?.type === "video" && typeof m.thumbnail === "string" && m.thumbnail) return m.thumbnail as string;
       if (m?.type === "detail-sections" && Array.isArray(m.sections) && (m.sections[0] as { url?: string })?.url) {
         return (m.sections[0] as { url: string }).url;
       }

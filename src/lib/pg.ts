@@ -28,6 +28,11 @@ export function getPool(): Pool | null {
       max: 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
+      // TCP keep-alive: probe idle sockets so a connection killed by the server
+      // (PG restart / "terminating connection due to administrator command",
+      // NAT/idle reaping) is detected and recycled instead of being handed out
+      // dead — which otherwise fails the FIRST query after an idle gap.
+      keepAlive: true,
       // localhost → no TLS needed; if ever remote-RDS, add ssl: { rejectUnauthorized: false }
     });
     // A pool-level error listener prevents an idle-client socket error from
@@ -38,4 +43,24 @@ export function getPool(): Pool | null {
     });
   }
   return _pool;
+}
+
+// node-postgres can hand out a pooled connection whose socket was already closed
+// by the server (PG restart, NAT/idle reaping) before it notices. The first query
+// on that dead socket throws a connection-level error; the pool then evicts it so
+// the NEXT query gets a fresh connection — the classic "fails first, works second"
+// symptom (e.g. the 主图 generation route's pre-stream credit charge). Wrap such
+// critical short DB calls so a connection-level error transparently retries ONCE
+// on a fresh connection. Safe for idempotent calls (credit charge uses an
+// idempotency ref) and for read-only lookups.
+const CONN_ERR =
+  /ECONNRESET|EPIPE|Connection terminated|connection terminated|server closed the connection|terminating connection|socket hang up|read ECONN|Client has encountered a connection error/i;
+export async function withDbRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (CONN_ERR.test(msg)) return await fn(); // dead socket already evicted → retry hits a fresh one
+    throw err;
+  }
 }

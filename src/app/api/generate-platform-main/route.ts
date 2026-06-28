@@ -9,6 +9,7 @@ import {
 } from "@/lib/credit-guard";
 import { IMAGE_COST } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
+import { withDbRetry } from "@/lib/pg";
 
 // ── 通用「平台主图套图」生成路由 ────────────────────────────────────────────────
 // body.platform(淘宝/京东/拼多多/小红书/抖音/1688) → 取该平台配置(规则见
@@ -52,8 +53,8 @@ export async function POST(req: NextRequest) {
   const userId = resolveUserId(req);
   let charge: ChargeHandle;
   try {
-    const perImage = await getModelCost("image", IMAGE_COST);
-    charge = await chargeForGeneration(userId, perImage * total, "image");
+    const perImage = await withDbRetry(() => getModelCost("image", IMAGE_COST));
+    charge = await withDbRetry(() => chargeForGeneration(userId, perImage * total, "image"));
   } catch (e) {
     if (e instanceof GuardInsufficient) return insufficientCreditsSSE(e.balance, e.needed, SSE_HEADERS);
     throw e;

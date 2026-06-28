@@ -5670,7 +5670,7 @@ export default function InspirationPage() {
                     <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>模型</div>
                     <div style={{ display: "flex", gap: 6 }}>
                       {([
-                        { value: "seeddance", label: "Flyelep Video 2.0 Pro" },
+                        { value: "seeddance", label: "AIVO Video 2.0 Pro" },
                         { value: "veo3",      label: "Google Veo 3.1 ✦" },
                       ] as const).map((v) => (
                         <button key={v.value} onClick={() => wf.setVideoModel(v.value)} style={{ padding: "5px 14px", background: wf.videoModel === v.value ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)", border: `1px solid ${wf.videoModel === v.value ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`, borderRadius: 8, color: wf.videoModel === v.value ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>

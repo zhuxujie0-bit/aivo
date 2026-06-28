@@ -8,13 +8,15 @@
 
 import { NextRequest } from "next/server";
 import { generateStoryboards, type StoryboardEvent } from "@/lib/video-storyboard";
+import { understandVideoBrief } from "@/lib/video-understanding";
+import { groundProductFromWeb } from "@/lib/image-grounding";
 import type { ScreenwriterCtx, PresenterMode } from "@/lib/video-genres";
 
 const PRESENTER_MODES: PresenterMode[] = ["product", "real-host", "real-scene", "digital-host"];
 const asPresenter = (v: unknown): PresenterMode | undefined =>
   typeof v === "string" && (PRESENTER_MODES as string[]).includes(v) ? (v as PresenterMode) : undefined;
 
-export const maxDuration = 120;
+export const maxDuration = 180; // 理解(~5s)+ 联网核查产品真实外观(~20s)+ best-of-N 编剧 + 评优
 
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream",
@@ -62,6 +64,51 @@ export async function POST(req: NextRequest) {
         try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`)); } catch { /* client gone */ }
       };
       try {
+        // ① 理解意图 + 规划(对标照片的 intent gate;并把整条口语简报里的「真正主体」抽干净)。
+        send({ type: "progress", phase: "understanding" });
+        const u = await understandVideoBrief(brief, {
+          platform: ctx.platform,
+          durationS: ctx.durationS,
+          language: ctx.language,
+        });
+        // 闲聊/提问 → 文字回答、不出分镜(与照片 /api/chat 意图门一致,0 算力)。
+        if (u.intent === "chat") {
+          send({ type: "chat", reply: u.reply || "" });
+          return;
+        }
+        // 用理解结果补全 ctx:干净 subject(替换「帮我给X做个视频」整句)、真实卖点(调用方没给时)。
+        if (u.subject) ctx.subject = u.subject;
+        if (!ctx.sellingPoints?.length && u.keyPoints.length) ctx.sellingPoints = u.keyPoints;
+        send({
+          type: "plan",
+          subject: ctx.subject,
+          planSummary: u.planSummary,
+          keyPoints: u.keyPoints,
+          goal: u.videoGoal,
+          audience: u.audience,
+          uncertainties: u.uncertainties,
+        });
+
+        // ② 联网研究:仅当理解判定主体是「具体实物产品、易被画成刻板印象」时,真·图搜核实真实外观
+        //    (复用照片生成的反幻觉 groundProductFromWeb)。失败 fail-soft,绝不卡住分镜。
+        let groundingRefUrl: string | undefined;
+        if (u.needsGrounding && !ctx.appearance) {
+          send({ type: "progress", phase: "researching", query: u.groundingQuery });
+          try {
+            const g = await groundProductFromWeb(u.groundingQuery, { lang: ctx.language });
+            if (g?.appearance) {
+              ctx.appearance = g.appearance;
+              groundingRefUrl = g.trustedUrls?.[0];
+              send({ type: "grounded", ok: true, confidence: g.confidence });
+            } else {
+              send({ type: "grounded", ok: false });
+            }
+          } catch {
+            send({ type: "grounded", ok: false });
+          }
+        }
+
+        // ③ 编剧分镜(原有 best-of-N + 评优)
         const batch = await generateStoryboards({
           ctx,
           genreId,
@@ -72,7 +119,8 @@ export async function POST(req: NextRequest) {
         if (!batch.top.length) {
           send({ type: "error", error: "未能生成分镜,请调整简报后重试" });
         } else {
-          send({ type: "result", batch });
+          // resolved:把理解/联网得到的干净 subject + 真实外观 + 参考图回传,供首帧步消费(#4)。
+          send({ type: "result", batch, resolved: { subject: ctx.subject, appearance: ctx.appearance, groundingRefUrl } });
         }
       } catch (err) {
         send({ type: "error", error: err instanceof Error ? err.message : String(err) });

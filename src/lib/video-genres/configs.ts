@@ -8,6 +8,8 @@ import {
 } from "./_shared";
 // 酒店/空间宣传片的「专业商业导演」知识:客旅动线 + 每类空间的卖点与画面风格。
 import { HOSPITALITY_SCENE_ORDER, SCENE_TYPE_DEFINITIONS } from "@/lib/hospitality/hospitality-playbook";
+// 视频知识库蒸馏:爆款 few-shot 范例 + 开场钩子库(注进编剧 prompt,类比图片侧 PLATFORM_EXAMPLES)。
+import { renderFewshotBlock, renderHooksBlock } from "./video-knowledge";
 
 // 拼一段「素材/外观」上下文(供编剧锚定真实主体)。
 function subjectBlock(ctx: ScreenwriterCtx): string {
@@ -43,6 +45,8 @@ const ecomSeeding: VideoGenre = {
       `【结构】总时长${ctx.durationS}秒,拆约${ctx.targetShots ?? `${this.shotRange[0]}-${this.shotRange[1]}`}镜(每镜2-6秒,镜头数×每镜时长≈总时长,镜数越多每镜越短)。第1镜=强钩子(2秒内),末镜=CTA/品牌收口,中间起承转合。\n` +
       `${CAMERA_METHODOLOGY} ${pacingNote(ctx.durationS, ctx.language)} caption简短;${REALISM_RULE} ${COMPLIANCE_RULE}\n` +
       `【产品锁定】全程真实产品「${ctx.subject}」,以真实外观为准,绝不画成该品类刻板印象。${ctx.presenter && ctx.presenter !== "product" ? "有真人出镜时,产品仍是核心、真实外观锁定,真人自然展示/使用它。" : "每镜firstFramePrompt=首帧图提示(产品为绝对主体、还原真实外观、电商质感、贴合平台)。"}\n` +
+      renderFewshotBlock(this.id) +
+      renderHooksBlock(this.id) +
       `只输出JSON(各字段值要短):{"hook":"≤20字","tone":"≤24字","shots":[{"durationS":数,"camera":"≤14字","scene":"≤34字","dialogue":"旁白≤14字,无则空","caption":"≤10字,无则空","firstFramePrompt":"≤60字","anchorHint":"该镜适合的产品角度/状态"}]}`
     );
   },
@@ -75,6 +79,8 @@ const brandFilm: VideoGenre = {
       `【结构】总时长${ctx.durationS}秒,拆约${ctx.targetShots ?? `${this.shotRange[0]}-${this.shotRange[1]}`}镜(每镜3-6秒,镜头数×每镜时长≈总时长)。大气开场(地标/环境空镜)→空间与品质展示→服务与人文温度→情感升华→品牌收口(名/slogan/定格)。\n` +
       `${CAMERA_METHODOLOGY} ${pacingNote(ctx.durationS, ctx.language)} 旁白为品牌文案调性(凝练有格调、可少可无、主动留白);caption一句品牌短句或空;${REALISM_RULE} ${COMPLIANCE_RULE}\n` +
       `【画面锁定】主体始终是「${ctx.subject}」的真实空间与体验(有上传素材就锚定它,绝不改成另一家/另一处)。每镜firstFramePrompt=电影级"升级"该真实空间的意图(打光/构图/氛围/画质,不改变空间本身)。\n` +
+      renderFewshotBlock(this.id) +
+      renderHooksBlock(this.id) +
       `只输出JSON(各字段值要短):{"hook":"≤24字","tone":"≤24字","shots":[{"durationS":数,"camera":"≤14字","scene":"≤34字","dialogue":"旁白≤16字,无则空","caption":"≤10字,无则空","firstFramePrompt":"≤60字","anchorHint":"该镜锚定的空间/素材标签"}]}`
     );
   },
@@ -124,6 +130,8 @@ const digitalHostFilm: VideoGenre = {
       `【真实·克制】只呈现素材/简报里真实存在的空间与卖点;严禁编造未提供的设施(如未提供就别出现"无边泳池/天台酒吧");除非用户明确提供,禁用"五星/最佳/第一/获奖/世界级"等无依据夸张词。若某个有用镜头缺对应照片但有助销售,可在 firstFramePrompt 注明「optional_generated_b_roll:…」泛化空镜,不要硬塞不相关照片。\n` +
       `${CAMERA_METHODOLOGY} ${pacingNote(ctx.durationS, ctx.language)} caption一句品牌短句或空;${REALISM_RULE} ${COMPLIANCE_RULE}\n` +
       `【画面锁定】主体始终是「${ctx.subject}」的真实空间与体验(有上传素材就锚定它,绝不改成另一家/另一处)。\n` +
+      renderFewshotBlock(this.id) +
+      renderHooksBlock(this.id) +
       `⚠️【铁律·首尾必须主播】shots 数组的第一个和最后一个元素必须 kind:"host" 且 dialogue 非空(开场:主播点题欢迎;结尾:主播收口 + 邀请/CTA)。最后一镜【绝不能】是 space 空镜。\n` +
       `只输出JSON(各字段值要短):{"hook":"≤24字","tone":"≤24字","shots":[{"kind":"host"或"space","durationS":数,"camera":"≤14字","scene":"≤34字","dialogue":"host镜=讲价值的口播(按字数预算);space镜=空","caption":"≤10字,无则空","firstFramePrompt":"≤60字","anchorHint":"space镜=精确某个空间标签;host镜留空"}]}`
     );

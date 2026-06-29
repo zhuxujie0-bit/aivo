@@ -101,7 +101,7 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
         <AnimatePresence mode="wait">
           <motion.h1
             key={`headline-${activeTab}`}
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 1, y: 0 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.45, ease: tokens.easeOut }}
@@ -122,7 +122,7 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
         <AnimatePresence mode="wait">
           <motion.p
             key={`sub-${activeTab}`}
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 1, y: 0 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.4, delay: 0.05, ease: tokens.easeOut }}
@@ -141,7 +141,7 @@ export function Hero({ onPrimaryCTA }: { onPrimaryCTA: () => void; onSecondaryCT
 
         {/* Primary CTA row — VectrFL-style prominent actions under the headline */}
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 1, y: 0 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, delay: 0.28, ease: tokens.easeOut }}
           style={{

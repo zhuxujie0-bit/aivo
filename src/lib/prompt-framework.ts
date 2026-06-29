@@ -2,6 +2,8 @@
 // Architecture: Platform → Market → Conversion → Scene → Product Consistency → Style → Output
 
 import { PRODUCT_PRESERVE_CLAUSE } from "@/lib/product-anchor";
+// 视频知识库·技法层蒸馏:运镜词库 → §2 Camera;灯光卡 → §5 Visual Quality(对齐 seedance技法库 00 喂法)。
+import { CAMERA_VOCAB, LIGHTING_CARDS } from "@/lib/video-genres/video-knowledge";
 
 // ── Compliance (中国广告法) — shared, injected into every image system prompt ──
 // Forbids fabricating trust signals and 极限词. The compliance-guard
@@ -337,6 +339,8 @@ Natural-language precision (no Z/Y/X codes required, but precision please):
 - Max 2-axis movement per shot.
 - Organic imperfection: "1-2mm natural handheld breath — not locked tripod, not gimbal-smooth"
 
+${CAMERA_VOCAB}
+
 ## 3. Product Lock
 Product appearance MUST be identical across ALL frames — same color, shape, material, texture, branding.
 Use @图片1 as visual reference only. Explicitly state:
@@ -409,6 +413,8 @@ CRITICAL: 种草视频的灵魂是"真人开口推荐"。人物必须真实开�
 
 ## 5. Visual Quality & Realism
 Concrete terms only — never vague "cinematic". Use: phone camera texture / commercial photography / light compression / specific light direction + quality + color temp / shallow or deep DOF / 35mm or 50mm or 85mm lens / for lifestyle: handheld micro-jitter + natural window light.
+
+${LIGHTING_CARDS}
 
 ## 6. Audio
 Describe audio SEPARATELY from visuals:

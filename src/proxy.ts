@@ -42,6 +42,30 @@ export function proxy(req: NextRequest) {
     return NextResponse.redirect(loginUrl)
   }
 
+  // 1.5) Marketing homepage routing — moved OUT of page.tsx so the AIVO landing
+  // can be a STATIC, ESA-cacheable page (no per-request SSR / origin round-trip).
+  // Only the bare "/" path is handled here:
+  //   · logged-in user        → /agent/inspiration
+  //   · bare marketing domain → /official
+  //   · otherwise             → static marketing page (next)
+  // ESA is configured to BYPASS cache when the szyqai_auth cookie is present, so
+  // logged-in users still reach this redirect; anonymous users get the cached page.
+  if (pathname === '/') {
+    const auth = req.cookies.get('szyqai_auth')
+    if (auth?.value === 'valid') {
+      const url = req.nextUrl.clone()
+      url.pathname = '/agent/inspiration'
+      return NextResponse.redirect(url)
+    }
+    const host = req.headers.get('host')?.toLowerCase() ?? ''
+    if (host === 'szyqai.com' || host === 'www.szyqai.com') {
+      const url = req.nextUrl.clone()
+      url.pathname = '/official'
+      return NextResponse.redirect(url)
+    }
+    return NextResponse.next()
+  }
+
   // 2) Normal user gate (unchanged).
   const isProtected = PROTECTED_PREFIXES.some(p => pathname.startsWith(p))
   if (!isProtected) return NextResponse.next()

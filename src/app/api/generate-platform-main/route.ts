@@ -9,6 +9,7 @@ import {
 } from "@/lib/credit-guard";
 import { IMAGE_COST } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
+import { withDbRetry } from "@/lib/pg";
 
 // ── 通用「平台主图套图」生成路由 ────────────────────────────────────────────────
 // body.platform(淘宝/京东/拼多多/小红书/抖音/1688) → 取该平台配置(规则见
@@ -52,8 +53,8 @@ export async function POST(req: NextRequest) {
   const userId = resolveUserId(req);
   let charge: ChargeHandle;
   try {
-    const perImage = await getModelCost("image", IMAGE_COST);
-    charge = await chargeForGeneration(userId, perImage * total, "image");
+    const perImage = await withDbRetry(() => getModelCost("image", IMAGE_COST));
+    charge = await withDbRetry(() => chargeForGeneration(userId, perImage * total, "image"));
   } catch (e) {
     if (e instanceof GuardInsufficient) return insufficientCreditsSSE(e.balance, e.needed, SSE_HEADERS);
     throw e;
@@ -62,6 +63,13 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (d: object) => { try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(d)}\n\n`)); } catch { /* closed */ } };
+      // SSE 心跳:首图/套图生成可达数十秒,这期间没有任何数据流过,ESA / nginx 等中间层会
+      // 因「回源空闲超时」掐断连接 → 前端报 "TypeError: network error"。首次外部图像 API 是
+      // 冷连接、更慢,最易触发;二次预热变快侥幸躲过 → 表现为「第一次失败、第二次成功」。
+      // 每 10s 发一个 SSE 注释行(':' 开头,前端 EventSource/reader 自动忽略)保活,杜绝断连。
+      const heartbeat = setInterval(() => {
+        try { controller.enqueue(encoder.encode(`: hb\n\n`)); } catch { /* closed */ }
+      }, 10000);
       let successCount = 0;
       const failedSections: { index: number; title: string; reason: string }[] = [];
       const issuesByKey = new Map<string, ComplianceIssue>();
@@ -144,6 +152,7 @@ export async function POST(req: NextRequest) {
         await charge.refund();
         send({ event: "error", message: String(err) });
       } finally {
+        clearInterval(heartbeat);
         // 客户端中途断开 → 流已被 cancel,close() 会抛 TypeError;吞掉,绝不让它崩进程。
         try { controller.close(); } catch { /* stream already closed (client disconnected) */ }
       }

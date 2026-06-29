@@ -41,7 +41,7 @@ export default function AgentMain({
 
   return (
     <main
-      style={{ marginLeft: 85, minHeight: "100dvh", background: tokens.bg }}
+      style={{ marginLeft: 85, minHeight: "100dvh", background: "var(--et-bg)" }}
       className="agent-main"
     >
       {mode === "dark" && (

@@ -15,6 +15,27 @@ const nextConfig: NextConfig = {
   // bundles it, that path points next to the bundled route (spawn ENOENT). Keep it
   // external so require() returns the real node_modules/ffmpeg-static/ffmpeg path.
   serverExternalPackages: ["pg", "pg-native", "pg-cloudflare", "ffmpeg-static"],
+  webpack: (config, { webpack: wp }) => {
+    // Strip `node:` URI prefix so fallback rules can handle the module
+    // (pgpass, split2 etc. use `require('node:stream')` which webpack 5
+    // can't resolve without either a plugin or native Node target).
+    config.plugins.push(
+      new wp.NormalModuleReplacementPlugin(/^node:/, (r: { request: string }) => {
+        r.request = r.request.replace(/^node:/, "");
+      })
+    );
+    // Stub out Node.js built-ins — safe for both compilations:
+    //   server  → pg is in serverExternalPackages so none of these are reached
+    //   client  → pg gets bundled but its Node deps return empty modules
+    config.resolve.fallback = {
+      ...(config.resolve.fallback ?? {}),
+      fs: false, net: false, tls: false, dns: false,
+      crypto: false, stream: false, string_decoder: false,
+      path: false, os: false, util: false, events: false,
+      child_process: false,
+    };
+    return config;
+  },
   experimental: {
     // 口播视频/大图上传可达数十 MB。存在 proxy 中间件（src/proxy.ts）时，Next 会先把请求体
     // 缓冲再交给路由，默认上限 10MB，超出被截断 → /api/upload 报 "Failed to parse body as

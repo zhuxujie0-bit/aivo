@@ -5,11 +5,14 @@
 // v1:不加统一 BGM、不加过渡、暂不计费。已在 proxy.ts 注册。prod 在 ECS,无 60s 函数上限。
 
 import { NextRequest } from "next/server";
+import { fal } from "@fal-ai/client";
 import { submitArkTask, getArkTask, isArkEnabled } from "@/lib/ark-video";
 import { stitchVideos } from "@/lib/video-stitch";
 import type { PresenterMode } from "@/lib/video-genres";
 import { safeClientMessage } from "@/lib/client-error";
 import { proxify, resolveInput } from "@/lib/media-proxy";
+
+fal.config({ credentials: process.env.FAL_KEY });
 
 export const maxDuration = 600;
 
@@ -49,6 +52,44 @@ function buildClipPrompt(shot: ShotIn, presenter: PresenterMode | ""): string {
   return `${asStr(shot.scene) || "延续首帧画面的自然运动"}。${cam}${speak}真实实拍质感、自然光影、人物与产品自然不变形,镜头克制不乱晃,无字幕无文字。`;
 }
 
+// fal 托管 SeedDance(图生视频)——用于【首帧含写实真人】的镜:火山直连拒真人参考图,fal 不拒。
+const FAL_SEEDANCE_MODEL = "bytedance/seedance-2.0/reference-to-video";
+const FAL_RATIOS = new Set(["1:1", "4:3", "3:4", "16:9", "9:16", "21:9"]);
+function toFalDuration(seconds: number): string {
+  if (!seconds || seconds < 4 || seconds > 15) return "auto";
+  return String(Math.round(seconds));
+}
+
+// 这一镜首帧是否含【写实真人】→ 含真人走 fal、纯产品/空镜走火山。
+// 用元数据启发式(无需 vision、prod 可用):出镜方式 + 台词 + 场景关键词。
+// 数字人:host 镜(有口播台词)=有人;space 空镜(无台词)=产品。真人带货:默认有人,明确纯产品/空镜镜才算无人。
+function shotHasRealPerson(shot: ShotIn, presenter: PresenterMode | ""): boolean {
+  if (presenter === "product" || presenter === "") return false; // 纯产品模式 → 火山
+  const text = `${asStr(shot.scene)} ${asStr(shot.camera)}`;
+  const personWords = /真人|主播|出镜|手持|对镜|上脸|上手|半身|怼脸|口播|人物|模特|宾客|host/i;
+  const productOnly = /空镜|纯产品|产品特写|摆盘|平铺|包装特写|静物|b-?roll|space/i;
+  const hasDialogue = !!asStr(shot.dialogue);
+  if (presenter === "digital-host") return hasDialogue || personWords.test(text); // 数字人:口播镜=人,空镜=产品
+  // real-host / real-scene:默认有人;仅当无台词 + 明确纯产品/空镜词 + 无真人词,才判为无人。
+  if (!hasDialogue && productOnly.test(text) && !personWords.test(text)) return false;
+  return true;
+}
+
+// 单次直出整条(≤15s)用的提示词:把各镜串成一条流畅推进的短片(SeedDance 单次一镜到底覆盖全弧)。
+function buildSingleClipPrompt(shots: ShotIn[], presenter: PresenterMode | ""): string {
+  const talking = presenter === "real-host" || presenter === "digital-host";
+  const total = shots.reduce((a, s) => a + (s.durationS || 4), 0);
+  const beats = shots.map((s, i) => {
+    const d = asStr(s.dialogue);
+    const speak = d ? (talking ? `(口播:「${d}」)` : `(旁白:「${d}」)`) : "";
+    const cam = asStr(s.camera) ? `[${asStr(s.camera)}]` : "";
+    return `${i + 1}.${cam}${asStr(s.scene)}${speak}`;
+  }).join(" ");
+  return `一条约${total}秒的竖屏短视频,一镜流畅推进、节奏自然,依次呈现:${beats}。真实实拍质感、自然光影,人物与产品自然不变形,镜头克制不乱晃,无字幕无文字。`;
+}
+// SeedDance 单次最长时长——总时长 ≤ 此值则一次直出、不拼接。
+const SINGLE_CALL_MAX_S = 15;
+
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown> = {};
   try { body = (await req.json()) as Record<string, unknown>; } catch { /* 空 body → 400 */ }
@@ -56,12 +97,16 @@ export async function POST(req: NextRequest) {
   const rawShots = Array.isArray(body.shots) ? (body.shots as ShotIn[]) : [];
   const shots = rawShots
     .slice(0, MAX_SHOTS)
-    .map((s, i) => ({ ...s, index: typeof s.index === "number" ? s.index : i }))
-    .filter((s) => asStr(s.frameUrl)); // 只给有首帧的镜出片
+    .map((s, i) => ({ ...s, index: typeof s.index === "number" ? s.index : i }));
   if (!shots.length) {
-    return new Response(JSON.stringify({ error: "没有可用首帧(先逐镜出首帧)" }), { status: 400, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ error: "没有分镜" }), { status: 400, headers: { "Content-Type": "application/json" } });
   }
-  if (!isArkEnabled()) {
+  // ≤15s 单次直出可【免逐镜首帧】:有上传产品/人物图就当参考锚定,没有就纯文生视频。
+  // (>15s 多镜拼接仍需逐镜首帧——见下方分支的兜底。)
+  const productImageUrl = resolveInput(asStr(body.productImageUrl));
+  const arkOn = isArkEnabled();
+  const falOn = !!process.env.FAL_KEY;
+  if (!arkOn && !falOn) {
     return new Response(JSON.stringify({ error: "视频生成服务暂时不可用,请稍后重试。(错误码 E500)" }), { status: 400, headers: { "Content-Type": "application/json" } });
   }
 
@@ -75,24 +120,113 @@ export async function POST(req: NextRequest) {
       const send = (data: object) => {
         try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`)); } catch { /* client gone */ }
       };
+      // SSE 心跳:图生视频要静默轮询数分钟,这期间不发数据 → nginx/ESA 回源空闲超时会掐断连接、
+      // 前端报 "Load failed"。每 10s 发一个 SSE 注释行(':' 开头,前端 reader 自动忽略)保活。
+      const heartbeat = setInterval(() => {
+        try { controller.enqueue(encoder.encode(`: hb\n\n`)); } catch { /* closed */ }
+      }, 10000);
       try {
-        send({ event: "start", count: shots.length });
+        // ── ≤15s:一次 SeedDance 直出整条(单次最长15s),不逐镜、不拼接 ──────────────
+        const totalDur = shots.reduce((a, s) => a + (s.durationS || 4), 0);
+        if (totalDur <= SINGLE_CALL_MAX_S) {
+          const first = shots[0];
+          const refImg = resolveInput(asStr(first.frameUrl)) || productImageUrl; // 参考图:首帧 ▸ 上传图 ▸ 无(文生视频)
+          // 有真人参考图→fal(火山拒真人图);产品参考图→火山;无参考图(文生)→火山优先(允许真人prompt)、否则fal。
+          const useFal = refImg ? shotHasRealPerson(first, presenter) : !arkOn;
+          const provider: "fal" | "ark" = useFal ? "fal" : "ark";
+          send({ event: "single", durationS: totalDur, mode: refImg ? "i2v" : "t2v" });
+          try {
+            if (useFal && !falOn) throw new Error("需 fal(FAL_KEY 未配置)");
+            if (!useFal && !arkOn) throw new Error("需火山(ARK_API_KEY/ARK_VIDEO_ENABLED 未配置)");
+            const prompt = buildSingleClipPrompt(shots, presenter);
+            let id: string;
+            if (useFal) {
+              const sub = (await fal.queue.submit(FAL_SEEDANCE_MODEL, {
+                input: {
+                  prompt,
+                  ...(refImg ? { image_urls: [refImg] } : {}), // 无参考图 = 文生视频
+                  duration: toFalDuration(totalDur),
+                  resolution,
+                  aspect_ratio: FAL_RATIOS.has(ratio) ? ratio : "9:16",
+                  generate_audio: true,
+                },
+              })) as { request_id: string };
+              id = sub.request_id;
+            } else {
+              id = await submitArkTask({ prompt, images: refImg ? [refImg] : [], duration: totalDur, ratio, resolution, generateAudio: true });
+            }
+            // 单任务轮询
+            const t0s = Date.now();
+            let url: string | null = null, err = "";
+            while (Date.now() - t0s < POLL_CAP_MS) {
+              await sleep(POLL_INTERVAL_MS);
+              try {
+                if (provider === "ark") {
+                  const r = await getArkTask(id);
+                  if (r.status === "COMPLETED") { url = r.videoUrl ?? null; break; }
+                  if (r.status === "FAILED") { err = r.error || "生成失败"; break; }
+                } else {
+                  const s = (await fal.queue.status(FAL_SEEDANCE_MODEL, { requestId: id, logs: false })) as { status: string; error?: string };
+                  if (s.status === "COMPLETED") {
+                    const result = (await fal.queue.result(FAL_SEEDANCE_MODEL, { requestId: id })) as { data: { video?: { url: string }; videos?: Array<{ url: string }> } };
+                    url = result?.data?.video?.url || result?.data?.videos?.[0]?.url || null;
+                    break;
+                  }
+                  if (s.status === "FAILED") { err = s.error || "生成失败"; break; }
+                }
+              } catch { /* 瞬时错误,下轮再查 */ }
+            }
+            if (url) send({ event: "done", videoUrl: proxify(url), clips: 1, total: 1, single: true });
+            else send({ event: "error", message: safeClientMessage(err || "直出超时未完成") });
+          } catch (e) {
+            send({ event: "error", message: safeClientMessage(e) });
+          }
+          return; // 直出完成,不走逐镜+拼接
+        }
 
-        // ① 逐镜提交 image-to-video
-        const idToIndex = new Map<string, number>();
+        // ── >15s:逐镜出片 + 拼接(必须有逐镜首帧)──────────────────────────────────
+        const framed = shots.filter((s) => asStr(s.frameUrl));
+        if (!framed.length) {
+          send({ event: "error", message: "多镜成片(>15s)需先逐镜出首帧" });
+          return;
+        }
+        send({ event: "start", count: framed.length });
+
+        // ① 逐镜提交:含写实真人的镜 → fal(火山拒真人参考图);纯产品/空镜 → 火山。
+        type Task = { provider: "fal" | "ark"; index: number };
+        const tasks = new Map<string, Task>();
         const clips: (string | null)[] = new Array(shots.length).fill(null);
         await Promise.all(
-          shots.map(async (shot) => {
+          framed.map(async (shot) => {
+            const useFal = shotHasRealPerson(shot, presenter);
+            const provider: "fal" | "ark" = useFal ? "fal" : "ark";
             try {
-              const id = await submitArkTask({
-                prompt: buildClipPrompt(shot, presenter),
-                images: [resolveInput(asStr(shot.frameUrl))],
-                duration: shot.durationS,
-                ratio,
-                resolution,
-                generateAudio: true,
-              });
-              idToIndex.set(id, shot.index);
+              if (useFal && !falOn) throw new Error("真人镜需 fal(FAL_KEY 未配置)");
+              if (!useFal && !arkOn) throw new Error("产品镜需火山(ARK_API_KEY/ARK_VIDEO_ENABLED 未配置)");
+              let id: string;
+              if (useFal) {
+                const sub = (await fal.queue.submit(FAL_SEEDANCE_MODEL, {
+                  input: {
+                    prompt: buildClipPrompt(shot, presenter),
+                    image_urls: [resolveInput(asStr(shot.frameUrl))],
+                    duration: toFalDuration(shot.durationS ?? 0),
+                    resolution,
+                    aspect_ratio: FAL_RATIOS.has(ratio) ? ratio : "9:16",
+                    generate_audio: true,
+                  },
+                })) as { request_id: string };
+                id = sub.request_id;
+              } else {
+                id = await submitArkTask({
+                  prompt: buildClipPrompt(shot, presenter),
+                  images: [resolveInput(asStr(shot.frameUrl))],
+                  duration: shot.durationS,
+                  ratio,
+                  resolution,
+                  generateAudio: true,
+                });
+              }
+              tasks.set(id, { provider, index: shot.index });
               send({ event: "clip", index: shot.index, status: "submitted" });
             } catch (e) {
               send({ event: "clip", index: shot.index, status: "failed", message: safeClientMessage(e) });
@@ -100,23 +234,30 @@ export async function POST(req: NextRequest) {
           }),
         );
 
-        // ② 轮询直到全部完成/失败或超时
+        // ② 轮询(火山 / fal 各自查)直到全部完成/失败或超时
         const t0 = Date.now();
-        const pending = new Set(idToIndex.keys());
+        const pending = new Set(tasks.keys());
         while (pending.size > 0 && Date.now() - t0 < POLL_CAP_MS) {
           await sleep(POLL_INTERVAL_MS);
           for (const id of [...pending]) {
-            let r;
-            try { r = await getArkTask(id); } catch { continue; }
-            const idx = idToIndex.get(id)!;
-            if (r.status === "COMPLETED") {
-              clips[idx] = r.videoUrl ?? null;
-              pending.delete(id);
-              send({ event: "clip", index: idx, status: "done", url: r.videoUrl ? proxify(r.videoUrl) : null });
-            } else if (r.status === "FAILED") {
-              pending.delete(id);
-              send({ event: "clip", index: idx, status: "failed", message: safeClientMessage(r.error || "生成失败") });
-            }
+            const task = tasks.get(id)!;
+            let done = false, failed = false, url: string | null = null, errMsg = "";
+            try {
+              if (task.provider === "ark") {
+                const r = await getArkTask(id);
+                if (r.status === "COMPLETED") { done = true; url = r.videoUrl ?? null; }
+                else if (r.status === "FAILED") { failed = true; errMsg = r.error || "生成失败"; }
+              } else {
+                const s = (await fal.queue.status(FAL_SEEDANCE_MODEL, { requestId: id, logs: false })) as { status: string; error?: string };
+                if (s.status === "COMPLETED") {
+                  const result = (await fal.queue.result(FAL_SEEDANCE_MODEL, { requestId: id })) as { data: { video?: { url: string }; videos?: Array<{ url: string }> } };
+                  url = result?.data?.video?.url || result?.data?.videos?.[0]?.url || null;
+                  if (url) done = true; else { failed = true; errMsg = "完成但无视频 url"; }
+                } else if (s.status === "FAILED") { failed = true; errMsg = s.error || "生成失败"; }
+              }
+            } catch { continue; /* 瞬时错误,下轮再查 */ }
+            if (done) { clips[task.index] = url; pending.delete(id); send({ event: "clip", index: task.index, status: "done", url: url ? proxify(url) : null }); }
+            else if (failed) { pending.delete(id); send({ event: "clip", index: task.index, status: "failed", message: safeClientMessage(errMsg) }); }
           }
         }
 
@@ -132,6 +273,7 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         send({ event: "error", message: safeClientMessage(err) });
       } finally {
+        clearInterval(heartbeat);
         try { controller.close(); } catch { /* already closed */ }
       }
     },

@@ -1,5 +1,5 @@
-import PricingInner from "@/components/PricingInner";
+import { redirect } from "next/navigation";
 
 export default function AgentPricingPage() {
-  return <PricingInner />;
+  redirect("/agent/inspiration");
 }

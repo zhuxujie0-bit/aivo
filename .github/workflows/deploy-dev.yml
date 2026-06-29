@@ -1,0 +1,81 @@
+name: Deploy DEV to ECS
+
+# Builds the Next.js app on the GitHub-hosted runner, then deploys to the DEV
+# instance on the SAME Aliyun ECS — a separate dir + pm2 process + database, so
+# it never touches production (engintel @ :3000). Triggered by pushes to `dev`.
+#
+# Reuses the SAME repository Secrets as production (ECS_HOST / ECS_USER /
+# ECS_SSH_KEY) — only the target dir and pm2 name differ, and those are NOT
+# secret so they're hardcoded here:
+#   dir : /opt/engintel-dev/app
+#   pm2 : engintel-dev   (port 3001)
+#   db  : engintel_dev   (set in /opt/engintel-dev/.env on the server)
+#
+# The server already holds /opt/engintel-dev/.env and /opt/engintel-dev/start.sh.
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ecs-deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - name: Prepare deploy bundle
+        run: |
+          rm -rf deploy-bundle
+          mkdir -p deploy-bundle
+          cp -r .next deploy-bundle/
+          cp -r public deploy-bundle/ 2>/dev/null || true
+          cp package.json package-lock.json deploy-bundle/
+          cp next.config.ts deploy-bundle/ 2>/dev/null || true
+
+      - name: Configure SSH
+        run: |
+          install -d -m 700 ~/.ssh
+          echo "${{ secrets.ECS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.ECS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Rsync build to ECS (DEV dir)
+        run: |
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+            deploy-bundle/ \
+            "${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }}:/opt/engintel-dev/app/"
+
+      - name: Install prod deps + reload DEV on ECS
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }}" \
+            "bash -s" < scripts/deploy-dev.sh
+
+      - name: Cleanup key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

@@ -198,7 +198,7 @@ export default function Sidebar() {
             left: 0,
             right: 0,
             height: 60,
-            background: tokens.sidebar,
+            background: "var(--et-sidebar)",
             borderTop: `1px solid ${tokens.borderAlpha(0.06)}`,
             display: "flex",
             alignItems: "center",
@@ -388,11 +388,12 @@ export default function Sidebar() {
         top: 0,
         height: "100dvh",
         width: "85px",
-        background: tokens.sidebar,
+        background: "var(--et-sidebar)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         zIndex: 50,
+        overflow: "hidden",
         borderRight: `1px solid ${tokens.borderAlpha(0.06)}`,
       }}
     >
@@ -436,7 +437,7 @@ export default function Sidebar() {
                 alignItems: "center",
                 justifyContent: "center",
                 width: "100%",
-                height: 60,
+                height: 56,
                 gap: 4,
                 color: isActive ? tokens.text : tokens.textAlpha(0.45),
                 textDecoration: "none",
@@ -456,61 +457,46 @@ export default function Sidebar() {
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: 12,
+          gap: 8,
           paddingBottom: 16,
           width: "100%",
-        }}
+          overflowY: "auto",
+          scrollbarWidth: "none",
+        } as React.CSSProperties}
       >
-        {/* 钱包/会员 单一入口：算力余额 badge */}
+        {/* 算力余额 + 开会员 合并入口 */}
         <button
           onClick={() => setShowWallet(true)}
           style={{
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            gap: 2,
-            padding: "8px 10px",
+            width: "calc(100% - 20px)",
+            padding: "9px 10px",
             borderRadius: 14,
             cursor: "pointer",
-            border: "1px solid var(--et-border)",
-            background: "var(--et-surface-2)",
-            transition: "border-color 0.2s, background 0.2s",
+            border: "1px solid rgba(255,215,0,0.4)",
+            background: "linear-gradient(160deg, rgba(255,215,0,0.13), rgba(255,215,0,0.04))",
+            gap: 0,
+            transition: "border-color 0.2s",
           }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.borderColor = "var(--et-border-strong)";
-            e.currentTarget.style.background = "var(--et-surface-3)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.borderColor = "var(--et-border)";
-            e.currentTarget.style.background = "var(--et-surface-2)";
-          }}
+          onMouseEnter={(e) => { e.currentTarget.style.borderColor = "rgba(255,215,0,0.65)"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(255,215,0,0.4)"; }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ fontSize: 11, color: "var(--et-accent)" }}>✦</span>
-            <span style={{ fontSize: 14, fontWeight: 700, color: "var(--et-text)" }}>
-              {balance === null ? "—" : balance}
+          <div style={{ display: "flex", alignItems: "center", gap: 3, marginBottom: 1 }}>
+            <span style={{ fontSize: 10, color: "#FFD700" }}>✦</span>
+            <span style={{ fontSize: 15, fontWeight: 800, color: "var(--et-text)", lineHeight: 1 }}>
+              {balance === null ? "—" : balance.toLocaleString()}
             </span>
           </div>
-          <span style={{ fontSize: 9, color: tokens.textAlpha(0.55) }}>{t("算力余额", "Credits")}</span>
-        </button>
-
-        {/* 充值 / VIP 入口 —— 打开钱包面板（含 个人订阅/算力包/企业版），不再跳旧定价页 */}
-        <button
-          onClick={() => setShowWallet(true)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 4,
-            padding: "6px 14px",
-            borderRadius: 14,
-            cursor: "pointer",
-            border: "1px solid rgba(255,215,0,0.35)",
-            background: "linear-gradient(135deg, rgba(255,215,0,0.16), rgba(255,215,0,0.05))",
-          }}
-        >
-          <span style={{ fontSize: 12, color: "#FFD700" }}>✦</span>
-          <span style={{ fontSize: 11, fontWeight: "bold", color: "var(--et-text)" }}>{t("开会员", "Join VIP")}</span>
+          <span style={{ fontSize: 9, color: "rgba(255,215,0,0.6)", marginBottom: 5 }}>
+            {t("算力余额", "Credits")}
+          </span>
+          <div style={{ width: "70%", height: 1, background: "rgba(255,215,0,0.18)", marginBottom: 5 }} />
+          <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
+            <span style={{ fontSize: 10, color: "#FFD700" }}>✦</span>
+            <span style={{ fontSize: 11, fontWeight: 700, color: "#FFD700" }}>{t("开会员", "Join VIP")}</span>
+          </div>
         </button>
 
         {/* User Avatar + Logout —— 有头像渲染图片（圆形 cover），否则通用人形图标 */}

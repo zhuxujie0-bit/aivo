@@ -1,6 +1,4 @@
 import type { Metadata } from "next";
-import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
 import EnterpriseHome from "./EnterpriseHome";
 
 // 字体改由 layout.tsx 的 <link>（Google Fonts）在运行时加载 'Noto Sans SC'，
@@ -13,21 +11,12 @@ export const metadata: Metadata = {
     "上传产品，AI 自动产出主图、详情页、视频与多平台文案。覆盖小红书、淘宝、Shopee、TikTok Shop 等主流电商平台。",
 };
 
-// 根路由按「域名」分流（同一套 Next 应用挂在多个域名上）：
-//  · 已登录用户            → 进入应用 /agent/inspiration（原行为不变）
-//  · 裸营销域 szyqai.com   → 重定向到母公司官网首页 /official（Veldara 改版）
-//  · 其余域（aivo.szyqai.com / engintel.szyqai.com 等）→ 保留 SZYQ-AI 产品落地页 <EnterpriseHome />。
-//    关键：「进入 AIVO →」按钮指向 https://aivo.szyqai.com，其根路由必须仍是
-//    AIVO 产品页，绝不能跟着裸域一起跳去 /official（否则按钮会绕回官网）。
-export default async function Home() {
-  const cookieStore = await cookies();
-  const auth = cookieStore.get("szyqai_auth");
-  if (auth?.value === "valid") redirect("/agent/inspiration");
-
-  const host = (await headers()).get("host")?.toLowerCase() ?? "";
-  const isBareMarketing = host === "szyqai.com" || host === "www.szyqai.com";
-  if (isBareMarketing) redirect("/official");
-
+// 营销首页是「静态页」(SSG)。原来的登录跳转 / 裸域分流逻辑已移到 src/proxy.ts ——
+// 这样本页能在 build 时预渲染成静态 HTML，由 ESA 边缘缓存、国内秒开、不回源新加坡。
+//  · 已登录用户            → proxy 跳 /agent/inspiration
+//  · 裸营销域 szyqai.com   → proxy 跳 /official
+//  · 其余域（aivo / engintel 等）→ 本静态 AIVO 落地页
+export default function Home() {
   return (
     <div
       // ENGINTEL brand is locked to a DARK canvas (#0d0d1a family) — the AIVO

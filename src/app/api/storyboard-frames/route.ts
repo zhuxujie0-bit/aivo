@@ -59,12 +59,19 @@ function presenterNote(p: PresenterMode | undefined): string {
   }
 }
 
+// 真实外观锚定句:有联网核实到的 appearance 就把它写进提示词(反幻觉)。
+function appearanceNote(appearance?: string): string {
+  const a = asStr(appearance);
+  return a ? `该产品真实外观(务必严格遵循、不得画成品类刻板印象):${a}。` : "";
+}
+
 // 单镜首帧的图像提示词。market 决定审美(国内种草 vs 海外)。
-function buildFramePrompt(shot: ShotIn, ctx: { subject: string; presenter?: PresenterMode; market: "China" | "Western" }): string {
+function buildFramePrompt(shot: ShotIn, ctx: { subject: string; presenter?: PresenterMode; market: "China" | "Western"; appearance?: string }): string {
   const intent = asStr(shot.firstFramePrompt) || asStr(shot.scene) || "产品首帧";
   const aesthetic = ctx.market === "China" ? "贴近中国电商/小红书生活化审美、暖调有烟火气" : "clean Western e-commerce aesthetic";
   return (
     `${intent}。主体产品:「${ctx.subject}」,以其真实外观为准、绝不画成该品类刻板印象。` +
+    `${appearanceNote(ctx.appearance)}` +
     `${presenterNote(ctx.presenter)}` +
     `9:16 竖屏视频首帧,电影级真实实拍质感、自然光影、${aesthetic};` +
     `输出必须是单一、连贯、完整的一个画面,绝不重复/拼贴/上下叠加;画面干净、无字幕无文字水印。`
@@ -72,10 +79,11 @@ function buildFramePrompt(shot: ShotIn, ctx: { subject: string; presenter?: Pres
 }
 
 // 以镜1为参考、改场景动作锁同一人/产品的提示词。
-function buildConsistentPrompt(shot: ShotIn, ctx: { subject: string; presenter?: PresenterMode; market: "China" | "Western" }): string {
+function buildConsistentPrompt(shot: ShotIn, ctx: { subject: string; presenter?: PresenterMode; market: "China" | "Western"; appearance?: string }): string {
   const intent = asStr(shot.firstFramePrompt) || asStr(shot.scene) || "下一镜画面";
   return (
     `保持参考图中的同一人物(同一张脸、发型、衣着)与同一产品「${ctx.subject}」完全一致、不变形;` +
+    `${appearanceNote(ctx.appearance)}` +
     `把场景与动作改为:${intent}。${presenterNote(ctx.presenter)}` +
     `9:16 竖屏视频首帧,电影级真实实拍质感、自然光影;单一连贯完整画面,绝不重复/拼贴;无字幕无文字。`
   );
@@ -91,12 +99,13 @@ export async function POST(req: NextRequest) {
     return new Response(JSON.stringify({ error: "缺少 shots(分镜)" }), { status: 400, headers: { "Content-Type": "application/json" } });
   }
   const subject = asStr(body.subject) || "产品";
+  const appearance = asStr(body.appearance) || undefined; // #4:联网核实到的真实外观,注入首帧反幻觉
   const presenter = asStr(body.presenter) as PresenterMode | "";
   const productImageUrl = resolveInput(asStr(body.productImageUrl)) || "";
   const platform = asStr(body.platform);
   const ecomType = asStr(body.ecomType);
   const market: "China" | "Western" = ecomType === "domestic" ? "China" : ecomType === "international" ? "Western" : getMarket(platform || undefined);
-  const ctx = { subject, presenter: (presenter || undefined) as PresenterMode | undefined, market };
+  const ctx = { subject, appearance, presenter: (presenter || undefined) as PresenterMode | undefined, market };
   const personMode = presenter === "real-host" || presenter === "real-scene" || presenter === "digital-host";
 
   const encoder = new TextEncoder();
@@ -105,6 +114,11 @@ export async function POST(req: NextRequest) {
       const send = (data: object) => {
         try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`)); } catch { /* client gone */ }
       };
+      // SSE 心跳:逐镜首帧(尤其真人模式先出镜1)可静默上百秒 → nginx/ESA 回源空闲超时掐断、
+      // 前端 "Load failed"。每 10s 发一个 SSE 注释行(前端 reader 自动忽略)保活。
+      const heartbeat = setInterval(() => {
+        try { controller.enqueue(encoder.encode(`: hb\n\n`)); } catch { /* closed */ }
+      }, 10000);
       const frames: (string | null)[] = new Array(shots.length).fill(null);
 
       // 单镜出图:有产品图→image-to-image;否则文生图。返回 url 或 null。
@@ -155,6 +169,7 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         send({ event: "error", message: safeClientMessage(err) });
       } finally {
+        clearInterval(heartbeat);
         try { controller.close(); } catch { /* 已关闭 */ }
       }
     },

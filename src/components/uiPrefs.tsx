@@ -116,16 +116,21 @@ export function UiPrefsProvider({
   // graphite — the bug behind the "black-purple background" report).
   const [mode, setModeState] = useState<ThemeMode>("light");
 
-  // Hydrate persisted preferences after mount (SSR-safe: the server render
-  // and first client render both use the zh/dark defaults).
+  // Hydrate persisted preferences after mount. Also syncs data-theme here
+  // (not in a separate [mode] effect) to avoid overwriting the anti-flash
+  // script's value with the SSR "light" default before localStorage is read.
   useEffect(() => {
     try {
       const storedLang = window.localStorage.getItem(LANG_KEY);
       if (isLang(storedLang)) setLangState(storedLang);
       const storedMode = window.localStorage.getItem(THEME_KEY);
-      if (isThemeMode(storedMode)) setModeState(storedMode);
+      if (isThemeMode(storedMode)) {
+        setModeState(storedMode);
+        document.documentElement.setAttribute("data-theme", storedMode);
+      }
+      // If no stored mode, the anti-flash script's value already stands — don't touch it.
     } catch {
-      // localStorage unavailable (private mode etc.) — keep defaults
+      // localStorage unavailable — keep defaults
     }
   }, []);
 
@@ -133,29 +138,16 @@ export function UiPrefsProvider({
     setLangState(l);
     try {
       window.localStorage.setItem(LANG_KEY, l);
-    } catch {
-      // ignore persistence failure
-    }
+    } catch {}
   };
 
   const setMode = (m: ThemeMode) => {
     setModeState(m);
+    document.documentElement.setAttribute("data-theme", m);
     try {
       window.localStorage.setItem(THEME_KEY, m);
-    } catch {
-      // ignore persistence failure
-    }
+    } catch {}
   };
-
-  // Keep the document shell in sync so page edges don't flash the wrong
-  // color when scrolling past the React tree.
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const tokens = mode === "light" ? LIGHT_TOKENS : DARK_TOKENS;
-    document.body.style.backgroundColor = tokens.bg;
-    document.documentElement.style.backgroundColor = tokens.bgDeep;
-    document.documentElement.setAttribute("data-theme", mode);
-  }, [mode]);
 
   const value = useMemo<UiPrefsContextValue>(
     () => ({ lang, setLang, mode, setMode }),

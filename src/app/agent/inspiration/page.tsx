@@ -130,7 +130,9 @@ type Message =
   | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number }
   // 视频「AI 编剧分镜」卡片:替换视频的 2-变体提示词选择器。batch=best-of-N+评优结果,
   // chosen=用户当前在看的第几版 top 方案,ratio=点「用这版」时交给视频生成的比例快照。
-  | { type: "storyboard"; batch: StoryboardBatch; context: string; ratio: string; chosen?: number; used?: boolean }
+  // resolved = 服务端「理解+联网」得到的干净 subject / 真实外观 / 参考图,透传给逐镜首帧(#4 反幻觉)。
+  // editing = 用户是否在内联编辑这版分镜脚本(scene/旁白/字幕,#5)。
+  | { type: "storyboard"; batch: StoryboardBatch; context: string; ratio: string; chosen?: number; used?: boolean; editing?: boolean; resolved?: { subject: string; appearance?: string; groundingRefUrl?: string } }
   // 逐镜首帧图(多镜成片第④步):frames[i] = 第 i 镜首帧 url(生成中为 null);shots 含逐镜信息
   // 供第⑤步图生视频用;presenter/ratio 透传给成片请求。filmStatus = 出片/拼接进度文案。
   | { type: "storyboard-frames"; id: string; frames: (string | null)[]; shots: { index: number; scene: string; camera?: string; dialogue?: string; durationS?: number }[]; presenter: PresenterMode; ratio: string; context: string; done?: boolean; failed?: boolean; filmStatus?: string; filmDone?: boolean }
@@ -2779,6 +2781,8 @@ export default function InspirationPage() {
           durationS: wf.videoDuration || 0,
           language: outputLang,
           presenter: wf.presenter ?? undefined, // 空 → 引擎按平台/题材默认
+          // 对话历史 → 意图门:让「是/这个」确认能解析到上一轮主体、裸主体名结合上下文判生成。
+          history: buildChatHistory(messages).history.map((h) => ({ role: h.role, text: h.text })),
         }),
       });
       if (!res.ok || !res.body) {
@@ -2791,6 +2795,8 @@ export default function InspirationPage() {
       const decoder = new TextDecoder();
       let buf = "";
       let batch: StoryboardBatch | null = null;
+      let resolved: { subject: string; appearance?: string; groundingRefUrl?: string } | undefined;
+      let chatReply: string | null = null;
       let errMsg = "";
       for (;;) {
         const { done, value } = await reader.read();
@@ -2804,22 +2810,43 @@ export default function InspirationPage() {
           let evt: Record<string, unknown>;
           try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
           if (evt.type === "progress") {
-            if (evt.phase === "start") setStatus(t(`AI 编剧分镜中(${evt.candidates} 个方案)…`, `Writing ${evt.candidates} storyboards…`));
+            if (evt.phase === "understanding") setStatus(t("理解需求中…", "Understanding…"));
+            else if (evt.phase === "researching") setStatus(t(`联网核查「${evt.query}」真实外观中…`, "Researching real appearance…"));
+            else if (evt.phase === "start") setStatus(t(`AI 编剧分镜中(${evt.candidates} 个方案)…`, `Writing ${evt.candidates} storyboards…`));
             else if (evt.phase === "candidate") setStatus(t(`生成方案 ${evt.done}/${evt.total}…`, `Draft ${evt.done}/${evt.total}…`));
             else if (evt.phase === "judging") setStatus(t("评优中…", "Judging…"));
+          } else if (evt.type === "plan") {
+            // 理解到的「我的理解+计划」→ 短暂展示在 loading 条上,让用户看到它真的懂了。
+            if (typeof evt.planSummary === "string" && evt.planSummary) setStatus(`💡 ${evt.planSummary}`);
+          } else if (evt.type === "grounded") {
+            if (evt.ok) setStatus(t("已核实真实外观,继续编剧…", "Appearance verified, writing…"));
+          } else if (evt.type === "chat") {
+            // 闲聊/提问:走文字回答、不出分镜(与照片意图门一致)。
+            chatReply = (evt.reply as string) || "";
           } else if (evt.type === "result") {
             batch = evt.batch as StoryboardBatch;
+            resolved = evt.resolved as typeof resolved;
           } else if (evt.type === "error") {
             errMsg = (evt.error as string) || t("分镜生成失败", "Storyboard generation failed");
           }
         }
       }
       if (errMsg) throw new Error(errMsg);
+      // 意图门命中闲聊 → 把 loading 行替换成助手文字气泡,不进入分镜流程。
+      if (chatReply !== null) {
+        const replyText = chatReply || t("我在,直接说你想做什么视频就行～", "I'm here — tell me what video you'd like.");
+        setMessages((prev) => prev.map((m) =>
+          m.type === "loading" && m.id === loadingId
+            ? { type: "assistant" as const, text: replyText }
+            : m));
+        return;
+      }
       if (!batch || !batch.top?.length) throw new Error(t("未能生成分镜", "No storyboard produced"));
       const finalBatch = batch;
+      const finalResolved = resolved;
       setMessages((prev) => prev.map((m) =>
         m.type === "loading" && m.id === loadingId
-          ? { type: "storyboard" as const, batch: finalBatch, context, ratio: ratioSnapshot, chosen: 0 }
+          ? { type: "storyboard" as const, batch: finalBatch, context, ratio: ratioSnapshot, chosen: 0, resolved: finalResolved }
           : m));
     } catch (err) {
       const msg = ac.signal.aborted ? t("编剧分镜超时,请重试", "Storyboard timed out, retry") : err instanceof Error ? err.message : String(err);
@@ -2837,7 +2864,13 @@ export default function InspirationPage() {
 
   // ── 逐镜首帧图生成(多镜成片 · 第④步,SSE)──────────────────────────────────────
   // 调 /api/storyboard-frames:逐镜并行出首帧,流式回填到 storyboard-frames 卡片供审帧。
-  const handleGenerateFrames = async (sb: Storyboard, presenter: PresenterMode, context: string, ratio: string) => {
+  const handleGenerateFrames = async (
+    sb: Storyboard,
+    presenter: PresenterMode,
+    context: string,
+    ratio: string,
+    resolved?: { subject: string; appearance?: string; groundingRefUrl?: string },
+  ) => {
     if (isGenerating) return;
     setIsGenerating(true);
     setGenPhase("generating");
@@ -2861,7 +2894,10 @@ export default function InspirationPage() {
         body: JSON.stringify({
           shots: sb.shots.map((s) => ({ index: s.index, scene: s.scene, camera: s.camera, firstFramePrompt: s.firstFramePrompt, anchorHint: s.anchorHint })),
           presenter,
-          subject: lastUserTextRef.current || sb.hook,
+          // #4:用「理解」步抽出的干净主体(如「加拿大甜虾」),不再把整条口语简报当产品名画错。
+          subject: resolved?.subject || sb.hook || lastUserTextRef.current,
+          // #4:把联网核实到的真实外观喂进首帧提示词,反幻觉(无上传图时尤其关键)。
+          appearance: resolved?.appearance || undefined,
           platform: wf.platform || undefined,
           ecomType,
           outputLanguage: outputLang,
@@ -2960,6 +2996,7 @@ export default function InspirationPage() {
           let evt: Record<string, unknown>;
           try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
           if (evt.event === "start") total = (evt.count as number) || total;
+          else if (evt.event === "single") setFilm(t("直接生成整条中(≤15s 免拼接)…", "Generating in one take…"));
           else if (evt.event === "clip" && evt.status === "done") { doneN += 1; setFilm(t(`逐镜出片 ${doneN}/${total}…`, `Clips ${doneN}/${total}…`)); }
           else if (evt.event === "stitching") setFilm(t("拼接成片中…", "Stitching…"));
           else if (evt.event === "done") finalUrl = (evt.videoUrl as string) || "";
@@ -2976,6 +3013,87 @@ export default function InspirationPage() {
       showToast(ac.signal.aborted ? t("成片超时,请重试", "Film timed out, retry") : err instanceof Error ? err.message : String(err));
     } finally {
       clearTimeout(killer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
+  // ── ≤15s 直出整条(免逐镜首帧)──────────────────────────────────────────────────
+  // 分镜确认后,总时长 ≤15s 直接一次 SeedDance 出整条:有上传图就当参考锚定,没有就文生视频。
+  // 不出逐镜首帧(绕开 gpt-image,prod 上 OpenAI 被墙也能跑),不拼接。真人/产品由 storyboard-video 分流。
+  const handleGenerateDirectVideo = async (
+    sb: Storyboard,
+    presenter: PresenterMode,
+    context: string,
+    ratio: string,
+    resolved?: { subject: string; appearance?: string; groundingRefUrl?: string },
+  ) => {
+    if (isGenerating) return;
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const loadingId = newLoadingId();
+    setMessages((prev) => [
+      ...prev,
+      { type: "loading" as const, id: loadingId, elapsed: 0, isVideo: true, videoStatus: t("生成视频中…", "Generating…") },
+    ]);
+    const t0 = Date.now();
+    const timer = setInterval(() => {
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? { ...m, elapsed: Math.floor((Date.now() - t0) / 1000) } : m)));
+    }, 1000);
+    const setStatus = (label: string) =>
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? { ...m, videoStatus: label } : m)));
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 600_000);
+    try {
+      const res = await fetch("/api/storyboard-video", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shots: sb.shots.map((s) => ({ index: s.index, scene: s.scene, camera: s.camera, dialogue: s.dialogue, durationS: s.durationS })),
+          presenter,
+          ratio,
+          resolution: RESOLUTION_MAP[resolution] ?? "720p",
+          // 有上传图就锚定(火山拒真人图→storyboard-video 会把真人参考自动走 fal);没有就文生视频。
+          productImageUrl: uploadedImageUrl || resolved?.groundingRefUrl || undefined,
+        }),
+      });
+      if (!res.ok || !res.body) {
+        let msg = t("生成失败", "Generation failed");
+        try { const j = await res.json(); if (j?.error) msg = j.error; } catch { /* keep default */ }
+        throw new Error(msg);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let finalUrl = "";
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.event === "single") setStatus(evt.mode === "t2v" ? t("文生视频生成整条中…", "Generating…") : t("直接生成整条中…", "Generating…"));
+          else if (evt.event === "done") finalUrl = (evt.videoUrl as string) || "";
+          else if (evt.event === "error") errMsg = (evt.message as string) || t("生成失败", "Generation failed");
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      if (!finalUrl) throw new Error(t("未能生成视频", "No video produced"));
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { type: "video" as const, videoUrl: finalUrl, context } : m));
+    } catch (err) {
+      const msg = ac.signal.aborted ? t("生成超时,请重试", "Timed out, retry") : err instanceof Error ? err.message : String(err);
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: msg } : m)));
+    } finally {
+      clearTimeout(killer);
+      clearInterval(timer);
       setIsGenerating(false);
       setGenPhase("idle");
     }
@@ -4805,6 +4923,28 @@ export default function InspirationPage() {
               const stamp = (patch: Partial<Extract<Message, { type: "storyboard" }>>) =>
                 setMessages((prev) => prev.map((mm, idx) => (idx === i && mm.type === "storyboard" ? { ...mm, ...patch } : mm)));
               const planLabel = (k: number) => `方案${["一", "二", "三", "四", "五", "六"][k] ?? k + 1}`;
+              const editing = !!msg.editing;
+              // ≤15s:SeedDance 单次直出免首帧;>15s:逐镜出首帧+拼接。
+              const totalSec = sb.totalDurationS || sb.shots.reduce((a, s) => a + (s.durationS || 0), 0);
+              const directOk = totalSec <= 15;
+              // #5:内联改写当前这版分镜脚本(写回 batch.top[sel].shots[j])。改 scene 同步进 firstFramePrompt,
+              // 让用户改的画面描述真正驱动后续首帧;改旁白/字幕只动对应字段。
+              const editShot = (j: number, field: "scene" | "dialogue" | "caption", value: string) =>
+                setMessages((prev) => prev.map((mm, idx) => {
+                  if (idx !== i || mm.type !== "storyboard") return mm;
+                  const newTop = mm.batch.top.map((sbb, k) =>
+                    k !== sel ? sbb : {
+                      ...sbb,
+                      shots: sbb.shots.map((ss, jj) =>
+                        jj !== j ? ss : (field === "scene" ? { ...ss, scene: value, firstFramePrompt: value } : { ...ss, [field]: value })),
+                    });
+                  return { ...mm, batch: { ...mm.batch, top: newTop } };
+                }));
+              const editFieldStyle: React.CSSProperties = {
+                width: "100%", background: "rgba(var(--et-ink-rgb),0.04)", border: "1px solid rgba(var(--et-accent-rgb),0.25)",
+                borderRadius: 6, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif",
+                padding: "5px 7px", outline: "none", resize: "vertical", boxSizing: "border-box",
+              };
               return (
                 <div key={i} style={{ marginBottom: 12, maxWidth: 340 }}>
                   <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
@@ -4833,11 +4973,27 @@ export default function InspirationPage() {
                     )}
                     {/* Body */}
                     <div style={{ padding: "12px 14px" }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>
-                        🎬 {sb.hook || planLabel(sel)}
+                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginBottom: 3 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                          🎬 {sb.hook || planLabel(sel)}
+                        </div>
+                        {/* #5:编辑/完成 分镜脚本 */}
+                        <button
+                          onClick={() => stamp({ editing: !editing })}
+                          style={{
+                            flexShrink: 0, padding: "3px 9px", borderRadius: 7, cursor: "pointer",
+                            background: editing ? "var(--et-accent)" : "transparent",
+                            border: `1px solid ${editing ? "var(--et-accent)" : "rgba(var(--et-ink-rgb),0.14)"}`,
+                            color: editing ? "#fff" : "rgba(var(--et-ink-rgb),0.5)",
+                            fontSize: 10.5, fontWeight: 600, fontFamily: "'Noto Sans SC', sans-serif", transition: "all 0.12s",
+                          }}
+                        >
+                          {editing ? t("✓ 完成", "✓ Done") : t("✎ 编辑", "✎ Edit")}
+                        </button>
                       </div>
                       <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.4)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 10 }}>
                         {sb.tone}{sb.tone ? " · " : ""}{sb.totalDurationS}s / {sb.shots.length}{t("镜", " shots")}
+                        {editing ? t(" · 可改写每镜画面/旁白/字幕", " · edit each shot") : ""}
                       </div>
                       {/* Shots */}
                       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -4849,12 +5005,38 @@ export default function InspirationPage() {
                             </div>
                             <div style={{ flex: 1, borderLeft: "1px solid rgba(var(--et-accent-rgb),0.18)", paddingLeft: 9 }}>
                               <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.32)", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 2 }}>{s.camera}</div>
-                              <div style={{ fontSize: 11.5, color: "rgba(var(--et-ink-rgb),0.72)", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.45 }}>{s.scene}</div>
-                              {s.dialogue && (
-                                <div style={{ fontSize: 10.5, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>🎙 {s.dialogue}</div>
-                              )}
-                              {s.caption && (
-                                <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.38)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{t("字幕", "Caption")} {s.caption}</div>
+                              {editing ? (
+                                <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                                  <textarea
+                                    value={s.scene}
+                                    onChange={(e) => editShot(j, "scene", e.target.value)}
+                                    rows={2}
+                                    placeholder={t("画面描述", "Scene")}
+                                    style={{ ...editFieldStyle, fontSize: 11.5, lineHeight: 1.4 }}
+                                  />
+                                  <input
+                                    value={s.dialogue ?? ""}
+                                    onChange={(e) => editShot(j, "dialogue", e.target.value)}
+                                    placeholder={t("🎙 旁白/口播(可空)", "🎙 Voiceover (optional)")}
+                                    style={{ ...editFieldStyle, fontSize: 10.5 }}
+                                  />
+                                  <input
+                                    value={s.caption ?? ""}
+                                    onChange={(e) => editShot(j, "caption", e.target.value)}
+                                    placeholder={t("字幕(可空)", "Caption (optional)")}
+                                    style={{ ...editFieldStyle, fontSize: 10 }}
+                                  />
+                                </div>
+                              ) : (
+                                <>
+                                  <div style={{ fontSize: 11.5, color: "rgba(var(--et-ink-rgb),0.72)", fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.45 }}>{s.scene}</div>
+                                  {s.dialogue && (
+                                    <div style={{ fontSize: 10.5, color: "rgba(var(--et-ink-rgb),0.5)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>🎙 {s.dialogue}</div>
+                                  )}
+                                  {s.caption && (
+                                    <div style={{ fontSize: 10, color: "rgba(var(--et-ink-rgb),0.38)", fontFamily: "'Noto Sans SC', sans-serif", marginTop: 2 }}>{t("字幕", "Caption")} {s.caption}</div>
+                                  )}
+                                </>
                               )}
                             </div>
                           </div>
@@ -4866,9 +5048,13 @@ export default function InspirationPage() {
                           <span style={{ color: "#c4b5ff", fontWeight: 600 }}>{t("评优", "Verdict")} · </span>{b.judge.why}
                         </div>
                       )}
-                      {/* Action — 主线:逐镜出首帧(多镜成片第④步)*/}
+                      {/* Action — ≤15s 一次直出(免首帧);>15s 逐镜出首帧+拼接 */}
                       <button
-                        onClick={() => handleGenerateFrames(sb, b.presenter, msg.context, msg.ratio)}
+                        onClick={() => {
+                          if (editing) { stamp({ editing: false }); }
+                          if (directOk) handleGenerateDirectVideo(sb, b.presenter, msg.context, msg.ratio, msg.resolved);
+                          else handleGenerateFrames(sb, b.presenter, msg.context, msg.ratio, msg.resolved);
+                        }}
                         style={{
                           width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,
                           background: "var(--et-accent)", border: "none", color: "#fff",
@@ -4876,13 +5062,14 @@ export default function InspirationPage() {
                           fontFamily: "'Noto Sans SC', sans-serif", transition: "opacity 0.12s",
                         }}
                       >
-                        {t("🎬 逐镜出首帧", "🎬 Generate per-shot frames")}
+                        {directOk ? t(`🎬 生成视频(${totalSec}s 直出)`, "🎬 Generate video") : t("🎬 逐镜出首帧", "🎬 Generate per-shot frames")}
                       </button>
-                      {/* 次要:快速出一段单镜视频(旧路径)*/}
+                      {/* 次要:≤15s 也可改走逐镜审帧;>15s 备旧单镜快出 */}
                       <button
                         onClick={() => {
-                          const plan = composeStoryboardPrompt(sb);
-                          handleGenerateWithPrompt(plan, true, msg.context, msg.ratio, true, { shotPlan: plan, presenter: b.presenter });
+                          if (editing) { stamp({ editing: false }); }
+                          if (directOk) { handleGenerateFrames(sb, b.presenter, msg.context, msg.ratio, msg.resolved); }
+                          else { const plan = composeStoryboardPrompt(sb); handleGenerateWithPrompt(plan, true, msg.context, msg.ratio, true, { shotPlan: plan, presenter: b.presenter }); }
                         }}
                         style={{
                           width: "100%", marginTop: 6, padding: "6px 0", borderRadius: 8,
@@ -4891,10 +5078,10 @@ export default function InspirationPage() {
                           fontFamily: "'Noto Sans SC', sans-serif",
                         }}
                       >
-                        {t("或:快速出一段(单镜)", "or: quick single clip")}
+                        {directOk ? t("或:逐镜出首帧后审帧再出片", "or: per-shot frames first") : t("或:快速出一段(单镜)", "or: quick single clip")}
                       </button>
                       <div style={{ marginTop: 7, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
-                        {t("逐镜出首帧 → 审帧 → 图生视频 → 拼接成片(多镜)", "Per-shot frames → review → video → stitch")}
+                        {directOk ? t("≤15s 一次直出免拼接(有上传图就锚定,没有就文生)", "≤15s one-take · no frames/stitch") : t("逐镜出首帧 → 审帧 → 图生视频 → 拼接成片(多镜)", "Per-shot frames → review → video → stitch")}
                       </div>
                     </div>
                   </div>
@@ -5558,8 +5745,11 @@ export default function InspirationPage() {
                 padding: "14px 16px",
                 zIndex: 200,
                 boxShadow: "0 -12px 40px rgba(0,0,0,0.6)",
-                maxHeight: "72vh",
+                // 面板 bottom:100% 向上长,72vh 会超过组合框上方的可用空间、顶部冒出视口外滚不到。
+                // 给底部组合框区留约 320px,面板就始终落在视口内、内部正常滚动。
+                maxHeight: "calc(100vh - 320px)",
                 overflowY: "auto",
+                overscrollBehavior: "contain",
               }}
             >
               {/* IMAGE MODE: 受众 / 情绪 / 风格 — moved here from the pill row */}
@@ -5671,7 +5861,7 @@ export default function InspirationPage() {
                     <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.42)", fontWeight: 600, marginBottom: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>模型</div>
                     <div style={{ display: "flex", gap: 6 }}>
                       {([
-                        { value: "seeddance", label: "Flyelep Video 2.0 Pro" },
+                        { value: "seeddance", label: "AIVO Video 2.0 Pro" },
                         { value: "veo3",      label: "Google Veo 3.1 ✦" },
                       ] as const).map((v) => (
                         <button key={v.value} onClick={() => wf.setVideoModel(v.value)} style={{ padding: "5px 14px", background: wf.videoModel === v.value ? "rgba(var(--et-accent-rgb),0.2)" : "rgba(var(--et-ink-rgb),0.04)", border: `1px solid ${wf.videoModel === v.value ? "rgba(var(--et-accent-rgb),0.6)" : "rgba(var(--et-ink-rgb),0.08)"}`, borderRadius: 8, color: wf.videoModel === v.value ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.38)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>

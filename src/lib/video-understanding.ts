@@ -54,13 +54,17 @@ function buildPrompt(opts: { platform?: string; durationS?: number; language: st
   return (
     `你是短视频「需求理解官」。用户给了一句口语化的视频需求,你要在导演开始写分镜之前,先把它彻底理解透。\n` +
     `平台:${opts.platform || "未指定"};目标时长:${opts.durationS ? opts.durationS + "秒" : "未指定"};输出语言:${lang}。\n\n` +
-    `请完成:\n` +
-    `1) 判断意图 intent:用户是真要「做一个视频」(video),还是只是闲聊/打招呼/问问题(chat)。只有明确想生成视频才算 video。\n` +
-    `2) 抽取干净的主体 subject:从口语里剥掉「帮我做个/生成/30秒/抖音/视频」之类的指令噪声,只留真正的拍摄主体(产品名/品牌/场所)。例:「帮我给加拿大北极甜虾做个30秒抖音种草视频」→ subject 是「加拿大北极甜虾」,不是整句话。\n` +
-    `3) 规划:videoGoal(视频目标)、audience(目标受众)、keyPoints(要打的真实卖点/要点,只要客观事实,别编数字)。\n` +
-    `4) 找不确定项 uncertainties:列出你自己也吃不准、容易画错或说错的实体/事实(尤其是「这个具体产品长什么样」)。\n` +
-    `5) 决定是否联网 needsGrounding:【仅当】subject 是一个【具体的实物产品】、且它真实外观容易被AI画成该品类的刻板印象时(典型:带产地/品种/品类限定的食品/生鲜/特产/工业品,如 加拿大海参、阿拉斯加帝王蟹、某型号产品)→ true,并给出检索词 groundingQuery(精确品名)。若主体是品牌/场所/服务/抽象概念,或外观无歧义 → false。\n` +
-    `6) planSummary:用一句「我理解你想要…,计划…」概括,给用户看。\n\n` +
+    `(用户已在设置里选好平台与时长——见上,所以【绝不要】再追问平台/时长。)\n` +
+    `请结合【对话历史】与本轮这句话,按【优先级从上到下】判断 intent:\n` +
+    `1) 本轮是纯打招呼/寒暄/问候/道谢/闲聊/与做视频无关的话(你好、在吗、hi、谢谢、嗯…)→ intent=chat,【即使对话历史里有产品或主体,也绝不把它当成本轮要做的视频、subject 留空】;reply 友好地用一句话问用户想做什么主体/产品的视频。\n` +
+    `2) 本轮给出了拍摄主体/产品名(哪怕只一个词,如「普陀山手串」)→ intent=video,直接生成,【不要】回问「你是想做…吗」。\n` +
+    `3) 本轮是对【上一轮你的提问】的确认/接话(是、对、可以、就这个、继续、用它…)→ intent=video,主体从对话历史里取最近那个【用户想做视频的】主体。\n` +
+    `4) 其它(看不出要做视频、也没有主体)→ intent=chat,reply 请用户给出主体。\n` +
+    `抽取主体 subject(仅 intent=video 时填,chat 一律留空):本轮有主体用本轮;本轮是确认/接话才从历史取最近主体。剥掉「帮我做个/生成/30秒/小红书/视频」之类指令噪声,只留真正主体。例:「帮我给加拿大北极甜虾做个30秒抖音种草视频」→「加拿大北极甜虾」。\n` +
+    `5) 规划:videoGoal(视频目标)、audience(目标受众)、keyPoints(要打的真实卖点/要点,只要客观事实,别编数字)。\n` +
+    `6) 找不确定项 uncertainties:列出你自己也吃不准、容易画错或说错的实体/事实(尤其是「这个具体产品长什么样」)。\n` +
+    `7) 决定是否联网 needsGrounding:【仅当】subject 是一个【具体的实物产品】、且它真实外观容易被AI画成该品类的刻板印象时(典型:带产地/品种/品类限定的食品/生鲜/特产/工业品,如 加拿大海参、阿拉斯加帝王蟹、某型号产品)→ true,并给出检索词 groundingQuery(精确品名)。若主体是品牌/场所/服务/抽象概念,或外观无歧义 → false。\n` +
+    `8) planSummary:用一句「我理解你想要…,计划…」概括,给用户看。\n\n` +
     `只输出 JSON(不要解释、不要 markdown):\n` +
     `{"intent":"video|chat","reply":"(chat 时填,${lang})","subject":"...","videoGoal":"...","audience":"...","keyPoints":["..."],"uncertainties":["..."],"needsGrounding":true|false,"groundingQuery":"...","planSummary":"..."}`
   );
@@ -71,7 +75,7 @@ function buildPrompt(opts: { platform?: string; durationS?: number; language: st
  */
 export async function understandVideoBrief(
   brief: string,
-  opts: { platform?: string; durationS?: number; language?: string } = {},
+  opts: { platform?: string; durationS?: number; language?: string; history?: { role: string; text: string }[] } = {},
 ): Promise<VideoUnderstanding> {
   const language = opts.language || "中文";
   const fallback: VideoUnderstanding = {
@@ -88,9 +92,16 @@ export async function understandVideoBrief(
   if (!brief.trim()) return fallback;
 
   try {
+    // 对话历史(前面几轮)喂给意图门,让「是/对/这个」这类确认能解析到上一轮的主体,
+    // 也让「普陀山手串」这种裸主体名结合上下文被判为生成而不是反复追问。
+    const historyMsgs = (opts.history ?? [])
+      .filter((h): h is { role: string; text: string } => !!h && typeof h.text === "string" && !!h.text.trim())
+      .slice(-12)
+      .map((h) => ({ role: (h.role === "assistant" ? "assistant" : "user") as "assistant" | "user", content: h.text.trim() }));
     const res = await chatCompletionWithFallback({
       messages: [
         { role: "system", content: buildPrompt({ platform: opts.platform, durationS: opts.durationS, language }) },
+        ...historyMsgs,
         { role: "user", content: brief.trim() },
       ],
       max_completion_tokens: 900,

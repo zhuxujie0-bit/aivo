@@ -28,6 +28,15 @@ const SSE_HEADERS = {
 const asStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const asStrArr = (v: unknown): string[] | undefined =>
   Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && !!s.trim()).map((s) => s.trim()) : undefined;
+// 对话历史(供意图门解析「是/这个」等确认 + 裸主体名);只取 role+text,容错。
+const asHistory = (v: unknown): { role: string; text: string }[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const out = v
+    .map((h) => (h && typeof h === "object" ? (h as Record<string, unknown>) : null))
+    .filter((h): h is Record<string, unknown> => !!h && typeof h.text === "string" && !!(h.text as string).trim())
+    .map((h) => ({ role: h.role === "assistant" ? "assistant" : "user", text: (h.text as string).trim() }));
+  return out.length ? out : undefined;
+};
 
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown> = {};
@@ -70,6 +79,7 @@ export async function POST(req: NextRequest) {
           platform: ctx.platform,
           durationS: ctx.durationS,
           language: ctx.language,
+          history: asHistory(body.history),
         });
         // 闲聊/提问 → 文字回答、不出分镜(与照片 /api/chat 意图门一致,0 算力)。
         if (u.intent === "chat") {

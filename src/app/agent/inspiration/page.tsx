@@ -2780,6 +2780,8 @@ export default function InspirationPage() {
           durationS: wf.videoDuration || 0,
           language: outputLang,
           presenter: wf.presenter ?? undefined, // 空 → 引擎按平台/题材默认
+          // 对话历史 → 意图门:让「是/这个」确认能解析到上一轮主体、裸主体名结合上下文判生成。
+          history: buildChatHistory(messages).history.map((h) => ({ role: h.role, text: h.text })),
         }),
       });
       if (!res.ok || !res.body) {
@@ -2993,6 +2995,7 @@ export default function InspirationPage() {
           let evt: Record<string, unknown>;
           try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
           if (evt.event === "start") total = (evt.count as number) || total;
+          else if (evt.event === "single") setFilm(t("直接生成整条中(≤15s 免拼接)…", "Generating in one take…"));
           else if (evt.event === "clip" && evt.status === "done") { doneN += 1; setFilm(t(`逐镜出片 ${doneN}/${total}…`, `Clips ${doneN}/${total}…`)); }
           else if (evt.event === "stitching") setFilm(t("拼接成片中…", "Stitching…"));
           else if (evt.event === "done") finalUrl = (evt.videoUrl as string) || "";

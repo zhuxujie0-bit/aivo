@@ -289,12 +289,12 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
 
   // deliverable type + model (the clickable 产品主图/主图视频 selector)
   const [deliverable, setDeliverable] = useState<string>(mode === 'image' ? '产品主图' : '主图视频');
-  const [model, setModel] = useState<string>('ENGINTEL Image 2');
+  const [model, setModel] = useState<string>('AIVO Image 2');
   useEffect(() => { setDeliverable(mode === 'image' ? '产品主图' : '主图视频'); }, [mode]);
   const IMAGE_TYPES = ['详情图', '白底主图', '产品单图', '产品主图'];
   const VIDEO_TYPES = ['主图视频', '种草视频', '品牌宣传'];
   const MODELS = mode === 'image'
-    ? ['ENGINTEL Image 2', 'ENGINTEL 3.0', 'ENGINTEL 2.0']
+    ? ['AIVO Image 2', 'AIVO 3.0', 'AIVO 2.0']
     : ['AIVO Video 2.0', 'AIVO Video 2.0 Pro'];
 
   // generate enabled only when the editor has text (Flyelep parity)

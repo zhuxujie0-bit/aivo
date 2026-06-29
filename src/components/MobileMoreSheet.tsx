@@ -22,12 +22,14 @@ function SheetRow({
   label,
   right,
   onClick,
+  color,
 }: {
   tokens: ThemeTokens;
   icon: React.ReactNode;
   label: string;
   right?: React.ReactNode;
   onClick: () => void;
+  color?: string;
 }) {
   return (
     <div
@@ -39,11 +41,11 @@ function SheetRow({
         gap: 14,
         padding: "15px 20px",
         fontSize: 15,
-        color: tokens.textAlpha(0.85),
+        color: color ?? tokens.textAlpha(0.85),
         cursor: "pointer",
       }}
     >
-      <span style={{ display: "flex", alignItems: "center", color: tokens.textAlpha(0.55) }}>
+      <span style={{ display: "flex", alignItems: "center", color: color ?? tokens.textAlpha(0.55) }}>
         {icon}
       </span>
       <span style={{ flex: 1 }}>{label}</span>
@@ -346,6 +348,7 @@ export default function MobileMoreSheet({ onClose, onAccount, onFeedback }: Mobi
           tokens={tokens}
           icon={logoutIcon}
           label={t("退出登录", "Log Out")}
+          color="#ef4444"
           onClick={() => {
             onClose();
             logout(router);

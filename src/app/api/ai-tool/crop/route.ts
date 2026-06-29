@@ -2,16 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import sharp from "sharp";
 import { isAllowedImageHost } from "@/lib/url-allowlist";
+import { safeErrorResponse } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
-    const { imageUrl, left, top, width, height } = await req.json();
+    const { imageUrl: rawImageUrl, left, top, width, height } = await req.json();
+    // Unseal a proxied /api/m/… url back to the REAL provider url BEFORE the host allowlist.
+    const imageUrl = resolveInput(rawImageUrl);
     if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
     if (!isAllowedImageHost(imageUrl)) {
-      return NextResponse.json({ error: "imageUrl must be a fal CDN URL" }, { status: 400 });
+      return NextResponse.json({ error: "无效的图片地址,请重新上传图片。" }, { status: 400 });
     }
 
     const fL = Number(left), fT = Number(top), fW = Number(width), fH = Number(height);
@@ -46,8 +50,8 @@ export async function POST(req: NextRequest) {
 
     const url = await fal.storage.upload(new Blob([new Uint8Array(out)], { type: "image/png" }));
     if (!url) throw new Error("Failed to upload cropped image");
-    return NextResponse.json({ url });
+    return NextResponse.json({ url: proxify(url) });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

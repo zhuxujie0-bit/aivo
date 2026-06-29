@@ -238,7 +238,7 @@ export default function ClipStudioPage() {
       if (captions) body.captionStyle = captionStyle;
       if (editorial.trim()) body.prompt = editorial.trim().slice(0, 500);
 
-      const res = await fetch("/api/heygen/clip", {
+      const res = await fetch("/api/clip", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -277,7 +277,7 @@ export default function ClipStudioPage() {
   const poll = useCallback(
     async (id: string) => {
       try {
-        const res = await fetch(`/api/heygen/clip-status?id=${encodeURIComponent(id)}`);
+        const res = await fetch(`/api/clip-status?id=${encodeURIComponent(id)}`);
         if (!res.ok) return; // 瞬时错误 — 继续轮询
         const data = (await res.json()) as ClipStatusResponse;
         setJobStatus(data.status);

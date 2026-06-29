@@ -21,6 +21,7 @@
 import { getPool } from "@/lib/pg";
 import { resolveUserId } from "@/lib/credit-guard";
 import { rehostAssetUrls } from "@/lib/object-storage";
+import { proxify, proxifyAll } from "@/lib/media-proxy";
 import type { Generation } from "@/lib/generations";
 
 export { resolveUserId };
@@ -293,16 +294,64 @@ export async function listForUser(userId: string | null, limit = 50): Promise<Ge
   }
 }
 
-/** Map a stored asset to the legacy gallery `Generation` shape (UI-compatible). */
+/** Compact view of a job for the live Queue panel. */
+export interface JobView {
+  id: string;
+  kind: AssetKind;
+  status: AssetStatus;
+  prompt_preview: string;
+  thumbnail_url: string | null;
+  created_at: string;
+}
+
+/**
+ * Recent jobs of ANY status (pending/done/failed) for the live 队列任务 panel —
+ * newest first. Unlike listForUser (done-only gallery), this includes in-flight
+ * `pending` rows so the panel can show real-time progress. User-scoped; thumbnails
+ * proxied so the panel never exposes a provider CDN.
+ */
+export async function listJobsForUser(userId: string | null, limit = 15): Promise<JobView[]> {
+  const pool = getPool();
+  if (!pool || !userId) return [];
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, kind, status, prompt_preview, thumbnail_url, urls, created_at
+         FROM generated_assets
+        WHERE user_id = $1
+        ORDER BY created_at DESC
+        LIMIT $2`,
+      [userId, Math.max(1, Math.min(50, Math.floor(limit)))],
+    );
+    return rows.map((r) => {
+      const a = normalize(r as Record<string, unknown>)!;
+      return {
+        id: a.id,
+        kind: a.kind,
+        status: a.status,
+        prompt_preview: a.prompt_preview ?? "",
+        thumbnail_url: proxify(a.thumbnail_url ?? a.urls[0] ?? "") || null,
+        created_at: a.created_at,
+      };
+    });
+  } catch (err) {
+    console.error("[generated_assets] listJobsForUser failed:", String(err));
+    return [];
+  }
+}
+
+/** Map a stored asset to the legacy gallery `Generation` shape (UI-compatible).
+ *  Urls are proxied here so the gallery never exposes a provider CDN domain — the
+ *  raw provider/bucket urls stay in the DB (server-side), only the client view is
+ *  rewritten to same-origin /api/m/… links. */
 function toGeneration(a: GeneratedAsset): Generation {
   const isVideo = a.kind === "video";
   return {
     id: a.id,
-    thumbnail_url: a.thumbnail_url ?? a.urls[0] ?? "",
+    thumbnail_url: proxify(a.thumbnail_url ?? a.urls[0] ?? ""),
     media_type: isVideo ? "video" : "image",
     prompt_preview: a.prompt_preview ?? "",
-    images: isVideo ? [] : a.urls,
-    video_url: isVideo ? a.urls[0] ?? null : null,
+    images: isVideo ? [] : proxifyAll(a.urls),
+    video_url: isVideo ? proxify(a.urls[0] ?? null) || null : null,
     context: a.context ?? "",
     created_at: a.created_at,
   };

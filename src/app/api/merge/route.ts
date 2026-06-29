@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { fal } from "@fal-ai/client";
 import { isAllowedImageHost } from "@/lib/url-allowlist";
+import { safeErrorResponse } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 60;
@@ -20,6 +22,7 @@ export async function POST(req: NextRequest) {
     if (layers.length > 12) return NextResponse.json({ error: "too many layers (max 12)" }, { status: 400 });
     if (!(outW > 0 && outH > 0)) return NextResponse.json({ error: "bad output dims" }, { status: 400 });
     for (const l of layers) {
+      l.url = resolveInput(l.url); // client may send a proxied url → fetch the REAL provider bytes
       if (!isAllowedImageHost(l.url)) return NextResponse.json({ error: "layer host not allowed" }, { status: 400 });
       if (!(l.w > 0 && l.h > 0)) return NextResponse.json({ error: "bad layer dims" }, { status: 400 });
     }
@@ -58,8 +61,8 @@ export async function POST(req: NextRequest) {
       .toBuffer();
 
     const url = await fal.storage.upload(new Blob([new Uint8Array(out)], { type: "image/png" }));
-    return NextResponse.json({ url });
+    return NextResponse.json({ url: proxify(url) });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

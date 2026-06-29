@@ -23,6 +23,8 @@ import {
 import { HEYGEN_CLIP_COST } from "@/lib/credit-costs";
 import { submitAiClipping, HEYGEN_CLIP_MODEL } from "@/lib/heygen";
 import { createPending } from "@/lib/generated-assets";
+import { safeErrorResponse } from "@/lib/client-error";
+import { resolveInput } from "@/lib/media-proxy";
 
 export const maxDuration = 60;
 
@@ -66,7 +68,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const {
-      videoUrl,
+      videoUrl: rawVideoUrl,
       assetId,
       title,
       inputLanguage,
@@ -76,6 +78,10 @@ export async function POST(req: NextRequest) {
       captionStyle,
       prompt,
     } = body as Record<string, unknown>;
+
+    // Resolve a client-supplied proxied url back to the REAL provider url BEFORE the
+    // SSRF/host validation below, so the check (and HeyGen) see the genuine host.
+    const videoUrl = typeof rawVideoUrl === "string" ? resolveInput(rawVideoUrl) : rawVideoUrl;
 
     const hasUrl = typeof videoUrl === "string" && videoUrl.trim().length > 0;
     const hasAsset = typeof assetId === "string" && assetId.trim().length > 0;
@@ -162,6 +168,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ clipJobId, chargeRef, assetId: asset?.id });
   } catch (err) {
     console.error("[heygen-clip] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

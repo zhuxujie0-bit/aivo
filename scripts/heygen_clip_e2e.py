@@ -14,7 +14,7 @@ What it checks, in order:
   3. login succeeds (sets szyqai_auth cookie)
   4. authed /agent/clip page renders with the studio markers
   5. UPLOAD path: a real test video posts to /api/upload and returns a public url
-  6. LINK path / submit: that url is accepted by /api/heygen/clip (reaches HeyGen)
+  6. LINK path / submit: that url is accepted by /api/clip (reaches HeyGen)
   7. input validation: missing source -> 400, internal/SSRF url -> 400
   8. clip-status: missing id -> 400; a real id reaches HeyGen
 
@@ -165,7 +165,7 @@ def main():
 
     # 2. auth gate (unauthenticated -> redirect to /login)
     print(f"\n{BOLD}2) Auth gate{RESET}")
-    s, _, loc = call("GET", "/api/heygen/clip-status?id=x")
+    s, _, loc = call("GET", "/api/clip-status?id=x")
     ok = s in (302, 307) and (loc or "").endswith("/login") or "/login" in (loc or "")
     record(ok, "unauth /api/heygen redirects to /login", f"HTTP {s} -> {loc}")
 
@@ -215,7 +215,7 @@ def main():
     # 6. submit accepts the uploaded url (LINK path uses the identical wiring)
     print(f"\n{BOLD}6) Submit clip job (upload/link wiring){RESET}")
     if url:
-        s, txt, _ = call("POST", "/api/heygen/clip", {"videoUrl": url, "title": "e2e"})
+        s, txt, _ = call("POST", "/api/clip", {"videoUrl": url, "title": "e2e"})
         if s == 200:
             record(True, "uploaded url accepted -> clipJobId returned", txt[:80])
         elif heygen_reached(s, txt):
@@ -227,20 +227,20 @@ def main():
 
     # 7. validation
     print(f"\n{BOLD}7) Input validation / SSRF guard{RESET}")
-    s, _, _ = call("POST", "/api/heygen/clip", {})
+    s, _, _ = call("POST", "/api/clip", {})
     record(s == 400, "no source -> 400", f"HTTP {s}")
-    s, _, _ = call("POST", "/api/heygen/clip", {"videoUrl": "https://169.254.169.254/x"})
+    s, _, _ = call("POST", "/api/clip", {"videoUrl": "https://169.254.169.254/x"})
     record(s == 400, "SSRF internal host -> 400", f"HTTP {s}")
-    s, _, _ = call("POST", "/api/heygen/clip", {"videoUrl": "https://2130706433/x.mp4"})
+    s, _, _ = call("POST", "/api/clip", {"videoUrl": "https://2130706433/x.mp4"})
     record(s == 400, "SSRF decimal IP -> 400", f"HTTP {s}")
-    s, _, _ = call("POST", "/api/heygen/clip", {"videoUrl": "http://example.com/x.mp4"})
+    s, _, _ = call("POST", "/api/clip", {"videoUrl": "http://example.com/x.mp4"})
     record(s == 400, "non-https url -> 400", f"HTTP {s}")
 
     # 8. clip-status
     print(f"\n{BOLD}8) Clip status{RESET}")
-    s, _, _ = call("GET", "/api/heygen/clip-status")
+    s, _, _ = call("GET", "/api/clip-status")
     record(s == 400, "clip-status missing id -> 400", f"HTTP {s}")
-    s, txt, _ = call("GET", "/api/heygen/clip-status?id=abc123")
+    s, txt, _ = call("GET", "/api/clip-status?id=abc123")
     if s == 200:
         record(True, "clip-status reaches provider", "HTTP 200")
     elif heygen_reached(s, txt):

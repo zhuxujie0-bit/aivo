@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOrderByOutTradeNo, creditOrder } from "@/lib/credits";
+import { safeErrorResponse } from "@/lib/client-error";
 
 export const runtime = "nodejs";
 
@@ -24,6 +25,6 @@ export async function POST(req: NextRequest) {
     const res = await creditOrder(outTradeNo, `MANUAL-${outTradeNo}`, order.amount_fen);
     return NextResponse.json({ ok: true, credited: res.credited, balance: res.balance });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

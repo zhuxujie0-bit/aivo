@@ -8,6 +8,8 @@ import { chatCompletionWithFallback } from "@/lib/llm";
 import { buildCOTSystemPrompt, buildVideoCOTSystemPrompt } from "@/lib/prompt-framework";
 import { runVideoScriptPipeline } from "@/lib/video-script-pipeline";
 import { runImageDeepThinkPipeline } from "@/lib/image-deepthink-pipeline";
+import { safeErrorResponse } from "@/lib/client-error";
+import { unaliasModel } from "@/lib/model-alias";
 import {
   type HistoryTurn,
   type AssetEntry,
@@ -166,7 +168,7 @@ export async function POST(req: NextRequest) {
       mood,
       audience,
       outputLanguage,
-      imageModel = "gpt-image-2",
+      imageModel: imageModelRaw = "gpt-image-2",
       hasReferenceImage = false,
       imageUrl,
       variantNote,
@@ -193,6 +195,9 @@ export async function POST(req: NextRequest) {
       assetList: assetListIn,
       assetManifest: assetManifestIn,
     } = await req.json();
+    // Client sends an opaque engine code (so the F12 payload never names a
+    // provider); map it back to the real label the logic below branches on.
+    const imageModel = unaliasModel(imageModelRaw);
 
     if (!userInput?.trim() && !imageUrl) {
       return NextResponse.json({ error: "userInput is required" }, { status: 400 });
@@ -399,6 +404,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ expandedPrompt, suggestedCta, editTargetUrl, editTargetLabel });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

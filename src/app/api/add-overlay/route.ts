@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeClientMessage } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 export const maxDuration = 300;
 
@@ -71,13 +73,13 @@ export async function POST(req: NextRequest) {
   let videoUrl: string | undefined;
   try {
     const body = await req.json();
-    videoUrl = body.videoUrl;
+    videoUrl = resolveInput(body.videoUrl); // client may send a proxied url → resolve to the REAL provider url for fetch/processing
     const { model, outputLang = "中文", skipSubtitles = false } = body;
     if (!videoUrl) return NextResponse.json({ error: "videoUrl is required" }, { status: 400 });
 
     // If caller explicitly skips subtitles, return the original video unchanged
     if (skipSubtitles) {
-      return NextResponse.json({ videoUrl });
+      return NextResponse.json({ videoUrl: proxify(videoUrl) });
     }
 
     // Map outputLang → language code for VEED subtitles
@@ -96,11 +98,11 @@ export async function POST(req: NextRequest) {
 
     console.log("[add-overlay] veed/subtitles submitted (model=%s):", model, JSON.stringify(submitted));
     const overlaidUrl = await pollUntilDone(submitted.status_url, submitted.response_url);
-    return NextResponse.json({ videoUrl: overlaidUrl });
+    return NextResponse.json({ videoUrl: proxify(overlaidUrl) });
 
   } catch (err) {
     // Overlay failed — return original video URL so generation still succeeds
     console.error("add-overlay error:", err);
-    return NextResponse.json({ videoUrl: videoUrl ?? null, overlayError: String(err) });
+    return NextResponse.json({ videoUrl: videoUrl ? proxify(videoUrl) : null, overlayError: safeClientMessage(err) });
   }
 }

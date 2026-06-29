@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n, useTheme, type ThemeTokens } from "@/components/uiPrefs";
+import { logout } from "@/lib/logout";
 
 interface MobileMoreSheetProps {
   onClose: () => void;
@@ -132,6 +133,13 @@ export default function MobileMoreSheet({ onClose, onAccount, onFeedback }: Mobi
     <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
       <circle cx="12" cy="12" r="10" />
       <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
+    </svg>
+  );
+  const logoutIcon = (
+    <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+      <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
+      <polyline points="16 17 21 12 16 7" />
+      <line x1="21" y1="12" x2="9" y2="12" />
     </svg>
   );
 
@@ -327,6 +335,21 @@ export default function MobileMoreSheet({ onClose, onAccount, onFeedback }: Mobi
           icon={policyIcon}
           label={t("内容政策", "Content Policy")}
           onClick={() => goto("/agent/aup")}
+        />
+
+        {divider}
+
+        {/* Log out — mobile bottom-nav has no avatar/sidebar, so this sheet was
+            the only account surface WITHOUT a sign-out. Lives at the bottom,
+            separated by a divider, using the shared logout() flow. */}
+        <SheetRow
+          tokens={tokens}
+          icon={logoutIcon}
+          label={t("退出登录", "Log Out")}
+          onClick={() => {
+            onClose();
+            logout(router);
+          }}
         />
 
         {/* ICP filing — must be publicly visible on a China-facing site */}

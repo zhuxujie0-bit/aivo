@@ -20,6 +20,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAiClippingStatus, type ClipResult } from "@/lib/heygen";
 import { markDone, markFailed, findByRequestId } from "@/lib/generated-assets";
 import { refundForAsset } from "@/lib/generation-capture";
+import { safeErrorResponse } from "@/lib/client-error";
+import { proxify } from "@/lib/media-proxy";
 
 export const maxDuration = 60;
 
@@ -68,10 +70,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       status: result.status,
       progress: result.progress,
-      clips: result.clips,
+      // proxify the client-facing copy only — markDone above already consumed the raw urls.
+      clips: result.clips.map((c) => ({ ...c, videoUrl: proxify(c.videoUrl), thumbnailUrl: proxify(c.thumbnailUrl) })),
     });
   } catch (err) {
     console.error("[heygen-clip-status] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

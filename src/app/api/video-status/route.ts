@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import { findByRequestId } from "@/lib/generated-assets";
 import { pollVideoProvider, captureVideoAsset } from "@/lib/generation-capture";
+import { safeErrorResponse, safeClientMessage } from "@/lib/client-error";
+import { proxify } from "@/lib/media-proxy";
+import { openVideoToken } from "@/lib/video-token";
 
 export const maxDuration = 30;
 
@@ -41,24 +44,28 @@ export async function GET(req: NextRequest) {
     // Already captured by the sweeper (or a previous poll) → reflect terminal state
     // without re-polling the provider.
     if (asset && asset.status === "done") {
-      return NextResponse.json({ status: "COMPLETED", videoUrl: asset.urls[0] });
+      return NextResponse.json({ status: "COMPLETED", videoUrl: proxify(asset.urls[0]) });
     }
     if (asset && asset.status === "failed") {
-      return NextResponse.json({ status: "FAILED", error: asset.error || "Video generation failed" });
+      return NextResponse.json({ status: "FAILED", error: asset.error ? safeClientMessage(asset.error) : "Video generation failed" });
     }
 
     // Fallback (no persisted row — e.g. a job submitted before this change, or
     // the DB is down): poll the provider inline exactly as before, no persistence.
-    if (!model?.trim() && !(provider === "ark" || (!!requestId && requestId.startsWith("cgt-")))) {
+    // The client sends back the opaque token (in `model`); recover the real
+    // model/provider for the fallback poll. (The normal path above used the DB
+    // row and never needed this.)
+    const { model: realModel, provider: realProvider } = openVideoToken(model, provider);
+    if (!realModel?.trim() && !(realProvider === "ark" || (!!requestId && requestId.startsWith("cgt-")))) {
       // fal path needs a model; Ark is addressed by task id alone.
       return NextResponse.json({ error: "Missing model" }, { status: 400 });
     }
-    const outcome = await pollVideoProvider({ requestId, model, provider });
+    const outcome = await pollVideoProvider({ requestId, model: realModel, provider: realProvider });
     console.log("[video-status] poll", requestId.slice(0, 16), "→", outcome.status);
     return shape(outcome);
   } catch (err) {
     console.error("[video-status] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }
 
@@ -66,12 +73,12 @@ export async function GET(req: NextRequest) {
 function shape(o: { status: string; videoUrl?: string; error?: string }): NextResponse {
   if (o.status === "COMPLETED") {
     if (!o.videoUrl) {
-      return NextResponse.json({ status: "COMPLETED", error: o.error || "Video completed but no URL found" });
+      return NextResponse.json({ status: "COMPLETED", error: o.error ? safeClientMessage(o.error) : "Video completed but no URL found" });
     }
-    return NextResponse.json({ status: "COMPLETED", videoUrl: o.videoUrl });
+    return NextResponse.json({ status: "COMPLETED", videoUrl: proxify(o.videoUrl) });
   }
   if (o.status === "FAILED") {
-    return NextResponse.json({ status: "FAILED", error: o.error || "Video generation failed" });
+    return NextResponse.json({ status: "FAILED", error: o.error ? safeClientMessage(o.error) : "Video generation failed" });
   }
   return NextResponse.json({ status: "IN_PROGRESS" });
 }

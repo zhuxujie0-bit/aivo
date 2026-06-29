@@ -14,6 +14,8 @@ import { NextRequest } from "next/server";
 import { generateImages, editImageOnce } from "@/lib/openai-image";
 import { getMarket } from "@/lib/prompt-framework";
 import type { PresenterMode } from "@/lib/video-genres";
+import { safeClientMessage } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 export const maxDuration = 300;
 
@@ -99,7 +101,7 @@ export async function POST(req: NextRequest) {
   const subject = asStr(body.subject) || "产品";
   const appearance = asStr(body.appearance) || undefined; // #4:联网核实到的真实外观,注入首帧反幻觉
   const presenter = asStr(body.presenter) as PresenterMode | "";
-  const productImageUrl = asStr(body.productImageUrl) || "";
+  const productImageUrl = resolveInput(asStr(body.productImageUrl)) || "";
   const platform = asStr(body.platform);
   const ecomType = asStr(body.ecomType);
   const market: "China" | "Western" = ecomType === "domestic" ? "China" : ecomType === "international" ? "Western" : getMarket(platform || undefined);
@@ -142,14 +144,14 @@ export async function POST(req: NextRequest) {
           // ① 先出镜1定人(有产品图就锚产品)
           const first = await genFrame(shots[0], productImageUrl || undefined);
           frames[0] = first;
-          send({ event: "frame", index: 0, url: first });
+          send({ event: "frame", index: 0, url: first ? proxify(first) : null });
           // ② 其余镜:有镜1→以镜1为参考锁同一人;镜1失败则各自文生图兜底
           const refForRest = first || productImageUrl || undefined;
           await Promise.all(
             shots.slice(1).map(async (shot) => {
               const url = await genFrame(shot, refForRest);
               frames[shot.index] = url;
-              send({ event: "frame", index: shot.index, url });
+              send({ event: "frame", index: shot.index, url: url ? proxify(url) : null });
             }),
           );
         } else {
@@ -158,14 +160,14 @@ export async function POST(req: NextRequest) {
             shots.map(async (shot) => {
               const url = await genFrame(shot, productImageUrl || undefined);
               frames[shot.index] = url;
-              send({ event: "frame", index: shot.index, url });
+              send({ event: "frame", index: shot.index, url: url ? proxify(url) : null });
             }),
           );
         }
 
-        send({ event: "done", frames });
+        send({ event: "done", frames: frames.map((f) => (f ? proxify(f) : null)) });
       } catch (err) {
-        send({ event: "error", message: err instanceof Error ? err.message : String(err) });
+        send({ event: "error", message: safeClientMessage(err) });
       } finally {
         clearInterval(heartbeat);
         try { controller.close(); } catch { /* 已关闭 */ }

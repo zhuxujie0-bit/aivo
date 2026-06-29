@@ -10,6 +10,7 @@ import {
 import { aliPrecreate, isPayMock } from "@/lib/pay-alipay";
 import { wxNativeCreate } from "@/lib/pay-wechat";
 import { verifyUid } from "@/lib/session-cookie";
+import { safeErrorResponse } from "@/lib/client-error";
 
 export const runtime = "nodejs";
 
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
             : await aliPrecreate(outTradeNo, fenToYuan(pkg.price_fen), pkg.title);
       } catch (err) {
         await markOrderFailed(order.id);
-        return NextResponse.json({ error: String(err) }, { status: 502 });
+        return safeErrorResponse(err, { status: 502 });
       }
     }
 
@@ -76,6 +77,6 @@ export async function POST(req: NextRequest) {
       expiresAt: order.expires_at,
     });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

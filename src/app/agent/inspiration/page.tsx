@@ -4,6 +4,7 @@ import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch
 import { listProjectsLocal, getProjectLocal, fetchProjects, fetchProject, pushProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectData, type ProjectMeta } from "@/lib/projects";
 import type { SaveGenerationInput } from "@/lib/generations";
 import { isSupportedPlatform } from "@/lib/platform-templates";
+import { aliasModel } from "@/lib/model-alias";
 // 类型仅用于渲染分镜卡片;import type 在编译期擦除,不会把 video-storyboard 的服务端依赖打进客户端包。
 import type { StoryboardBatch } from "@/lib/video-storyboard";
 import type { Storyboard, PresenterMode } from "@/lib/video-genres";
@@ -1971,7 +1972,7 @@ export default function InspirationPage() {
           const overlayRes = await fetch("/api/add-overlay", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ videoUrl, ctaText: overlay.ctaText.trim(), model: overlay.model, duration: overlay.duration, outputLang: overlay.outputLang, skipSubtitles: false }),
+            body: JSON.stringify({ videoUrl, ctaText: overlay.ctaText.trim(), duration: overlay.duration, outputLang: overlay.outputLang, skipSubtitles: false }),
           });
           const overlayData = await overlayRes.json();
           if (overlayData.videoUrl) finalVideoUrl = overlayData.videoUrl;
@@ -3323,7 +3324,7 @@ export default function InspirationPage() {
       mood: wf.mood ?? "",
       audience: wf.audience ?? "",
       outputLanguage: outputLang,
-      imageModel: modelKey,
+      imageModel: aliasModel(modelKey),
       hasReferenceImage: hasImage,
       imageUrl: editImageUrl ?? undefined,
       platformContext: orchestration.hiddenPromptTemplate,
@@ -3451,7 +3452,7 @@ export default function InspirationPage() {
             mood: wf.mood ?? "",
             audience: wf.audience ?? "",
             outputLanguage: outputLang,
-            imageModel: isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2",
+            imageModel: aliasModel(isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2"),
             ...(isVideo ? { videoDuration: wf.videoDuration } : {}),
             ...(isVideo && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
             // 分镜引擎:出镜方式锁定 + 必遵分镜表,让 buildVideoCOTSystemPrompt 按你的框架扩写。
@@ -3661,7 +3662,7 @@ export default function InspirationPage() {
     // galleries where isVideoMode can be false (which would resolve backendRoute
     // to /api/generate-stream). The Ark route accepts the legacy imageUrl/imageUrls
     // body and falls back to fal SeedDance when ARK_VIDEO_ENABLED is off.
-    const endpoint = wf.videoModel === "veo3" ? "/api/generate-veo3" : "/api/generate-ark";
+    const endpoint = wf.videoModel === "veo3" ? "/api/generate-mv1" : "/api/generate-mv3";
 
     const loadingId = newLoadingId();
     setMessages((prev) => [
@@ -3684,7 +3685,7 @@ export default function InspirationPage() {
           mood: wf.mood ?? "",
           audience: wf.audience ?? "",
           ecomType,
-          imageModel: wf.videoModel === "veo3" ? "veo3" : "video",
+          imageModel: aliasModel(wf.videoModel === "veo3" ? "veo3" : "video"),
           hasReferenceImage: true,
           outputLanguage: outputLang,
           imageUrl: imageToUse,
@@ -6395,7 +6396,7 @@ export default function InspirationPage() {
                             audience: wf.audience ?? "",
                             ecomType,
                             outputLanguage: outputLang,
-                            imageModel: orchestration.isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2",
+                            imageModel: aliasModel(orchestration.isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2"),
                             hasReferenceImage: !!uploadedImageUrl,
                             imageUrl: uploadedImageUrl,
                             videoDuration: orchestration.isVideoMode ? wf.videoDuration : undefined,

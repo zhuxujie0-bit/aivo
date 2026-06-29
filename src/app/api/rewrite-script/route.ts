@@ -9,6 +9,7 @@ import {
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
 import { REWRITE_SCRIPT_COST } from "@/lib/credit-costs";
+import { safeErrorResponse } from "@/lib/client-error";
 
 export const maxDuration = 60;
 
@@ -89,6 +90,6 @@ export async function POST(req: NextRequest) {
     }
   } catch (err) {
     console.error("[rewrite-script] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

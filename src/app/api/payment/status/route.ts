@@ -9,6 +9,7 @@ import {
 import { aliQuery, isPayMock } from "@/lib/pay-alipay";
 import { wxQuery } from "@/lib/pay-wechat";
 import { verifyUid } from "@/lib/session-cookie";
+import { safeErrorResponse } from "@/lib/client-error";
 
 export const runtime = "nodejs";
 
@@ -86,6 +87,6 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ status, balance });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

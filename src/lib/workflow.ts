@@ -232,7 +232,7 @@ export function deriveOrchestration(state: {
     // flow) when off — a single server-side flag is the revert switch, so this
     // client-safe routing stays the same in both states. Veo3 unchanged.
     backendRoute: isVideoMode
-      ? (videoModel === 'veo3' ? '/api/generate-veo3' : '/api/generate-ark')
+      ? (videoModel === 'veo3' ? '/api/generate-mv1' : '/api/generate-mv3')
       : '/api/generate-stream',
     streamMode: isVideoMode ? 'direct' : 'SSE',
     effectiveRatio,

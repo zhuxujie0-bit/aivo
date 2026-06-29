@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveUserId } from "@/lib/credit-guard";
 import { getJob, patchJob, type JobPatch } from "@/lib/spokesperson-jobs";
+import { safeErrorResponse } from "@/lib/client-error";
 
 export const maxDuration = 30;
 
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     return NextResponse.json({ job });
   } catch (err) {
     console.error("[spokesperson/jobs/:id GET] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }
 
@@ -46,6 +47,6 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     return NextResponse.json({ job });
   } catch (err) {
     console.error("[spokesperson/jobs/:id PATCH] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

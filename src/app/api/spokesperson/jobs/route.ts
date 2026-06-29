@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveUserId } from "@/lib/credit-guard";
 import { createJob, listJobs, type SpokespersonInputs } from "@/lib/spokesperson-jobs";
+import { safeErrorResponse } from "@/lib/client-error";
 
 export const maxDuration = 30;
 
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ job });
   } catch (err) {
     console.error("[spokesperson/jobs POST] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }
 
@@ -42,6 +43,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ jobs });
   } catch (err) {
     console.error("[spokesperson/jobs GET] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

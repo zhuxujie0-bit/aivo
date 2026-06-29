@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateImages, editImageOnce, type ImageSize } from "@/lib/openai-image";
+import { safeErrorResponse } from "@/lib/client-error";
 
 const RATIO_TO_SIZE: Record<string, ImageSize> = {
   "1:1":     "1024x1024",
@@ -34,6 +35,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ imageUrl: resultUrl });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

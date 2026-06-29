@@ -30,6 +30,7 @@ interface StorageConfig {
   bucket: string;
   publicBaseUrl: string; // url prefix that serves the bucket, no trailing slash
   acl?: string; // e.g. "public-read"; omit if the bucket is public via policy
+  forcePathStyle: boolean; // Contabo/MinIO need true; Aliyun OSS / AWS need false (virtual-hosted)
 }
 
 function readConfig(): StorageConfig | null {
@@ -53,6 +54,9 @@ function readConfig(): StorageConfig | null {
     bucket,
     publicBaseUrl,
     acl: process.env.OBJECT_STORAGE_ACL?.trim() || undefined,
+    // Default true (Contabo/MinIO). Set OBJECT_STORAGE_FORCE_PATH_STYLE=false for
+    // Aliyun OSS / AWS S3, which reject path-style and need virtual-hosted addressing.
+    forcePathStyle: !/^(0|false|no)$/i.test(process.env.OBJECT_STORAGE_FORCE_PATH_STYLE ?? ""),
   };
 }
 
@@ -63,13 +67,13 @@ export function isObjectStorageEnabled(): boolean {
 let _client: S3Client | null = null;
 let _clientKey = "";
 function getClient(cfg: StorageConfig): S3Client {
-  const key = `${cfg.endpoint}|${cfg.accessKey}|${cfg.region}`;
+  const key = `${cfg.endpoint}|${cfg.accessKey}|${cfg.region}|${cfg.forcePathStyle}`;
   if (_client && _clientKey === key) return _client;
   _client = new S3Client({
     endpoint: cfg.endpoint,
     region: cfg.region,
     credentials: { accessKeyId: cfg.accessKey, secretAccessKey: cfg.secretKey },
-    forcePathStyle: true, // required for most S3-compatible providers incl. Contabo
+    forcePathStyle: cfg.forcePathStyle, // Contabo/MinIO: true; Aliyun OSS / AWS: false
   });
   _clientKey = key;
   return _client;

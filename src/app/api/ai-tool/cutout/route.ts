@@ -4,6 +4,8 @@ import { runAiToolCharge } from "@/lib/credit-guard";
 import sharp from "sharp";
 import { chatCompletionWithFallback } from "@/lib/llm";
 import { isAllowedImageHost } from "@/lib/url-allowlist";
+import { safeErrorResponse } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 120;
@@ -63,7 +65,9 @@ async function maskToAlpha(
 export async function POST(req: NextRequest) {
   try {
     return await runAiToolCharge(req, "cutout", async () => {
-    const { imageUrl, prompt } = await req.json();
+    const { imageUrl: rawImageUrl, prompt } = await req.json();
+    // Unseal a proxied /api/m/… url back to the REAL provider url BEFORE the host allowlist.
+    const imageUrl = resolveInput(rawImageUrl);
     if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
     if (!isAllowedImageHost(imageUrl)) return NextResponse.json({ error: "imageUrl host not allowed" }, { status: 400 });
 
@@ -88,7 +92,7 @@ export async function POST(req: NextRequest) {
       if (w && h && coverage > 0.01) {
         const { buffer: out, bbox } = await maskToAlpha(origBuf, maskBuf, w, h);
         const url = await fal.storage.upload(new Blob([new Uint8Array(out)], { type: "image/png" }));
-        return NextResponse.json({ url, subject, bbox });
+        return NextResponse.json({ url: proxify(url), subject, bbox });
       }
     }
 
@@ -96,9 +100,9 @@ export async function POST(req: NextRequest) {
     const result = await fal.subscribe("fal-ai/birefnet", { input: { image_url: imageUrl, output_format: "png" } });
     const url = (result.data as { image?: { url: string } })?.image?.url;
     if (!url) throw new Error("No result from cutout");
-    return NextResponse.json({ url });
+    return NextResponse.json({ url: proxify(url) });
     });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

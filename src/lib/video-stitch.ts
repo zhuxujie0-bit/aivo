@@ -56,12 +56,24 @@ async function runFfmpeg(args: string[]): Promise<{ code: number | null; stderr:
 }
 
 async function downloadToTemp(url: string, i: number): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`下载片段失败 ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
-  const tmp = path.join(os.tmpdir(), `sbclip-${randomUUID()}-${i}.mp4`);
-  await fs.writeFile(tmp, buf);
-  return tmp;
+  // HeyGen/fal 的签名直链是大文件单连接,偶发会中途 reset(undici 抛 "terminated"),
+  // 单点失败就会拖垮整条拼接 → 整单退款。这里重试 3 次(指数退避),每次重新发起请求,
+  // 并加 60s 超时避免某次卡死把整个 600s 请求耗光。
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+      if (!res.ok) throw new Error(`下载片段失败 ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      const tmp = path.join(os.tmpdir(), `sbclip-${randomUUID()}-${i}.mp4`);
+      await fs.writeFile(tmp, buf);
+      return tmp;
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+    }
+  }
+  throw new Error(`下载片段失败(重试 3 次):${lastErr instanceof Error ? lastErr.message : String(lastErr)}`);
 }
 
 // 探测片段是否带音轨(ffmpeg -i 无输出会非零退出,但 stderr 里有流信息)。

@@ -13,6 +13,8 @@ import { IMAGE_COST } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
 import { createPending, markDone, markFailed } from "@/lib/generated-assets";
 import { applyCompliance, resolveIsFood, type Evidence } from "@/lib/compliance-guard";
+import { safeClientMessage } from "@/lib/client-error";
+import { proxifyAll, resolveInput, resolveInputs } from "@/lib/media-proxy";
 
 export const maxDuration = 300;
 
@@ -44,7 +46,6 @@ export async function POST(req: NextRequest) {
 
   const {
     prompt,
-    imageUrl,
     ratio,
     numImages = 1,
     imageQuality = "medium",
@@ -75,11 +76,18 @@ export async function POST(req: NextRequest) {
     deliverable?: string;
   };
 
+  // Client may send back a url we earlier proxied (/api/m/…). Unseal to the REAL
+  // provider url BEFORE it is used as a generation input (edit) / passed to the
+  // provider, so the downstream provider sees the genuine fal CDN host.
+  const imageUrl = resolveInput((body as { imageUrl?: string }).imageUrl) || undefined;
+
   // 用户上传的全部参考图(多图优先,回退单张 imageUrl)。多图时所有变体都吃全部参考图,
   // 模型按提示词灵活取角度,而不是锁死第一张。编辑单张生成图时 imageUrls 为空 → 单图路径。
-  const refImageUrls: string[] = Array.isArray((body as { imageUrls?: unknown }).imageUrls)
-    ? ((body as { imageUrls?: unknown[] }).imageUrls as unknown[]).filter((u): u is string => typeof u === "string" && !!u)
-    : [];
+  const refImageUrls: string[] = resolveInputs(
+    Array.isArray((body as { imageUrls?: unknown }).imageUrls)
+      ? ((body as { imageUrls?: unknown[] }).imageUrls as unknown[]).filter((u): u is string => typeof u === "string" && !!u)
+      : []
+  );
   const userRefs: string[] = refImageUrls.length ? refImageUrls : imageUrl ? [imageUrl] : [];
 
   // Resolve the food flag SERVER-SIDE (food-efficacy ban defaults ON): auto-detect
@@ -224,14 +232,15 @@ export async function POST(req: NextRequest) {
         // 一条已关闭的流被 catch 吞掉），图片也已持久化到该用户资产 —— 扣费即公平。
         if (pending) await markDone(pending.id, imageUrls);
 
-        send({ event: "result", imageUrls, elapsed });
+        // Proxify ONLY the copy sent to the client; markDone above keeps raw urls (DB/server).
+        send({ event: "result", imageUrls: proxifyAll(imageUrls), elapsed });
         send({ event: "queue_status", data: { status: "finished" } });
       } catch (err) {
         if (timerId) clearInterval(timerId);
         // 真失败（fal 没出图 / 抛错）→ 标记失败并退回已扣算力（幂等，安全）。
         if (pending) await markFailed(pending.id, String(err));
         await charge.refund();
-        send({ event: "error", message: String(err) });
+        send({ event: "error", message: safeClientMessage(err) });
       } finally {
         // 客户端中途断开 → 流已被 cancel,close() 会抛 TypeError;吞掉,绝不让它崩进程。
         try { controller.close(); } catch { /* stream already closed (client disconnected) */ }

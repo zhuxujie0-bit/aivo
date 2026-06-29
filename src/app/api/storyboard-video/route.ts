@@ -9,6 +9,8 @@ import { fal } from "@fal-ai/client";
 import { submitArkTask, getArkTask, isArkEnabled } from "@/lib/ark-video";
 import { stitchVideos } from "@/lib/video-stitch";
 import type { PresenterMode } from "@/lib/video-genres";
+import { safeClientMessage } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -101,11 +103,11 @@ export async function POST(req: NextRequest) {
   }
   // ≤15s 单次直出可【免逐镜首帧】:有上传产品/人物图就当参考锚定,没有就纯文生视频。
   // (>15s 多镜拼接仍需逐镜首帧——见下方分支的兜底。)
-  const productImageUrl = asStr(body.productImageUrl);
+  const productImageUrl = resolveInput(asStr(body.productImageUrl));
   const arkOn = isArkEnabled();
   const falOn = !!process.env.FAL_KEY;
   if (!arkOn && !falOn) {
-    return new Response(JSON.stringify({ error: "视频提供方未配置(火山 ARK 或 fal 至少需一个)" }), { status: 400, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ error: "视频生成服务暂时不可用,请稍后重试。(错误码 E500)" }), { status: 400, headers: { "Content-Type": "application/json" } });
   }
 
   const presenter = asStr(body.presenter) as PresenterMode | "";
@@ -128,11 +130,11 @@ export async function POST(req: NextRequest) {
         const totalDur = shots.reduce((a, s) => a + (s.durationS || 4), 0);
         if (totalDur <= SINGLE_CALL_MAX_S) {
           const first = shots[0];
-          const refImg = asStr(first.frameUrl) || productImageUrl; // 参考图:首帧 ▸ 上传图 ▸ 无(文生视频)
+          const refImg = resolveInput(asStr(first.frameUrl)) || productImageUrl; // 参考图:首帧 ▸ 上传图 ▸ 无(文生视频)
           // 有真人参考图→fal(火山拒真人图);产品参考图→火山;无参考图(文生)→火山优先(允许真人prompt)、否则fal。
           const useFal = refImg ? shotHasRealPerson(first, presenter) : !arkOn;
           const provider: "fal" | "ark" = useFal ? "fal" : "ark";
-          send({ event: "single", provider, durationS: totalDur, mode: refImg ? "i2v" : "t2v" });
+          send({ event: "single", durationS: totalDur, mode: refImg ? "i2v" : "t2v" });
           try {
             if (useFal && !falOn) throw new Error("需 fal(FAL_KEY 未配置)");
             if (!useFal && !arkOn) throw new Error("需火山(ARK_API_KEY/ARK_VIDEO_ENABLED 未配置)");
@@ -174,10 +176,10 @@ export async function POST(req: NextRequest) {
                 }
               } catch { /* 瞬时错误,下轮再查 */ }
             }
-            if (url) send({ event: "done", videoUrl: url, clips: 1, total: 1, single: true });
-            else send({ event: "error", message: err || "直出超时未完成" });
+            if (url) send({ event: "done", videoUrl: proxify(url), clips: 1, total: 1, single: true });
+            else send({ event: "error", message: safeClientMessage(err || "直出超时未完成") });
           } catch (e) {
-            send({ event: "error", message: e instanceof Error ? e.message : String(e) });
+            send({ event: "error", message: safeClientMessage(e) });
           }
           return; // 直出完成,不走逐镜+拼接
         }
@@ -206,7 +208,7 @@ export async function POST(req: NextRequest) {
                 const sub = (await fal.queue.submit(FAL_SEEDANCE_MODEL, {
                   input: {
                     prompt: buildClipPrompt(shot, presenter),
-                    image_urls: [asStr(shot.frameUrl)],
+                    image_urls: [resolveInput(asStr(shot.frameUrl))],
                     duration: toFalDuration(shot.durationS ?? 0),
                     resolution,
                     aspect_ratio: FAL_RATIOS.has(ratio) ? ratio : "9:16",
@@ -217,7 +219,7 @@ export async function POST(req: NextRequest) {
               } else {
                 id = await submitArkTask({
                   prompt: buildClipPrompt(shot, presenter),
-                  images: [asStr(shot.frameUrl)],
+                  images: [resolveInput(asStr(shot.frameUrl))],
                   duration: shot.durationS,
                   ratio,
                   resolution,
@@ -225,9 +227,9 @@ export async function POST(req: NextRequest) {
                 });
               }
               tasks.set(id, { provider, index: shot.index });
-              send({ event: "clip", index: shot.index, status: "submitted", provider });
+              send({ event: "clip", index: shot.index, status: "submitted" });
             } catch (e) {
-              send({ event: "clip", index: shot.index, status: "failed", provider, message: e instanceof Error ? e.message : String(e) });
+              send({ event: "clip", index: shot.index, status: "failed", message: safeClientMessage(e) });
             }
           }),
         );
@@ -254,8 +256,8 @@ export async function POST(req: NextRequest) {
                 } else if (s.status === "FAILED") { failed = true; errMsg = s.error || "生成失败"; }
               }
             } catch { continue; /* 瞬时错误,下轮再查 */ }
-            if (done) { clips[task.index] = url; pending.delete(id); send({ event: "clip", index: task.index, status: "done", url }); }
-            else if (failed) { pending.delete(id); send({ event: "clip", index: task.index, status: "failed", message: errMsg }); }
+            if (done) { clips[task.index] = url; pending.delete(id); send({ event: "clip", index: task.index, status: "done", url: url ? proxify(url) : null }); }
+            else if (failed) { pending.delete(id); send({ event: "clip", index: task.index, status: "failed", message: safeClientMessage(errMsg) }); }
           }
         }
 
@@ -266,10 +268,10 @@ export async function POST(req: NextRequest) {
         } else {
           send({ event: "stitching", clips: ordered.length });
           const final = await stitchVideos(ordered);
-          send({ event: "done", videoUrl: final, clips: ordered.length, total: shots.length });
+          send({ event: "done", videoUrl: proxify(final), clips: ordered.length, total: shots.length });
         }
       } catch (err) {
-        send({ event: "error", message: err instanceof Error ? err.message : String(err) });
+        send({ event: "error", message: safeClientMessage(err) });
       } finally {
         clearInterval(heartbeat);
         try { controller.close(); } catch { /* already closed */ }

@@ -11,6 +11,7 @@ import { generateStoryboards, type StoryboardEvent } from "@/lib/video-storyboar
 import { understandVideoBrief } from "@/lib/video-understanding";
 import { groundProductFromWeb } from "@/lib/image-grounding";
 import type { ScreenwriterCtx, PresenterMode } from "@/lib/video-genres";
+import { safeClientMessage } from "@/lib/client-error";
 
 const PRESENTER_MODES: PresenterMode[] = ["product", "real-host", "real-scene", "digital-host"];
 const asPresenter = (v: unknown): PresenterMode | undefined =>
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest) {
           send({ type: "result", batch, resolved: { subject: ctx.subject, appearance: ctx.appearance, groundingRefUrl } });
         }
       } catch (err) {
-        send({ type: "error", error: err instanceof Error ? err.message : String(err) });
+        send({ type: "error", error: safeClientMessage(err) });
       } finally {
         try { controller.close(); } catch { /* already closed */ }
       }

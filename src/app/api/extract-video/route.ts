@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import { isAllowedImageHost } from "@/lib/fal-media";
+import { safeClientMessage } from "@/lib/client-error";
 
 export const runtime = "nodejs";
 export const maxDuration = 120; // resolve + download + re-host can take a bit
@@ -154,6 +155,6 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[extract-video] error:", message);
-    return NextResponse.json({ error: "提取失败", message }, { status: 502 });
+    return NextResponse.json({ error: "提取失败", message: safeClientMessage(err) }, { status: 502 });
   }
 }

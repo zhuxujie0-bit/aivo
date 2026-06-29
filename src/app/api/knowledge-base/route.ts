@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
 import { chatCompletionWithFallback } from "@/lib/llm";
+import { safeErrorResponse } from "@/lib/client-error";
 
 const KB_PATH = path.join(process.cwd(), "src/lib/knowledge-base-user.json");
 
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
     await writeKB(kb);
     return NextResponse.json({ success: true, example, total: kb[platform].length });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }
 
@@ -96,6 +97,6 @@ export async function DELETE(req: NextRequest) {
     }
     return NextResponse.json({ success: true });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

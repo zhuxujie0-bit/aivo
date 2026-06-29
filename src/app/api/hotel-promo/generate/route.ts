@@ -25,6 +25,8 @@ import { resolveUserId, chargeForGeneration, GuardInsufficient, type ChargeHandl
 import { refundCredits } from "@/lib/credits";
 import { hotelPromoCost } from "@/lib/credit-costs";
 import { createPending, markDone, markFailed } from "@/lib/generated-assets";
+import { safeClientMessage } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 export const maxDuration = 600;
 
@@ -101,7 +103,7 @@ export async function POST(req: NextRequest) {
     return json400("没有镜头(shots 为空)");
   }
   if (!isArkEnabled()) {
-    return json400("火山 Ark 未启用(ARK_API_KEY / ARK_VIDEO_ENABLED)");
+    return json400("视频生成服务暂时不可用,请稍后重试。(错误码 E500)");
   }
   const targetLang = asStr(body.targetLang);
   if (!isAllowedTargetLang(targetLang)) {
@@ -113,7 +115,7 @@ export async function POST(req: NextRequest) {
   //   否则该镜会因缺 dialogue 必然失败(付费换空)。编剧若偶尔违例,首/尾退化为空镜即可,不崩。
   const shots = rawShots
     .slice(0, MAX_SHOTS)
-    .map((s, i) => ({ ...s, index: asNum(s.index) ?? i, kind: normKind(s.kind) as ShotKind }))
+    .map((s, i) => ({ ...s, index: asNum(s.index) ?? i, kind: normKind(s.kind) as ShotKind, frameUrl: resolveInput(s.frameUrl) }))
     .sort((a, b) => a.index - b.index);
   if (asStr(shots[0].dialogue)) shots[0].kind = "host";
   const lastShot = shots[shots.length - 1];
@@ -123,7 +125,7 @@ export async function POST(req: NextRequest) {
   const cost = hotelPromoCost(nHost, nSpace);
 
   const dryRun = body.dryRun === true;
-  const avatarUrl = asStr(body.avatarUrl);
+  const avatarUrl = resolveInput(asStr(body.avatarUrl));
   const voiceId = asStr(body.voiceId);
   const speed = asNum(body.speed);
   const bgmPath = resolveBgmPath(asStr(body.bgm));
@@ -152,7 +154,7 @@ export async function POST(req: NextRequest) {
             index: shot.index,
             kind: shot.kind,
             prompt: isHost ? asStr(shot.dialogue) : buildSpacePrompt(shot),
-            image: isHost ? avatarUrl : asStr(shot.frameUrl), // 镜→图指派
+            image: proxify(isHost ? avatarUrl : asStr(shot.frameUrl)), // 镜→图指派(proxify:绝不向前端泄露 provider 域)
             durationS: asNum(shot.durationS) ?? null,
           });
         }
@@ -176,7 +178,7 @@ export async function POST(req: NextRequest) {
         if (e instanceof GuardInsufficient) {
           send({ event: "error", code: "insufficient_credits", message: "算力不足", balance: e.balance, needed: e.needed });
         } else {
-          send({ event: "error", message: e instanceof Error ? e.message : String(e) });
+          send({ event: "error", message: safeClientMessage(e) });
         }
         try { controller.close(); } catch { /* already closed */ }
         return;
@@ -230,15 +232,9 @@ export async function POST(req: NextRequest) {
               }
               send({ event: "clip", index: shot.index, status: "submitted" });
             } catch (e) {
-              let message = e instanceof Error ? e.message : String(e);
-              // 主播镜 422 多为头像不合规(HeyGen 找不到清晰人脸)→ 给可执行提示。
-              // 注意:【只】对 422 改写;401/403 是 key 鉴权问题,必须原样透出,绝不误导成"换头像"。
-              if (shot.kind === "host" && /\b422\b|unprocessable/i.test(message)) {
-                message = "主播头像无法生成口播(HeyGen 未识别到清晰人脸)。请换一张清晰正脸、单人、光线充足的头像照片,或改用预置主播。";
-              } else if (shot.kind === "host" && /\b401\b|unauthorized/i.test(message)) {
-                message = "口播生成失败:HeyGen 密钥无效或未授权(401)。请检查服务器 HEYGEN_API_KEY。";
-              }
-              send({ event: "clip", index: shot.index, status: "failed", message });
+              // 统一过 client-error 脱敏:主播镜 422 → "换一张清晰正脸照片"(用户可自助修复);
+              // 401/403/其它(key 鉴权 = 我方问题)→ 通用 E500,绝不透出供应商名或 key 名。
+              send({ event: "clip", index: shot.index, status: "failed", message: safeClientMessage(e, { kind: shot.kind }) });
             }
           }),
         );
@@ -258,10 +254,10 @@ export async function POST(req: NextRequest) {
             if (r.status === "COMPLETED") {
               clips[m.pos] = r.videoUrl ?? null;
               pending.delete(id);
-              send({ event: "clip", index: idx, status: "done", url: r.videoUrl ?? null });
+              send({ event: "clip", index: idx, status: "done", url: r.videoUrl ? proxify(r.videoUrl) : null });
             } else if (r.status === "FAILED") {
               pending.delete(id);
-              send({ event: "clip", index: idx, status: "failed", message: r.error || "生成失败" });
+              send({ event: "clip", index: idx, status: "failed", message: safeClientMessage(r.error || "生成失败", { kind: shots[m.pos].kind }) });
             }
           }
         }
@@ -289,13 +285,13 @@ export async function POST(req: NextRequest) {
           // markDone 会把成片 + 海报一并 rehost 到对象存储(OBJECT_STORAGE_* 配好时),否则原样落库。
           const poster = asStr(shots.find((s) => s.kind === "space" && asStr(s.frameUrl))?.frameUrl) || avatarUrl || undefined;
           if (asset?.id) await markDone(asset.id, [videoUrl], poster ? { thumbnailUrl: poster } : undefined); // 先落库再发 done:掉线也有持久结果
-          send({ event: "done", videoUrl, clips: ordered.length, total: shots.length });
+          send({ event: "done", videoUrl: proxify(videoUrl), clips: ordered.length, total: shots.length });
         }
       } catch (err) {
         // 已扣费但未交付成片(下载/拼接/上传抛错)→ 整单退款,杜绝“付费无成片”。
         if (!delivered) await charge.refund();
         if (asset?.id) await markFailed(asset.id, err instanceof Error ? err.message : String(err));
-        send({ event: "error", message: err instanceof Error ? err.message : String(err) });
+        send({ event: "error", message: safeClientMessage(err) });
       } finally {
         clearInterval(heartbeat);
         try { controller.close(); } catch { /* already closed */ }

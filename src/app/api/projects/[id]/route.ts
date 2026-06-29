@@ -7,6 +7,7 @@ import {
   type SaveProjectPatch,
   type ProjectData,
 } from "@/lib/projects-store";
+import { safeErrorResponse } from "@/lib/client-error";
 
 export const maxDuration = 15;
 
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     return NextResponse.json({ project });
   } catch (err) {
     console.error("[projects/:id GET] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }
 
@@ -59,7 +60,7 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     return NextResponse.json({ ok: true, project });
   } catch (err) {
     console.error("[projects/:id PUT] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }
 
@@ -73,6 +74,6 @@ export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: stri
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[projects/:id DELETE] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

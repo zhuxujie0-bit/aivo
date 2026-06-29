@@ -13,6 +13,8 @@ import {
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
 import { TTS_COST } from "@/lib/credit-costs";
+import { safeErrorResponse } from "@/lib/client-error";
+import { proxify } from "@/lib/media-proxy";
 
 // TTS is fast; direct JSON return well under the 60s cap.
 export const maxDuration = 60;
@@ -85,7 +87,7 @@ export async function POST(req: NextRequest) {
 
       const { audioUrl, durationMs } = await synthesizeSpeech(spokenText, voiceId, body.speed);
       return NextResponse.json({
-        audioUrl,
+        audioUrl: proxify(audioUrl),
         durationMs,
         translatedText: spokenText,
         cost: TTS_COST,
@@ -96,6 +98,6 @@ export async function POST(req: NextRequest) {
     }
   } catch (err) {
     console.error("[tts] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

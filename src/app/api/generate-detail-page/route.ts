@@ -20,6 +20,8 @@ import {
 } from "@/lib/credit-guard";
 import { DETAIL_PAGE_PER_SECTION } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
+import { safeClientMessage } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 export const maxDuration = 300;
 
@@ -134,7 +136,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     productDesc = body.productDesc?.trim();
-    imageUrl = body.imageUrl ?? undefined;
+    imageUrl = body.imageUrl ? resolveInput(body.imageUrl) : undefined;
     outputLanguage = body.outputLanguage ?? "中文";
     imageQuality = (body.imageQuality === "high" || body.imageQuality === "low") ? body.imageQuality : "medium";
     ecomType = body.ecomType === "international" ? "international" : "domestic";
@@ -148,7 +150,7 @@ export async function POST(req: NextRequest) {
     if (!productDesc) throw new Error("productDesc is required");
   } catch (err) {
     return new Response(
-      `data: ${JSON.stringify({ event: "error", message: String(err) })}\n\n`,
+      `data: ${JSON.stringify({ event: "error", message: safeClientMessage(err) })}\n\n`,
       { status: 400, headers: SSE_HEADERS }
     );
   }
@@ -386,7 +388,7 @@ export async function POST(req: NextRequest) {
         const maybeDone = () => { if (settledCount() === total && successCount > 0) sendDone(); };
 
         const emit = (idx: number, title: string, url: string) => {
-          send({ event: "section", index: idx, title, url });
+          send({ event: "section", index: idx, title, url: proxify(url) });
           successCount++;
           maybeDone();
         };
@@ -398,7 +400,7 @@ export async function POST(req: NextRequest) {
           if (err instanceof BlockedSectionError) {
             droppedSections.push({ index: idx, title, reason: err.reason });
           } else {
-            failedSections.push({ index: idx, title, reason: String(err) });
+            failedSections.push({ index: idx, title, reason: safeClientMessage(err) });
           }
         };
 
@@ -475,7 +477,7 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         // 规划/生成失败 → 退回已扣算力（幂等）。
         await charge.refund();
-        send({ event: "error", message: String(err) });
+        send({ event: "error", message: safeClientMessage(err) });
       } finally {
         // 客户端中途断开 → 流已被 cancel,close() 会抛 TypeError;吞掉,绝不让它崩进程。
         try { controller.close(); } catch { /* stream already closed (client disconnected) */ }

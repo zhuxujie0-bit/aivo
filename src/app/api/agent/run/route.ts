@@ -32,6 +32,7 @@ import {
   type RunBudget,
 } from "@/lib/agent/run-state";
 import type { ToolContext } from "@/lib/agent/tools";
+import { safeClientMessage } from "@/lib/client-error";
 
 export const maxDuration = 300;
 
@@ -140,7 +141,7 @@ export async function POST(req: NextRequest) {
         try {
           planResult = await runPlanner(plannerCtx);
         } catch (err) {
-          send({ event: "error", message: String(err instanceof Error ? err.message : err) });
+          send({ event: "error", message: safeClientMessage(err) });
           close();
           return;
         }
@@ -202,7 +203,7 @@ export async function POST(req: NextRequest) {
         await pump(runLoop({ runId: run.runId, userId, toolCtx, signal, confirmed }));
         close();
       } catch (err) {
-        send({ event: "error", message: String(err instanceof Error ? err.message : err) });
+        send({ event: "error", message: safeClientMessage(err) });
         close();
       }
     },

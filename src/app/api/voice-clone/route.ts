@@ -13,6 +13,7 @@ import {
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
 import { VOICE_CLONE_SURCHARGE } from "@/lib/credit-costs";
+import { safeErrorResponse } from "@/lib/client-error";
 
 // HeyGen instant clone submits fast but we poll until ready (~seconds, up to
 // ~80s). The prod server is long-lived Node (pm2, Singapore) with no serverless
@@ -109,6 +110,6 @@ export async function POST(req: NextRequest) {
     }
   } catch (err) {
     console.error("[voice-clone] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

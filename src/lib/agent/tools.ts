@@ -42,6 +42,8 @@ import {
 } from "@/lib/credit-costs";
 import { resolveAnchorUrl, buildAnchoredEditPrompt } from "@/lib/product-anchor";
 import { applyCompliance, resolveIsFood, type Evidence } from "@/lib/compliance-guard";
+import { sealVideoToken } from "@/lib/video-token";
+import { unaliasModel } from "@/lib/model-alias";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -112,7 +114,7 @@ async function* expandPrompt(
   const audience = str(input.audience);
   const ratio = str(input.ratio);
   const variantNote = str(input.variantNote);
-  const imageModel = str(input.imageModel) ?? "gpt-image-2";
+  const imageModel = unaliasModel(str(input.imageModel)) || "gpt-image-2";
   const isVideo = imageModel === "video" || imageModel === "veo3" || imageModel === "seeddance";
   const imageUrl = str(input.imageUrl) ?? ctx.referenceImageUrl;
   const hasReferenceImage = !!imageUrl && input.hasReferenceImage !== false;
@@ -580,7 +582,7 @@ async function* generateVideo(
 
   // Hand the requestId up — the loop persists it on the step and pauses for the
   // client to poll /api/video-status, then resumes via /api/agent/run/observe.
-  yield { type: "pending", requestId, model: falModel, meta: { videoModel: model, ratio, duration } };
+  yield { type: "pending", requestId, model: sealVideoToken(falModel, "fal"), meta: { ratio, duration } };
 }
 
 // ── Registry ─────────────────────────────────────────────────────────────────

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveUserId } from "@/lib/credit-guard";
 import { findByIdForUser } from "@/lib/generated-assets";
+import { safeErrorResponse, safeClientMessage } from "@/lib/client-error";
+import { proxifyAll } from "@/lib/media-proxy";
 
 export const maxDuration = 30;
 
@@ -43,14 +45,14 @@ export async function GET(req: NextRequest) {
     }
 
     if (asset.status === "done") {
-      return NextResponse.json({ status: "done", urls: asset.urls });
+      return NextResponse.json({ status: "done", urls: proxifyAll(asset.urls) });
     }
     if (asset.status === "failed") {
-      return NextResponse.json({ status: "failed", error: asset.error || "Image generation failed" });
+      return NextResponse.json({ status: "failed", error: asset.error ? safeClientMessage(asset.error) : "Image generation failed" });
     }
     return NextResponse.json({ status: "pending" });
   } catch (err) {
     console.error("[generate-status] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

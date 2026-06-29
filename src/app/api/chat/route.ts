@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { routeIntent } from "@/lib/intent";
+import { safeErrorResponse } from "@/lib/client-error";
 
 // Intent-routing endpoint (Claude-Code-style). Sits in FRONT of generation so
 // chit-chat / questions get a text reply instead of silently burning 算力.
@@ -33,6 +34,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

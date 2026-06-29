@@ -16,6 +16,9 @@ import {
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
 import { fitForLipsync } from "@/lib/media-fit";
+import { safeErrorResponse } from "@/lib/client-error";
+import { resolveInput, resolveInputs } from "@/lib/media-proxy";
+import { sealVideoToken } from "@/lib/video-token";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -39,11 +42,13 @@ interface GenerateVideoBody {
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as GenerateVideoBody;
-    const { prompt, images = [], audioUrl, videoUrl, model = "auto", ratio, duration = 5, audioDurationMs, videoDurationMs } = body;
+    const { prompt, images = [], model = "auto", ratio, duration = 5, audioDurationMs, videoDurationMs } = body;
+    // Client may send back proxied /api/m/… urls → unseal to REAL provider urls
+    // BEFORE the SSRF allowlist check + provider submit below.
+    const audioUrl = resolveInput(body.audioUrl) || undefined;
+    const videoUrl = resolveInput(body.videoUrl) || undefined;
 
-    const cleanImages = (Array.isArray(images) ? images : []).filter(
-      (u): u is string => typeof u === "string" && u.length > 0
-    );
+    const cleanImages = resolveInputs(Array.isArray(images) ? images : []);
 
     // SSRF guard — every caller-supplied url must be a fal CDN host.
     const allUrls = [...cleanImages, audioUrl, videoUrl].filter(
@@ -137,7 +142,7 @@ export async function POST(req: NextRequest) {
       console.log("[generate-video] heygen submitted:", heygenModel, "id:", heygenId);
       return NextResponse.json({
         requestId: heygenId,
-        model: heygenModel,
+        model: sealVideoToken(heygenModel, "fal"),
         kind: selected.kind,
         cost,
         trimmed: fitTrimmed, // "audio" | "video" | null → client shows a soft notice
@@ -206,12 +211,12 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       requestId: request_id,
-      model: submitModel,
+      model: sealVideoToken(submitModel, "fal"),
       kind: selected.kind,
       cost: selected.cost,
     });
   } catch (err) {
     console.error("[generate-video] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

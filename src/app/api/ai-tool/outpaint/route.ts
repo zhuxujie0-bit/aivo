@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import { runAiToolCharge } from "@/lib/credit-guard";
+import { safeErrorResponse } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 120;
@@ -10,7 +12,9 @@ type Direction = "up" | "down" | "left" | "right" | "all";
 export async function POST(req: NextRequest) {
   try {
     return await runAiToolCharge(req, "outpaint", async () => {
-    const { imageUrl, direction, amount } = await req.json();
+    const { imageUrl: rawImageUrl, direction, amount } = await req.json();
+    // Unseal a proxied /api/m/… url back to the REAL provider url before the provider call.
+    const imageUrl = resolveInput(rawImageUrl);
     if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
 
     const dir: Direction = (["up", "down", "left", "right", "all"].includes(direction) ? direction : "all") as Direction;
@@ -32,9 +36,9 @@ export async function POST(req: NextRequest) {
     });
     const url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
     if (!url) throw new Error("No result from image-apps-v2/outpaint");
-    return NextResponse.json({ url });
+    return NextResponse.json({ url: proxify(url) });
     });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

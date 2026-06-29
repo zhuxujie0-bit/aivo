@@ -8,6 +8,8 @@ import { NextRequest } from "next/server";
 import { submitArkTask, getArkTask, isArkEnabled } from "@/lib/ark-video";
 import { stitchVideos } from "@/lib/video-stitch";
 import type { PresenterMode } from "@/lib/video-genres";
+import { safeClientMessage } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 export const maxDuration = 600;
 
@@ -60,7 +62,7 @@ export async function POST(req: NextRequest) {
     return new Response(JSON.stringify({ error: "没有可用首帧(先逐镜出首帧)" }), { status: 400, headers: { "Content-Type": "application/json" } });
   }
   if (!isArkEnabled()) {
-    return new Response(JSON.stringify({ error: "火山 Ark 未启用(ARK_API_KEY / ARK_VIDEO_ENABLED)" }), { status: 400, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ error: "视频生成服务暂时不可用,请稍后重试。(错误码 E500)" }), { status: 400, headers: { "Content-Type": "application/json" } });
   }
 
   const presenter = asStr(body.presenter) as PresenterMode | "";
@@ -84,7 +86,7 @@ export async function POST(req: NextRequest) {
             try {
               const id = await submitArkTask({
                 prompt: buildClipPrompt(shot, presenter),
-                images: [asStr(shot.frameUrl)],
+                images: [resolveInput(asStr(shot.frameUrl))],
                 duration: shot.durationS,
                 ratio,
                 resolution,
@@ -93,7 +95,7 @@ export async function POST(req: NextRequest) {
               idToIndex.set(id, shot.index);
               send({ event: "clip", index: shot.index, status: "submitted" });
             } catch (e) {
-              send({ event: "clip", index: shot.index, status: "failed", message: e instanceof Error ? e.message : String(e) });
+              send({ event: "clip", index: shot.index, status: "failed", message: safeClientMessage(e) });
             }
           }),
         );
@@ -110,10 +112,10 @@ export async function POST(req: NextRequest) {
             if (r.status === "COMPLETED") {
               clips[idx] = r.videoUrl ?? null;
               pending.delete(id);
-              send({ event: "clip", index: idx, status: "done", url: r.videoUrl ?? null });
+              send({ event: "clip", index: idx, status: "done", url: r.videoUrl ? proxify(r.videoUrl) : null });
             } else if (r.status === "FAILED") {
               pending.delete(id);
-              send({ event: "clip", index: idx, status: "failed", message: r.error || "生成失败" });
+              send({ event: "clip", index: idx, status: "failed", message: safeClientMessage(r.error || "生成失败") });
             }
           }
         }
@@ -125,10 +127,10 @@ export async function POST(req: NextRequest) {
         } else {
           send({ event: "stitching", clips: ordered.length });
           const final = await stitchVideos(ordered);
-          send({ event: "done", videoUrl: final, clips: ordered.length, total: shots.length });
+          send({ event: "done", videoUrl: proxify(final), clips: ordered.length, total: shots.length });
         }
       } catch (err) {
-        send({ event: "error", message: err instanceof Error ? err.message : String(err) });
+        send({ event: "error", message: safeClientMessage(err) });
       } finally {
         try { controller.close(); } catch { /* already closed */ }
       }

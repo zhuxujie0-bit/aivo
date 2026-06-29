@@ -3,6 +3,8 @@ import { fal } from "@fal-ai/client";
 import { runAiToolCharge } from "@/lib/credit-guard";
 import sharp from "sharp";
 import { isAllowedImageHost } from "@/lib/url-allowlist";
+import { safeErrorResponse } from "@/lib/client-error";
+import { proxify, resolveInput } from "@/lib/media-proxy";
 
 fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 120;
@@ -18,10 +20,13 @@ const MAX_SIDE = 1536;
 export async function POST(req: NextRequest) {
   try {
     return await runAiToolCharge(req, "inpaint", async () => {
-    const { imageUrl, maskUrl, prompt } = await req.json();
+    const { imageUrl: rawImageUrl, maskUrl: rawMaskUrl, prompt } = await req.json();
+    // Unseal proxied /api/m/… urls back to REAL provider urls BEFORE the host allowlist.
+    const imageUrl = resolveInput(rawImageUrl);
+    const maskUrl = resolveInput(rawMaskUrl);
     if (!imageUrl || !maskUrl) return NextResponse.json({ error: "imageUrl and maskUrl are required" }, { status: 400 });
     if (!isAllowedImageHost(imageUrl) || !isAllowedImageHost(maskUrl)) {
-      return NextResponse.json({ error: "imageUrl and maskUrl must be fal CDN URLs" }, { status: 400 });
+      return NextResponse.json({ error: "无效的图片或蒙版地址,请重新上传。" }, { status: 400 });
     }
 
     const [imgRes, maskRes] = await Promise.all([fetch(imageUrl), fetch(maskUrl)]);
@@ -62,10 +67,10 @@ export async function POST(req: NextRequest) {
     });
     const url = ((result.data as { images?: Array<{ url: string }> })?.images ?? [])[0]?.url;
     if (!url) throw new Error("No result from flux-pro/v1/fill");
-    return NextResponse.json({ url });
+    return NextResponse.json({ url: proxify(url) });
     });
   } catch (err) {
     console.error("[inpaint] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

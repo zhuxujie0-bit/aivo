@@ -8,6 +8,7 @@ import {
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
 import { EXTRACT_SCRIPT_COST } from "@/lib/credit-costs";
+import { safeErrorResponse } from "@/lib/client-error";
 
 // Wizper ASR usually finishes < 30s; 60s cap is plenty. Direct JSON return.
 export const maxDuration = 60;
@@ -62,6 +63,6 @@ export async function POST(req: NextRequest) {
     }
   } catch (err) {
     console.error("[extract-script] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

@@ -11,6 +11,8 @@ import {
 } from "@/lib/credit-guard";
 import { DETAIL_PAGE_PER_SECTION } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
+import { safeClientMessage } from "@/lib/client-error";
+import { proxify, resolveInput, resolveInputs } from "@/lib/media-proxy";
 
 // ── 通用「平台详情页」生成路由 ──────────────────────────────────────────────────
 // body.platform → 取配置。IMAGE 模块:web-grounding → 首屏KV为锚 → 其余图生图锚定;
@@ -36,10 +38,10 @@ export async function POST(req: NextRequest) {
 
   const platform = String(body.platform ?? "").trim();
   const productName = String(body.productName ?? body.productDesc ?? body.userInput ?? "").trim();
-  const imageUrl = typeof body.imageUrl === "string" && body.imageUrl ? body.imageUrl : undefined;
+  const imageUrl = typeof body.imageUrl === "string" && body.imageUrl ? resolveInput(body.imageUrl) : undefined;
   // 用户上传的全部参考图(多图优先,回退到单张)。多图时每个图片模块都吃全部,模型灵活取角度。
   const imageUrls: string[] = Array.isArray(body.imageUrls)
-    ? (body.imageUrls as unknown[]).filter((u): u is string => typeof u === "string" && !!u)
+    ? resolveInputs((body.imageUrls as unknown[]).filter((u): u is string => typeof u === "string" && !!u))
     : [];
   const userRefs: string[] = imageUrls.length ? imageUrls : imageUrl ? [imageUrl] : [];
   const q = body.imageQuality;
@@ -133,18 +135,18 @@ export async function POST(req: NextRequest) {
         let kvUrl: string | undefined;
         try { kvUrl = await renderModule(0, null); } catch (err) { throw new Error(`详情页首屏KV生成失败:${String(err)}`); }
         if (!kvUrl) throw new Error("详情页首屏KV生成失败,无法作为后续锚定基准。");
-        send({ event: "section", index: 0, title: modules[0].title, url: kvUrl });
+        send({ event: "section", index: 0, title: modules[0].title, url: proxify(kvUrl) });
         successCount++;
 
         await Promise.all(modules.slice(1).map(async (m) => {
           try {
             const url = await renderModule(m.index, m.kind === "image" ? kvUrl! : null);
             if (!url) { failedSections.push({ index: m.index, title: m.title, reason: "未返回图片" }); return; }
-            send({ event: "section", index: m.index, title: m.title, url });
+            send({ event: "section", index: m.index, title: m.title, url: proxify(url) });
             successCount++;
           } catch (err) {
             console.warn("[platform-detail] module %d (%s) failed: %s", m.index, m.title, String(err));
-            failedSections.push({ index: m.index, title: m.title, reason: String(err) });
+            failedSections.push({ index: m.index, title: m.title, reason: safeClientMessage(err) });
           }
         }));
 
@@ -152,7 +154,7 @@ export async function POST(req: NextRequest) {
         send({ event: "done", totalSections: total, successSections: successCount, droppedSections: [], failedSections: failedSections.sort((a, b) => a.index - b.index), complianceIssues: [...issuesByKey.values()] });
       } catch (err) {
         await charge.refund();
-        send({ event: "error", message: String(err) });
+        send({ event: "error", message: safeClientMessage(err) });
       } finally {
         // 客户端中途断开 → 流已被 cancel,close() 会抛 TypeError;吞掉,绝不让它崩进程。
         try { controller.close(); } catch { /* stream already closed (client disconnected) */ }

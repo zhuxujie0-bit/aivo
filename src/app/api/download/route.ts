@@ -1,16 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { isAllowedImageHost } from "@/lib/url-allowlist";
+import { safeErrorResponse } from "@/lib/client-error";
+import { resolveInput } from "@/lib/media-proxy";
 
 export async function POST(req: NextRequest) {
   try {
-    const { imageUrl, format = "jpg", quality = 90 } = await req.json() as {
+    const { imageUrl: rawImageUrl, format = "jpg", quality = 90 } = await req.json() as {
       imageUrl: string;
       format?: "jpg" | "png" | "webp";
       quality?: number;
     };
 
-    if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
+    if (!rawImageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
+    // Resolve a client-supplied proxied url back to the REAL provider url so we fetch the real bytes.
+    const imageUrl = resolveInput(rawImageUrl);
     if (!isAllowedImageHost(imageUrl)) return NextResponse.json({ error: "imageUrl host not allowed" }, { status: 400 });
 
     const res = await fetch(imageUrl);
@@ -45,6 +49,6 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

@@ -9,6 +9,8 @@ import {
 } from "@/lib/credit-guard";
 import { IMAGE_COST } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
+import { safeClientMessage } from "@/lib/client-error";
+import { proxify, resolveInput, resolveInputs } from "@/lib/media-proxy";
 
 // ── 通用「平台主图套图」生成路由 ────────────────────────────────────────────────
 // body.platform(淘宝/京东/拼多多/小红书/抖音/1688) → 取该平台配置(规则见
@@ -28,10 +30,10 @@ export async function POST(req: NextRequest) {
 
   const platform = String(body.platform ?? "").trim();
   const productName = String(body.productName ?? body.userInput ?? "").trim();
-  const imageUrl = typeof body.imageUrl === "string" && body.imageUrl ? body.imageUrl : undefined;
+  const imageUrl = typeof body.imageUrl === "string" && body.imageUrl ? resolveInput(body.imageUrl) : undefined;
   // 用户上传的全部参考图(多图优先,回退到单张 imageUrl)。多图时每个角色都吃全部,模型灵活取角度。
   const imageUrls: string[] = Array.isArray(body.imageUrls)
-    ? (body.imageUrls as unknown[]).filter((u): u is string => typeof u === "string" && !!u)
+    ? resolveInputs((body.imageUrls as unknown[]).filter((u): u is string => typeof u === "string" && !!u))
     : [];
   const userRefs: string[] = imageUrls.length ? imageUrls : imageUrl ? [imageUrl] : [];
   const q = body.imageQuality;
@@ -123,18 +125,18 @@ export async function POST(req: NextRequest) {
         let anchorImg: string | undefined;
         try { anchorImg = await renderRole(0, null); } catch (err) { throw new Error(`首图生成失败:${String(err)}`); }
         if (!anchorImg) throw new Error("首图生成失败,无法作为后续套图基准。");
-        send({ event: "section", index: 0, title: roles[0].title, url: anchorImg });
+        send({ event: "section", index: 0, title: roles[0].title, url: proxify(anchorImg) });
         successCount++;
 
         await Promise.all(roles.slice(1).map(async (role) => {
           try {
             const url = await renderRole(role.index, anchorImg!);
             if (!url) { failedSections.push({ index: role.index, title: role.title, reason: "模型未返回图片" }); return; }
-            send({ event: "section", index: role.index, title: role.title, url });
+            send({ event: "section", index: role.index, title: role.title, url: proxify(url) });
             successCount++;
           } catch (err) {
             console.warn("[platform-main] role %d (%s) failed: %s", role.index, role.title, String(err));
-            failedSections.push({ index: role.index, title: role.title, reason: String(err) });
+            failedSections.push({ index: role.index, title: role.title, reason: safeClientMessage(err) });
           }
         }));
 
@@ -142,7 +144,7 @@ export async function POST(req: NextRequest) {
         send({ event: "done", totalSections: total, successSections: successCount, droppedSections: [], failedSections: failedSections.sort((a, b) => a.index - b.index), complianceIssues: [...issuesByKey.values()] });
       } catch (err) {
         await charge.refund();
-        send({ event: "error", message: String(err) });
+        send({ event: "error", message: safeClientMessage(err) });
       } finally {
         // 客户端中途断开 → 流已被 cancel,close() 会抛 TypeError;吞掉,绝不让它崩进程。
         try { controller.close(); } catch { /* stream already closed (client disconnected) */ }

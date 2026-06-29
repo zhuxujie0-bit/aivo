@@ -21,6 +21,7 @@
 import { getPool } from "@/lib/pg";
 import { resolveUserId } from "@/lib/credit-guard";
 import { rehostAssetUrls } from "@/lib/object-storage";
+import { proxify, proxifyAll } from "@/lib/media-proxy";
 import type { Generation } from "@/lib/generations";
 
 export { resolveUserId };
@@ -293,16 +294,19 @@ export async function listForUser(userId: string | null, limit = 50): Promise<Ge
   }
 }
 
-/** Map a stored asset to the legacy gallery `Generation` shape (UI-compatible). */
+/** Map a stored asset to the legacy gallery `Generation` shape (UI-compatible).
+ *  Urls are proxied here so the gallery never exposes a provider CDN domain — the
+ *  raw provider/bucket urls stay in the DB (server-side), only the client view is
+ *  rewritten to same-origin /api/m/… links. */
 function toGeneration(a: GeneratedAsset): Generation {
   const isVideo = a.kind === "video";
   return {
     id: a.id,
-    thumbnail_url: a.thumbnail_url ?? a.urls[0] ?? "",
+    thumbnail_url: proxify(a.thumbnail_url ?? a.urls[0] ?? ""),
     media_type: isVideo ? "video" : "image",
     prompt_preview: a.prompt_preview ?? "",
-    images: isVideo ? [] : a.urls,
-    video_url: isVideo ? a.urls[0] ?? null : null,
+    images: isVideo ? [] : proxifyAll(a.urls),
+    video_url: isVideo ? proxify(a.urls[0] ?? null) || null : null,
     context: a.context ?? "",
     created_at: a.created_at,
   };

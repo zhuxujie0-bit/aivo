@@ -19,6 +19,9 @@ import {
   clampArkRatio,
   clampArkDuration,
 } from "@/lib/ark-video";
+import { safeErrorResponse } from "@/lib/client-error";
+import { resolveInput, resolveInputs } from "@/lib/media-proxy";
+import { sealVideoToken } from "@/lib/video-token";
 
 export const maxDuration = 300;
 
@@ -43,7 +46,11 @@ function toSeedDuration(seconds: number): string {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { prompt, audioUrl, videoUrl, duration = 5, resolution = "720p", ratio = "9:16", promptPreview, context } = body;
+    const { prompt, duration = 5, resolution = "720p", ratio = "9:16", promptPreview, context } = body;
+    // Client may send back proxied /api/m/… urls (images + audio + video) → unseal
+    // to REAL provider urls BEFORE the SSRF allowlist check + provider submit below.
+    const audioUrl = resolveInput(body.audioUrl) || undefined;
+    const videoUrl = resolveInput(body.videoUrl) || undefined;
     if (!prompt?.trim()) {
       return NextResponse.json({ error: "Prompt is required" }, { status: 400 });
     }
@@ -71,15 +78,17 @@ export async function POST(req: NextRequest) {
     // Normalize image inputs: the new unified body sends images[]; today's
     // frontend sends imageUrl/imageUrls. Accept all so this route works under
     // both — before and after frontend-dev wires the multimodal body.
-    const images: string[] = (
-      Array.isArray(body.images) && body.images.length
-        ? body.images
-        : Array.isArray(body.imageUrls) && body.imageUrls.length
-          ? body.imageUrls
-          : body.imageUrl
-            ? [body.imageUrl]
-            : []
-    ).filter(Boolean);
+    const images: string[] = resolveInputs(
+      (
+        Array.isArray(body.images) && body.images.length
+          ? body.images
+          : Array.isArray(body.imageUrls) && body.imageUrls.length
+            ? body.imageUrls
+            : body.imageUrl
+              ? [body.imageUrl]
+              : []
+      ).filter(Boolean)
+    );
 
     // SSRF guard: every caller-supplied reference URL (images + audio + video)
     // must be an https fal CDN host. Uploads already land on fal, so this is a
@@ -141,7 +150,7 @@ export async function POST(req: NextRequest) {
         cost: charge.charged ? cost : 0, chargeRef: charge.charged ? chargeRef : null,
         chargeReason: REASON, promptPreview: preview, context: ctx,
       });
-      return NextResponse.json({ requestId: taskId, model: arkModelId(), provider: "ark", assetId: asset?.id, complianceIssues });
+      return NextResponse.json({ requestId: taskId, model: sealVideoToken(arkModelId(), "ark"), assetId: asset?.id, complianceIssues });
     }
 
     // ── Ark disabled → fall back to fal SeedDance (today's flow, unchanged) ──
@@ -168,9 +177,9 @@ export async function POST(req: NextRequest) {
       cost: charge.charged ? cost : 0, chargeRef: charge.charged ? chargeRef : null,
       chargeReason: REASON, promptPreview: preview, context: ctx,
     });
-    return NextResponse.json({ requestId: request_id, model: FAL_SEEDANCE_MODEL, provider: "fal", assetId: asset?.id, complianceIssues });
+    return NextResponse.json({ requestId: request_id, model: sealVideoToken(FAL_SEEDANCE_MODEL, "fal"), assetId: asset?.id, complianceIssues });
   } catch (err) {
     console.error("[generate-ark] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

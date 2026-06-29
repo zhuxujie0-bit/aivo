@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import sharp from "sharp";
 import { validateMedia } from "@/lib/fal-media";
+import { safeErrorResponse } from "@/lib/client-error";
+import { proxify } from "@/lib/media-proxy";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -111,16 +113,20 @@ export async function POST(req: NextRequest) {
 
     console.log("[upload] done:", results.length, "file(s)");
 
+    // Proxify every outgoing CDN url so the browser only sees same-origin /api/m/…
+    // (raw fal urls stay only in `results`/server logs). Map once to avoid double work.
+    const files = results.map((f) => ({ ...f, url: proxify(f.url) }));
+
     // Backward-compatible: when a single legacy `file` was used (and no multi
     // files), ALSO return top-level { url } so existing callers don't break.
     if (singleFile && multiFiles.length === 0) {
-      const only = results[results.length - 1];
-      return NextResponse.json({ url: only.url, files: results });
+      const only = files[files.length - 1];
+      return NextResponse.json({ url: only.url, files });
     }
 
-    return NextResponse.json({ files: results });
+    return NextResponse.json({ files });
   } catch (err) {
     console.error("[upload] error:", err);
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return safeErrorResponse(err);
   }
 }

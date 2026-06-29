@@ -15,6 +15,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { TTS_VOICES, DEFAULT_VOICE_ID } from "@/lib/tts-voices";
+import { pushProject, newProjectId } from "@/lib/projects";
 import GenerationProgress from "@/components/GenerationProgress";
 import { useI18n } from "@/components/uiPrefs";
 
@@ -494,8 +495,24 @@ export default function SpokespersonPage() {
         if (j.status) setRenderStatus(j.status);
         if (j.status === "COMPLETED" && j.videoUrl) {
           if (pollRef.current) clearInterval(pollRef.current);
-          setResultUrl(j.videoUrl);
-          persist({ outputs: { resultUrl: j.videoUrl }, status: "done", stage: "done" });
+          const videoUrl = j.videoUrl;
+          setResultUrl(videoUrl);
+          persist({ outputs: { resultUrl: videoUrl }, status: "done", stage: "done" });
+          // 写入「我的资产」—— 该页列的是 projects(我的项目),不是 generations。把成片存成
+          // 一条项目:一条 user 消息(给标题)+ 一条 video 消息(带 clip 首帧当封面)。best-effort。
+          try {
+            const titleText = (rewritten || sourceScript || pastedScript || t("口播数字人", "Spokesperson")).slice(0, 40);
+            const ctx = t("口播数字人", "Spokesperson");
+            pushProject(newProjectId(), {
+              messages: [
+                { type: "user", text: titleText, context: ctx, ratio: "9:16" },
+                { type: "video", videoUrl, context: ctx, thumbnail: clipThumb || "" },
+              ],
+              selectedImage: null,
+              selectedVideo: videoUrl,
+              canvas: null,
+            });
+          } catch { /* best-effort */ }
           // renderStatus is already "COMPLETED" → GenerationProgress shows the
           // 100% bar + checkmark; hold ~800ms so it paints before step 6.
           completeTimerRef.current = setTimeout(() => goStep(6), 800);

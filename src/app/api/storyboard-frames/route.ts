@@ -112,6 +112,11 @@ export async function POST(req: NextRequest) {
       const send = (data: object) => {
         try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`)); } catch { /* client gone */ }
       };
+      // SSE 心跳:逐镜首帧(尤其真人模式先出镜1)可静默上百秒 → nginx/ESA 回源空闲超时掐断、
+      // 前端 "Load failed"。每 10s 发一个 SSE 注释行(前端 reader 自动忽略)保活。
+      const heartbeat = setInterval(() => {
+        try { controller.enqueue(encoder.encode(`: hb\n\n`)); } catch { /* closed */ }
+      }, 10000);
       const frames: (string | null)[] = new Array(shots.length).fill(null);
 
       // 单镜出图:有产品图→image-to-image;否则文生图。返回 url 或 null。
@@ -162,6 +167,7 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         send({ event: "error", message: err instanceof Error ? err.message : String(err) });
       } finally {
+        clearInterval(heartbeat);
         try { controller.close(); } catch { /* 已关闭 */ }
       }
     },

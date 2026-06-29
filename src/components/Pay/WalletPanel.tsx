@@ -27,8 +27,8 @@ const PLANS = [
     name: "基础版",
     badge: "7.9折",
     audience: "适合个人卖家起步",
-    price: 1980,
-    originalPrice: 2500,
+    price: 980,
+    originalPrice: 1380,
     credits: 25000,
     popular: false,
     features: [
@@ -125,6 +125,7 @@ export default function WalletPanel({
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("plan");
+  const [costsOpen, setCostsOpen] = useState(false);
 
   // 套餐目录
   const [topupPkgs, setTopupPkgs] = useState<PkgView[]>([]);
@@ -419,7 +420,7 @@ export default function WalletPanel({
               <span style={{ fontSize: 13, color: "var(--et-text-subtle)", marginLeft: 6 }}>算力</span>
             </div>
             <span
-              onClick={() => { onClose(); router.push("/agent/pricing/costs"); }}
+              onClick={() => setCostsOpen(true)}
               style={{ fontSize: 12, color: PURPLE_LITE, cursor: "pointer" }}
             >
               功能定价 ›
@@ -713,7 +714,7 @@ export default function WalletPanel({
                           ? "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))"
                           : "rgba(var(--et-accent-rgb),0.25)",
                         boxShadow: plan.popular ? "0 6px 18px rgba(var(--et-accent-rgb),0.3)" : "none",
-                        border: plan.popular ? "none" : "1px solid rgba(var(--et-accent-rgb),0.35)",
+                        outline: plan.popular ? "none" : "1px solid rgba(var(--et-accent-rgb),0.35)",
                       }}
                     >
                       联系咨询
@@ -726,6 +727,85 @@ export default function WalletPanel({
               企业方案支持按需定制，联系销售获取专属报价
             </p>
           </>
+        )}
+
+        {/* ── 功能定价 overlay ── */}
+        {costsOpen && (
+          <div
+            onClick={() => setCostsOpen(false)}
+            style={{
+              position: "fixed", inset: 0, zIndex: 1001,
+              background: "rgba(5,5,12,0.78)", backdropFilter: "blur(4px)",
+              display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "min(700px, 96vw)", maxHeight: "80vh", overflowY: "auto",
+                background: "var(--et-surface)", border: "1px solid var(--et-border)",
+                borderRadius: 18, boxShadow: "0 24px 60px rgba(0,0,0,0.55)",
+                padding: "26px 24px 28px", position: "relative",
+              }}
+            >
+              <button onClick={() => setCostsOpen(false)} style={{ position: "absolute", top: 14, right: 16, background: "none", border: "none", color: "var(--et-text-faint)", cursor: "pointer", fontSize: 22, lineHeight: 1 }}>×</button>
+              <h3 style={{ fontSize: 17, fontWeight: 800, color: "var(--et-text)", margin: "0 0 4px" }}>各功能算力消耗</h3>
+              <p style={{ fontSize: 12, color: "var(--et-text-subtle)", margin: "0 0 20px" }}>生成前实时显示「本次消耗 N 算力」</p>
+
+              {/* 图片生成 */}
+              <p style={{ fontSize: 11, fontWeight: 700, color: "var(--et-text-subtle)", margin: "0 0 8px", letterSpacing: 0.5, textTransform: "uppercase" }}>图片生成</p>
+              <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 20 }}>
+                <thead><tr>
+                  <th style={{ padding: "7px 10px", fontSize: 11, color: "var(--et-text-subtle)", fontWeight: 600, textAlign: "left", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>功能</th>
+                  <th style={{ padding: "7px 10px", fontSize: 11, color: "var(--et-text-subtle)", fontWeight: 600, textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>算力</th>
+                </tr></thead>
+                <tbody>
+                  {[["商品主图 / 场景图", "12 / 张"], ["自底主图", "10 / 张"], ["商品详情图（一套 8 张）", "12 / 张（一套 = 96）"], ["重新生成", "12 / 张"]].map(([n, c]) => (
+                    <tr key={n}><td style={{ padding: "9px 10px", fontSize: 13, color: "var(--et-text)", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>{n}</td><td style={{ padding: "9px 10px", fontSize: 13, fontWeight: 700, color: "var(--et-accent-soft)", textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.04)", whiteSpace: "nowrap" }}>{c}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {/* 视频生成 */}
+              <p style={{ fontSize: 11, fontWeight: 700, color: "var(--et-text-subtle)", margin: "0 0 8px", letterSpacing: 0.5, textTransform: "uppercase" }}>视频生成（算力/秒 × 清晰度）</p>
+              <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 20 }}>
+                <thead><tr>
+                  <th style={{ padding: "7px 10px", fontSize: 11, color: "var(--et-text-subtle)", fontWeight: 600, textAlign: "left", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>清晰度</th>
+                  <th style={{ padding: "7px 10px", fontSize: 11, color: "var(--et-text-subtle)", fontWeight: 600, textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>算力/秒</th>
+                  <th style={{ padding: "7px 10px", fontSize: 11, color: "var(--et-text-subtle)", fontWeight: 600, textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>5秒约</th>
+                </tr></thead>
+                <tbody>
+                  {[["480P", 9, 45], ["720P", 20, 100], ["1080P", 45, 225], ["2K", 80, 400], ["4K", 180, 900]].map(([r, s, f]) => (
+                    <tr key={r}><td style={{ padding: "9px 10px", fontSize: 13, fontWeight: 700, color: "var(--et-text)", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>{r}</td><td style={{ padding: "9px 10px", fontSize: 13, fontWeight: 700, color: "var(--et-accent-soft)", textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>{s}</td><td style={{ padding: "9px 10px", fontSize: 13, color: "var(--et-text-subtle)", textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>{f}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {/* 数字人 / AI工具 */}
+              <p style={{ fontSize: 11, fontWeight: 700, color: "var(--et-text-subtle)", margin: "0 0 8px", letterSpacing: 0.5, textTransform: "uppercase" }}>数字人 / AI工具</p>
+              <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 20 }}>
+                <thead><tr>
+                  <th style={{ padding: "7px 10px", fontSize: 11, color: "var(--et-text-subtle)", fontWeight: 600, textAlign: "left", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>功能</th>
+                  <th style={{ padding: "7px 10px", fontSize: 11, color: "var(--et-text-subtle)", fontWeight: 600, textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>算力</th>
+                </tr></thead>
+                <tbody>
+                  {[["数字人口播", "330 / 分钟"], ["声音克隆（建库）", "+200 / 次"], ["AI抠图 / 图片翻译", "5"], ["AI帮写", "2（每日10次免费）"], ["无损放大 / 局部重绘 / 扩图等", "10"], ["场景替换 / 商品替换", "10–20"], ["字幕擦除", "6 / 秒"], ["裁剪", "免费"]].map(([n, c]) => (
+                    <tr key={n}><td style={{ padding: "9px 10px", fontSize: 13, color: "var(--et-text)", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>{n}</td><td style={{ padding: "9px 10px", fontSize: 13, fontWeight: 700, color: c === "免费" ? "#4ade80" : "var(--et-accent-soft)", textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.04)", whiteSpace: "nowrap" }}>{c}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {/* 规则 */}
+              <div style={{ borderRadius: 10, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", padding: "14px 16px" }}>
+                <p style={{ fontSize: 11, fontWeight: 700, color: "var(--et-text-subtle)", margin: "0 0 10px", letterSpacing: 0.5 }}>规则说明</p>
+                {["基准：¥1 = 10 算力", "充值越多 / 会员越高，实际单价越低", "算力包自购买起 1 年有效，到期清零", "数字人按标准算力计费，不参与会员折扣"].map((r) => (
+                  <p key={r} style={{ fontSize: 12, color: "var(--et-text)", margin: "0 0 4px", display: "flex", gap: 8 }}>
+                    <span style={{ color: "var(--et-text-subtle)", flexShrink: 0 }}>·</span>{r}
+                  </p>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
 
         {/* ── Shared payment sub-view (overlays panel body) ── */}

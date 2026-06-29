@@ -37,9 +37,9 @@ const PLANS = [
     nameEn: "Basic",
     badge: "最受欢迎",
     badgeEn: "Most Popular",
-    price: 1980,
+    price: 980,
     credits: 25000,
-    originalPrice: 2500,
+    originalPrice: 1380,
     accentColor: "var(--et-accent)",
     popular: true,
     features: [

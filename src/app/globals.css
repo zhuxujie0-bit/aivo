@@ -25,6 +25,7 @@
   --et-surface: #ffffff;
   --et-surface-2: #f3f4f7;
   --et-surface-3: #e9ebf0;
+  --et-sidebar: #ffffff;
 
   /* ink — near-black, theme-reactive base for all white-alpha literals */
   --et-ink-rgb: 20, 21, 26;
@@ -76,6 +77,7 @@
   --et-surface: #0d0f16;
   --et-surface-2: #12141d;
   --et-surface-3: #1a1d28;
+  --et-sidebar: #121214;
 
   --et-ink-rgb: 255, 255, 255;
 

@@ -295,7 +295,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const VIDEO_TYPES = ['主图视频', '种草视频', '品牌宣传'];
   const MODELS = mode === 'image'
     ? ['ENGINTEL Image 2', 'ENGINTEL 3.0', 'ENGINTEL 2.0']
-    : ['AIVO Video 2.0', 'AIVO Video 2.0 Pro'];
+    : ['ENGINTEL Video 1', 'ENGINTEL Video Pro'];
 
   // generate enabled only when the editor has text (Flyelep parity)
   const [hasText, setHasText] = useState(false);

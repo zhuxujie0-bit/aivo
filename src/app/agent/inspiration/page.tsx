@@ -3017,6 +3017,87 @@ export default function InspirationPage() {
     }
   };
 
+  // ── ≤15s 直出整条(免逐镜首帧)──────────────────────────────────────────────────
+  // 分镜确认后,总时长 ≤15s 直接一次 SeedDance 出整条:有上传图就当参考锚定,没有就文生视频。
+  // 不出逐镜首帧(绕开 gpt-image,prod 上 OpenAI 被墙也能跑),不拼接。真人/产品由 storyboard-video 分流。
+  const handleGenerateDirectVideo = async (
+    sb: Storyboard,
+    presenter: PresenterMode,
+    context: string,
+    ratio: string,
+    resolved?: { subject: string; appearance?: string; groundingRefUrl?: string },
+  ) => {
+    if (isGenerating) return;
+    setIsGenerating(true);
+    setGenPhase("generating");
+    const loadingId = newLoadingId();
+    setMessages((prev) => [
+      ...prev,
+      { type: "loading" as const, id: loadingId, elapsed: 0, isVideo: true, videoStatus: t("生成视频中…", "Generating…") },
+    ]);
+    const t0 = Date.now();
+    const timer = setInterval(() => {
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? { ...m, elapsed: Math.floor((Date.now() - t0) / 1000) } : m)));
+    }, 1000);
+    const setStatus = (label: string) =>
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? { ...m, videoStatus: label } : m)));
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), 600_000);
+    try {
+      const res = await fetch("/api/storyboard-video", {
+        method: "POST",
+        signal: ac.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shots: sb.shots.map((s) => ({ index: s.index, scene: s.scene, camera: s.camera, dialogue: s.dialogue, durationS: s.durationS })),
+          presenter,
+          ratio,
+          resolution: RESOLUTION_MAP[resolution] ?? "720p",
+          // 有上传图就锚定(火山拒真人图→storyboard-video 会把真人参考自动走 fal);没有就文生视频。
+          productImageUrl: uploadedImageUrl || resolved?.groundingRefUrl || undefined,
+        }),
+      });
+      if (!res.ok || !res.body) {
+        let msg = t("生成失败", "Generation failed");
+        try { const j = await res.json(); if (j?.error) msg = j.error; } catch { /* keep default */ }
+        throw new Error(msg);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let finalUrl = "";
+      let errMsg = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.trim();
+          if (!line.startsWith("data:")) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (evt.event === "single") setStatus(evt.mode === "t2v" ? t("文生视频生成整条中…", "Generating…") : t("直接生成整条中…", "Generating…"));
+          else if (evt.event === "done") finalUrl = (evt.videoUrl as string) || "";
+          else if (evt.event === "error") errMsg = (evt.message as string) || t("生成失败", "Generation failed");
+        }
+      }
+      if (errMsg) throw new Error(errMsg);
+      if (!finalUrl) throw new Error(t("未能生成视频", "No video produced"));
+      setMessages((prev) => prev.map((m) =>
+        m.type === "loading" && m.id === loadingId ? { type: "video" as const, videoUrl: finalUrl, context } : m));
+    } catch (err) {
+      const msg = ac.signal.aborted ? t("生成超时,请重试", "Timed out, retry") : err instanceof Error ? err.message : String(err);
+      setMessages((prev) => prev.map((m) => (m.type === "loading" && m.id === loadingId ? { type: "error" as const, text: msg } : m)));
+    } finally {
+      clearTimeout(killer);
+      clearInterval(timer);
+      setIsGenerating(false);
+      setGenPhase("idle");
+    }
+  };
+
   const handleGenerateMultiModalVideo = async (userText: string) => {
     if (isGenerating) return;
     const { effectiveRatio } = orchestration;
@@ -4842,6 +4923,9 @@ export default function InspirationPage() {
                 setMessages((prev) => prev.map((mm, idx) => (idx === i && mm.type === "storyboard" ? { ...mm, ...patch } : mm)));
               const planLabel = (k: number) => `方案${["一", "二", "三", "四", "五", "六"][k] ?? k + 1}`;
               const editing = !!msg.editing;
+              // ≤15s:SeedDance 单次直出免首帧;>15s:逐镜出首帧+拼接。
+              const totalSec = sb.totalDurationS || sb.shots.reduce((a, s) => a + (s.durationS || 0), 0);
+              const directOk = totalSec <= 15;
               // #5:内联改写当前这版分镜脚本(写回 batch.top[sel].shots[j])。改 scene 同步进 firstFramePrompt,
               // 让用户改的画面描述真正驱动后续首帧;改旁白/字幕只动对应字段。
               const editShot = (j: number, field: "scene" | "dialogue" | "caption", value: string) =>
@@ -4963,9 +5047,13 @@ export default function InspirationPage() {
                           <span style={{ color: "#c4b5ff", fontWeight: 600 }}>{t("评优", "Verdict")} · </span>{b.judge.why}
                         </div>
                       )}
-                      {/* Action — 主线:逐镜出首帧(多镜成片第④步)。带上 resolved(干净主体+真实外观)*/}
+                      {/* Action — ≤15s 一次直出(免首帧);>15s 逐镜出首帧+拼接 */}
                       <button
-                        onClick={() => { if (editing) { stamp({ editing: false }); } handleGenerateFrames(sb, b.presenter, msg.context, msg.ratio, msg.resolved); }}
+                        onClick={() => {
+                          if (editing) { stamp({ editing: false }); }
+                          if (directOk) handleGenerateDirectVideo(sb, b.presenter, msg.context, msg.ratio, msg.resolved);
+                          else handleGenerateFrames(sb, b.presenter, msg.context, msg.ratio, msg.resolved);
+                        }}
                         style={{
                           width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 9,
                           background: "var(--et-accent)", border: "none", color: "#fff",
@@ -4973,13 +5061,14 @@ export default function InspirationPage() {
                           fontFamily: "'Noto Sans SC', sans-serif", transition: "opacity 0.12s",
                         }}
                       >
-                        {t("🎬 逐镜出首帧", "🎬 Generate per-shot frames")}
+                        {directOk ? t(`🎬 生成视频(${totalSec}s 直出)`, "🎬 Generate video") : t("🎬 逐镜出首帧", "🎬 Generate per-shot frames")}
                       </button>
-                      {/* 次要:快速出一段单镜视频(旧路径)*/}
+                      {/* 次要:≤15s 也可改走逐镜审帧;>15s 备旧单镜快出 */}
                       <button
                         onClick={() => {
-                          const plan = composeStoryboardPrompt(sb);
-                          handleGenerateWithPrompt(plan, true, msg.context, msg.ratio, true, { shotPlan: plan, presenter: b.presenter });
+                          if (editing) { stamp({ editing: false }); }
+                          if (directOk) { handleGenerateFrames(sb, b.presenter, msg.context, msg.ratio, msg.resolved); }
+                          else { const plan = composeStoryboardPrompt(sb); handleGenerateWithPrompt(plan, true, msg.context, msg.ratio, true, { shotPlan: plan, presenter: b.presenter }); }
                         }}
                         style={{
                           width: "100%", marginTop: 6, padding: "6px 0", borderRadius: 8,
@@ -4988,10 +5077,10 @@ export default function InspirationPage() {
                           fontFamily: "'Noto Sans SC', sans-serif",
                         }}
                       >
-                        {t("或:快速出一段(单镜)", "or: quick single clip")}
+                        {directOk ? t("或:逐镜出首帧后审帧再出片", "or: per-shot frames first") : t("或:快速出一段(单镜)", "or: quick single clip")}
                       </button>
                       <div style={{ marginTop: 7, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
-                        {t("逐镜出首帧 → 审帧 → 图生视频 → 拼接成片(多镜)", "Per-shot frames → review → video → stitch")}
+                        {directOk ? t("≤15s 一次直出免拼接(有上传图就锚定,没有就文生)", "≤15s one-take · no frames/stitch") : t("逐镜出首帧 → 审帧 → 图生视频 → 拼接成片(多镜)", "Per-shot frames → review → video → stitch")}
                       </div>
                     </div>
                   </div>

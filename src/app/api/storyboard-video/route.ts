@@ -73,6 +73,21 @@ function shotHasRealPerson(shot: ShotIn, presenter: PresenterMode | ""): boolean
   return true;
 }
 
+// 单次直出整条(≤15s)用的提示词:把各镜串成一条流畅推进的短片(SeedDance 单次一镜到底覆盖全弧)。
+function buildSingleClipPrompt(shots: ShotIn[], presenter: PresenterMode | ""): string {
+  const talking = presenter === "real-host" || presenter === "digital-host";
+  const total = shots.reduce((a, s) => a + (s.durationS || 4), 0);
+  const beats = shots.map((s, i) => {
+    const d = asStr(s.dialogue);
+    const speak = d ? (talking ? `(口播:「${d}」)` : `(旁白:「${d}」)`) : "";
+    const cam = asStr(s.camera) ? `[${asStr(s.camera)}]` : "";
+    return `${i + 1}.${cam}${asStr(s.scene)}${speak}`;
+  }).join(" ");
+  return `一条约${total}秒的竖屏短视频,一镜流畅推进、节奏自然,依次呈现:${beats}。真实实拍质感、自然光影,人物与产品自然不变形,镜头克制不乱晃,无字幕无文字。`;
+}
+// SeedDance 单次最长时长——总时长 ≤ 此值则一次直出、不拼接。
+const SINGLE_CALL_MAX_S = 15;
+
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown> = {};
   try { body = (await req.json()) as Record<string, unknown>; } catch { /* 空 body → 400 */ }
@@ -102,6 +117,63 @@ export async function POST(req: NextRequest) {
         try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`)); } catch { /* client gone */ }
       };
       try {
+        // ── ≤15s:一次 SeedDance 直出整条(单次最长15s),不逐镜、不拼接 ──────────────
+        const totalDur = shots.reduce((a, s) => a + (s.durationS || 4), 0);
+        if (totalDur <= SINGLE_CALL_MAX_S) {
+          const first = shots[0];
+          const useFal = shotHasRealPerson(first, presenter); // 首帧含真人→fal,否则→火山
+          const provider: "fal" | "ark" = useFal ? "fal" : "ark";
+          send({ event: "single", provider, durationS: totalDur });
+          try {
+            if (useFal && !falOn) throw new Error("真人镜需 fal(FAL_KEY 未配置)");
+            if (!useFal && !arkOn) throw new Error("产品镜需火山(ARK_API_KEY/ARK_VIDEO_ENABLED 未配置)");
+            const prompt = buildSingleClipPrompt(shots, presenter);
+            let id: string;
+            if (useFal) {
+              const sub = (await fal.queue.submit(FAL_SEEDANCE_MODEL, {
+                input: {
+                  prompt,
+                  image_urls: [asStr(first.frameUrl)],
+                  duration: toFalDuration(totalDur),
+                  resolution,
+                  aspect_ratio: FAL_RATIOS.has(ratio) ? ratio : "9:16",
+                  generate_audio: true,
+                },
+              })) as { request_id: string };
+              id = sub.request_id;
+            } else {
+              id = await submitArkTask({ prompt, images: [asStr(first.frameUrl)], duration: totalDur, ratio, resolution, generateAudio: true });
+            }
+            // 单任务轮询
+            const t0s = Date.now();
+            let url: string | null = null, err = "";
+            while (Date.now() - t0s < POLL_CAP_MS) {
+              await sleep(POLL_INTERVAL_MS);
+              try {
+                if (provider === "ark") {
+                  const r = await getArkTask(id);
+                  if (r.status === "COMPLETED") { url = r.videoUrl ?? null; break; }
+                  if (r.status === "FAILED") { err = r.error || "生成失败"; break; }
+                } else {
+                  const s = (await fal.queue.status(FAL_SEEDANCE_MODEL, { requestId: id, logs: false })) as { status: string; error?: string };
+                  if (s.status === "COMPLETED") {
+                    const result = (await fal.queue.result(FAL_SEEDANCE_MODEL, { requestId: id })) as { data: { video?: { url: string }; videos?: Array<{ url: string }> } };
+                    url = result?.data?.video?.url || result?.data?.videos?.[0]?.url || null;
+                    break;
+                  }
+                  if (s.status === "FAILED") { err = s.error || "生成失败"; break; }
+                }
+              } catch { /* 瞬时错误,下轮再查 */ }
+            }
+            if (url) send({ event: "done", videoUrl: url, clips: 1, total: 1, single: true });
+            else send({ event: "error", message: err || "直出超时未完成" });
+          } catch (e) {
+            send({ event: "error", message: e instanceof Error ? e.message : String(e) });
+          }
+          return; // 直出完成,不走逐镜+拼接
+        }
+
+        // ── >15s:逐镜出片 + 拼接 ──────────────────────────────────────────────────
         send({ event: "start", count: shots.length });
 
         // ① 逐镜提交:含写实真人的镜 → fal(火山拒真人参考图);纯产品/空镜 → 火山。

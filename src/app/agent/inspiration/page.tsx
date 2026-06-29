@@ -957,13 +957,14 @@ export default function InspirationPage() {
   // 否则选了 Amazon 却出一堆中文字的产品图。切换电商类型时联动(见「电商类型」按钮)。
   const [outputLang, setOutputLang] = useState("English");
   // Whether the user has EXPLICITLY picked these pills. The underlying value
-  // always carries a market-derived default (so generation has a sane value),
-  // but the pill renders an UNSELECTED placeholder ("语言"/"画质"/…) until the
-  // user actually chooses — matching 类型/平台 (whose value is null until picked).
-  const [langChosen, setLangChosen] = useState(false);
-  const [qualityChosen, setQualityChosen] = useState(false);
-  const [videoLangChosen, setVideoLangChosen] = useState(false);
-  const [resolutionChosen, setResolutionChosen] = useState(false);
+  // Specs are pre-selected and shown highlighted from the start so users can see
+  // the active defaults (语言 / 画质 / 分辨率 / 视频语言), matching 类型 / 平台 which
+  // now also default to a concrete value. Each *Chosen flag starts true; deselecting
+  // a pill (onChange → null) flips it back to the placeholder.
+  const [langChosen, setLangChosen] = useState(true);
+  const [qualityChosen, setQualityChosen] = useState(true);
+  const [videoLangChosen, setVideoLangChosen] = useState(true);
+  const [resolutionChosen, setResolutionChosen] = useState(true);
   const [openDropdown, setOpenDropdown] = useState<DropdownId | null>(null);
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [showVersionModal, setShowVersionModal] = useState(false);
@@ -1037,7 +1038,9 @@ export default function InspirationPage() {
   const [customBg, setCustomBg] = useState("");
   const [customHighlight, setCustomHighlight] = useState("");
   const [customExtra, setCustomExtra] = useState("");
-  const [imageQuality, setImageQuality] = useState<"low" | "medium" | "high">("high");
+  // Default to the lowest (fastest) quality so the 画质 pill shows a selected
+  // default and image gen stays well under the Vercel function timeout.
+  const [imageQuality, setImageQuality] = useState<"low" | "medium" | "high">("low");
   const [videoLang, setVideoLang] = useState("中文");
   const [selectedPlatform, setSelectedPlatform] = useState("Amazon");
   // Single source of truth for picking a platform pill: keep the visual highlight
@@ -1063,6 +1066,14 @@ export default function InspirationPage() {
     selectPlatform(lastPlatformRef.current[next]);
     setOutputLang(next === "international" ? "English" : "中文");
   }, [selectPlatform]);
+  // First load: push the default platform into wf.platform so the 平台 pill shows
+  // the (already-highlighted) default instead of an empty grey label. Goes through
+  // the single-source selectPlatform so selectedPlatform + wf.platform stay in
+  // lock-step. Runs once; later project/payload restores override it normally.
+  useEffect(() => {
+    selectPlatform(lastPlatformRef.current[ecomType]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Shared 电商类型 + 电商平台 controls. Rendered in BOTH image and video modes so
   // image users can pick market + platform too (previously these only existed in
   // video mode, so image generation silently ignored ecomType/platform choices).
@@ -1117,7 +1128,9 @@ export default function InspirationPage() {
     </>
   );
   const [generationMethod, setGenerationMethod] = useState<"full" | "firstlast">("full");
-  const [resolution, setResolution] = useState("720P");
+  // Default video resolution → 480P (lowest) so the 分辨率 pill shows a selected
+  // default unless the user changes it.
+  const [resolution, setResolution] = useState("480P");
   const [ctaText, setCtaText] = useState("");
   const [detailSections, setDetailSections] = useState<Array<{ title: string; url: string }>>([]);
   const [detailProductName, setDetailProductName] = useState("");
@@ -6510,7 +6523,7 @@ export default function InspirationPage() {
                       options={qualityOptions}
                       onChange={(v) => {
                         setQualityChosen(v !== null);
-                        setImageQuality((v as "low" | "medium" | "high") ?? "high");
+                        setImageQuality((v as "low" | "medium" | "high") ?? "low");
                       }}
                       isOpen={openDropdown === "quality"}
                       onToggle={() => toggleDropdown("quality")}
@@ -6549,7 +6562,7 @@ export default function InspirationPage() {
                       options={resolutionOptions}
                       onChange={(v) => {
                         setResolutionChosen(v !== null);
-                        setResolution(v ?? "720P");
+                        setResolution(v ?? "480P");
                       }}
                       isOpen={openDropdown === "resolution"}
                       onToggle={() => toggleDropdown("resolution")}

@@ -14,6 +14,16 @@ import AccountModal from "@/components/AccountModal";
 import FeedbackModal from "@/components/FeedbackModal";
 import MobileMoreSheet from "@/components/MobileMoreSheet";
 import Toast from "@/components/Toast";
+import { useTourActive } from "@/lib/tour-bus";
+
+// data-tour 锚点:把侧栏导航项映射到全站导览(GlobalTour)的高亮 key。
+const NAV_TOUR: Record<string, string> = {
+  "/agent/aiTool": "nav-aitool",
+  "/agent/spokesperson": "nav-avatar",
+  "/agent/clip": "nav-clip",
+  "/agent/asset": "nav-asset",
+  "/agent/create": "nav-create",
+};
 import AbstractAvatar, { avatarSeed } from "@/components/Auth/AbstractAvatar";
 
 const navItems = [
@@ -90,6 +100,13 @@ export default function Sidebar() {
   const [showMobileSheet, setShowMobileSheet] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [showWallet, setShowWallet] = useState(false);
+  const tourActive = useTourActive();
+
+  // 公众号二维码弹窗:进入 20 秒后自动消失(× 仍可手动关);引导期间也不显示。
+  useEffect(() => {
+    const id = window.setTimeout(() => setShowQR(false), 20000);
+    return () => window.clearTimeout(id);
+  }, []);
   // 算力余额：/api/user/me 现在返回 credits（登录用户）。挂载时拉一次初始余额，
   // 充值成功 / 钱包面板回调再实时更新。
   const [balance, setBalance] = useState<number | null>(null);
@@ -431,6 +448,7 @@ export default function Sidebar() {
             <Link
               key={item.href}
               href={item.href}
+              data-tour={NAV_TOUR[item.href]}
               style={{
                 display: "flex",
                 flexDirection: "column",
@@ -559,15 +577,7 @@ export default function Sidebar() {
         {/* 新手教程 — 重开引导式聚光灯教程。不在生成页时先跳转,再 dispatch 事件
             让 inspiration 页的 GuidedTour 接住并重开(挂载后稍延迟确保监听就绪)。 */}
         <button
-          onClick={() => {
-            const fire = () => window.dispatchEvent(new CustomEvent("engintel:open-tour"));
-            if (pathname.startsWith("/agent/inspiration")) {
-              fire();
-            } else {
-              router.push("/agent/inspiration");
-              setTimeout(fire, 600);
-            }
-          }}
+          onClick={() => window.dispatchEvent(new CustomEvent("engintel:open-tour"))}
           aria-label={t("新手教程", "Tour")}
           style={{
             display: "flex",
@@ -638,7 +648,7 @@ export default function Sidebar() {
       </div>
 
       {/* Customer Service QR Popup */}
-      {showQR && (
+      {showQR && !tourActive && (
         <div
           style={{
             position: "fixed",

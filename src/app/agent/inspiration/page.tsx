@@ -17,7 +17,7 @@ import VersionModal, { VERSION } from "@/components/VersionModal";
 import CropOverlay from "@/components/canvas/CropOverlay";
 import MaskBrush from "@/components/canvas/MaskBrush";
 import UploadTray from "@/components/UploadTray";
-import GuidedTour from "@/components/GuidedTour";
+import { useTourActive } from "@/lib/tour-bus";
 import {
   deriveVideoRoute,
   UPLOAD_CAPS,
@@ -982,6 +982,8 @@ export default function InspirationPage() {
   const [openDropdown, setOpenDropdown] = useState<DropdownId | null>(null);
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [showVersionModal, setShowVersionModal] = useState(false);
+  // Is the global guided tour running? Used to suppress the version modal during the tour.
+  const tourActive = useTourActive();
   // 版本更新弹窗:只在「没看过当前版本」时弹一次(看过即记 localStorage,换版本号才再弹)。
   // 用 useEffect 而非 useState 初始化,避免 SSR 读不到 localStorage 造成 hydration 不一致。
   useEffect(() => {
@@ -4540,29 +4542,9 @@ export default function InspirationPage() {
         position: "relative",
       }}
     >
-      {showVersionModal && (
+      {showVersionModal && !tourActive && (
         <VersionModal onClose={() => { try { localStorage.setItem("szyqai_version_seen", VERSION); } catch {} setShowVersionModal(false); }} />
       )}
-
-      {/* 引导式新手教程(交互式聚光灯)。首访自动开;侧栏「新手教程」重开;
-          首次切到视频生成弹迷你引导。「填个示例」把生成框填上示例(不自动点生成)。 */}
-      <GuidedTour
-        engine={wf.engine}
-        isMobile={isMobile}
-        showFirstTimeHint={messages.length === 0 && !agentMode}
-        onFillExample={() => {
-          // 填示例:国内电商 + 淘宝 + 中文,生成框写「保温杯，白底，高级感」。
-          // switchEcomType now sets 淘宝 as a real Platform (was dropped to null before).
-          switchEcomType("domestic");
-          if (wf.engine === "视频生成") wf.setEngine("图片生成");
-          if (promptRef.current) {
-            promptRef.current.textContent = "保温杯，白底，高级感";
-            lastUserTextRef.current = "保温杯，白底，高级感";
-            setHasInputText(true);
-            promptRef.current.focus();
-          }
-        }}
-      />
 
       {/* Knowledge Base Modal */}
       {showKBModal && (
@@ -6795,7 +6777,7 @@ export default function InspirationPage() {
           flex: 1,
           position: "relative",
           overflow: "hidden",
-          background: "rgb(10,10,17)",
+          background: "rgb(20,20,28)",
           backgroundImage: "radial-gradient(rgba(var(--et-ink-rgb),0.055) 1px, transparent 1px)",
           backgroundSize: `${22 * canvasZoom}px ${22 * canvasZoom}px`,
           backgroundPosition: `${canvasOffset.x}px ${canvasOffset.y}px`,
@@ -6813,8 +6795,15 @@ export default function InspirationPage() {
           if (contextMenu) { setContextMenu(null); return; }
           // Hand tool (or space held): drag anywhere = pan
           if (canvasToolRef.current === "hand" || spaceHeldRef.current) {
-            canvasDragRef.current = { type: "pan", startMouseX: e.clientX, startMouseY: e.clientY, startOffsetX: canvasOffsetRef.current.x, startOffsetY: canvasOffsetRef.current.y };
-            return;
+            const imgHit = (e.target as HTMLElement).closest("[data-canvas-item]");
+            if (imgHit && canvasToolRef.current === "hand" && !spaceHeldRef.current) {
+              // clicked an image with the hand tool → switch to select and fall through to selection
+              setCanvasTool("select");
+              canvasToolRef.current = "select";
+            } else {
+              canvasDragRef.current = { type: "pan", startMouseX: e.clientX, startMouseY: e.clientY, startOffsetX: canvasOffsetRef.current.x, startOffsetY: canvasOffsetRef.current.y };
+              return;
+            }
           }
           const target = e.target as HTMLElement;
           const imgEl = target.closest("[data-canvas-item]") as HTMLElement | null;

@@ -95,11 +95,13 @@ export async function POST(req: NextRequest) {
   const rawShots = Array.isArray(body.shots) ? (body.shots as ShotIn[]) : [];
   const shots = rawShots
     .slice(0, MAX_SHOTS)
-    .map((s, i) => ({ ...s, index: typeof s.index === "number" ? s.index : i }))
-    .filter((s) => asStr(s.frameUrl)); // 只给有首帧的镜出片
+    .map((s, i) => ({ ...s, index: typeof s.index === "number" ? s.index : i }));
   if (!shots.length) {
-    return new Response(JSON.stringify({ error: "没有可用首帧(先逐镜出首帧)" }), { status: 400, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ error: "没有分镜" }), { status: 400, headers: { "Content-Type": "application/json" } });
   }
+  // ≤15s 单次直出可【免逐镜首帧】:有上传产品/人物图就当参考锚定,没有就纯文生视频。
+  // (>15s 多镜拼接仍需逐镜首帧——见下方分支的兜底。)
+  const productImageUrl = asStr(body.productImageUrl);
   const arkOn = isArkEnabled();
   const falOn = !!process.env.FAL_KEY;
   if (!arkOn && !falOn) {
@@ -121,19 +123,21 @@ export async function POST(req: NextRequest) {
         const totalDur = shots.reduce((a, s) => a + (s.durationS || 4), 0);
         if (totalDur <= SINGLE_CALL_MAX_S) {
           const first = shots[0];
-          const useFal = shotHasRealPerson(first, presenter); // 首帧含真人→fal,否则→火山
+          const refImg = asStr(first.frameUrl) || productImageUrl; // 参考图:首帧 ▸ 上传图 ▸ 无(文生视频)
+          // 有真人参考图→fal(火山拒真人图);产品参考图→火山;无参考图(文生)→火山优先(允许真人prompt)、否则fal。
+          const useFal = refImg ? shotHasRealPerson(first, presenter) : !arkOn;
           const provider: "fal" | "ark" = useFal ? "fal" : "ark";
-          send({ event: "single", provider, durationS: totalDur });
+          send({ event: "single", provider, durationS: totalDur, mode: refImg ? "i2v" : "t2v" });
           try {
-            if (useFal && !falOn) throw new Error("真人镜需 fal(FAL_KEY 未配置)");
-            if (!useFal && !arkOn) throw new Error("产品镜需火山(ARK_API_KEY/ARK_VIDEO_ENABLED 未配置)");
+            if (useFal && !falOn) throw new Error("需 fal(FAL_KEY 未配置)");
+            if (!useFal && !arkOn) throw new Error("需火山(ARK_API_KEY/ARK_VIDEO_ENABLED 未配置)");
             const prompt = buildSingleClipPrompt(shots, presenter);
             let id: string;
             if (useFal) {
               const sub = (await fal.queue.submit(FAL_SEEDANCE_MODEL, {
                 input: {
                   prompt,
-                  image_urls: [asStr(first.frameUrl)],
+                  ...(refImg ? { image_urls: [refImg] } : {}), // 无参考图 = 文生视频
                   duration: toFalDuration(totalDur),
                   resolution,
                   aspect_ratio: FAL_RATIOS.has(ratio) ? ratio : "9:16",
@@ -142,7 +146,7 @@ export async function POST(req: NextRequest) {
               })) as { request_id: string };
               id = sub.request_id;
             } else {
-              id = await submitArkTask({ prompt, images: [asStr(first.frameUrl)], duration: totalDur, ratio, resolution, generateAudio: true });
+              id = await submitArkTask({ prompt, images: refImg ? [refImg] : [], duration: totalDur, ratio, resolution, generateAudio: true });
             }
             // 单任务轮询
             const t0s = Date.now();
@@ -173,15 +177,20 @@ export async function POST(req: NextRequest) {
           return; // 直出完成,不走逐镜+拼接
         }
 
-        // ── >15s:逐镜出片 + 拼接 ──────────────────────────────────────────────────
-        send({ event: "start", count: shots.length });
+        // ── >15s:逐镜出片 + 拼接(必须有逐镜首帧)──────────────────────────────────
+        const framed = shots.filter((s) => asStr(s.frameUrl));
+        if (!framed.length) {
+          send({ event: "error", message: "多镜成片(>15s)需先逐镜出首帧" });
+          return;
+        }
+        send({ event: "start", count: framed.length });
 
         // ① 逐镜提交:含写实真人的镜 → fal(火山拒真人参考图);纯产品/空镜 → 火山。
         type Task = { provider: "fal" | "ark"; index: number };
         const tasks = new Map<string, Task>();
         const clips: (string | null)[] = new Array(shots.length).fill(null);
         await Promise.all(
-          shots.map(async (shot) => {
+          framed.map(async (shot) => {
             const useFal = shotHasRealPerson(shot, presenter);
             const provider: "fal" | "ark" = useFal ? "fal" : "ark";
             try {

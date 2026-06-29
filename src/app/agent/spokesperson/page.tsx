@@ -803,9 +803,9 @@ export default function SpokespersonPage() {
                         style={{
                           padding: "8px 14px",
                           borderRadius: 999,
-                          border: `1px solid ${voiceId === v.id ? C.primary : C.border}`,
+                          border: `1px solid ${voiceId === v.id ? C.primary : "rgba(255,255,255,0.16)"}`,
                           background: voiceId === v.id ? "var(--et-accent-soft)" : C.card,
-                          color: voiceId === v.id ? "var(--et-accent)" : C.sub,
+                          color: voiceId === v.id ? "var(--et-accent)" : "rgba(245,247,252,0.82)",
                           fontSize: 13,
                           cursor: "pointer",
                           fontFamily: FONT,
@@ -852,9 +852,9 @@ export default function SpokespersonPage() {
                     style={{
                       padding: "8px 14px",
                       borderRadius: 999,
-                      border: `1px solid ${ttsLang === l.id ? C.primary : C.border}`,
+                      border: `1px solid ${ttsLang === l.id ? C.primary : "rgba(255,255,255,0.16)"}`,
                       background: ttsLang === l.id ? "var(--et-accent-soft)" : C.card,
-                      color: ttsLang === l.id ? "var(--et-accent)" : C.sub,
+                      color: ttsLang === l.id ? "var(--et-accent)" : "rgba(245,247,252,0.82)",
                       fontSize: 13,
                       cursor: "pointer",
                       fontFamily: FONT,
@@ -883,9 +883,9 @@ export default function SpokespersonPage() {
                     style={{
                       padding: "8px 18px",
                       borderRadius: 999,
-                      border: `1px solid ${speed === p.value ? C.primary : C.border}`,
+                      border: `1px solid ${speed === p.value ? C.primary : "rgba(255,255,255,0.16)"}`,
                       background: speed === p.value ? "rgba(107,78,255,0.18)" : C.card,
-                      color: speed === p.value ? "#c4b5ff" : C.sub,
+                      color: speed === p.value ? "#c4b5ff" : "rgba(245,247,252,0.82)",
                       fontSize: 13,
                       cursor: "pointer",
                       fontFamily: FONT,
@@ -1238,12 +1238,15 @@ function TabRow({
           style={{
             padding: "8px 14px",
             borderRadius: 8,
-            border: `1px solid ${active === t.id ? C.primary : C.border}`,
-            background: active === t.id ? "var(--et-accent-soft)" : "transparent",
-            color: active === t.id ? "var(--et-accent)" : C.sub,
+            border: `1px solid ${active === t.id ? C.primary : "rgba(255,255,255,0.16)"}`,
+            background: active === t.id ? C.primary : "rgba(255,255,255,0.04)",
+            color: active === t.id ? "#ffffff" : "rgba(245,247,252,0.82)",
             fontSize: 13,
+            fontWeight: 600,
             cursor: "pointer",
             fontFamily: FONT,
+            boxShadow: active === t.id ? "0 2px 10px rgba(124,139,255,0.30)" : "none",
+            transition: "all 0.15s ease",
           }}
         >
           {t.label}
@@ -1321,15 +1324,16 @@ function PrimaryBtn({
       disabled={disabled}
       style={{
         padding: "11px 22px",
-        background: disabled ? "var(--et-accent-soft)" : C.primary,
+        background: disabled ? "rgba(124,139,255,0.30)" : C.primary,
         border: "none",
         borderRadius: 10,
-        color: "var(--et-text)",
+        color: disabled ? "rgba(245,247,252,0.7)" : "#ffffff",
         fontSize: 14,
         fontWeight: 700,
         cursor: disabled ? "not-allowed" : "pointer",
         fontFamily: FONT,
-        opacity: disabled ? 0.6 : 1,
+        boxShadow: disabled ? "none" : "0 6px 18px rgba(124,139,255,0.35)",
+        transition: "all 0.15s ease",
       }}
     >
       {children}
@@ -1353,13 +1357,13 @@ function GhostBtn({
       style={{
         padding: "10px 18px",
         background: "transparent",
-        border: `1px solid ${C.border}`,
+        border: `1px solid rgba(255,255,255,0.16)`,
         borderRadius: 10,
-        color: disabled ? C.faint : C.text,
+        color: disabled ? "rgba(245,247,252,0.45)" : C.text,
         fontSize: 13,
         cursor: disabled ? "not-allowed" : "pointer",
         fontFamily: FONT,
-        opacity: disabled ? 0.6 : 1,
+        transition: "all 0.15s ease",
       }}
     >
       {children}

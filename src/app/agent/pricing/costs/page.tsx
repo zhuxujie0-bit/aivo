@@ -8,7 +8,7 @@ const PURPLE = "#6B4EFF";
 const IMG_COSTS: [string, string, string, string][] = [
   ["商品主图 / 场景图", "Product image / scene", "12 / 张", "12 / img"],
   ["自底主图", "BG removal image", "10 / 张", "10 / img"],
-  ["商品详情图（国内一套8张）", "Detail page CN (8 imgs)", "12 / 张（一套 = 96）", "12/img (set=96)"],
+  ["商品详情图", "Detail page", "12 / 张", "12 / img"],
   ["重新生成", "Regenerate", "12 / 张", "12 / img"],
 ];
 

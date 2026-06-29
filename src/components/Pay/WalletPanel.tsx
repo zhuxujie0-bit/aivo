@@ -441,11 +441,12 @@ export default function WalletPanel({
                   key={key}
                   onClick={() => setTab(key)}
                   style={{
-                    padding: "10px 28px", borderRadius: 999, fontSize: 14, fontWeight: 600,
+                    padding: "10px 20px", borderRadius: 999, fontSize: 14, fontWeight: 600,
                     cursor: "pointer", border: "none", transition: "all 0.2s", fontFamily: FONT,
                     background: active ? "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))" : "transparent",
                     color: active ? "#fff" : "var(--et-text-subtle)",
                     boxShadow: active ? "0 2px 12px rgba(var(--et-accent-rgb),0.35)" : "none",
+                    whiteSpace: "nowrap",
                   }}
                 >
                   {label}

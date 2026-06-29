@@ -93,7 +93,7 @@ interface Profile {
   avatarUrl: string;
 }
 
-type Tab = "plan" | "topup";
+type Tab = "plan" | "topup" | "enterprise";
 type Phase = "pick" | "creating" | "polling" | "paid" | "expired" | "error";
 
 interface CreateResp {
@@ -418,7 +418,12 @@ export default function WalletPanel({
               </span>
               <span style={{ fontSize: 13, color: "var(--et-text-subtle)", marginLeft: 6 }}>算力</span>
             </div>
-            <span style={{ fontSize: 12, color: PURPLE_LITE, cursor: "pointer" }}>功能定价 ›</span>
+            <span
+              onClick={() => { onClose(); router.push("/agent/pricing/costs"); }}
+              style={{ fontSize: 12, color: PURPLE_LITE, cursor: "pointer" }}
+            >
+              功能定价 ›
+            </span>
           </div>
         </div>
 
@@ -428,7 +433,7 @@ export default function WalletPanel({
             display: "inline-flex", padding: 5, borderRadius: 999,
             background: BG, border: "1px solid var(--et-border)",
           }}>
-            {([["plan", "个人订阅"], ["topup", "算力包"]] as const).map(([key, label]) => {
+            {([["plan", "个人订阅"], ["topup", "算力包"], ["enterprise", "企业版"]] as const).map(([key, label]) => {
               const active = tab === key;
               return (
                 <button
@@ -446,17 +451,6 @@ export default function WalletPanel({
                 </button>
               );
             })}
-            <button
-              disabled
-              title="敬请期待"
-              style={{
-                padding: "10px 28px", borderRadius: 999, fontSize: 14, fontWeight: 600,
-                border: "none", background: "transparent", fontFamily: FONT,
-                color: "var(--et-text-faint)", cursor: "not-allowed",
-              }}
-            >
-              企业版
-            </button>
           </div>
         </div>
 
@@ -648,6 +642,72 @@ export default function WalletPanel({
               </p>
             )}
           </>
+        )}
+
+        {/* ── 企业版 tab ── */}
+        {tab === "enterprise" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            {[
+              {
+                name: "团队版", price: "¥4,980", period: "/年", desc: "适合 5–20 人团队",
+                perks: ["20,000 算力/月", "5 个席位", "API 接入", "专属客服"],
+              },
+              {
+                name: "旗舰团队", price: "¥12,800", period: "/年", desc: "适合 20–100 人团队", popular: true,
+                perks: ["80,000 算力/月", "20 个席位", "API + Webhook", "SLA 保障", "私有化部署咨询"],
+              },
+              {
+                name: "定制企业", price: "¥29,800", period: "/年起", desc: "百人以上 / 品牌定制",
+                perks: ["无限算力（按需结算）", "不限席位", "专属模型微调", "驻场培训", "白标授权"],
+              },
+            ].map((plan) => (
+              <div
+                key={plan.name}
+                style={{
+                  borderRadius: 18, padding: "22px 24px",
+                  background: plan.popular ? "linear-gradient(135deg,rgba(var(--et-accent-rgb),0.18),rgba(var(--et-accent-rgb),0.06))" : "rgba(255,255,255,0.03)",
+                  border: `1px solid ${plan.popular ? "rgba(var(--et-accent-rgb),0.45)" : "var(--et-border)"}`,
+                  display: "flex", alignItems: "center", gap: 24, flexWrap: "wrap",
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                    <span style={{ fontSize: 16, fontWeight: 800, color: "var(--et-text)" }}>{plan.name}</span>
+                    {plan.popular && (
+                      <span style={{ fontSize: 11, fontWeight: 700, color: "#fff", background: "var(--et-accent)", borderRadius: 6, padding: "2px 8px" }}>
+                        推荐
+                      </span>
+                    )}
+                  </div>
+                  <p style={{ margin: "0 0 12px", fontSize: 12, color: "var(--et-text-subtle)" }}>{plan.desc}</p>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px" }}>
+                    {plan.perks.map((perk) => (
+                      <span key={perk} style={{ fontSize: 12, color: "var(--et-text-subtle)" }}>✓ {perk}</span>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 10 }}>
+                  <div style={{ textAlign: "right" }}>
+                    <span style={{ fontSize: 26, fontWeight: 900, color: "var(--et-text)" }}>{plan.price}</span>
+                    <span style={{ fontSize: 12, color: "var(--et-text-subtle)" }}>{plan.period}</span>
+                  </div>
+                  <button
+                    onClick={() => { onClose(); router.push("/agent/pricing"); }}
+                    style={{
+                      padding: "10px 24px", borderRadius: 999, border: "none", fontSize: 14, fontWeight: 700,
+                      fontFamily: FONT, cursor: "pointer", color: "#fff",
+                      background: plan.popular ? "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))" : "rgba(var(--et-accent-rgb),0.3)",
+                    }}
+                  >
+                    联系咨询
+                  </button>
+                </div>
+              </div>
+            ))}
+            <p style={{ fontSize: 12, color: "var(--et-text-faint)", textAlign: "center", margin: 0 }}>
+              企业方案支持按需定制，联系销售获取专属报价
+            </p>
+          </div>
         )}
 
         {/* ── Shared payment sub-view (overlays panel body) ── */}

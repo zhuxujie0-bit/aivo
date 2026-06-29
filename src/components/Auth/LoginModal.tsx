@@ -183,12 +183,14 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
     onClose?.();
   }, [asPage, resetForm, onClose]);
 
-  // Resolve the post-login redirect target (page mode).
+  // Post-login destination is ALWAYS the 创意 landing hub (/agent/create — the
+  // hero + composer + AI-tool gallery). Every login method (验证码 / 密码 / 微信扫码)
+  // converges here via finishLogin/redirectAfterLogin. The `redirect` search param
+  // is intentionally NOT honored — product requirement: "after login by ANY method,
+  // always land on /agent/create". Deliberate tradeoff that drops deep-link redirect-back.
   const redirectAfterLogin = useCallback(() => {
-    const redirect = searchParams.get("redirect");
-    const dest = redirect && redirect.startsWith("/") ? redirect : "/agent/inspiration";
-    router.push(dest);
-  }, [router, searchParams]);
+    router.push("/agent/create");
+  }, [router]);
 
   // Shared post-login path — page mode redirects, modal mode hands the user up and closes.
   // Reused by phone-OTP, password (page mode), and 微信扫码 success branches.

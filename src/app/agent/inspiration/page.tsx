@@ -241,6 +241,13 @@ type TextItem = BaseCanvasItem & {
   text: string;
   fontSize: number;
   color: string;
+  // Rich-text styling — ALL optional so canvases saved before this shipped
+  // (localStorage + project load) still parse. Defaults applied at render time.
+  fontFamily?: string;     // default "'Noto Sans SC', sans-serif"
+  fontWeight?: number;     // default 600 (bold toggle = 600 ↔ 800)
+  italic?: boolean;        // default false
+  underline?: boolean;     // default false
+  strike?: boolean;        // default false
 };
 // Video lives on the canvas with the same geometry model as an image. `ratio` is
 // width/height (≈1.78 for 16:9, the default) — height derives as width / ratio.
@@ -448,7 +455,10 @@ const CanvasItemNode = memo(function CanvasItemNode({
           style={{
             position: "absolute", inset: 0, width: "100%", height: "100%",
             background: "transparent", color: item.color, fontSize: item.fontSize,
-            fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.3, fontWeight: 600,
+            fontFamily: item.fontFamily ?? "'Noto Sans SC', sans-serif", lineHeight: 1.3,
+            fontWeight: item.fontWeight ?? 600,
+            fontStyle: item.italic ? "italic" : "normal",
+            textDecoration: [item.underline && "underline", item.strike && "line-through"].filter(Boolean).join(" ") || "none",
             border: "none", outline: `${1 * invZoom}px dashed rgba(var(--et-accent-rgb),0.6)`,
             resize: "none", padding: 0, overflow: "hidden",
           }}
@@ -456,7 +466,10 @@ const CanvasItemNode = memo(function CanvasItemNode({
       ) : (
         <div style={{
           width: "100%", minHeight: "100%", color: item.color, fontSize: item.fontSize,
-          fontFamily: "'Noto Sans SC', sans-serif", lineHeight: 1.3, fontWeight: 600,
+          fontFamily: item.fontFamily ?? "'Noto Sans SC', sans-serif", lineHeight: 1.3,
+          fontWeight: item.fontWeight ?? 600,
+          fontStyle: item.italic ? "italic" : "normal",
+          textDecoration: [item.underline && "underline", item.strike && "line-through"].filter(Boolean).join(" ") || "none",
           whiteSpace: "pre-wrap", wordBreak: "break-word", pointerEvents: "none",
         }}>{item.text}</div>
       )}
@@ -1641,6 +1654,76 @@ export default function InspirationPage() {
   selectedVideoRef.current = selectedVideo;
   const canvasSelectedRef = useRef(canvasSelectedIds);
   canvasSelectedRef.current = canvasSelectedIds;
+
+  // ── Canvas zoom (refs-only so the wheel listener never re-attaches) ──────────
+  // Anchor screen-point = bbox centre of (1) the selection if any, else (2) ALL
+  // visible items, so zoom always homes onto the pictures and they can never
+  // drift off into empty space. Only an empty canvas falls back to cursor/centre.
+  const getZoomAnchor = useCallback((fallbackX: number, fallbackY: number) => {
+    const bboxCentre = (items: CanvasItem[]) => {
+      if (items.length === 0) return null;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const it of items) for (const p of itemCorners(it)) {
+        if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+      }
+      const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+      const z = canvasZoomRef.current, off = canvasOffsetRef.current;
+      return { x: off.x + cx * z, y: off.y + cy * z };
+    };
+    const sel = canvasSelectedRef.current;
+    const selected = sel.size > 0
+      ? bboxCentre(canvasItemsRef.current.filter((ci) => sel.has(ci.id) && !ci.hidden))
+      : null;
+    if (selected) return selected;
+    const allVisible = bboxCentre(canvasItemsRef.current.filter((ci) => !ci.hidden));
+    if (allVisible) return allVisible;
+    return { x: fallbackX, y: fallbackY };
+  }, []);
+
+  // Zoom to `nextZoomRaw` (clamped) keeping the anchor screen-point invariant.
+  const zoomToPoint = useCallback((nextZoomRaw: number, anchorX: number, anchorY: number) => {
+    const cur = canvasZoomRef.current;
+    const newZoom = Math.min(4, Math.max(0.15, nextZoomRaw));
+    if (newZoom === cur) return;
+    const scale = newZoom / cur;
+    const off = canvasOffsetRef.current;
+    setCanvasZoom(newZoom);
+    setCanvasOffset({ x: anchorX - (anchorX - off.x) * scale, y: anchorY - (anchorY - off.y) * scale });
+  }, []);
+
+  // +/− buttons: additive ±0.15 step, anchored to selection (or viewport centre).
+  const zoomByButton = useCallback((dir: 1 | -1) => {
+    const raw = Math.min(4, Math.max(0.15, canvasZoomRef.current + dir * 0.15));
+    const next = Math.round(raw * 100) / 100;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const anchor = getZoomAnchor(rect ? rect.width / 2 : 0, rect ? rect.height / 2 : 0);
+    zoomToPoint(next, anchor.x, anchor.y);
+  }, [getZoomAnchor, zoomToPoint]);
+
+  // Native, non-passive wheel listener — a React onWheel is registered passive,
+  // so its preventDefault() is ignored and ctrl-wheel / trackpad-pinch zooms the
+  // whole PAGE. Attaching here lets preventDefault() actually take effect.
+  useEffect(() => {
+    if (isMobile) return;
+    const el = canvasRef.current;
+    if (!el) return;
+    const handler = (e: WheelEvent) => {
+      e.preventDefault(); // also neutralises ctrl-wheel / pinch page-zoom
+      const rect = el.getBoundingClientRect();
+      // Trackpad pinch arrives as a ctrlKey wheel whose deltaY is the actual zoom
+      // magnitude — use it proportionally (and clamp per-event) so a fast pinch
+      // doesn't compound fixed 10% steps into a runaway jump. A real scroll wheel
+      // keeps the steady 0.9/1.1 step.
+      const factor = e.ctrlKey
+        ? Math.exp(-Math.max(-30, Math.min(30, e.deltaY)) * 0.01)
+        : (e.deltaY > 0 ? 0.9 : 1.1);
+      const anchor = getZoomAnchor(e.clientX - rect.left, e.clientY - rect.top);
+      zoomToPoint(canvasZoomRef.current * factor, anchor.x, anchor.y);
+    };
+    el.addEventListener("wheel", handler, { passive: false });
+    return () => el.removeEventListener("wheel", handler);
+  }, [isMobile, getZoomAnchor, zoomToPoint]);
 
   // Bug 1 fix — the per-image tool panels (换背景/换色/图片翻译/智能延展) used to
   // leak across selections: opening 图片翻译 on image A and then clicking image B
@@ -6689,20 +6772,8 @@ export default function InspirationPage() {
           cursor: canvasDragRef.current?.type === "pan" ? "grabbing" : (canvasTool === "hand" || spaceHeld) ? "grab" : canvasTool === "text" ? "text" : "default",
         }}
         onClick={() => { setOpenDropdown(null); setShowParams(false); }}
-        onWheel={(e) => {
-          e.preventDefault();
-          const rect = canvasRef.current?.getBoundingClientRect();
-          if (!rect) return;
-          const mouseX = e.clientX - rect.left;
-          const mouseY = e.clientY - rect.top;
-          const delta = e.deltaY > 0 ? 0.9 : 1.1;
-          const newZoom = Math.min(4, Math.max(0.15, canvasZoomRef.current * delta));
-          const scale = newZoom / canvasZoomRef.current;
-          const newX = mouseX - (mouseX - canvasOffsetRef.current.x) * scale;
-          const newY = mouseY - (mouseY - canvasOffsetRef.current.y) * scale;
-          setCanvasZoom(newZoom);
-          setCanvasOffset({ x: newX, y: newY });
-        }}
+        // Zoom is handled by a native non-passive wheel listener (see useEffect) so
+        // preventDefault() actually suppresses ctrl-wheel / pinch PAGE zoom.
         onMouseDown={(e) => {
           if (e.button !== 0) return;
           // Never hijack clicks inside a text-edit field
@@ -7142,6 +7213,114 @@ export default function InspirationPage() {
           );
         })()}
 
+        {/* ── Rich-text toolbar (single text selection / editing) ── */}
+        {!selectedVideo && detailSections.length === 0 && !contextMenu && canvasSelectedIds.size === 1 && (() => {
+          const selId = [...canvasSelectedIds][0];
+          const item = canvasItems.find((it): it is TextItem => it.id === selId && it.kind === "text");
+          if (!item) return null;
+          // Screen-space bbox (honours rotation) → float the pill above the box.
+          let minX = Infinity, minY = Infinity, maxX = -Infinity;
+          for (const p of itemCorners(item)) { if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; if (p.y < minY) minY = p.y; }
+          const TOOLBAR_W = 372;
+          const vpW = canvasRef.current?.clientWidth ?? window.innerWidth;
+          const midRaw = canvasOffset.x + (minX + maxX) / 2 * canvasZoom;
+          const screenMidX = Math.max(8 + TOOLBAR_W / 2, Math.min(midRaw, vpW - 8 - TOOLBAR_W / 2));
+          const toolbarTop = Math.max(8, canvasOffset.y + minY * canvasZoom - 52);
+
+          const set = (patch: Partial<TextItem>) => setCanvasItems((prev) => prev.map((ci) => (ci.id === selId && ci.kind === "text" ? { ...ci, ...patch } : ci)));
+          const commitSet = (patch: Partial<TextItem>) => { commitHistory(); set(patch); };
+
+          const fonts: { label: string; value: string }[] = [
+            { label: "黑体", value: "'Noto Sans SC', sans-serif" },
+            { label: "宋体", value: "'Songti SC', serif" },
+            { label: "楷体", value: "'Kaiti SC', serif" },
+            { label: "Arial", value: "Arial, sans-serif" },
+            { label: "Georgia", value: "Georgia, serif" },
+            { label: "等宽", value: "'Courier New', monospace" },
+          ];
+          const curFont = item.fontFamily ?? "'Noto Sans SC', sans-serif";
+          const bold = (item.fontWeight ?? 600) >= 800;
+          const size = item.fontSize;
+
+          const toggleStyle = (active: boolean): React.CSSProperties => ({
+            width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center",
+            background: active ? "rgba(107,78,255,0.25)" : "transparent", border: "none", borderRadius: 7,
+            color: active ? "#c4b5ff" : "rgba(255,255,255,0.72)", cursor: "pointer", fontSize: 13,
+            fontFamily: "'Noto Sans SC', sans-serif", transition: "background 0.15s",
+          });
+          const sep = (k: string) => <div key={k} style={{ width: 1, height: 18, background: "rgba(255,255,255,0.1)", margin: "0 3px" }} />;
+
+          return (
+            <div
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.preventDefault()}
+              style={{
+                position: "absolute", left: screenMidX, top: toolbarTop, transform: "translateX(-50%)",
+                zIndex: 156, display: "flex", alignItems: "center", gap: 2, padding: 5,
+                background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)",
+                borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)",
+                fontFamily: "'Noto Sans SC', sans-serif",
+              }}
+            >
+              {/* font-family */}
+              <select
+                aria-label="字体"
+                value={curFont}
+                onMouseDown={(e) => e.stopPropagation()}
+                onChange={(e) => commitSet({ fontFamily: e.target.value })}
+                style={{ height: 28, maxWidth: 92, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.85)", fontSize: 12, cursor: "pointer", padding: "0 6px", fontFamily: "'Noto Sans SC', sans-serif", outline: "none" }}
+              >
+                {fonts.map((f) => <option key={f.value} value={f.value} style={{ background: "#1a1a2e", color: "#fff" }}>{f.label}</option>)}
+              </select>
+              {sep("s1")}
+              {/* bold / italic / underline / strike */}
+              <button title="加粗" style={{ ...toggleStyle(bold), fontWeight: 800 }}
+                onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onClick={() => commitSet({ fontWeight: bold ? 600 : 800 })}>B</button>
+              <button title="斜体" style={{ ...toggleStyle(!!item.italic), fontStyle: "italic", fontWeight: 600 }}
+                onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onClick={() => commitSet({ italic: !item.italic })}>I</button>
+              <button title="下划线" style={{ ...toggleStyle(!!item.underline), textDecoration: "underline", fontWeight: 600 }}
+                onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onClick={() => commitSet({ underline: !item.underline })}>U</button>
+              <button title="删除线" style={{ ...toggleStyle(!!item.strike), textDecoration: "line-through", fontWeight: 600 }}
+                onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onClick={() => commitSet({ strike: !item.strike })}>S</button>
+              {sep("s2")}
+              {/* size − [n] + */}
+              <button title="减小字号" style={toggleStyle(false)}
+                onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onClick={() => commitSet({ fontSize: Math.max(8, size - 2) })}>−</button>
+              <input
+                type="number" aria-label="字号" min={8} max={400} value={size}
+                onMouseDown={(e) => e.stopPropagation()}
+                onFocus={commitHistory}
+                onChange={(e) => { const v = Math.min(400, Math.max(8, Number(e.target.value) || size)); set({ fontSize: v }); }}
+                style={{ width: 42, height: 28, textAlign: "center", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7, color: "rgba(255,255,255,0.85)", fontSize: 12, fontFamily: "'Noto Sans SC', sans-serif", outline: "none" }}
+              />
+              <button title="增大字号" style={toggleStyle(false)}
+                onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onClick={() => commitSet({ fontSize: Math.min(400, size + 2) })}>+</button>
+              {sep("s3")}
+              {/* color: native picker + presets */}
+              <input
+                type="color" aria-label="颜色" value={/^#[0-9a-fA-F]{6}$/.test(item.color) ? item.color : "#ffffff"}
+                onMouseDown={(e) => e.stopPropagation()}
+                onFocus={commitHistory}
+                onChange={(e) => set({ color: e.target.value })}
+                style={{ width: 26, height: 26, padding: 0, background: "transparent", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 6, cursor: "pointer" }}
+              />
+              {(["#ffffff", "#000000", "#6B4EFF"] as const).map((c) => (
+                <button key={c} title={c}
+                  onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                  onClick={() => commitSet({ color: c })}
+                  style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: item.color.toLowerCase() === c.toLowerCase() ? "2px solid #c4b5ff" : "1px solid rgba(255,255,255,0.25)", cursor: "pointer", flexShrink: 0 }} />
+              ))}
+            </div>
+          );
+        })()}
+
         {/* ── Scene prompt input ── */}
         {showSceneInput && canvasSelectedIds.size === 1 && (() => {
           const img = canvasItems.find((ci): ci is ImageItem => ci.id === [...canvasSelectedIds][0] && ci.kind === "image");
@@ -7511,13 +7690,13 @@ export default function InspirationPage() {
 
             {/* bottom-left: unified zoom capsule */}
             <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }} onClick={(e) => e.stopPropagation()}>
-              <button onClick={() => { const z = Math.max(0.15, canvasZoom - 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title={t("缩小", "Zoom out")}
+              <button onClick={() => zoomByButton(-1)} title={t("缩小", "Zoom out")}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>−</button>
               <button onClick={() => { setCanvasOffset({ x: 0, y: 0 }); setCanvasZoom(0.55); }} title={t("重置视图", "Reset view")}
                 style={{ minWidth: 44, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.5)", fontSize: 11, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif" }}>{Math.round(canvasZoom * 100)}%</button>
-              <button onClick={() => { const z = Math.min(4, canvasZoom + 0.15); setCanvasZoom(Math.round(z * 100) / 100); }} title={t("放大", "Zoom in")}
+              <button onClick={() => zoomByButton(1)} title={t("放大", "Zoom in")}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                 style={{ width: 30, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.6)", fontSize: 16, cursor: "pointer", transition: "background 0.15s" }}>+</button>

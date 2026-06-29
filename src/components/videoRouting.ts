@@ -54,12 +54,22 @@ export const CAP_TOAST: Record<UploadKind, string> = {
  *
  * `hasReadyImages` counts uploaded images that already have a fal url.
  */
+/** Wall-clock ETA string for a given video duration (seconds). */
+function videoEta(durationS: number): string {
+  if (durationS <= 5) return "约 30 秒";
+  if (durationS <= 10) return "约 1 分钟";
+  if (durationS <= 20) return "约 1-2 分钟";
+  if (durationS <= 40) return "约 2-4 分钟";
+  return "约 4-8 分钟";
+}
+
 export function deriveVideoRoute(opts: {
   imageCount: number;
   hasAudio: boolean;
   hasVideo: boolean;
+  duration?: number; // video duration in seconds, for ETA
 }): VideoRoute {
-  const { imageCount, hasAudio, hasVideo } = opts;
+  const { imageCount, hasAudio, hasVideo, duration = 10 } = opts;
 
   if (hasVideo && hasAudio) {
     return {
@@ -97,7 +107,7 @@ export function deriveVideoRoute(opts: {
       useGenerateVideo: false,
       label: "图生视频",
       cost: 40,
-      etaLabel: "约 1-2 分钟",
+      etaLabel: videoEta(duration),
     };
   }
   return {
@@ -105,6 +115,6 @@ export function deriveVideoRoute(opts: {
     useGenerateVideo: false,
     label: "文生视频",
     cost: 40,
-    etaLabel: "约 1-2 分钟",
+    etaLabel: videoEta(duration),
   };
 }

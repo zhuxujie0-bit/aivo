@@ -2570,16 +2570,18 @@ export default function InspirationPage() {
   const toggleDropdown = (id: DropdownId) =>
     setOpenDropdown((prev) => (prev === id ? null : id));
 
-  // ── Reactive cost display (40% markup over base) ───────────────────────────
+  // ── Reactive cost display ─────────────────────────────────────────────────
   const MARKUP = 1.4;
   const QUALITY_MULT = { low: 0.7, medium: 1.0, high: 1.5 };
+  // 视频按「分辨率费率/秒 × 秒数」计费（对应定价表）
+  const VIDEO_RESOLUTION_RATE: Record<string, number> = { "480P": 9, "720P": 20, "1080P": 45, "2K": 80, "4K": 180 };
   const baseCost = orchestration.cost;
   // 单图（单品场景展示）始终只产出 1 张——"单"即单张。其它图片交付物（主图/白底）
   // 才支持多变体。这里强制夹到 1，保证请求张数、算力、ETA 三处一致，避免历史残留的
   // 生成张数（如上一次选了 2）被带到单图，导致返回两张近乎相同的图。
   const effectiveNumImages = wf.deliverable === "产品单图" ? 1 : wf.numImages;
   const displayCost = orchestration.isVideoMode
-    ? Math.ceil(baseCost * (1 + (wf.videoDuration - 5) * 0.08) * MARKUP / 5) * 5
+    ? Math.ceil((VIDEO_RESOLUTION_RATE[resolution] ?? 20) * wf.videoDuration / 5) * 5
     : Math.ceil(baseCost * effectiveNumImages * QUALITY_MULT[imageQuality] * MARKUP / 5) * 5;
 
   const showToast = (msg: string) => {
@@ -2737,6 +2739,7 @@ export default function InspirationPage() {
     imageCount: readyImages.length,
     hasAudio: !!audioFile,
     hasVideo: !!videoFile,
+    duration: wf.videoDuration,
   });
 
   // ── Multi-modal video generation via POST /api/generate-video. ──

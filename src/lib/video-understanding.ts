@@ -54,9 +54,13 @@ function buildPrompt(opts: { platform?: string; durationS?: number; language: st
   return (
     `你是短视频「需求理解官」。用户给了一句口语化的视频需求,你要在导演开始写分镜之前,先把它彻底理解透。\n` +
     `平台:${opts.platform || "未指定"};目标时长:${opts.durationS ? opts.durationS + "秒" : "未指定"};输出语言:${lang}。\n\n` +
-    `请完成:\n` +
-    `1) 判断意图 intent:用户是真要「做一个视频」(video),还是只是闲聊/打招呼/问问题(chat)。只有明确想生成视频才算 video。\n` +
-    `2) 抽取干净的主体 subject:从口语里剥掉「帮我做个/生成/30秒/抖音/视频」之类的指令噪声,只留真正的拍摄主体(产品名/品牌/场所)。例:「帮我给加拿大北极甜虾做个30秒抖音种草视频」→ subject 是「加拿大北极甜虾」,不是整句话。\n` +
+    `(用户已在设置里选好平台与时长——见上,所以【绝不要】再追问平台/时长。)\n` +
+    `请结合【对话历史】(前面的消息)与本轮这句话来判断:\n` +
+    `1) 判断意图 intent(默认倾向 video,别动不动就反问确认):\n` +
+    `   · 用户给出了拍摄主体/产品名(哪怕只是一个名字,如「普陀山手串」)→ video,直接进入生成,【不要】回问「你是想做…吗」。\n` +
+    `   · 用户在【确认上一轮】提到的主体(回答「是/对/可以/嗯/没错/就这个」等)→ video,主体从【对话历史】里取最近那个拍摄主体。\n` +
+    `   · 只有【纯打招呼/闲聊/提问,且整段对话里压根没有任何可识别的拍摄主体】时才算 chat;此时 reply 友好地用一句话请用户给出主体或产品名。\n` +
+    `2) 抽取干净的主体 subject:优先用本轮;本轮若没有主体(例如只回了「是」),就从【对话历史】里取最近被提到/确认的拍摄主体。剥掉「帮我做个/生成/30秒/小红书/视频」之类指令噪声,只留真正主体。例:「帮我给加拿大北极甜虾做个30秒抖音种草视频」→「加拿大北极甜虾」。\n` +
     `3) 规划:videoGoal(视频目标)、audience(目标受众)、keyPoints(要打的真实卖点/要点,只要客观事实,别编数字)。\n` +
     `4) 找不确定项 uncertainties:列出你自己也吃不准、容易画错或说错的实体/事实(尤其是「这个具体产品长什么样」)。\n` +
     `5) 决定是否联网 needsGrounding:【仅当】subject 是一个【具体的实物产品】、且它真实外观容易被AI画成该品类的刻板印象时(典型:带产地/品种/品类限定的食品/生鲜/特产/工业品,如 加拿大海参、阿拉斯加帝王蟹、某型号产品)→ true,并给出检索词 groundingQuery(精确品名)。若主体是品牌/场所/服务/抽象概念,或外观无歧义 → false。\n` +
@@ -71,7 +75,7 @@ function buildPrompt(opts: { platform?: string; durationS?: number; language: st
  */
 export async function understandVideoBrief(
   brief: string,
-  opts: { platform?: string; durationS?: number; language?: string } = {},
+  opts: { platform?: string; durationS?: number; language?: string; history?: { role: string; text: string }[] } = {},
 ): Promise<VideoUnderstanding> {
   const language = opts.language || "中文";
   const fallback: VideoUnderstanding = {
@@ -88,9 +92,16 @@ export async function understandVideoBrief(
   if (!brief.trim()) return fallback;
 
   try {
+    // 对话历史(前面几轮)喂给意图门,让「是/对/这个」这类确认能解析到上一轮的主体,
+    // 也让「普陀山手串」这种裸主体名结合上下文被判为生成而不是反复追问。
+    const historyMsgs = (opts.history ?? [])
+      .filter((h): h is { role: string; text: string } => !!h && typeof h.text === "string" && !!h.text.trim())
+      .slice(-12)
+      .map((h) => ({ role: (h.role === "assistant" ? "assistant" : "user") as "assistant" | "user", content: h.text.trim() }));
     const res = await chatCompletionWithFallback({
       messages: [
         { role: "system", content: buildPrompt({ platform: opts.platform, durationS: opts.durationS, language }) },
+        ...historyMsgs,
         { role: "user", content: brief.trim() },
       ],
       max_completion_tokens: 900,

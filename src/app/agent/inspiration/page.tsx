@@ -2780,6 +2780,8 @@ export default function InspirationPage() {
           durationS: wf.videoDuration || 0,
           language: outputLang,
           presenter: wf.presenter ?? undefined, // 空 → 引擎按平台/题材默认
+          // 对话历史 → 意图门:让「是/这个」确认能解析到上一轮主体、裸主体名结合上下文判生成。
+          history: buildChatHistory(messages).history.map((h) => ({ role: h.role, text: h.text })),
         }),
       });
       if (!res.ok || !res.body) {

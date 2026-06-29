@@ -6121,7 +6121,7 @@ export default function InspirationPage() {
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
-                          gap: 6,
+                          gap: isMobile ? 3 : 6,
                           padding: "7px 0",
                           border: active
                             ? "1px solid rgba(var(--et-accent-rgb),0.35)"
@@ -6129,11 +6129,13 @@ export default function InspirationPage() {
                           borderRadius: 7,
                           background: active ? "#1c1830" : "transparent",
                           color: active ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.32)",
-                          fontSize: 12,
+                          fontSize: isMobile ? 11 : 12,
                           fontWeight: active ? 600 : 400,
                           cursor: "pointer",
                           fontFamily: "'Noto Sans SC', sans-serif",
                           transition: "all 0.15s ease",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
                         }}
                       >
                         {e === "图片生成" ? (

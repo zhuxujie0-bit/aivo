@@ -218,6 +218,7 @@ export default function AIToolPage() {
               color: tokens.text,
               fontSize: 13,
               cursor: "pointer",
+              whiteSpace: "nowrap",
             }}
           >
             🕐 {t("历史记录", "History")}

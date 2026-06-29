@@ -81,12 +81,14 @@ export function deriveVideoRoute(opts: {
     };
   }
   if (imageCount >= 1 && hasAudio) {
+    // 330 算力/分钟，按实际输出时长计费
+    const avatarCost = Math.max(55, Math.ceil(330 * duration / 60 / 5) * 5);
     return {
       kind: "talkingAvatar",
       useGenerateVideo: true,
       label: "数字人口播",
-      cost: 55,
-      etaLabel: "约 1-2 分钟",
+      cost: avatarCost,
+      etaLabel: videoEta(duration),
     };
   }
   if (imageCount >= 2) {

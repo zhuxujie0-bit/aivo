@@ -107,10 +107,10 @@ export const DELIVERABLE_CONFIGS: Record<Deliverable, {
   cost: number
   description: string
 }> = {
-  '产品主图':   { uploadLabel: '上传产品图',   ratioRecommended: '1:1',  cost: 20, description: '转化率优化主图' },
-  '详情图':     { uploadLabel: '上传产品图',   ratioRecommended: '3:4',  cost: 20, description: '多角度产品展示' },
+  '产品主图':   { uploadLabel: '上传产品图',   ratioRecommended: '1:1',  cost: 15, description: '转化率优化主图' },
+  '详情图':     { uploadLabel: '上传产品图',   ratioRecommended: '3:4',  cost: 15, description: '多角度产品展示' },
   '白底主图':   { uploadLabel: '上传产品图',   ratioRecommended: '1:1',  cost: 15, description: '纯白背景电商标准' },
-  '产品单图':   { uploadLabel: '上传产品图',   ratioRecommended: '1:1',  cost: 20, description: '单品场景展示' },
+  '产品单图':   { uploadLabel: '上传产品图',   ratioRecommended: '1:1',  cost: 15, description: '单品场景展示' },
   '主图视频':   { uploadLabel: '上传产品图',   ratioRecommended: '1:1',  cost: 40, description: '电商主图动态视频' },
   '种草视频':   { uploadLabel: '上传参考图',   ratioRecommended: '9:16', cost: 50, description: '小红书/抖音种草' },
   '品牌宣传':   { uploadLabel: '上传品牌素材', ratioRecommended: '16:9', cost: 60, description: '品牌形象宣传片' },

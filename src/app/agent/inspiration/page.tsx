@@ -666,7 +666,7 @@ const POST_ACTIONS = [
   { label: "裁剪",    cost: null },
   { label: "局部重绘", cost: 10 },
   { label: "无损放大", cost: 10 },
-  { label: "AI超清",  cost: 5  },
+  { label: "AI超清",  cost: 10 },
 ];
 
 const RESOLUTION_MAP: Record<string, string> = {
@@ -2571,18 +2571,15 @@ export default function InspirationPage() {
     setOpenDropdown((prev) => (prev === id ? null : id));
 
   // ── Reactive cost display ─────────────────────────────────────────────────
-  const MARKUP = 1.4;
-  const QUALITY_MULT = { low: 0.7, medium: 1.0, high: 1.5 };
   // 视频按「分辨率费率/秒 × 秒数」计费（对应定价表）
   const VIDEO_RESOLUTION_RATE: Record<string, number> = { "480P": 9, "720P": 20, "1080P": 45, "2K": 80, "4K": 180 };
-  const baseCost = orchestration.cost;
-  // 单图（单品场景展示）始终只产出 1 张——"单"即单张。其它图片交付物（主图/白底）
-  // 才支持多变体。这里强制夹到 1，保证请求张数、算力、ETA 三处一致，避免历史残留的
-  // 生成张数（如上一次选了 2）被带到单图，导致返回两张近乎相同的图。
+  // 图片按「画质档位/张 × 张数」计费；主图固定5张，其余1张
+  const IMAGE_QUALITY_PRICE: Record<string, number> = { low: 10, medium: 15, high: 20 };
+  const imgGenCount = wf.deliverable === "产品主图" ? 5 : 1;
   const effectiveNumImages = wf.deliverable === "产品单图" ? 1 : wf.numImages;
   const displayCost = orchestration.isVideoMode
     ? Math.ceil((VIDEO_RESOLUTION_RATE[resolution] ?? 20) * wf.videoDuration / 5) * 5
-    : Math.ceil(baseCost * effectiveNumImages * QUALITY_MULT[imageQuality] * MARKUP / 5) * 5;
+    : IMAGE_QUALITY_PRICE[imageQuality] * imgGenCount;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -4381,7 +4378,7 @@ export default function InspirationPage() {
     value: d,
     label: t(DELIVERABLE_SHORT[d], enLabel(DELIVERABLE_SHORT[d])),
     sub: t(DELIVERABLE_CONFIGS[d].description, enLabel(DELIVERABLE_CONFIGS[d].description)),
-    badge: t(`${DELIVERABLE_CONFIGS[d].cost}算力`, `${DELIVERABLE_CONFIGS[d].cost} credits`),
+    badge: t(`${IMAGE_QUALITY_PRICE[imageQuality] * (d === "产品主图" ? 5 : 1)}算力`, `${IMAGE_QUALITY_PRICE[imageQuality] * (d === "产品主图" ? 5 : 1)} cr`),
   }));
 
   const platformOptions: DropOption[] = ALL_PLATFORMS.map((p) => ({
@@ -7113,9 +7110,9 @@ export default function InspirationPage() {
             { label: "智能延展", icon: I("M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"), cost: "10", on: () => { setShowOutpaintPanel((v) => !v); setShowSceneInput(false); setShowRecolorInput(false); setShowTranslateInput(false); } },
             { label: "无损放大", icon: I("M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"), cost: "10", on: () => applyAITool("/api/ai-tool/upscale", { imageUrl: img.url }, img, "无损放大") },
             { label: "图片翻译", icon: I("M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"), cost: "5", on: () => { setShowTranslateInput((v) => !v); setShowSceneInput(false); setShowRecolorInput(false); setShowOutpaintPanel(false); } },
-            { label: "AI超清", icon: I("M12 3l1.9 5.7a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"), cost: "5", on: () => applyAITool("/api/ai-tool/enhance", { imageUrl: img.url }, img, "AI超清") },
+            { label: "AI超清", icon: I("M12 3l1.9 5.7a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"), cost: "10", on: () => applyAITool("/api/ai-tool/enhance", { imageUrl: img.url }, img, "AI超清") },
             { label: "图文分离", icon: I("M16 4h4v4M8 20H4v-4M20 4l-6 6M4 20l6-6M14 14h6v6h-6zM4 4h6v6H4z"), cost: "10", on: () => applyAITool("/api/ai-tool/text-removal", { imageUrl: img.url }, img, "图文分离") },
-            { label: "重新生成", icon: I("M21 12a9 9 0 11-2.6-6.3M21 3v6h-6"), cost: "30", on: () => regenerateCanvasImage(img), divider: true },
+            { label: "重新生成", icon: I("M21 12a9 9 0 11-2.6-6.3M21 3v6h-6"), cost: "12", on: () => regenerateCanvasImage(img), divider: true },
             { label: "换色", icon: I("M12 22a7 7 0 007-7c0-2-1-3.9-2-5.5S14.5 6 12 2C9.5 6 8 7.9 7 9.5S5 13 5 15a7 7 0 007 7z"), on: () => { setShowRecolorInput(!showRecolorInput); setShowSceneInput(false); } },
             { label: "换背景", icon: I("M3 5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5zM3 16l5-5 4 4M14 14l2-2 5 5M8.5 9.5a1 1 0 100-2 1 1 0 000 2z"), on: () => { setShowSceneInput(!showSceneInput); setShowRecolorInput(false); } },
           ];

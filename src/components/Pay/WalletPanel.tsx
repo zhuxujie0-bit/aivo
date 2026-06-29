@@ -705,7 +705,7 @@ export default function WalletPanel({
                       <span style={{ fontSize: 12, color: "var(--et-text-subtle)", marginLeft: 4 }}>{plan.period}</span>
                     </div>
                     <button
-                      onClick={() => { onClose(); router.push("/agent/pricing"); }}
+                      onClick={onClose}
                       style={{
                         width: "100%", padding: 13, borderRadius: 12, border: "none",
                         fontSize: 14, fontWeight: 700, fontFamily: FONT, cursor: "pointer", color: "#fff",

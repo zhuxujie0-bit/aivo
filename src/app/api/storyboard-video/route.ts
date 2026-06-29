@@ -118,6 +118,11 @@ export async function POST(req: NextRequest) {
       const send = (data: object) => {
         try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`)); } catch { /* client gone */ }
       };
+      // SSE 心跳:图生视频要静默轮询数分钟,这期间不发数据 → nginx/ESA 回源空闲超时会掐断连接、
+      // 前端报 "Load failed"。每 10s 发一个 SSE 注释行(':' 开头,前端 reader 自动忽略)保活。
+      const heartbeat = setInterval(() => {
+        try { controller.enqueue(encoder.encode(`: hb\n\n`)); } catch { /* closed */ }
+      }, 10000);
       try {
         // ── ≤15s:一次 SeedDance 直出整条(单次最长15s),不逐镜、不拼接 ──────────────
         const totalDur = shots.reduce((a, s) => a + (s.durationS || 4), 0);
@@ -266,6 +271,7 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         send({ event: "error", message: err instanceof Error ? err.message : String(err) });
       } finally {
+        clearInterval(heartbeat);
         try { controller.close(); } catch { /* already closed */ }
       }
     },

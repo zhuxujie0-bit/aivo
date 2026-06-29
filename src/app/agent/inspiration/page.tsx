@@ -2576,14 +2576,16 @@ export default function InspirationPage() {
   // 图片按「画质档位/张 × 张数」计费
   const IMAGE_QUALITY_PRICE: Record<string, number> = { low: 10, medium: 15, high: 20 };
 
-  // 实际生成张数：从平台 cfg 读取，无平台时用默认值
+  // 实际生成张数：从平台 cfg 读取，只计 image 模块（过滤 SVG 文字模块）
   function getImgCount(deliverable: string, platform: string | null, isChinese: boolean): number {
     const cfg = getPlatformConfig(platform);
     if (deliverable === "产品主图") {
       return cfg ? cfg.mainRoles.length : 5;
     }
     if (deliverable === "详情图") {
-      return cfg ? cfg.detailModules.length : (isChinese ? 8 : 6);
+      // detailModules 含 kind:"text" 的 SVG 模块（规格/FAQ/售后），不走图片生成，不计费
+      const imgModules = cfg ? cfg.detailModules.filter((m) => (m as { kind?: string }).kind !== "text") : null;
+      return imgModules ? imgModules.length : (isChinese ? 8 : 6);
     }
     return 1; // 白底主图 / 产品单图 → 单张
   }

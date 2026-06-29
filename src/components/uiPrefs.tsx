@@ -147,13 +147,12 @@ export function UiPrefsProvider({
     }
   };
 
-  // Keep the document shell in sync so page edges don't flash the wrong
-  // color when scrolling past the React tree.
+  // Sync data-theme attribute so CSS variables flip instantly.
+  // Do NOT set inline backgroundColor here — it fires after first paint and
+  // overrides the CSS var that the anti-flash <script> already set correctly,
+  // causing a visible color jump on dark-mode pages.
   useEffect(() => {
     if (typeof document === "undefined") return;
-    const tokens = mode === "light" ? LIGHT_TOKENS : DARK_TOKENS;
-    document.body.style.backgroundColor = tokens.bg;
-    document.documentElement.style.backgroundColor = tokens.bgDeep;
     document.documentElement.setAttribute("data-theme", mode);
   }, [mode]);
 

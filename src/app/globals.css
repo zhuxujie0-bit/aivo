@@ -217,7 +217,7 @@ body {
 }
 
 /* Solid base on <html> = anti-flash fallback before the ambient layer paints. */
-html { background-color: var(--et-bg); transition: background-color 0.25s ease; }
+html { background-color: var(--et-bg); }
 /* Body is transparent so the fixed ambient canvas (::before) shows through. */
 body { background: transparent; position: relative; }
 

@@ -3,7 +3,7 @@
 import { useState, useRef, useCallback, useEffect, memo, Fragment, type Dispatch, type SetStateAction } from "react";
 import { listProjectsLocal, getProjectLocal, fetchProjects, fetchProject, pushProject, newProjectId, getLastProjectId, setLastProjectId, type ProjectData, type ProjectMeta } from "@/lib/projects";
 import type { SaveGenerationInput } from "@/lib/generations";
-import { isSupportedPlatform } from "@/lib/platform-templates";
+import { isSupportedPlatform, getPlatformConfig } from "@/lib/platform-templates";
 // 类型仅用于渲染分镜卡片;import type 在编译期擦除,不会把 video-storyboard 的服务端依赖打进客户端包。
 import type { StoryboardBatch } from "@/lib/video-storyboard";
 import type { Storyboard, PresenterMode } from "@/lib/video-genres";
@@ -2573,9 +2573,22 @@ export default function InspirationPage() {
   // ── Reactive cost display ─────────────────────────────────────────────────
   // 视频按「分辨率费率/秒 × 秒数」计费（对应定价表）
   const VIDEO_RESOLUTION_RATE: Record<string, number> = { "480P": 9, "720P": 20, "1080P": 45, "2K": 80, "4K": 180 };
-  // 图片按「画质档位/张 × 张数」计费；主图固定5张，其余1张
+  // 图片按「画质档位/张 × 张数」计费
   const IMAGE_QUALITY_PRICE: Record<string, number> = { low: 10, medium: 15, high: 20 };
-  const imgGenCount = wf.deliverable === "产品主图" ? 5 : 1;
+
+  // 实际生成张数：从平台 cfg 读取，无平台时用默认值
+  function getImgCount(deliverable: string, platform: string | null, isChinese: boolean): number {
+    const cfg = getPlatformConfig(platform);
+    if (deliverable === "产品主图") {
+      return cfg ? cfg.mainRoles.length : 5;
+    }
+    if (deliverable === "详情图") {
+      return cfg ? cfg.detailModules.length : (isChinese ? 8 : 6);
+    }
+    return 1; // 白底主图 / 产品单图 → 单张
+  }
+
+  const imgGenCount = getImgCount(wf.deliverable ?? "", wf.platform ?? null, ecomType === "domestic");
   const effectiveNumImages = wf.deliverable === "产品单图" ? 1 : wf.numImages;
   const displayCost = orchestration.isVideoMode
     ? Math.ceil((VIDEO_RESOLUTION_RATE[resolution] ?? 20) * wf.videoDuration / 5) * 5
@@ -4378,7 +4391,7 @@ export default function InspirationPage() {
     value: d,
     label: t(DELIVERABLE_SHORT[d], enLabel(DELIVERABLE_SHORT[d])),
     sub: t(DELIVERABLE_CONFIGS[d].description, enLabel(DELIVERABLE_CONFIGS[d].description)),
-    badge: t(`${IMAGE_QUALITY_PRICE[imageQuality] * (d === "产品主图" ? 5 : 1)}算力`, `${IMAGE_QUALITY_PRICE[imageQuality] * (d === "产品主图" ? 5 : 1)} cr`),
+    badge: t(`${IMAGE_QUALITY_PRICE[imageQuality] * getImgCount(d, wf.platform ?? null, ecomType === "domestic")}算力`, `${IMAGE_QUALITY_PRICE[imageQuality] * getImgCount(d, wf.platform ?? null, ecomType === "domestic")} cr`),
   }));
 
   const platformOptions: DropOption[] = ALL_PLATFORMS.map((p) => ({

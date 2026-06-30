@@ -484,6 +484,7 @@ export default function WalletPanel({
                 return (
                   <div
                     key={plan.id}
+                    className="wallet-card"
                     style={{
                       position: "relative", borderRadius: 20, padding: "26px 22px",
                       display: "flex", flexDirection: "column",
@@ -559,6 +560,7 @@ export default function WalletPanel({
                       })}
                       disabled={!buyable}
                       title={!buyable ? (planLoaded ? "套餐目录暂不可用" : "正在读取套餐…") : ""}
+                      className="wallet-cta"
                       style={{
                         padding: 13, borderRadius: 12, fontSize: 14, fontWeight: 700,
                         color: "#fff", fontFamily: FONT,
@@ -627,6 +629,7 @@ export default function WalletPanel({
                 return (
                   <div
                     key={p.packageId || `seed-${i}`}
+                    className="wallet-card"
                     style={{
                       position: "relative", borderRadius: 20, padding: "26px 22px",
                       display: "flex", flexDirection: "column",
@@ -684,6 +687,7 @@ export default function WalletPanel({
                       onClick={() => canBuy && startPayment({ packageId: p.packageId, title: p.title, subtitle: `${p.credits} 算力 · 扫码支付` })}
                       disabled={!canBuy}
                       title={boughtOnce ? "该套餐每位用户仅可购买一次" : !buyable ? "套餐目录暂不可用" : ""}
+                      className="wallet-cta"
                       style={{
                         padding: 13, borderRadius: 12, fontSize: 14, fontWeight: 700,
                         color: "#fff", fontFamily: FONT,
@@ -737,6 +741,7 @@ export default function WalletPanel({
                 return (
                 <div
                   key={plan.name}
+                  className="wallet-card"
                   style={{
                     position: "relative", borderRadius: 20, padding: "26px 22px",
                     display: "flex", flexDirection: "column",
@@ -805,6 +810,7 @@ export default function WalletPanel({
                     }}
                     disabled={!plan.contact && !buyable}
                     title={!plan.contact && !buyable ? (planLoaded ? "套餐目录暂不可用" : "正在读取套餐…") : ""}
+                    className="wallet-cta"
                     style={{
                       padding: 13, borderRadius: 12, fontSize: 14, fontWeight: 700,
                       color: "#fff", fontFamily: FONT,
@@ -1084,6 +1090,27 @@ export default function WalletPanel({
           .wallet-plan-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)) !important; }
           .wallet-topup-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) !important; }
         }
+        /* 卡片选中态：桌面悬停 / 手机点按时，整张卡变成中间「最受欢迎」那种淡紫发光 */
+        .wallet-card { transition: background .2s ease, border-color .2s ease, box-shadow .2s ease, transform .2s ease; }
+        .wallet-card:hover, .wallet-card:active {
+          background: linear-gradient(135deg, rgba(var(--et-accent-rgb),0.14), rgba(var(--et-accent-rgb),0.04)) !important;
+          border-color: rgba(var(--et-accent-rgb),0.45) !important;
+          box-shadow: 0 10px 34px rgba(var(--et-accent-rgb),0.22), 0 0 0 1px rgba(var(--et-accent-rgb),0.18) !important;
+          transform: translateY(-2px);
+        }
+        /* 卡片点亮时，内部可点 CTA 一起填充渐变（禁用态不亮，避免误导） */
+        .wallet-cta { transition: background .18s ease, box-shadow .18s ease, border-color .18s ease, transform .12s ease; -webkit-tap-highlight-color: transparent; }
+        .wallet-cta:not(:disabled) { cursor: pointer; }
+        .wallet-cta:not(:disabled):hover,
+        .wallet-cta:not(:disabled):active,
+        .wallet-card:hover .wallet-cta:not(:disabled),
+        .wallet-card:active .wallet-cta:not(:disabled) {
+          background: linear-gradient(135deg, var(--et-accent), var(--et-accent-soft)) !important;
+          border-color: transparent !important;
+          color: #fff !important;
+          box-shadow: 0 6px 18px rgba(var(--et-accent-rgb),0.3) !important;
+        }
+        .wallet-cta:not(:disabled):active { transform: scale(0.98); }
       `}</style>
     </div>
   );

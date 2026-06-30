@@ -15,10 +15,15 @@ const FONT = "'Noto Sans SC', 'PingFang SC', sans-serif";
 // 仅在 /api/payment/packages?type=topup 返回空（库/迁移未就绪）时用于展示。
 // 种子 id 为占位符（真实 id 为服务端随机 UUID），故回退态下支付禁用。
 const SEED_TOPUP: PkgView[] = [
-  { packageId: "", title: "体验包", amountFen: 990, credits: 100 },
   { packageId: "", title: "标准包", amountFen: 4900, credits: 600 },
   { packageId: "", title: "专业包", amountFen: 9900, credits: 1300 },
 ];
+
+// 体验包（¥9.90）已下线：即使历史目录仍返回它，前端也过滤掉，不展示/不可购买。
+const isRetiredPack = (p: PkgView) => p.title === "体验包" || p.amountFen === 990;
+
+// 限购套餐（每位用户仅可购买一次）——与服务端 credits.ts BUY_ONCE_PACK_TITLES 保持一致。
+const BUY_ONCE_TITLES = ["标准包", "专业包"];
 
 // ── VIP 订阅方案（卡片文案/特性来源，价格与 type=plan 套餐通过 title 匹配）──
 const PLANS = [
@@ -34,10 +39,7 @@ const PLANS = [
     features: [
       "获得 25,000 算力",
       "可生成约 2,500 张图片",
-      "团队 5 个席位",
-      "5 个品牌模型",
       "同时进行 3 个任务",
-      "GPT Image 2 图片生成",
       "套餐到期算力封存，续费继续使用",
     ],
   },
@@ -53,10 +55,7 @@ const PLANS = [
     features: [
       "获得 65,500 算力",
       "可生成约 6,550 张图片",
-      "团队 20 个席位",
-      "15 个品牌模型",
       "同时进行 8 个任务",
-      "GPT Image 2 + Veo3 视频生成",
       "套餐到期算力封存，续费继续使用",
     ],
   },
@@ -72,10 +71,7 @@ const PLANS = [
     features: [
       "获得 144,600 算力",
       "可生成约 14,460 张图片",
-      "团队 50 个席位",
-      "30 个品牌模型",
       "同时进行 20 个任务",
-      "全模型支持 + 优先队列",
       "套餐到期算力封存，续费继续使用",
     ],
   },
@@ -126,12 +122,15 @@ export default function WalletPanel({
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("plan");
   const [costsOpen, setCostsOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false); // 企业微信「联系咨询」弹窗
 
   // 套餐目录
   const [topupPkgs, setTopupPkgs] = useState<PkgView[]>([]);
   const [topupLoaded, setTopupLoaded] = useState(false);
   const [planPkgs, setPlanPkgs] = useState<PkgView[]>([]);
   const [planLoaded, setPlanLoaded] = useState(false);
+  // 限购套餐：当前用户已支付过的套餐标题（标准包/专业包据此显示「已购买」并禁用）
+  const [purchasedTitles, setPurchasedTitles] = useState<string[]>([]);
 
   // 资料
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -167,8 +166,8 @@ export default function WalletPanel({
       .then((r) => r.json())
       .then((data: { packages?: PkgView[] }) => {
         if (cancelled) return;
-        const list = Array.isArray(data?.packages) && data.packages.length > 0 ? data.packages : SEED_TOPUP;
-        setTopupPkgs(list);
+        const raw = Array.isArray(data?.packages) && data.packages.length > 0 ? data.packages : SEED_TOPUP;
+        setTopupPkgs(raw.filter((p) => !isRetiredPack(p)));
         setTopupLoaded(true);
       })
       .catch(() => {
@@ -198,6 +197,21 @@ export default function WalletPanel({
       });
     return () => { cancelled = true; };
   }, [open]);
+
+  // 加载当前用户「已购买」的限购套餐（标准包/专业包 → 显示「已购买」并禁用）。
+  // 依赖 phase：支付成功（phase→paid）后自动刷新，按钮即时变为已购买。
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch("/api/payment/purchased")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { purchased?: string[] } | null) => {
+        if (cancelled || !data) return;
+        if (Array.isArray(data.purchased)) setPurchasedTitles(data.purchased);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [open, phase]);
 
   // 加载用户资料（失败静默，用回退头像/昵称）
   useEffect(() => {
@@ -589,7 +603,10 @@ export default function WalletPanel({
         {tab === "topup" && (
           <>
             <div style={{
-              display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 16,
+              display: "grid",
+              // 套餐数随目录变化（体验包下线后为 2 档）→ 列数跟随数量并居中，避免左对齐留白。
+              gridTemplateColumns: `repeat(${Math.min(topupPkgs.length || 1, 3)}, minmax(0, 240px))`,
+              justifyContent: "center", gap: 16,
               maxWidth: 720, margin: "0 auto",
             }}
               className="wallet-topup-grid"
@@ -601,6 +618,9 @@ export default function WalletPanel({
               )}
               {topupLoaded && topupPkgs.map((p, i) => {
                 const buyable = !!p.packageId;
+                // 限购套餐已购买 → 不可再次购买，按钮显示「已购买」。
+                const boughtOnce = BUY_ONCE_TITLES.includes(p.title) && purchasedTitles.includes(p.title);
+                const canBuy = buyable && !boughtOnce;
                 const priceYuan = (p.amountFen / 100) % 1 === 0 ? (p.amountFen / 100).toFixed(0) : (p.amountFen / 100).toFixed(2);
                 const perCredit = (p.amountFen / p.credits / 10).toFixed(2);
                 const TOPUP_DESC = ["适合体验 AI 生图能力", "适合日常中量使用", "适合高频商业使用"];
@@ -652,7 +672,6 @@ export default function WalletPanel({
                         `获得 ${p.credits.toLocaleString()} 算力`,
                         `可生成约 ${Math.floor(p.credits / 10).toLocaleString()} 张图片`,
                         "购买即用，1 年有效",
-                        "余额可叠加，不清零",
                       ].map((f) => (
                         <li key={f} style={{ display: "flex", alignItems: "flex-start", gap: 9, fontSize: 13, color: "var(--et-text-muted)" }}>
                           <span style={{ color: PURPLE, flexShrink: 0 }}>✓</span>{f}
@@ -662,18 +681,19 @@ export default function WalletPanel({
 
                     {/* CTA */}
                     <button
-                      onClick={() => buyable && startPayment({ packageId: p.packageId, title: p.title, subtitle: `${p.credits} 算力 · 扫码支付` })}
-                      disabled={!buyable}
+                      onClick={() => canBuy && startPayment({ packageId: p.packageId, title: p.title, subtitle: `${p.credits} 算力 · 扫码支付` })}
+                      disabled={!canBuy}
+                      title={boughtOnce ? "该套餐每位用户仅可购买一次" : !buyable ? "套餐目录暂不可用" : ""}
                       style={{
                         padding: 13, borderRadius: 12, fontSize: 14, fontWeight: 700,
                         color: "#fff", fontFamily: FONT,
-                        cursor: buyable ? "pointer" : "not-allowed",
+                        cursor: canBuy ? "pointer" : "not-allowed",
                         border: "1px solid rgba(var(--et-accent-rgb),0.35)",
-                        background: buyable ? "transparent" : "rgba(var(--et-accent-rgb),0.18)",
-                        opacity: buyable ? 1 : 0.6,
+                        background: canBuy ? "transparent" : "rgba(var(--et-accent-rgb),0.18)",
+                        opacity: canBuy ? 1 : 0.6,
                       }}
                     >
-                      充值 ¥{priceYuan}
+                      {boughtOnce ? "已购买" : `充值 ¥${priceYuan}`}
                     </button>
                   </div>
                 );
@@ -696,21 +716,25 @@ export default function WalletPanel({
             >
               {[
                 {
-                  name: "团队版", badge: "团队专属", price: 4980, period: "/年",
-                  audience: "适合 5–20 人团队", popular: false,
-                  features: ["20,000 算力/月", "5 个席位", "API 接入", "专属客服"],
+                  name: "团队版", badge: "团队专属", price: 2980, period: "/年",
+                  audience: "适合 5–20 人团队", popular: false, contact: false, credits: 20000,
+                  features: ["20,000 算力/月", "API 接入", "专属客服"],
                 },
                 {
                   name: "旗舰团队", badge: "推荐", price: 12800, period: "/年",
-                  audience: "适合 20–100 人团队", popular: true,
-                  features: ["80,000 算力/月", "20 个席位", "API + Webhook", "SLA 保障", "私有化部署咨询"],
+                  audience: "适合 20–100 人团队", popular: true, contact: false, credits: 80000,
+                  features: ["80,000 算力/月", "API + Webhook", "SLA 保障", "私有化部署咨询"],
                 },
                 {
                   name: "定制企业", badge: "灵活定制", price: 29800, period: "/年起",
-                  audience: "百人以上 / 品牌定制", popular: false,
-                  features: ["无限算力（按需结算）", "不限席位", "专属模型微调", "驻场培训", "白标授权"],
+                  audience: "百人以上 / 品牌定制", popular: false, contact: true, credits: 0,
+                  features: ["无限算力（按需结算）", "专属模型微调", "驻场培训", "白标授权"],
                 },
-              ].map((plan) => (
+              ].map((plan) => {
+                // 非定制档位走与「个人订阅 / 算力包」一致的支付宝下单流程（按 title 匹配 plan 目录）
+                const pkg = plan.contact ? undefined : planPkgs.find((p) => p.title === plan.name);
+                const buyable = !plan.contact && !!pkg?.packageId;
+                return (
                 <div
                   key={plan.name}
                   style={{
@@ -771,26 +795,78 @@ export default function WalletPanel({
 
                   {/* CTA */}
                   <button
-                    onClick={onClose}
+                    onClick={() => {
+                      if (plan.contact) { setContactOpen(true); return; }
+                      if (buyable) startPayment({
+                        packageId: pkg!.packageId,
+                        title: `订阅 ${plan.name}`,
+                        subtitle: `¥${plan.price.toLocaleString()} / 年 · ${plan.credits.toLocaleString()} 算力/月`,
+                      });
+                    }}
+                    disabled={!plan.contact && !buyable}
+                    title={!plan.contact && !buyable ? (planLoaded ? "套餐目录暂不可用" : "正在读取套餐…") : ""}
                     style={{
                       padding: 13, borderRadius: 12, fontSize: 14, fontWeight: 700,
-                      color: "#fff", fontFamily: FONT, cursor: "pointer",
+                      color: "#fff", fontFamily: FONT,
+                      cursor: plan.contact || buyable ? "pointer" : "not-allowed",
                       border: plan.popular ? "none" : "1px solid rgba(var(--et-accent-rgb),0.35)",
-                      background: plan.popular
+                      background: !plan.contact && !buyable
+                        ? "rgba(var(--et-accent-rgb),0.18)"
+                        : plan.popular
                         ? "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))"
                         : "transparent",
-                      boxShadow: plan.popular ? "0 6px 18px rgba(var(--et-accent-rgb),0.3)" : "none",
+                      boxShadow: plan.popular && (plan.contact || buyable) ? "0 6px 18px rgba(var(--et-accent-rgb),0.3)" : "none",
+                      opacity: plan.contact || buyable ? 1 : 0.6,
                     }}
                   >
-                    联系咨询
+                    {plan.contact ? "联系咨询" : `订阅 ${plan.name}`}
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
             <p style={{ fontSize: 12, color: "var(--et-text-faint)", textAlign: "center", margin: "16px 0 0" }}>
               企业方案支持按需定制，联系销售获取专属报价
             </p>
           </>
+        )}
+
+        {/* ── 企业微信「联系咨询」弹窗 ── */}
+        {contactOpen && (
+          <div
+            onClick={() => setContactOpen(false)}
+            style={{
+              position: "fixed", inset: 0, zIndex: 1001,
+              background: "rgba(5,5,12,0.78)", backdropFilter: "blur(4px)",
+              display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "min(340px, 92vw)", background: "var(--et-surface)",
+                border: "1px solid var(--et-border)", borderRadius: 20,
+                boxShadow: "0 24px 60px rgba(0,0,0,0.55)",
+                padding: "30px 26px 26px", position: "relative", textAlign: "center",
+              }}
+            >
+              <button onClick={() => setContactOpen(false)} style={{ position: "absolute", top: 14, right: 16, background: "none", border: "none", color: "var(--et-text-faint)", cursor: "pointer", fontSize: 22, lineHeight: 1 }}>×</button>
+              <h3 style={{ fontSize: 17, fontWeight: 800, color: "var(--et-text)", margin: "0 0 18px" }}>联系 AIVO 顾问</h3>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/qywx.jpg"
+                alt="企业微信二维码"
+                style={{
+                  width: "66%", aspectRatio: "1", objectFit: "cover",
+                  borderRadius: 12, display: "block", margin: "0 auto 16px",
+                  border: "1px solid var(--et-border)", background: "#fff",
+                }}
+              />
+              <p style={{ fontSize: 13, color: "var(--et-text-muted)", lineHeight: 1.7, margin: 0 }}>
+                扫一扫添加 AIVO 企业微信，与我们直接沟通。
+              </p>
+            </div>
+          </div>
         )}
 
         {/* ── 功能定价 overlay ── */}
@@ -853,7 +929,7 @@ export default function WalletPanel({
                   <th style={{ padding: "7px 10px", fontSize: 11, color: "var(--et-text-subtle)", fontWeight: 600, textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>算力</th>
                 </tr></thead>
                 <tbody>
-                  {[["数字人口播", "330 / 分钟"], ["声音克隆（建库）", "+200 / 次"], ["AI抠图 / 图片翻译", "5"], ["AI帮写", "2（每日10次免费）"], ["无损放大 / 局部重绘 / 扩图等", "10"], ["场景替换 / 商品替换", "10–20"], ["字幕擦除", "6 / 秒"], ["裁剪", "免费"]].map(([n, c]) => (
+                  {[["数字人口播", "330 / 分钟"], ["声音克隆（建库）", "+200 / 次"], ["AI抠图", "5"], ["图片翻译", "待定"], ["视频剪辑", "待定"], ["AI帮写", "2（每日10次免费）"], ["无损放大 / 局部重绘 / 扩图等", "10"], ["场景替换 / 商品替换", "10–20"], ["字幕擦除", "6 / 秒"], ["裁剪", "免费"]].map(([n, c]) => (
                     <tr key={n}><td style={{ padding: "9px 10px", fontSize: 13, color: "var(--et-text)", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>{n}</td><td style={{ padding: "9px 10px", fontSize: 13, fontWeight: 700, color: c === "免费" ? "#4ade80" : "var(--et-accent-soft)", textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.04)", whiteSpace: "nowrap" }}>{c}</td></tr>
                   ))}
                 </tbody>
@@ -862,7 +938,7 @@ export default function WalletPanel({
               {/* 规则 */}
               <div style={{ borderRadius: 10, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", padding: "14px 16px" }}>
                 <p style={{ fontSize: 11, fontWeight: 700, color: "var(--et-text-subtle)", margin: "0 0 10px", letterSpacing: 0.5 }}>规则说明</p>
-                {["基准：¥1 = 10 算力", "充值越多 / 会员越高，实际单价越低", "算力包自购买起 1 年有效，到期清零", "数字人按标准算力计费，不参与会员折扣"].map((r) => (
+                {["基准：¥1 = 10 算力", "充值越多 / 会员越高，实际单价越低", "算力包自购买起 1 年有效，到期清零", "数字人按标准算力计费，不参与会员折扣", "以上价格及算力消耗仅供参考，具体服务与计费以实际生成时系统提示为准；平台保留在法律允许范围内调整的权利。"].map((r) => (
                   <p key={r} style={{ fontSize: 12, color: "var(--et-text)", margin: "0 0 4px", display: "flex", gap: 8 }}>
                     <span style={{ color: "var(--et-text-subtle)", flexShrink: 0 }}>·</span>{r}
                   </p>

@@ -22,17 +22,19 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { isTourActive, setTourActive } from "@/lib/tour-bus";
 
 const FONT = "'Noto Sans SC', sans-serif";
 const PURPLE = "var(--et-accent)";
 const CARD = "var(--et-surface)";
 
-// localStorage keys
+// localStorage keys (defaults — callers may override the main key via the
+// `seenKey` prop so different pages can run their own one-time tours).
 const SEEN_KEY = "szyqai_tour_seen";
 const VIDEO_SEEN_KEY = "szyqai_tour_video_seen";
 
 // 一个引导步骤。target 为 null = 居中卡片(不指元素)。
-type TourStep = {
+export type TourStep = {
   target: string | null; // data-tour key
   title: string;
   body: string;
@@ -102,9 +104,17 @@ type Props = {
   showFirstTimeHint?: boolean;
   /** 「填个示例」回调:把生成框填上示例(不自动点生成)。 */
   onFillExample?: () => void;
+  /** 自定义主流程步骤(留空则用内置 inspiration 步骤)。 */
+  steps?: TourStep[];
+  /** 自定义「已看」localStorage key(留空则用全站默认 szyqai_tour_seen)。 */
+  seenKey?: string;
 };
 
-export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint = false, onFillExample }: Props) {
+export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint = false, onFillExample, steps, seenKey }: Props) {
+  // Resolve the active main-flow step set + its one-time "seen" key. Defaults
+  // keep the original inspiration behavior so existing callers are unaffected.
+  const mainSteps = steps ?? MAIN_STEPS;
+  const resolvedSeenKey = seenKey ?? SEEN_KEY;
   // 当前激活的流程(主流程或视频),null = 不显示。
   const [activeFlow, setActiveFlow] = useState<"main" | "video" | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
@@ -115,26 +125,29 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
   // 记录视频引导是否已检测过(防止 engine 多次相等时重复触发)。
   const videoSeenRef = useRef(false);
 
-  const steps = activeFlow === "video" ? VIDEO_STEPS : MAIN_STEPS;
-  const step = steps[stepIdx];
-  const isLast = stepIdx === steps.length - 1;
+  const flowSteps = activeFlow === "video" ? VIDEO_STEPS : mainSteps;
+  const step = flowSteps[stepIdx];
+  const isLast = stepIdx === flowSteps.length - 1;
   const isFirst = stepIdx === 0;
 
   // ── 启动 / 结束 ───────────────────────────────────────────────────────────
   const startMain = useCallback(() => {
     setActiveFlow("main");
     setStepIdx(0);
+    setTourActive(true); // 压住其它弹窗,避免与其它引导/弹窗打架
   }, []);
 
   const finishMain = useCallback(() => {
     setActiveFlow(null);
     setStepIdx(0);
-    try { localStorage.setItem(SEEN_KEY, "1"); } catch {}
-  }, []);
+    setTourActive(false);
+    try { localStorage.setItem(resolvedSeenKey, "1"); } catch {}
+  }, [resolvedSeenKey]);
 
   const finishVideo = useCallback(() => {
     setActiveFlow(null);
     setStepIdx(0);
+    setTourActive(false);
     try { localStorage.setItem(VIDEO_SEEN_KEY, "1"); } catch {}
   }, []);
 
@@ -148,13 +161,20 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
     setMounted(true);
     try {
       if (localStorage.getItem(VIDEO_SEEN_KEY) === "1") videoSeenRef.current = true;
-      if (!localStorage.getItem(SEEN_KEY)) {
-        // 轻微延迟,等页面布局/锚点就绪再开,避免首帧定位为空。
-        const id = window.setTimeout(() => setActiveFlow("main"), 450);
+      if (!localStorage.getItem(resolvedSeenKey)) {
+        // 延迟 >全站 GlobalTour 的 600ms 自启,并在触发时检查没有其它引导在跑,
+        // 避免新用户首次直接落在本页时两套引导同时弹出。
+        const id = window.setTimeout(() => {
+          if (!isTourActive()) startMain();
+        }, 800);
         return () => window.clearTimeout(id);
       }
     } catch {}
-  }, []);
+  }, [resolvedSeenKey, startMain]);
+
+  // 卸载兜底:本组件是页面级子节点(GlobalTour 才在常驻 layout 里)。若用户在引导
+  // 进行中切走页面,必须清掉 tour-active 标志,否则会全局压住 微信扫码/版本弹窗/首访提示。
+  useEffect(() => () => { setTourActive(false); }, []);
 
   // 侧栏「新手教程」→ window 事件重开主流程。
   useEffect(() => {
@@ -169,9 +189,10 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
     if (engine !== "视频生成") return;
     if (videoSeenRef.current) return;
     videoSeenRef.current = true; // 立刻置位,防重复
-    if (activeFlow === null) {
+    if (activeFlow === null && !isTourActive()) {
       setActiveFlow("video");
       setStepIdx(0);
+      setTourActive(true);
     }
     // 若主流程正在跑,标记已看即可(不打断主流程);下次进视频不再弹。
   }, [engine, mounted, activeFlow]);
@@ -216,8 +237,8 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
   // ── 导航 ───────────────────────────────────────────────────────────────────
   const next = useCallback(() => {
     if (isLast) { finishCurrent(); return; }
-    setStepIdx((i) => Math.min(i + 1, steps.length - 1));
-  }, [isLast, finishCurrent, steps.length]);
+    setStepIdx((i) => Math.min(i + 1, flowSteps.length - 1));
+  }, [isLast, finishCurrent, flowSteps.length]);
 
   const prev = useCallback(() => {
     setStepIdx((i) => Math.max(i - 1, 0));
@@ -272,7 +293,7 @@ export default function GuidedTour({ engine, isMobile = false, showFirstTimeHint
   }
 
   const PAD = 8; // 高亮框比目标外扩一圈,呼吸感
-  const total = steps.length;
+  const total = flowSteps.length;
 
   // 气泡几何:有目标 → 贴目标上/下;无目标 / 移动端 → 居中或贴底。
   const vw = typeof window !== "undefined" ? window.innerWidth : 1024;

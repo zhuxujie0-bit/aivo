@@ -9,9 +9,10 @@
 // resolve it here by findByRequestId(jobId) and:
 //   · completed  → markDone(jobRow, [completed clip urls], { highest-virality thumb })
 //                  → ONE "clip pack" row in 我的资产 (v1 trade-off vs one-row-per-clip).
-//   · failed/cancelled → markFailed(jobRow) then refund the original charge.
-// Both are status-guarded (pending → done/failed) and the refund's unique ledger
-// ref makes it fire at most once even across repeated polls. All best-effort: a DB
+//   · failed/cancelled → markFailed(jobRow); NO auto-refund — refundForAsset no-ops
+//                  on the "heygen-" model prefix (mirror-the-provider policy: HeyGen
+//                  doesn't refund us, so a failed clip is not refunded to the user).
+// Both are status-guarded (pending → done/failed). All best-effort: a DB
 // error never fails the status response.
 //
 // Auth: /api/heygen is registered in src/proxy.ts PROTECTED_PREFIXES.
@@ -53,9 +54,10 @@ export async function GET(req: NextRequest) {
         console.error("[heygen-clip-status] persist completed failed:", String(err));
       }
     } else if (result.status === "failed" || result.status === "cancelled") {
-      // Fail the job row and refund the submit-time charge. markFailed is
-      // status-guarded so it flips at most once; refundForAsset's ledger ref
-      // (refund:<charge_ref>) is idempotent — safe across repeated polls.
+      // Fail the job row. The refundForAsset call below is now a NO-OP for clips:
+      // it returns early on the "heygen-" model prefix (mirror-the-provider policy
+      // — HeyGen doesn't refund us, so a failed clip isn't refunded). The call is
+      // kept (idempotent, status-guarded) so non-HeyGen jobs would still refund.
       try {
         const jobRow = await findByRequestId(jobId);
         if (jobRow) {

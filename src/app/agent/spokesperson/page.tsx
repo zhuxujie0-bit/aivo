@@ -3,20 +3,23 @@
 // 口播数字人「一键复刻」向导 — 6-step wizard.
 //
 // Flow: ① 上传/来源 → ② 改写 → ③ 配音 → ④ 选数字人 → ⑤ 生成 → ⑥ 出片
-// Brand-locked: bg #0d0d1a / panel #111118 / card #1a1a2e / primary var(--et-accent) /
-// Noto Sans SC, inline styles, no component lib.
+// Brand-locked: themed via --et-* tokens (flips light/dark) / Noto Sans SC,
+// inline styles, no component lib. Premium "cinematic studio" FX (glows, lifts,
+// animated stepper, phone-frame) are all expressed through rgba(var(--et-accent-rgb),α)
+// so they theme-flip — never a baked hex.
 //
 // Backbone is fully wired end-to-end TODAY via the manual path:
 //   upload a clip → (paste OR ASR a script) → AI rewrite → TTS (preset or
-//   cloned voice) → lipsync onto the clip (/api/generate-video) → poll → result.
-// The 抖音/小红书 link auto-extract (/api/extract-video) is stubbed (501) with a
-// clean fallback, so the wizard never blocks on it.
+//   cloned voice) → lipsync onto the clip (/api/generate-video → HeyGen) → poll →
+//   result. The 抖音/小红书 link auto-extract (/api/extract-video) is stubbed (501)
+//   with a clean fallback, so the wizard never blocks on it.
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { TTS_VOICES, DEFAULT_VOICE_ID } from "@/lib/tts-voices";
 import { pushProject, newProjectId } from "@/lib/projects";
 import GenerationProgress from "@/components/GenerationProgress";
+import GuidedTour, { type TourStep } from "@/components/GuidedTour";
 import { useI18n } from "@/components/uiPrefs";
 
 // ── brand tokens (locked) ────────────────────────────────────────────────────
@@ -35,6 +38,52 @@ const C = {
 
 const FONT = "'Noto Sans SC', sans-serif";
 
+// ── premium FX (brand-locked: every glow/shadow is rgba(var(--et-accent-rgb),α)
+//    so it theme-flips; hairline uses --et-ink-rgb) ──────────────────────────
+const GLOW = {
+  soft: "0 0 40px rgba(var(--et-accent-rgb),0.18)",
+  ring: "0 0 0 1px rgba(var(--et-accent-rgb),0.5), 0 0 28px rgba(var(--et-accent-rgb),0.35)",
+  panel: "0 24px 70px rgba(0,0,0,0.45), 0 0 60px rgba(var(--et-accent-rgb),0.08)",
+  btn: "0 8px 24px rgba(var(--et-accent-rgb),0.35)",
+  btnHover: "0 12px 34px rgba(var(--et-accent-rgb),0.55)",
+};
+const HAIRLINE = "inset 0 1px 0 rgba(var(--et-ink-rgb),0.06)";
+
+// Credit cost mirror — kept in sync with HEYGEN_LIPSYNC_COST (=120) and
+// VOICE_CLONE_SURCHARGE (=15) in src/lib/credit-costs.ts / src/lib/heygen.ts.
+// Those modules are NOT imported here: they pull server-only HeyGen/fal client
+// code (process.env, the fal client) which must not enter this "use client"
+// bundle. The render charge is also echoed live by /api/generate-video (j.cost),
+// captured into the persist() payload on submit.
+const RENDER_CREDIT_COST = 120; // HeyGen lipsync / talkingAvatar per render
+const VOICE_CLONE_SURCHARGE = 15; // charged at the clone step, not the render
+
+// One injected stylesheet — extends the existing keyframe-injection pattern.
+// Pure depth/light/motion built on tokens; no new colors, fonts, or gradient
+// fills. All looping animations are CLASSES (not inline) so the
+// prefers-reduced-motion media query can null them (mirrors GenerationProgress).
+function StudioFX() {
+  return (
+    <style>{`
+      @keyframes spk-spin{to{transform:rotate(360deg)}}
+      @keyframes spk-fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+      @keyframes spk-pulse{0%,100%{box-shadow:0 0 0 0 rgba(var(--et-accent-rgb),0.45)}50%{box-shadow:0 0 0 6px rgba(var(--et-accent-rgb),0)}}
+      @keyframes spk-skel{0%,100%{background:rgba(var(--et-ink-rgb),0.04)}50%{background:rgba(var(--et-ink-rgb),0.09)}}
+      .spk-fade{animation:spk-fade .35s ease both}
+      .spk-pulse{animation:spk-pulse 2s ease-in-out infinite}
+      .spk-spin{animation:spk-spin .8s linear infinite}
+      .spk-lift{transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease, background .18s ease}
+      .spk-lift:hover{transform:translateY(-2px)}
+      .spk-focus{transition:border-color .18s ease, box-shadow .18s ease}
+      .spk-focus:focus{border-color:var(--et-accent)!important;box-shadow:0 0 40px rgba(var(--et-accent-rgb),0.18)!important}
+      .spk-shimmer{animation:spk-skel 1.6s ease-in-out infinite}
+      @media (prefers-reduced-motion: reduce){
+        .spk-fade,.spk-pulse,.spk-spin,.spk-lift,.spk-focus,.spk-shimmer{animation:none!important;transition:none!important}
+        .spk-lift:hover{transform:none!important}
+      }
+    `}</style>
+  );
+}
 
 // 配音语言选项 — id is the value sent to the backend as `targetLang`,
 // label is what the user sees. "中文" = keep the original (no translation).
@@ -149,6 +198,18 @@ export default function SpokespersonPage() {
     { label: t("快", "Fast"), value: 1.4 },
   ] as const;
 
+  // Spokesperson-specific guided-tour steps (separate seenKey so this never
+  // collides with the global onboarding tour). spk-render lives in step 4 and
+  // won't be in the DOM while the tour runs on step 1 → GuidedTour degrades to
+  // a centered bubble (copy still shows); we intentionally don't auto-advance.
+  const SPK_STEPS: TourStep[] = [
+    { target: null, title: t("👋 3 步做一条口播数字人视频", "Make a spokesperson video in 3 steps"), body: t("跟着做就行,很简单。", "Just follow along — it's easy.") },
+    { target: "spk-clip", title: t("① 上传你的片段", "① Upload your clip"), body: t("先上传一段你出镜说话的视频(5–15 秒)。这段就是你的数字人形象。", "Upload a 5–15s clip of you talking — this becomes your avatar.") },
+    { target: "spk-source", title: t("② 文案来源", "② Script source"), body: t("贴上你的文案,或让 AI 从视频里识别。AI 会改写成原创口播。", "Paste a script, or let AI transcribe it from the clip — then it gets rewritten.") },
+    { target: "spk-render", title: t("③ 挑音色 → 生成", "③ Pick a voice → generate"), body: t("挑好音色就点生成。大约 1–2 分钟出片,会消耗算力(见按钮旁估算)。", "Pick a voice and hit generate. ~1–2 min, costs credits (see the estimate by the button).") },
+    { target: null, title: t("🎉 完成", "🎉 Done"), body: t("完成后能下载或一键再做一条。", "Download when done, or make another in one click.") },
+  ];
+
   // wizard position
   const [step, setStep] = useState(1);
   const [maxStepReached, setMaxStepReached] = useState(1);
@@ -183,6 +244,9 @@ export default function SpokespersonPage() {
   // ④ avatar — MVP primary path uses the user's own clip (lipsync). preset grid
   //   is empty until fal-hosted licensed portraits exist (see avatar-library.ts).
   const [avatarMode] = useState<"clip">("clip");
+
+  // confirm-before-spend gate for the (≈120-credit) render step
+  const [showRenderConfirm, setShowRenderConfirm] = useState(false);
 
   // ⑤ render
   const [renderStatus, setRenderStatus] = useState("");
@@ -443,6 +507,7 @@ export default function SpokespersonPage() {
   }, []);
 
   async function handleRender() {
+    setShowRenderConfirm(false);
     if (!ttsAudioUrl) {
       setError(t("请先在第③步生成配音", "Please generate a voice in step ③ first"));
       return;
@@ -518,7 +583,9 @@ export default function SpokespersonPage() {
           completeTimerRef.current = setTimeout(() => goStep(6), 800);
         } else if (j.status === "FAILED") {
           if (pollRef.current) clearInterval(pollRef.current);
-          setError(j.error || t("渲染失败，算力已自动退还", "Render failed — credits have been refunded automatically"));
+          // No-refund policy (mirrors HeyGen): a failed render does NOT auto-refund.
+          // Be honest — point the user at a retry, never promise credits back.
+          setError(j.error || t("渲染失败，请检查片段与配音后重试（失败不退还算力）。", "Render failed. Please check your clip and voice, then retry (credits are not refunded on failure)."));
           persist({ status: "failed", error: j.error || "render failed" });
         }
       } catch {
@@ -553,6 +620,7 @@ export default function SpokespersonPage() {
     setRenderStartedAt(0);
     setTrimNotice("");
     setResultUrl("");
+    setShowRenderConfirm(false);
     setError("");
   }
 
@@ -564,8 +632,18 @@ export default function SpokespersonPage() {
   const canTTS = !!rewritten;
   const canRender = !!ttsAudioUrl && !!clip;
 
+  // Precise "what's still missing" message for the disabled render button.
+  function renderBlockReason(): string {
+    const gaps: string[] = [];
+    if (!clip) gaps.push(t("上传口播片段", "upload your talking clip"));
+    if (!ttsAudioUrl) gaps.push(t("生成配音", "generate the voice"));
+    if (gaps.length === 0) return "";
+    return t(`请先${gaps.join("、")}`, `Please ${gaps.join(", ")} first`);
+  }
+
   return (
     <div style={{ minHeight: "100dvh", background: "transparent", fontFamily: FONT, color: C.text }}>
+      <StudioFX />
       <div
         style={{
           maxWidth: 960,
@@ -573,11 +651,55 @@ export default function SpokespersonPage() {
           padding: isMobile ? "20px 16px 100px" : "32px 28px 80px",
         }}
       >
-        {/* header */}
-        <div style={{ marginBottom: 8 }}>
-          <h1 style={{ fontSize: isMobile ? 22 : 28, fontWeight: 800, margin: 0, letterSpacing: 0.5 }}>
-            {t("口播数字人 · 一键复刻", "AI Spokesperson · One-Click Clone")}
-          </h1>
+        {/* header — eyebrow + orientation + example phone-frame (desktop) */}
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 24, marginBottom: 8 }}>
+          <div style={{ minWidth: 0 }}>
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: 2,
+                textTransform: "uppercase",
+                color: "var(--et-accent-soft)",
+                marginBottom: 10,
+                padding: "5px 12px",
+                borderRadius: 999,
+                background: "rgba(var(--et-accent-rgb),0.12)",
+                border: "1px solid rgba(var(--et-accent-rgb),0.35)",
+              }}
+            >
+              <span style={{ width: 6, height: 6, borderRadius: "50%", background: C.primary, boxShadow: "var(--et-accent-glow)" }} />
+              {t("AVATAR STUDIO · AI 数字人工作室", "AVATAR STUDIO · AI Spokesperson")}
+            </div>
+            <h1 style={{ fontSize: isMobile ? 24 : 30, fontWeight: 800, margin: 0, letterSpacing: 0.3, lineHeight: 1.2 }}>
+              {t("口播数字人 · 一键复刻", "AI Spokesperson · One-Click Clone")}
+            </h1>
+            <p style={{ color: C.sub, fontSize: 13.5, marginTop: 8, lineHeight: 1.6, maxWidth: 560 }}>
+              {t(
+                "上传一段 5–15 秒口播片段，AI 帮你改写文案、配音、对口型，生成你自己产品的竖版口播视频。",
+                "Upload a 5–15s talking clip — AI rewrites your script, dubs it, and lip-syncs a vertical spokesperson video for your own product."
+              )}
+            </p>
+          </div>
+          {!isMobile && (
+            <div style={{ flexShrink: 0, textAlign: "center" }}>
+              <PhoneFrame isMobile={false} width={120}>
+                <video
+                  src="/demo-video.mp4"
+                  muted
+                  loop
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                  style={{ width: "100%", display: "block", background: "#000" }}
+                />
+              </PhoneFrame>
+              <div style={{ color: C.faint, fontSize: 11, marginTop: 6 }}>{t("示例成片", "Example output")}</div>
+            </div>
+          )}
         </div>
 
         {/* stepper */}
@@ -600,55 +722,85 @@ export default function SpokespersonPage() {
           </div>
         )}
 
-        {/* main work area */}
+        {/* main work area — lifted glass panel */}
         <div
           style={{
-            marginTop: 18,
+            marginTop: 20,
             background: C.panel,
             border: `1px solid ${C.border}`,
-            borderRadius: 16,
-            padding: isMobile ? 16 : 28,
+            borderRadius: 20,
+            padding: isMobile ? 18 : 32,
             minHeight: 320,
             position: "relative",
+            boxShadow: `${GLOW.panel}, ${HAIRLINE}`,
+            backdropFilter: "blur(8px)",
           }}
         >
           {busy && <BusyOverlay msg={busyMsg} />}
 
           {/* ─────────── STEP 1 ─────────── */}
           {step === 1 && (
-            <div>
+            <div className="spk-fade" key="s1">
               <SectionTitle n={1} title={t("复刻来源", "Clone Source")} />
-              <Label>{t("① 上传你的口播片段（5–15 秒，将用于「对口型」生成数字人）", "① Upload your talking-head clip (5–15 s, used for lip-sync)")}</Label>
-              <UploadRow
-                accept="video/*"
-                label={clip ? t(`已上传：${clip.name}`, `Uploaded: ${clip.name}`) : t("上传视频 (mp4/mov)", "Upload video (mp4/mov)")}
-                done={!!clip}
-                onPick={(fl) => handleUpload(fl, "clip")}
-              />
+              <Label>{t("① 上传你的口播片段（5–15 秒，将作为「数字人形象」对口型生成）", "① Upload your talking-head clip (5–15s — becomes your avatar, used for lip-sync)")}</Label>
+              <div data-tour="spk-clip">
+                <AvatarRow clip={clip} onPickClip={(fl) => handleUpload(fl, "clip")} t={t} />
+                {/* persistent required / done chip — the clip is silently required for render */}
+                <div style={{ marginTop: 10 }}>
+                  {clip ? (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: C.ok, fontSize: 12.5, fontWeight: 600 }}>
+                      {t(`✓ 已上传 ${clip.name}`, `✓ Uploaded ${clip.name}`)}
+                      {clipDurationSec != null && t(` · ${clipDurationSec}s`, ` · ${clipDurationSec}s`)}
+                    </span>
+                  ) : (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "4px 11px",
+                        borderRadius: 999,
+                        background: "rgba(255,84,112,0.12)",
+                        border: `1px solid ${C.danger}`,
+                        color: C.text,
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      <span style={{ color: C.danger }}>●</span>
+                      {t("必填：口播片段（生成数字人需要）", "Required: talking clip (needed to render the avatar)")}
+                    </span>
+                  )}
+                </div>
+              </div>
               {clip && clipDurationSec != null && (
                 <div style={{ color: C.faint, fontSize: 12, marginTop: 6 }}>
-                  {t(`视频时长 ≈ ${clipDurationSec}s · 改写文案将自动匹配此长度`, `Clip duration ≈ ${clipDurationSec}s · Script will be matched to this length`)}
+                  {t(`改写文案将自动匹配此长度（≈ ${clipDurationSec}s）`, `Script will be matched to this length (≈ ${clipDurationSec}s)`)}
                 </div>
               )}
-              <div style={{ height: 14 }} />
+              <div style={{ height: 18 }} />
               <Label>{t("② 选择文案来源", "② Choose script source")}</Label>
-              <TabRow
-                tabs={[
-                  { id: "script", label: t("✎ 直接粘贴文案", "✎ Paste script") },
-                  { id: "media", label: t("⬆ 从视频/音频识别", "⬆ Transcribe from video/audio") },
-                  { id: "link", label: t("🔗 粘贴链接 (beta)", "🔗 Paste link (beta)") },
-                ]}
-                active={sourceTab}
-                onChange={(id) => setSourceTab(id as typeof sourceTab)}
-              />
+              <div data-tour="spk-source">
+                <TabRow
+                  tabs={[
+                    { id: "script", label: t("✎ 直接粘贴文案", "✎ Paste script") },
+                    { id: "media", label: t("⬆ 从视频/音频识别", "⬆ Transcribe from video/audio") },
+                    { id: "link", label: t("🔗 粘贴链接 (beta)", "🔗 Paste link (beta)"), muted: true },
+                  ]}
+                  active={sourceTab}
+                  onChange={(id) => setSourceTab(id as typeof sourceTab)}
+                />
+              </div>
 
               {sourceTab === "script" && (
                 <div style={{ marginTop: 12 }}>
-                  <textarea
+                  <ScriptBox
                     value={pastedScript}
-                    onChange={(e) => setPastedScript(e.target.value)}
-                    placeholder={t("粘贴参考口播脚本，或直接写你想说的内容…", "Paste a reference script, or write what you want to say…")}
-                    style={taStyle(120)}
+                    onChange={setPastedScript}
+                    placeholder={t("粘贴参考口播脚本，或直接写你想说的内容 —— 数字人会自然地念出来…", "Paste a reference script, or write what you want to say — the avatar reads it naturally…")}
+                    height={130}
+                    max={1000}
+                    t={t}
                   />
                 </div>
               )}
@@ -708,10 +860,10 @@ export default function SpokespersonPage() {
               <NavRow
                 right={
                   sourceTab === "script"
-                    ? { label: t("下一步：改写 →", "Next: Rewrite →"), onClick: handleUsePastedScript, disabled: !pastedScript.trim() }
+                    ? { label: t("下一步：改写 →", "Next: Rewrite →"), onClick: handleUsePastedScript, disabled: !pastedScript.trim(), hint: !pastedScript.trim() ? t("请先粘贴文案", "Paste a script first") : undefined }
                     : sourceTab === "media"
-                      ? { label: t("识别并继续 →", "Transcribe & continue →"), onClick: handleExtractFromMedia, disabled: !(sampleAudio || clip) }
-                      : { label: t("解析并继续 →", "Parse & continue →"), onClick: handleExtractFromLink, disabled: !link.trim() }
+                      ? { label: t("识别并继续 →", "Transcribe & continue →"), onClick: handleExtractFromMedia, disabled: !(sampleAudio || clip), hint: !(sampleAudio || clip) ? t("请先上传视频或音频", "Upload a video or audio first") : undefined }
+                      : { label: t("解析并继续 →", "Parse & continue →"), onClick: handleExtractFromLink, disabled: !link.trim(), hint: !link.trim() ? t("请先粘贴链接", "Paste a link first") : undefined }
                 }
               />
             </div>
@@ -719,7 +871,7 @@ export default function SpokespersonPage() {
 
           {/* ─────────── STEP 2 ─────────── */}
           {step === 2 && (
-            <div>
+            <div className="spk-fade" key="s2">
               <SectionTitle n={2} title={t("文案改写（去重 · 原创化 · 套你的产品）", "Script Rewrite (de-duplicate · original · fit your product)")} />
               <Label>{t("原文案（只读）", "Original script (read-only)")}</Label>
               <div
@@ -755,6 +907,7 @@ export default function SpokespersonPage() {
                 </div>
               </div>
               <textarea
+                className="spk-focus"
                 value={rewritten}
                 onChange={(e) => setRewritten(e.target.value)}
                 placeholder={t("点击下方「开始改写」生成，或手动编辑…", 'Click "Start rewrite" below, or type manually…')}
@@ -774,14 +927,14 @@ export default function SpokespersonPage() {
 
               <NavRow
                 left={{ label: t("← 上一步", "← Back"), onClick: () => goStep(1) }}
-                right={{ label: t("下一步：配音 →", "Next: Voice →"), onClick: () => goStep(3), disabled: !rewritten.trim() }}
+                right={{ label: t("下一步：配音 →", "Next: Voice →"), onClick: () => goStep(3), disabled: !rewritten.trim(), hint: !rewritten.trim() ? t("请先生成或填写文案", "Generate or write a script first") : undefined }}
               />
             </div>
           )}
 
           {/* ─────────── STEP 3 ─────────── */}
           {step === 3 && (
-            <div>
+            <div className="spk-fade" key="s3">
               <SectionTitle n={3} title={t("配音 (TTS)", "Voice (TTS)")} />
               <TabRow
                 tabs={[
@@ -795,24 +948,15 @@ export default function SpokespersonPage() {
               {voiceMode === "preset" && (
                 <div style={{ marginTop: 12 }}>
                   <Label>{t("音色", "Voice")}</Label>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                     {TTS_VOICES.map((v) => (
-                      <button
+                      <VoiceCard
                         key={v.id}
+                        label={v.label}
+                        gender={v.gender}
+                        selected={voiceId === v.id}
                         onClick={() => setVoiceId(v.id)}
-                        style={{
-                          padding: "8px 14px",
-                          borderRadius: 999,
-                          border: `1px solid ${voiceId === v.id ? C.primary : "rgba(255,255,255,0.16)"}`,
-                          background: voiceId === v.id ? "var(--et-accent-soft)" : C.card,
-                          color: voiceId === v.id ? "var(--et-accent)" : "rgba(245,247,252,0.82)",
-                          fontSize: 13,
-                          cursor: "pointer",
-                          fontFamily: FONT,
-                        }}
-                      >
-                        {v.label}
-                      </button>
+                      />
                     ))}
                   </div>
                 </div>
@@ -852,9 +996,9 @@ export default function SpokespersonPage() {
                     style={{
                       padding: "8px 14px",
                       borderRadius: 999,
-                      border: `1px solid ${ttsLang === l.id ? C.primary : "rgba(255,255,255,0.16)"}`,
+                      border: `1px solid ${ttsLang === l.id ? C.primary : "rgba(var(--et-ink-rgb),0.16)"}`,
                       background: ttsLang === l.id ? "var(--et-accent-soft)" : C.card,
-                      color: ttsLang === l.id ? "var(--et-accent)" : "rgba(245,247,252,0.82)",
+                      color: ttsLang === l.id ? "var(--et-accent)" : "var(--et-text-muted)",
                       fontSize: 13,
                       cursor: "pointer",
                       fontFamily: FONT,
@@ -883,9 +1027,9 @@ export default function SpokespersonPage() {
                     style={{
                       padding: "8px 18px",
                       borderRadius: 999,
-                      border: `1px solid ${speed === p.value ? C.primary : "rgba(255,255,255,0.16)"}`,
-                      background: speed === p.value ? "rgba(107,78,255,0.18)" : C.card,
-                      color: speed === p.value ? "#c4b5ff" : "rgba(245,247,252,0.82)",
+                      border: `1px solid ${speed === p.value ? C.primary : "rgba(var(--et-ink-rgb),0.16)"}`,
+                      background: speed === p.value ? "rgba(var(--et-accent-rgb),0.18)" : C.card,
+                      color: speed === p.value ? "var(--et-accent-soft)" : "var(--et-text-muted)",
                       fontSize: 13,
                       cursor: "pointer",
                       fontFamily: FONT,
@@ -929,79 +1073,135 @@ export default function SpokespersonPage() {
 
               <NavRow
                 left={{ label: t("← 上一步", "← Back"), onClick: () => goStep(2) }}
-                right={{ label: t("下一步：数字人 →", "Next: Avatar →"), onClick: () => goStep(4), disabled: !ttsAudioUrl }}
+                right={{ label: t("下一步：数字人 →", "Next: Avatar →"), onClick: () => goStep(4), disabled: !ttsAudioUrl, hint: !ttsAudioUrl ? t("请先生成配音", "Generate the voice first") : undefined }}
               />
             </div>
           )}
 
           {/* ─────────── STEP 4 ─────────── */}
           {step === 4 && (
-            <div>
+            <div className="spk-fade" key="s4">
               <SectionTitle n={4} title={t("选择数字人", "Choose Avatar")} />
-              <div
-                style={{
-                  background: C.card,
-                  border: `1px solid ${C.border}`,
-                  borderRadius: 12,
-                  padding: 16,
-                  display: "flex",
-                  gap: 14,
-                  alignItems: "center",
-                }}
-              >
+              {clip ? (
                 <div
                   style={{
-                    width: 56,
-                    height: 72,
-                    borderRadius: 8,
-                    background: "var(--et-accent-soft)",
+                    background: "rgba(var(--et-accent-rgb),0.08)",
                     border: `1px solid ${C.primary}`,
+                    borderRadius: 14,
+                    padding: 18,
                     display: "flex",
+                    gap: 14,
                     alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: 24,
-                    overflow: "hidden",
-                    flexShrink: 0,
+                    boxShadow: GLOW.soft,
                   }}
                 >
-                  {clipThumb ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={clipThumb}
-                      alt={t("口播片段封面", "Clip thumbnail")}
-                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                    />
-                  ) : (
-                    "🎬"
-                  )}
-                </div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{t("你上传的口播片段", "Your uploaded clip")}</div>
-                  <div style={{ color: C.sub, fontSize: 12, marginTop: 4 }}>
-                    {clip ? clip.name : t("未上传", "Not uploaded")} · {t("将用第③步的配音对口型生成", "Lip-synced with the voice from step ③")}
+                  <div
+                    style={{
+                      width: 56,
+                      height: 72,
+                      borderRadius: 10,
+                      background: "var(--et-accent-soft)",
+                      border: `1px solid ${C.primary}`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 24,
+                      overflow: "hidden",
+                      flexShrink: 0,
+                      boxShadow: GLOW.ring,
+                    }}
+                  >
+                    {clipThumb ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={clipThumb}
+                        alt={t("口播片段封面", "Clip thumbnail")}
+                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                      />
+                    ) : (
+                      "🎬"
+                    )}
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>{t("你上传的片段就是你的数字人形象", "Your uploaded clip is your avatar")}</div>
+                    <div style={{ color: C.sub, fontSize: 12, marginTop: 4 }}>
+                      {clip.name} · {t("将用第③步的配音对口型生成最自然的成片", "Lip-synced with your step-③ voice for the most natural result")}
+                    </div>
+                  </div>
+                  <div style={{ marginLeft: "auto", color: C.ok, fontSize: 12, flexShrink: 0 }}>
+                    {avatarMode === "clip" ? t("✓ 已选", "✓ Selected") : ""}
                   </div>
                 </div>
-                <div style={{ marginLeft: "auto", color: C.ok, fontSize: 12 }}>
-                  {avatarMode === "clip" && clip ? t("✓ 已选", "✓ Selected") : ""}
+              ) : (
+                // missing state — must NOT show a fake "✓ 已选"
+                <div
+                  style={{
+                    background: "rgba(255,84,112,0.08)",
+                    border: `1px solid ${C.danger}`,
+                    borderRadius: 14,
+                    padding: 18,
+                    display: "flex",
+                    gap: 14,
+                    alignItems: "center",
+                  }}
+                >
+                  <div style={{ fontSize: 24 }}>🎬</div>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>{t("还没有口播片段", "No talking clip yet")}</div>
+                    <div style={{ color: C.sub, fontSize: 12, marginTop: 4 }}>
+                      {t("请回到第①步上传你出镜说话的片段 —— 它就是你的数字人形象。", "Go back to step ① and upload a clip of you talking — it becomes your avatar.")}
+                    </div>
+                  </div>
+                  <div style={{ marginLeft: "auto", flexShrink: 0 }}>
+                    <GhostBtn onClick={() => goStep(1)}>{t("去上传", "Upload")}</GhostBtn>
+                  </div>
                 </div>
-              </div>
+              )}
               <p style={{ color: C.faint, fontSize: 11, marginTop: 10, lineHeight: 1.5 }}>
-                {t(
-                  "预置数字人形象库即将上线（届时可用单张照片 + 配音生成）。当前使用你自己的片段对口型，效果最自然。",
-                  "A preset avatar library is coming soon (generate from a single photo + voice). For now, using your own clip for lip-sync gives the most natural result."
-                )}
+                {t("更多预置形象即将上线。", "More preset avatars coming soon.")}
               </p>
+
+              {/* running credit estimate (wired to the real render cost) */}
+              <div data-tour="spk-credit" style={{ marginTop: 16 }}>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "7px 14px",
+                    borderRadius: 999,
+                    background: "rgba(var(--et-accent-rgb),0.12)",
+                    border: "1px solid rgba(var(--et-accent-rgb),0.32)",
+                    color: "var(--et-accent-soft)",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                  }}
+                >
+                  ⚡ {t(`本次出片约 ${RENDER_CREDIT_COST} 算力（实际以生成结果为准）`, `~${RENDER_CREDIT_COST} credits for this render (actual billed on completion)`)}
+                </span>
+                {voiceMode === "clone" && (
+                  <div style={{ color: C.faint, fontSize: 11, marginTop: 6 }}>
+                    {t(`音色克隆另计 +${VOICE_CLONE_SURCHARGE} 算力（在配音步骤扣除）`, `Voice clone adds +${VOICE_CLONE_SURCHARGE} credits (charged at the voice step)`)}
+                  </div>
+                )}
+              </div>
 
               <NavRow
                 left={{ label: t("← 上一步", "← Back"), onClick: () => goStep(3) }}
-                right={{ label: t("生成视频 →", "Generate video →"), onClick: handleRender, disabled: !canRender }}
+                right={{
+                  label: t("生成视频 →", "Generate video →"),
+                  onClick: () => setShowRenderConfirm(true),
+                  disabled: !canRender,
+                  hint: !canRender ? renderBlockReason() : undefined,
+                  dataTour: "spk-render",
+                }}
               />
             </div>
           )}
 
           {/* ─────────── STEP 5 ─────────── */}
           {step === 5 && (
-            <div style={{ textAlign: "center", padding: "30px 0" }}>
+            <div className="spk-fade" key="s5" style={{ textAlign: "center", padding: "30px 0" }}>
               <SectionTitle n={5} title={t("生成口播视频", "Generating Video")} center />
               <GenerationProgress
                 status={renderStatus}
@@ -1009,12 +1209,12 @@ export default function SpokespersonPage() {
                 previewUrl={clip?.url}
               />
               <p style={{ color: C.faint, fontSize: 12, marginTop: 18 }}>
-                {t("失败会自动退还算力。请勿关闭页面。", "Credits are refunded automatically on failure. Do not close this page.")}
+                {t("生成大约 1–2 分钟，请勿关闭页面。", "This takes about 1–2 minutes. Please don't close this page.")}
               </p>
               {trimNotice && (
                 <div style={{
                   margin: "14px auto 0", maxWidth: 460, padding: "10px 14px", textAlign: "left",
-                  background: "rgba(107,78,255,0.10)", border: "1px solid rgba(107,78,255,0.35)",
+                  background: "rgba(var(--et-accent-rgb),0.10)", border: "1px solid rgba(var(--et-accent-rgb),0.35)",
                   borderRadius: 10, color: C.sub, fontSize: 12.5, lineHeight: 1.6,
                 }}>
                   ⓘ {trimNotice}
@@ -1030,21 +1230,13 @@ export default function SpokespersonPage() {
 
           {/* ─────────── STEP 6 ─────────── */}
           {step === 6 && (
-            <div style={{ textAlign: "center" }}>
+            <div className="spk-fade" key="s6" style={{ textAlign: "center" }}>
               <SectionTitle n={6} title={t("完成 🎉", "Done 🎉")} center />
               {resultUrl ? (
                 <div style={{ marginTop: 12 }}>
-                  <video
-                    src={resultUrl}
-                    controls
-                    style={{
-                      maxWidth: isMobile ? "100%" : 320,
-                      width: "100%",
-                      borderRadius: 12,
-                      border: `1px solid ${C.border}`,
-                      background: "#000",
-                    }}
-                  />
+                  <PhoneFrame isMobile={isMobile}>
+                    <video src={resultUrl} controls style={{ width: "100%", display: "block", background: "#000" }} />
+                  </PhoneFrame>
                   <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16, flexWrap: "wrap" }}>
                     <a href={resultUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
                       <PrimaryBtn>{t("下载 / 打开", "Download / Open")}</PrimaryBtn>
@@ -1060,6 +1252,25 @@ export default function SpokespersonPage() {
           )}
         </div>
       </div>
+
+      {/* confirm-before-spend dialog — honest no-refund copy (mirrors HeyGen) */}
+      {showRenderConfirm && (
+        <ConfirmDialog
+          title={t("确认生成？", "Generate now?")}
+          body={t(
+            `将消耗约 ${RENDER_CREDIT_COST} 算力生成一条 9:16 口播视频。生成失败不退还算力，请确认片段与配音无误后再生成。`,
+            `This will use ~${RENDER_CREDIT_COST} credits for one 9:16 video. Credits are NOT refunded if a render fails — please double-check your clip and voice before generating.`
+          )}
+          confirmLabel={t("确认生成", "Confirm")}
+          cancelLabel={t("取消", "Cancel")}
+          onConfirm={handleRender}
+          onCancel={() => setShowRenderConfirm(false)}
+        />
+      )}
+
+      {/* first-time guided tour (separate seenKey so it never collides with the
+          global onboarding tour) */}
+      <GuidedTour engine="spokesperson" steps={SPK_STEPS} seenKey="szyqai_tour_spokesperson_seen" isMobile={isMobile} />
     </div>
   );
 }
@@ -1080,10 +1291,11 @@ function Stepper({
   isMobile: boolean;
 }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", marginTop: 18, gap: isMobile ? 2 : 6 }}>
+    <div style={{ display: "flex", alignItems: "center", marginTop: 22, gap: isMobile ? 2 : 6 }}>
       {steps.map((s, i) => {
         const active = s.n === step;
         const reached = s.n <= maxStep;
+        const done = s.n < step; // completed steps show a check
         return (
           <div key={s.n} style={{ display: "flex", alignItems: "center", flex: i < steps.length - 1 ? 1 : "0 0 auto" }}>
             <button
@@ -1092,7 +1304,7 @@ function Stepper({
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 6,
+                gap: 7,
                 background: "none",
                 border: "none",
                 cursor: reached ? "pointer" : "default",
@@ -1101,25 +1313,28 @@ function Stepper({
               }}
             >
               <span
+                className={active ? "spk-pulse" : undefined}
                 style={{
-                  width: 26,
-                  height: 26,
+                  width: 28,
+                  height: 28,
                   borderRadius: "50%",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                   fontSize: 12,
                   fontWeight: 700,
-                  background: active ? C.primary : reached ? "var(--et-accent-soft)" : C.card,
-                  color: active ? "var(--et-text)" : reached ? "var(--et-accent)" : C.faint,
+                  background: active ? C.primary : reached ? "rgba(var(--et-accent-rgb),0.18)" : C.card,
+                  color: active ? "#fff" : reached ? "var(--et-accent-soft)" : C.faint,
                   border: `1px solid ${active || reached ? C.primary : C.border}`,
                   flexShrink: 0,
+                  boxShadow: active ? GLOW.ring : "none",
+                  transition: "background .25s ease, color .25s ease, border-color .25s ease",
                 }}
               >
-                {s.n}
+                {done ? "✓" : s.n}
               </span>
               {!isMobile && (
-                <span style={{ fontSize: 13, color: active ? C.text : reached ? C.sub : C.faint, fontWeight: active ? 700 : 400 }}>
+                <span style={{ fontSize: 13, color: active ? C.text : reached ? C.sub : C.faint, fontWeight: active ? 700 : 400, transition: "color .25s ease" }}>
                   {s.label}
                 </span>
               )}
@@ -1128,11 +1343,25 @@ function Stepper({
               <div
                 style={{
                   flex: 1,
-                  height: 1,
+                  height: 2,
+                  borderRadius: 2,
                   margin: isMobile ? "0 3px" : "0 8px",
-                  background: s.n < maxStep ? C.primary : C.border,
+                  background: C.border,
+                  position: "relative",
+                  overflow: "hidden",
                 }}
-              />
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: s.n < maxStep ? "100%" : "0%",
+                    background: C.primary,
+                    boxShadow: s.n < maxStep ? "0 0 10px rgba(var(--et-accent-rgb),0.6)" : "none",
+                    transition: "width .4s ease",
+                  }}
+                />
+              </div>
             )}
           </div>
         );
@@ -1178,6 +1407,311 @@ function taStyle(h: number): React.CSSProperties {
   return { ...inputStyle, height: h, resize: "vertical", lineHeight: 1.6 };
 }
 
+// ── avatar picker row (truthful: one upload action + the one real clip) ───────
+function AvatarRow({
+  clip,
+  onPickClip,
+  t,
+}: {
+  clip: Uploaded | null;
+  onPickClip: (fl: FileList | null) => void;
+  t: (zh: string, en: string) => string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <div
+      style={{
+        display: "flex",
+        gap: 12,
+        overflowX: "auto",
+        paddingBottom: 6,
+        WebkitOverflowScrolling: "touch",
+      }}
+    >
+      <input ref={ref} type="file" accept="video/*" style={{ display: "none" }} onChange={(e) => onPickClip(e.target.files)} />
+      {/* upload tile */}
+      <AvatarCard variant="upload" onClick={() => ref.current?.click()} t={t} />
+      {/* the user's clip = the active "avatar" */}
+      <AvatarCard variant={clip ? "active" : "placeholder"} label={clip ? clip.name : t("你的片段", "Your clip")} t={t} />
+    </div>
+  );
+}
+
+function AvatarCard({
+  variant,
+  label,
+  onClick,
+  t,
+}: {
+  variant: "upload" | "active" | "placeholder";
+  label?: string;
+  onClick?: () => void;
+  t: (zh: string, en: string) => string;
+}) {
+  const W = 96;
+  const H = 116;
+  const base: React.CSSProperties = {
+    width: W,
+    height: H,
+    flexShrink: 0,
+    borderRadius: 14,
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    fontFamily: FONT,
+    overflow: "hidden",
+    boxSizing: "border-box",
+  };
+
+  if (variant === "upload") {
+    return (
+      <button
+        className="spk-lift"
+        onClick={onClick}
+        style={{
+          ...base,
+          cursor: "pointer",
+          background: C.card,
+          border: `1px dashed ${C.border}`,
+          color: C.sub,
+        }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.borderColor = "var(--et-accent)";
+          e.currentTarget.style.boxShadow = GLOW.soft;
+          e.currentTarget.style.color = "var(--et-accent-soft)";
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.borderColor = "var(--et-border)";
+          e.currentTarget.style.boxShadow = "none";
+          e.currentTarget.style.color = "var(--et-text-muted)";
+        }}
+      >
+        <span style={{ fontSize: 22 }}>📷</span>
+        <span style={{ fontSize: 11.5, fontWeight: 600 }}>{t("上传片段", "Upload clip")}</span>
+      </button>
+    );
+  }
+
+  if (variant === "active") {
+    return (
+      <div
+        style={{
+          ...base,
+          background: "rgba(var(--et-accent-rgb),0.12)",
+          border: `2px solid ${C.primary}`,
+          boxShadow: GLOW.ring,
+          color: C.text,
+          padding: 8,
+        }}
+      >
+        <span
+          style={{
+            position: "absolute",
+            top: 6,
+            right: 6,
+            width: 20,
+            height: 20,
+            borderRadius: "50%",
+            background: C.primary,
+            color: "#fff",
+            fontSize: 12,
+            fontWeight: 800,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: GLOW.soft,
+          }}
+        >
+          ✓
+        </span>
+        <span style={{ fontSize: 24 }}>🎬</span>
+        <span
+          style={{
+            fontSize: 10.5,
+            fontWeight: 600,
+            maxWidth: "100%",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            textAlign: "center",
+          }}
+        >
+          {label}
+        </span>
+      </div>
+    );
+  }
+
+  // placeholder (no clip yet)
+  return (
+    <div style={{ ...base, background: C.card, border: `1px solid ${C.border}`, color: C.faint }}>
+      <span style={{ fontSize: 22, opacity: 0.6 }}>🎬</span>
+      <span style={{ fontSize: 10.5 }}>{label}</span>
+    </div>
+  );
+}
+
+// ── premium script box: language pill + live char counter + focus glow ───────
+function ScriptBox({
+  value,
+  onChange,
+  placeholder,
+  height,
+  max,
+  t,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  height: number;
+  max: number;
+  t: (zh: string, en: string) => string;
+}) {
+  return (
+    <div style={{ position: "relative" }}>
+      <LanguagePill t={t} />
+      <textarea
+        className="spk-focus"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        style={{ ...taStyle(height), paddingTop: 40, paddingBottom: 26 }}
+      />
+      <CharCounter value={value.length} max={max} />
+    </div>
+  );
+}
+
+function LanguagePill({ t }: { t: (zh: string, en: string) => string }) {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: 10,
+        right: 12,
+        zIndex: 2,
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "5px 11px",
+        borderRadius: 999,
+        background: "rgba(var(--et-accent-rgb),0.12)",
+        border: "1px solid rgba(var(--et-accent-rgb),0.32)",
+        color: "var(--et-accent-soft)",
+        fontSize: 11.5,
+        fontWeight: 600,
+        pointerEvents: "none",
+      }}
+    >
+      🌐 {t("支持任意语言", "Any language")}
+    </div>
+  );
+}
+
+function CharCounter({ value, max }: { value: number; max: number }) {
+  return (
+    <span
+      style={{
+        position: "absolute",
+        bottom: 12,
+        right: 14,
+        zIndex: 2,
+        fontSize: 11.5,
+        color: value > max * 0.9 ? "var(--et-accent-soft)" : C.faint,
+        pointerEvents: "none",
+      }}
+    >
+      {value}/{max}
+    </span>
+  );
+}
+
+// ── premium selectable voice card ────────────────────────────────────────────
+function VoiceCard({
+  label,
+  gender,
+  selected,
+  onClick,
+}: {
+  label: string;
+  gender: "male" | "female";
+  selected: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className="spk-lift"
+      onClick={onClick}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        padding: "12px 14px",
+        minWidth: 150,
+        borderRadius: 12,
+        border: `1px solid ${selected ? C.primary : C.border}`,
+        background: selected ? "rgba(var(--et-accent-rgb),0.14)" : C.card,
+        boxShadow: selected ? GLOW.ring : "none",
+        color: selected ? C.text : C.sub,
+        fontSize: 13,
+        fontWeight: 600,
+        cursor: "pointer",
+        fontFamily: FONT,
+        textAlign: "left",
+      }}
+    >
+      <span
+        style={{
+          width: 30,
+          height: 30,
+          borderRadius: "50%",
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 15,
+          background: selected ? C.primary : "rgba(var(--et-ink-rgb),0.06)",
+        }}
+      >
+        {gender === "female" ? "🎙" : "🎤"}
+      </span>
+      {label}
+    </button>
+  );
+}
+
+// ── 9:16 device frame for the result video + the header demo ──────────────────
+function PhoneFrame({ children, isMobile, width }: { children: React.ReactNode; isMobile: boolean; width?: number }) {
+  const innerWidth = width ?? (isMobile ? "min(78vw, 280px)" : 280);
+  return (
+    <div
+      style={{
+        display: "inline-block",
+        padding: 8,
+        borderRadius: 28,
+        background: C.card,
+        border: `1px solid ${C.border}`,
+        boxShadow: `${GLOW.soft}, ${HAIRLINE}`,
+      }}
+    >
+      <div
+        style={{
+          width: innerWidth,
+          borderRadius: 22,
+          overflow: "hidden",
+          background: "#000",
+          lineHeight: 0,
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function UploadRow({
   accept,
   label,
@@ -1200,6 +1734,7 @@ function UploadRow({
         onChange={(e) => onPick(e.target.files)}
       />
       <button
+        className="spk-lift"
         onClick={() => ref.current?.click()}
         style={{
           width: "100%",
@@ -1214,44 +1749,59 @@ function UploadRow({
           textAlign: "left",
         }}
       >
-        {label}
+        {done ? `✓ ${label}` : `＋ ${label}`}
       </button>
     </div>
   );
 }
 
+// Segmented "pill group" tab row. A tab may be `muted` (visually subordinate —
+// used to de-emphasize the beta link source).
 function TabRow({
   tabs,
   active,
   onChange,
 }: {
-  tabs: { id: string; label: string }[];
+  tabs: { id: string; label: string; muted?: boolean }[];
   active: string;
   onChange: (id: string) => void;
 }) {
   return (
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-      {tabs.map((t) => (
-        <button
-          key={t.id}
-          onClick={() => onChange(t.id)}
-          style={{
-            padding: "8px 14px",
-            borderRadius: 8,
-            border: `1px solid ${active === t.id ? C.primary : "rgba(255,255,255,0.16)"}`,
-            background: active === t.id ? C.primary : "rgba(255,255,255,0.04)",
-            color: active === t.id ? "#ffffff" : "rgba(245,247,252,0.82)",
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: "pointer",
-            fontFamily: FONT,
-            boxShadow: active === t.id ? "0 2px 10px rgba(124,139,255,0.30)" : "none",
-            transition: "all 0.15s ease",
-          }}
-        >
-          {t.label}
-        </button>
-      ))}
+    <div
+      style={{
+        display: "inline-flex",
+        gap: 4,
+        flexWrap: "wrap",
+        padding: 4,
+        borderRadius: 12,
+        background: C.card,
+        border: `1px solid ${C.border}`,
+      }}
+    >
+      {tabs.map((tab) => {
+        const on = active === tab.id;
+        return (
+          <button
+            key={tab.id}
+            onClick={() => onChange(tab.id)}
+            style={{
+              padding: "8px 16px",
+              borderRadius: 9,
+              border: `1px solid ${on ? C.primary : "transparent"}`,
+              background: on ? "rgba(var(--et-accent-rgb),0.18)" : "transparent",
+              boxShadow: on ? GLOW.soft : "none",
+              color: on ? C.text : tab.muted ? C.faint : C.sub,
+              fontSize: 13,
+              fontWeight: on ? 700 : tab.muted ? 400 : 500,
+              cursor: "pointer",
+              fontFamily: FONT,
+              transition: "all .18s ease",
+            }}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1299,12 +1849,23 @@ function NavRow({
   right,
 }: {
   left?: { label: string; onClick: () => void };
-  right?: { label: string; onClick: () => void; disabled?: boolean };
+  right?: { label: string; onClick: () => void; disabled?: boolean; hint?: string; dataTour?: string };
 }) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", marginTop: 26, gap: 12 }}>
       <div>{left && <GhostBtn onClick={left.onClick}>{left.label}</GhostBtn>}</div>
-      <div>{right && <PrimaryBtn onClick={right.onClick} disabled={right.disabled}>{right.label}</PrimaryBtn>}</div>
+      <div style={{ textAlign: "right" }}>
+        {right && (
+          <div data-tour={right.dataTour}>
+            <PrimaryBtn onClick={right.onClick} disabled={right.disabled} title={right.disabled ? right.hint : undefined}>
+              {right.label}
+            </PrimaryBtn>
+            {right.disabled && right.hint && (
+              <div style={{ color: C.faint, fontSize: 12, marginTop: 8 }}>{right.hint}</div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1313,27 +1874,41 @@ function PrimaryBtn({
   children,
   onClick,
   disabled,
+  title,
 }: {
   children: React.ReactNode;
   onClick?: () => void;
   disabled?: boolean;
+  title?: string;
 }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
+      title={title}
       style={{
-        padding: "11px 22px",
-        background: disabled ? "rgba(124,139,255,0.30)" : C.primary,
+        padding: "12px 24px",
+        background: disabled ? "rgba(var(--et-accent-rgb),0.30)" : C.primary,
         border: "none",
-        borderRadius: 10,
-        color: disabled ? "rgba(245,247,252,0.7)" : "#ffffff",
+        borderRadius: 12,
+        color: "#fff",
         fontSize: 14,
         fontWeight: 700,
         cursor: disabled ? "not-allowed" : "pointer",
         fontFamily: FONT,
-        boxShadow: disabled ? "none" : "0 6px 18px rgba(124,139,255,0.35)",
-        transition: "all 0.15s ease",
+        opacity: disabled ? 0.7 : 1,
+        boxShadow: disabled ? "none" : GLOW.btn,
+        transition: "transform .18s ease, box-shadow .18s ease",
+      }}
+      onMouseEnter={(e) => {
+        if (disabled) return;
+        e.currentTarget.style.transform = "translateY(-2px)";
+        e.currentTarget.style.boxShadow = GLOW.btnHover;
+      }}
+      onMouseLeave={(e) => {
+        if (disabled) return;
+        e.currentTarget.style.transform = "none";
+        e.currentTarget.style.boxShadow = GLOW.btn;
       }}
     >
       {children}
@@ -1355,19 +1930,85 @@ function GhostBtn({
       onClick={onClick}
       disabled={disabled}
       style={{
-        padding: "10px 18px",
+        padding: "11px 18px",
         background: "transparent",
-        border: `1px solid rgba(255,255,255,0.16)`,
-        borderRadius: 10,
-        color: disabled ? "rgba(245,247,252,0.45)" : C.text,
+        border: `1px solid ${C.border}`,
+        borderRadius: 12,
+        color: disabled ? C.faint : C.text,
         fontSize: 13,
+        fontWeight: 600,
         cursor: disabled ? "not-allowed" : "pointer",
         fontFamily: FONT,
-        transition: "all 0.15s ease",
+        opacity: disabled ? 0.6 : 1,
+        transition: "border-color .18s ease, background .18s ease",
+      }}
+      onMouseEnter={(e) => {
+        if (disabled) return;
+        e.currentTarget.style.borderColor = "var(--et-accent)";
+        e.currentTarget.style.background = "rgba(var(--et-accent-rgb),0.10)";
+      }}
+      onMouseLeave={(e) => {
+        if (disabled) return;
+        e.currentTarget.style.borderColor = "var(--et-border)";
+        e.currentTarget.style.background = "transparent";
       }}
     >
       {children}
     </button>
+  );
+}
+
+// ── confirm-before-spend dialog (reuses the page's overlay style) ─────────────
+function ConfirmDialog({
+  title,
+  body,
+  confirmLabel,
+  cancelLabel,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 1400,
+        background: "rgba(8,8,18,0.6)",
+        backdropFilter: "blur(3px)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 20,
+        fontFamily: FONT,
+      }}
+    >
+      <div
+        style={{
+          width: "min(420px, 100%)",
+          background: C.panel,
+          border: `1px solid ${C.border}`,
+          borderRadius: 16,
+          padding: 22,
+          boxShadow: `${GLOW.panel}, ${HAIRLINE}`,
+          color: C.text,
+        }}
+      >
+        <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 10 }}>{title}</div>
+        <div style={{ fontSize: 13.5, lineHeight: 1.65, color: C.sub, marginBottom: 20 }}>{body}</div>
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+          <GhostBtn onClick={onCancel}>{cancelLabel}</GhostBtn>
+          <PrimaryBtn onClick={onConfirm}>{confirmLabel}</PrimaryBtn>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1378,7 +2019,7 @@ function BusyOverlay({ msg }: { msg: string }) {
         position: "absolute",
         inset: 0,
         background: "rgba(13,13,26,0.72)",
-        borderRadius: 16,
+        borderRadius: 20,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -1388,17 +2029,16 @@ function BusyOverlay({ msg }: { msg: string }) {
       }}
     >
       <div
+        className="spk-spin"
         style={{
           width: 34,
           height: 34,
           border: `3px solid ${C.border}`,
           borderTopColor: C.primary,
           borderRadius: "50%",
-          animation: "spk-spin 0.8s linear infinite",
         }}
       />
       <p style={{ color: C.sub, fontSize: 13, marginTop: 14 }}>{msg || "…"}</p>
-      <style>{`@keyframes spk-spin{to{transform:rotate(360deg)}}`}</style>
     </div>
   );
 }

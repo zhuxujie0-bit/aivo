@@ -6,6 +6,8 @@ import {
   markOrderFailed,
   genOutTradeNo,
   fenToYuan,
+  BUY_ONCE_PACK_TITLES,
+  hasPaidOrderForPackage,
 } from "@/lib/credits";
 import { aliPrecreate, isPayMock } from "@/lib/pay-alipay";
 import { wxNativeCreate } from "@/lib/pay-wechat";
@@ -44,6 +46,11 @@ export async function POST(req: NextRequest) {
     const pkg = await getPackage(packageId);
     if (!pkg) {
       return NextResponse.json({ error: "package not found" }, { status: 404 });
+    }
+
+    // 限购校验：标准包/专业包每位用户仅可购买一次（已支付过则拒绝再次下单）。
+    if (BUY_ONCE_PACK_TITLES.has(pkg.title) && (await hasPaidOrderForPackage(userId, pkg.id))) {
+      return NextResponse.json({ error: "该套餐每位用户仅可购买一次" }, { status: 409 });
     }
 
     const outTradeNo = genOutTradeNo();

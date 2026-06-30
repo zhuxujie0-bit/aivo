@@ -169,7 +169,7 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
               letterSpacing: '1px',
             }}
           >
-            {t("超级aigc智能体", "Super AIGC Agent")}
+            {t("超级AIGC智能体", "Super AIGC Agent")}
           </span>
         </h1>
 

@@ -226,7 +226,7 @@ export default function AssetPage() {
 
   const emptyState = (msg: string) => (
     <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 80, gap: 12 }}>
-      <span style={{ fontSize: 64, fontWeight: "900", color: "var(--et-text-subtle)", fontStyle: "italic", letterSpacing: -2 }}>ENGINTEL</span>
+      <span style={{ fontSize: 64, fontWeight: "900", color: "var(--et-text-subtle)", fontStyle: "italic", letterSpacing: -2 }}>AIVO</span>
       <span style={{ fontSize: 14, color: "var(--et-text-subtle)" }}>{msg}</span>
     </div>
   );

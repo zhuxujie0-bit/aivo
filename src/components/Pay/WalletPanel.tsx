@@ -30,6 +30,8 @@ const PLANS = [
     price: 980,
     originalPrice: 1380,
     credits: 25000,
+    monthlyPrice: 99,
+    monthlyCredits: 2000,
     popular: false,
     features: [
       "获得 25,000 算力",
@@ -49,6 +51,8 @@ const PLANS = [
     price: 4980,
     originalPrice: 6550,
     credits: 65500,
+    monthlyPrice: 499,
+    monthlyCredits: 5500,
     popular: true,
     features: [
       "获得 65,500 算力",
@@ -68,6 +72,8 @@ const PLANS = [
     price: 9980,
     originalPrice: 14460,
     credits: 144600,
+    monthlyPrice: 999,
+    monthlyCredits: 12000,
     popular: false,
     features: [
       "获得 144,600 算力",
@@ -125,6 +131,7 @@ export default function WalletPanel({
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("plan");
+  const [billing, setBilling] = useState<"annual" | "monthly">("annual");
   const [costsOpen, setCostsOpen] = useState(false);
 
   // 套餐目录
@@ -456,6 +463,31 @@ export default function WalletPanel({
           </div>
         </div>
 
+        {/* 月付 / 年付 切换(个人订阅 + 企业版 共用;算力包不显示) */}
+        {(tab === "plan" || tab === "enterprise") && (
+          <div style={{ display: "flex", justifyContent: "center", marginTop: -16, marginBottom: 26 }}>
+            <div style={{ display: "inline-flex", padding: 4, borderRadius: 999, background: BG, border: "1px solid var(--et-border)" }}>
+              {([["annual", "按年付 · 更省"], ["monthly", "按月付"]] as const).map(([key, label]) => {
+                const on = billing === key;
+                return (
+                  <button
+                    key={key}
+                    onClick={() => setBilling(key)}
+                    style={{
+                      padding: "7px 18px", borderRadius: 999, fontSize: 13, fontWeight: 600,
+                      cursor: "pointer", border: "none", fontFamily: FONT, whiteSpace: "nowrap",
+                      background: on ? "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))" : "transparent",
+                      color: on ? "#fff" : "var(--et-text-subtle)",
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* ── 个人订阅 tab ── */}
         {tab === "plan" && (
           <>
@@ -465,8 +497,20 @@ export default function WalletPanel({
               className="wallet-plan-grid"
             >
               {PLANS.map((plan) => {
-                const pkg = planPkgs.find((p) => p.title === plan.name);
+                const isMonthly = billing === "monthly";
+                const activePrice = isMonthly ? plan.monthlyPrice : plan.price;
+                const activeCredits = isMonthly ? plan.monthlyCredits : plan.credits;
+                // 月付套餐在库里以「<名>-月」标题区分;未配置则不可购(优雅降级)。
+                const wantTitle = isMonthly ? `${plan.name}-月` : plan.name;
+                const pkg = planPkgs.find((p) => p.title === wantTitle);
                 const buyable = !!pkg?.packageId;
+                const feats = isMonthly
+                  ? [
+                      `获得 ${activeCredits.toLocaleString()} 算力/月`,
+                      `每月可生成约 ${Math.floor(activeCredits / 10).toLocaleString()} 张图片`,
+                      ...plan.features.slice(2),
+                    ]
+                  : plan.features;
                 return (
                   <div
                     key={plan.id}
@@ -482,7 +526,8 @@ export default function WalletPanel({
                       boxShadow: plan.popular ? "0 0 0 1px rgba(var(--et-accent-rgb),0.15)" : "none",
                     }}
                   >
-                    {/* Promo ribbon */}
+                    {/* Promo ribbon — 折扣徽章仅按年付时显示;「最受欢迎」始终显示 */}
+                    {(!isMonthly || plan.popular) && (
                     <span style={{
                       position: "absolute", top: 18, right: 18,
                       padding: "4px 10px", borderRadius: 8, fontSize: 11, fontWeight: 700,
@@ -491,6 +536,7 @@ export default function WalletPanel({
                     }}>
                       {plan.badge}
                     </span>
+                    )}
 
                     {/* Audience tag */}
                     <div style={{ fontSize: 11, color: "var(--et-text-subtle)", marginBottom: 14 }}>
@@ -507,16 +553,19 @@ export default function WalletPanel({
                       <span style={{ fontSize: 13, color: "var(--et-text-subtle)", marginRight: 4 }}>低至</span>
                       <span style={{ fontSize: 14, color: "var(--et-text-subtle)" }}>¥</span>
                       <span style={{ fontSize: 40, fontWeight: 900, color: "var(--et-text)", lineHeight: 1 }}>
-                        {plan.price.toLocaleString()}
+                        {activePrice.toLocaleString()}
                       </span>
-                      <span style={{ fontSize: 13, color: "var(--et-text-faint)" }}>/年</span>
+                      <span style={{ fontSize: 13, color: "var(--et-text-faint)" }}>{isMonthly ? "/月" : "/年"}</span>
                     </div>
-                    <p style={{
-                      fontSize: 12, color: "var(--et-text-faint)", textDecoration: "line-through",
-                      margin: "6px 0 16px",
-                    }}>
-                      原价 ¥{plan.originalPrice.toLocaleString()} /年
-                    </p>
+                    {isMonthly ? (
+                      <p style={{ fontSize: 12, color: PURPLE_LITE, margin: "6px 0 16px" }}>
+                        按年付低至 ¥{Math.round(plan.price / 12).toLocaleString()}/月,更划算
+                      </p>
+                    ) : (
+                      <p style={{ fontSize: 12, color: "var(--et-text-faint)", textDecoration: "line-through", margin: "6px 0 16px" }}>
+                        原价 ¥{plan.originalPrice.toLocaleString()} /年
+                      </p>
+                    )}
 
                     <div style={{ height: 1, background: "var(--et-border)", marginBottom: 16 }} />
 
@@ -525,7 +574,7 @@ export default function WalletPanel({
                       listStyle: "none", padding: 0, margin: "0 0 22px",
                       display: "flex", flexDirection: "column", gap: 9, flex: 1,
                     }}>
-                      {plan.features.map((f, i) => (
+                      {feats.map((f, i) => (
                         <li key={i} style={{
                           display: "flex", alignItems: "flex-start", gap: 9,
                           fontSize: 13, color: "var(--et-text-muted)",
@@ -540,8 +589,10 @@ export default function WalletPanel({
                     <button
                       onClick={() => buyable && startPayment({
                         packageId: pkg!.packageId,
-                        title: `订阅 ${plan.name}`,
-                        subtitle: `¥${plan.price.toLocaleString()} / 年 · ${plan.credits.toLocaleString()} 算力`,
+                        title: `订阅 ${plan.name}${isMonthly ? "(月付)" : ""}`,
+                        subtitle: isMonthly
+                          ? `¥${activePrice.toLocaleString()} / 月 · ${activeCredits.toLocaleString()} 算力/月`
+                          : `¥${plan.price.toLocaleString()} / 年 · ${plan.credits.toLocaleString()} 算力`,
                       })}
                       disabled={!buyable}
                       title={!buyable ? (planLoaded ? "套餐目录暂不可用" : "正在读取套餐…") : ""}
@@ -696,21 +747,25 @@ export default function WalletPanel({
             >
               {[
                 {
-                  name: "团队版", badge: "团队专属", price: 4980, period: "/年",
+                  name: "团队版", badge: "团队专属", price: 4980, monthlyPrice: 499, period: "/年",
                   audience: "适合 5–20 人团队", popular: false,
                   features: ["20,000 算力/月", "5 个席位", "API 接入", "专属客服"],
                 },
                 {
-                  name: "旗舰团队", badge: "推荐", price: 12800, period: "/年",
+                  name: "旗舰团队", badge: "推荐", price: 12800, monthlyPrice: 1299, period: "/年",
                   audience: "适合 20–100 人团队", popular: true,
                   features: ["80,000 算力/月", "20 个席位", "API + Webhook", "SLA 保障", "私有化部署咨询"],
                 },
                 {
-                  name: "定制企业", badge: "灵活定制", price: 29800, period: "/年起",
+                  name: "定制企业", badge: "灵活定制", price: 29800, monthlyPrice: 2999, period: "/年起",
                   audience: "百人以上 / 品牌定制", popular: false,
                   features: ["无限算力（按需结算）", "不限席位", "专属模型微调", "驻场培训", "白标授权"],
                 },
-              ].map((plan) => (
+              ].map((plan) => {
+                const isMonthly = billing === "monthly";
+                const entPrice = isMonthly ? plan.monthlyPrice : plan.price;
+                const entPeriod = isMonthly ? (plan.period.includes("起") ? "/月起" : "/月") : plan.period;
+                return (
                 <div
                   key={plan.name}
                   style={{
@@ -750,12 +805,12 @@ export default function WalletPanel({
                     <span style={{ fontSize: 13, color: "var(--et-text-subtle)", marginRight: 4 }}>低至</span>
                     <span style={{ fontSize: 14, color: "var(--et-text-subtle)" }}>¥</span>
                     <span style={{ fontSize: 40, fontWeight: 900, color: "var(--et-text)", lineHeight: 1 }}>
-                      {plan.price.toLocaleString()}
+                      {entPrice.toLocaleString()}
                     </span>
-                    <span style={{ fontSize: 13, color: "var(--et-text-faint)" }}>{plan.period}</span>
+                    <span style={{ fontSize: 13, color: "var(--et-text-faint)" }}>{entPeriod}</span>
                   </div>
                   <p style={{ fontSize: 12, color: "var(--et-text-faint)", margin: "6px 0 16px" }}>
-                    企业年付方案
+                    {isMonthly ? "企业月付方案" : "企业年付方案"}
                   </p>
 
                   <div style={{ height: 1, background: "var(--et-border)", marginBottom: 16 }} />
@@ -785,7 +840,8 @@ export default function WalletPanel({
                     联系咨询
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
             <p style={{ fontSize: 12, color: "var(--et-text-faint)", textAlign: "center", margin: "16px 0 0" }}>
               企业方案支持按需定制，联系销售获取专属报价

@@ -484,6 +484,7 @@ export default function WalletPanel({
                 return (
                   <div
                     key={plan.id}
+                    className="wallet-card"
                     style={{
                       position: "relative", borderRadius: 20, padding: "26px 22px",
                       display: "flex", flexDirection: "column",
@@ -628,6 +629,7 @@ export default function WalletPanel({
                 return (
                   <div
                     key={p.packageId || `seed-${i}`}
+                    className="wallet-card"
                     style={{
                       position: "relative", borderRadius: 20, padding: "26px 22px",
                       display: "flex", flexDirection: "column",
@@ -739,6 +741,7 @@ export default function WalletPanel({
                 return (
                 <div
                   key={plan.name}
+                  className="wallet-card"
                   style={{
                     position: "relative", borderRadius: 20, padding: "26px 22px",
                     display: "flex", flexDirection: "column",
@@ -1087,16 +1090,25 @@ export default function WalletPanel({
           .wallet-plan-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)) !important; }
           .wallet-topup-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) !important; }
         }
-        /* CTA 选中态：桌面悬停变亮，手机点按（:active）同样变亮——与中间「最受欢迎」一致 */
+        /* 卡片选中态：桌面悬停 / 手机点按时，整张卡变成中间「最受欢迎」那种淡紫发光 */
+        .wallet-card { transition: background .2s ease, border-color .2s ease, box-shadow .2s ease, transform .2s ease; }
+        .wallet-card:hover, .wallet-card:active {
+          background: linear-gradient(135deg, rgba(var(--et-accent-rgb),0.14), rgba(var(--et-accent-rgb),0.04)) !important;
+          border-color: rgba(var(--et-accent-rgb),0.45) !important;
+          box-shadow: 0 10px 34px rgba(var(--et-accent-rgb),0.22), 0 0 0 1px rgba(var(--et-accent-rgb),0.18) !important;
+          transform: translateY(-2px);
+        }
+        /* 卡片点亮时，内部可点 CTA 一起填充渐变（禁用态不亮，避免误导） */
         .wallet-cta { transition: background .18s ease, box-shadow .18s ease, border-color .18s ease, transform .12s ease; -webkit-tap-highlight-color: transparent; }
         .wallet-cta:not(:disabled) { cursor: pointer; }
         .wallet-cta:not(:disabled):hover,
-        .wallet-cta:not(:disabled):active {
+        .wallet-cta:not(:disabled):active,
+        .wallet-card:hover .wallet-cta:not(:disabled),
+        .wallet-card:active .wallet-cta:not(:disabled) {
           background: linear-gradient(135deg, var(--et-accent), var(--et-accent-soft)) !important;
           border-color: transparent !important;
           color: #fff !important;
           box-shadow: 0 6px 18px rgba(var(--et-accent-rgb),0.3) !important;
-          transform: translateY(-1px);
         }
         .wallet-cta:not(:disabled):active { transform: scale(0.98); }
       `}</style>

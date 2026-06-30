@@ -15,6 +15,7 @@ import {
   GuardInsufficient,
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
+import { createPending } from "@/lib/generated-assets";
 import { fitForLipsync } from "@/lib/media-fit";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput, resolveInputs } from "@/lib/media-proxy";
@@ -140,11 +141,38 @@ export async function POST(req: NextRequest) {
 
       const heygenModel = HEYGEN_MODEL[heygenKind];
       console.log("[generate-video] heygen submitted:", heygenModel, "id:", heygenId);
+
+      // Persist a pending row so the COMPLETED render is captured + re-hosted into
+      // the user's asset library — the raw HeyGen url is short-lived, and without a
+      // row /api/video-status → captureVideoAsset has nothing to markDone. Mirrors
+      // the fal video routes. NOTE: store the RAW model string ("heygen-image" /
+      // "heygen-lipsync"), NOT the sealed token — heygenKindFromModel(asset.model)
+      // routes the poll, and the no-refund guard reads the same field. provider is
+      // null (HeyGen ≠ fal/ark; the poller keys off the model). chargeRef is left
+      // null: per the mirror-the-provider policy a FAILED HeyGen render must NOT
+      // refund the user (HeyGen doesn't refund us) — the guard lives in
+      // refundForAsset; chargeRef:null is a second backstop. createPending is
+      // fail-soft: null (DB down) just degrades to the pre-fix no-persistence flow,
+      // never throws and never refunds.
+      const asset = await createPending({
+        userId,
+        kind: "video",
+        provider: null,
+        requestId: heygenId,
+        model: heygenModel,
+        cost: charge.charged ? cost : 0,
+        chargeRef: null,
+        chargeReason: `video-heygen-${heygenKind}`,
+        promptPreview: (prompt?.trim() || (heygenKind === "lipsync" ? "口播对口型" : "图片数字人")).slice(0, 280),
+        context: "",
+      });
+
       return NextResponse.json({
         requestId: heygenId,
         model: sealVideoToken(heygenModel, "fal"),
         kind: selected.kind,
         cost,
+        assetId: asset?.id,
         trimmed: fitTrimmed, // "audio" | "video" | null → client shows a soft notice
       });
     }

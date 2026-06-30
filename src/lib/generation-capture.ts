@@ -139,6 +139,15 @@ export async function captureVideoAsset(asset: GeneratedAsset): Promise<CaptureO
  * degraded path).
  */
 export async function refundForAsset(asset: GeneratedAsset): Promise<void> {
+  // Refund MIRRORS the provider (Winston's decision). HeyGen — 口播数字人 image /
+  // lipsync AND AI-clipping ("heygen-*") — does NOT refund us on a failed render,
+  // so we must NOT credit the user back on a terminal-FAILED HeyGen job. Only the
+  // submit-time refund (before HeyGen accepts the job, in /api/generate-video)
+  // applies. Keyed on the RAW stored model prefix → no schema change. This is the
+  // single chokepoint for terminal refunds (captureVideoAsset + /api/clip-status),
+  // so the guard can't be bypassed. fal/ark are unaffected (no fal/ark model starts
+  // with "heygen-") and keep refunding exactly as before.
+  if ((asset.model || "").startsWith("heygen-")) return;
   if (!asset.user_id || !asset.charge_ref || !asset.cost || asset.cost <= 0) return;
   const reason = asset.charge_reason || "video";
   await refundCredits(asset.user_id, asset.cost, `refund:${reason}`, `refund:${asset.charge_ref}`);

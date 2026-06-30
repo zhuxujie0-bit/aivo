@@ -126,6 +126,7 @@ export default function WalletPanel({
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("plan");
   const [costsOpen, setCostsOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false); // 企业微信「联系咨询」弹窗
 
   // 套餐目录
   const [topupPkgs, setTopupPkgs] = useState<PkgView[]>([]);
@@ -696,21 +697,25 @@ export default function WalletPanel({
             >
               {[
                 {
-                  name: "团队版", badge: "团队专属", price: 4980, period: "/年",
-                  audience: "适合 5–20 人团队", popular: false,
+                  name: "团队版", badge: "团队专属", price: 2980, period: "/年",
+                  audience: "适合 5–20 人团队", popular: false, contact: false, credits: 20000,
                   features: ["20,000 算力/月", "5 个席位", "API 接入", "专属客服"],
                 },
                 {
                   name: "旗舰团队", badge: "推荐", price: 12800, period: "/年",
-                  audience: "适合 20–100 人团队", popular: true,
+                  audience: "适合 20–100 人团队", popular: true, contact: false, credits: 80000,
                   features: ["80,000 算力/月", "20 个席位", "API + Webhook", "SLA 保障", "私有化部署咨询"],
                 },
                 {
                   name: "定制企业", badge: "灵活定制", price: 29800, period: "/年起",
-                  audience: "百人以上 / 品牌定制", popular: false,
+                  audience: "百人以上 / 品牌定制", popular: false, contact: true, credits: 0,
                   features: ["无限算力（按需结算）", "不限席位", "专属模型微调", "驻场培训", "白标授权"],
                 },
-              ].map((plan) => (
+              ].map((plan) => {
+                // 非定制档位走与「个人订阅 / 算力包」一致的支付宝下单流程（按 title 匹配 plan 目录）
+                const pkg = plan.contact ? undefined : planPkgs.find((p) => p.title === plan.name);
+                const buyable = !plan.contact && !!pkg?.packageId;
+                return (
                 <div
                   key={plan.name}
                   style={{
@@ -771,26 +776,78 @@ export default function WalletPanel({
 
                   {/* CTA */}
                   <button
-                    onClick={onClose}
+                    onClick={() => {
+                      if (plan.contact) { setContactOpen(true); return; }
+                      if (buyable) startPayment({
+                        packageId: pkg!.packageId,
+                        title: `订阅 ${plan.name}`,
+                        subtitle: `¥${plan.price.toLocaleString()} / 年 · ${plan.credits.toLocaleString()} 算力/月`,
+                      });
+                    }}
+                    disabled={!plan.contact && !buyable}
+                    title={!plan.contact && !buyable ? (planLoaded ? "套餐目录暂不可用" : "正在读取套餐…") : ""}
                     style={{
                       padding: 13, borderRadius: 12, fontSize: 14, fontWeight: 700,
-                      color: "#fff", fontFamily: FONT, cursor: "pointer",
+                      color: "#fff", fontFamily: FONT,
+                      cursor: plan.contact || buyable ? "pointer" : "not-allowed",
                       border: plan.popular ? "none" : "1px solid rgba(var(--et-accent-rgb),0.35)",
-                      background: plan.popular
+                      background: !plan.contact && !buyable
+                        ? "rgba(var(--et-accent-rgb),0.18)"
+                        : plan.popular
                         ? "linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))"
                         : "transparent",
-                      boxShadow: plan.popular ? "0 6px 18px rgba(var(--et-accent-rgb),0.3)" : "none",
+                      boxShadow: plan.popular && (plan.contact || buyable) ? "0 6px 18px rgba(var(--et-accent-rgb),0.3)" : "none",
+                      opacity: plan.contact || buyable ? 1 : 0.6,
                     }}
                   >
-                    联系咨询
+                    {plan.contact ? "联系咨询" : `订阅 ${plan.name}`}
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
             <p style={{ fontSize: 12, color: "var(--et-text-faint)", textAlign: "center", margin: "16px 0 0" }}>
               企业方案支持按需定制，联系销售获取专属报价
             </p>
           </>
+        )}
+
+        {/* ── 企业微信「联系咨询」弹窗 ── */}
+        {contactOpen && (
+          <div
+            onClick={() => setContactOpen(false)}
+            style={{
+              position: "fixed", inset: 0, zIndex: 1001,
+              background: "rgba(5,5,12,0.78)", backdropFilter: "blur(4px)",
+              display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "min(340px, 92vw)", background: "var(--et-surface)",
+                border: "1px solid var(--et-border)", borderRadius: 20,
+                boxShadow: "0 24px 60px rgba(0,0,0,0.55)",
+                padding: "30px 26px 26px", position: "relative", textAlign: "center",
+              }}
+            >
+              <button onClick={() => setContactOpen(false)} style={{ position: "absolute", top: 14, right: 16, background: "none", border: "none", color: "var(--et-text-faint)", cursor: "pointer", fontSize: 22, lineHeight: 1 }}>×</button>
+              <h3 style={{ fontSize: 17, fontWeight: 800, color: "var(--et-text)", margin: "0 0 18px" }}>联系咨询</h3>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/qywx.jpg"
+                alt="企业微信二维码"
+                style={{
+                  width: "66%", aspectRatio: "1", objectFit: "cover",
+                  borderRadius: 12, display: "block", margin: "0 auto 16px",
+                  border: "1px solid var(--et-border)", background: "#fff",
+                }}
+              />
+              <p style={{ fontSize: 13, color: "var(--et-text-muted)", lineHeight: 1.7, margin: 0 }}>
+                扫一扫企业微信，联系我们。
+              </p>
+            </div>
+          </div>
         )}
 
         {/* ── 功能定价 overlay ── */}
@@ -853,7 +910,7 @@ export default function WalletPanel({
                   <th style={{ padding: "7px 10px", fontSize: 11, color: "var(--et-text-subtle)", fontWeight: 600, textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>算力</th>
                 </tr></thead>
                 <tbody>
-                  {[["数字人口播", "330 / 分钟"], ["声音克隆（建库）", "+200 / 次"], ["AI抠图 / 图片翻译", "5"], ["AI帮写", "2（每日10次免费）"], ["无损放大 / 局部重绘 / 扩图等", "10"], ["场景替换 / 商品替换", "10–20"], ["字幕擦除", "6 / 秒"], ["裁剪", "免费"]].map(([n, c]) => (
+                  {[["数字人口播", "330 / 分钟"], ["声音克隆（建库）", "+200 / 次"], ["AI抠图", "5"], ["图片翻译", "待定"], ["视频剪辑", "待定"], ["AI帮写", "2（每日10次免费）"], ["无损放大 / 局部重绘 / 扩图等", "10"], ["场景替换 / 商品替换", "10–20"], ["字幕擦除", "6 / 秒"], ["裁剪", "免费"]].map(([n, c]) => (
                     <tr key={n}><td style={{ padding: "9px 10px", fontSize: 13, color: "var(--et-text)", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>{n}</td><td style={{ padding: "9px 10px", fontSize: 13, fontWeight: 700, color: c === "免费" ? "#4ade80" : "var(--et-accent-soft)", textAlign: "right", borderBottom: "1px solid rgba(255,255,255,0.04)", whiteSpace: "nowrap" }}>{c}</td></tr>
                   ))}
                 </tbody>
@@ -862,7 +919,7 @@ export default function WalletPanel({
               {/* 规则 */}
               <div style={{ borderRadius: 10, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", padding: "14px 16px" }}>
                 <p style={{ fontSize: 11, fontWeight: 700, color: "var(--et-text-subtle)", margin: "0 0 10px", letterSpacing: 0.5 }}>规则说明</p>
-                {["基准：¥1 = 10 算力", "充值越多 / 会员越高，实际单价越低", "算力包自购买起 1 年有效，到期清零", "数字人按标准算力计费，不参与会员折扣"].map((r) => (
+                {["基准：¥1 = 10 算力", "充值越多 / 会员越高，实际单价越低", "算力包自购买起 1 年有效，到期清零", "数字人按标准算力计费，不参与会员折扣", "以上价格及算力消耗仅供参考，具体服务与计费以实际生成时系统提示为准；平台保留在法律允许范围内调整的权利。"].map((r) => (
                   <p key={r} style={{ fontSize: 12, color: "var(--et-text)", margin: "0 0 4px", display: "flex", gap: 8 }}>
                     <span style={{ color: "var(--et-text-subtle)", flexShrink: 0 }}>·</span>{r}
                   </p>

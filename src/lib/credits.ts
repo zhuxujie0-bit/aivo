@@ -183,6 +183,44 @@ export async function listPendingOrders(userId: string): Promise<Order[]> {
   }
 }
 
+// ── 限购（每位用户仅可购买一次）的套餐标题 ──
+// 这些算力包是一次性权益，购买并支付成功后不可再次购买。
+export const BUY_ONCE_PACK_TITLES = new Set<string>(["标准包", "专业包"]);
+
+// 该用户对指定套餐是否已有「已支付」订单（限购校验用）。
+export async function hasPaidOrderForPackage(userId: string, packageId: string): Promise<boolean> {
+  const pool = getPool();
+  if (!pool) return false;
+  try {
+    const { rows } = await pool.query(
+      `SELECT 1 FROM orders WHERE user_id = $1 AND package_id = $2 AND status = 'paid' LIMIT 1`,
+      [userId, packageId],
+    );
+    return rows.length > 0;
+  } catch (err) {
+    console.error("[credits] hasPaidOrderForPackage failed:", (err as Error).message);
+    return false;
+  }
+}
+
+// 该用户「已支付」过的套餐标题集合（前端据此对限购套餐显示「已购买」并禁用）。
+export async function listPaidPackageTitles(userId: string): Promise<string[]> {
+  const pool = getPool();
+  if (!pool) return [];
+  try {
+    const { rows } = await pool.query(
+      `SELECT DISTINCT cp.title
+         FROM orders o JOIN credit_packages cp ON cp.id = o.package_id
+        WHERE o.user_id = $1 AND o.status = 'paid'`,
+      [userId],
+    );
+    return (rows as { title: string }[]).map((r) => r.title);
+  } catch (err) {
+    console.error("[credits] listPaidPackageTitles failed:", (err as Error).message);
+    return [];
+  }
+}
+
 export interface LedgerEntry {
   id: string;
   delta: number;          // +充值 / -扣费

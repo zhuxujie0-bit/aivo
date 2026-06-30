@@ -9,7 +9,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Aivo — 超级aigc智能体",
+  title: "Aivo — 超级AIGC智能体",
   description: "Aivo Agent Platform for e-commerce sellers",
 };
 

@@ -22,6 +22,7 @@ import { DETAIL_PAGE_PER_SECTION } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
 import { safeClientMessage } from "@/lib/client-error";
 import { proxify, resolveInput } from "@/lib/media-proxy";
+import { detectLang } from "@/lib/lang";
 
 export const maxDuration = 300;
 
@@ -137,7 +138,12 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     productDesc = body.productDesc?.trim();
     imageUrl = body.imageUrl ? resolveInput(body.imageUrl) : undefined;
-    outputLanguage = body.outputLanguage ?? "中文";
+    // In-image text language ALWAYS follows the user's detected INPUT language
+    // (from the product description), NOT the market-derived client outputLanguage.
+    // The prompt BODY stays English (intentional — best for the image model); only
+    // the language of TEXT rendered inside the images tracks the input. Empty/ambiguous
+    // → 中文. Chinese/English default the same as before for Chinese/English input.
+    outputLanguage = detectLang(productDesc);
     imageQuality = (body.imageQuality === "high" || body.imageQuality === "low") ? body.imageQuality : "medium";
     ecomType = body.ecomType === "international" ? "international" : "domestic";
     categoryHint = typeof body.category === "string" ? body.category : undefined;

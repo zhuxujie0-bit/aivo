@@ -13,6 +13,7 @@
 // generation, so every error path falls back to `{ intent: "generate" }`.
 
 import { chatCompletionWithFallback } from "@/lib/llm";
+import { detectLang } from "@/lib/lang";
 import {
   type HistoryTurn,
   type AssetEntry,
@@ -28,6 +29,9 @@ export type RouteIntentArgs = {
   userInput: string;
   history?: HistoryTurn[];
   assetList?: AssetEntry[];
+  // DEPRECATED — kept for caller compatibility but IGNORED for language. The
+  // reply language now ALWAYS follows the user's latest message (detectLang),
+  // never the market/ecomType-derived outputLanguage. See src/lib/lang.ts.
   outputLanguage?: string;
 };
 
@@ -63,7 +67,7 @@ function buildHistoryText(history: HistoryTurn[]): string {
   return lines.join("\n");
 }
 
-function buildSystemPrompt(outputLanguage: string): string {
+function buildSystemPrompt(replyLang: string): string {
   return `你是 ENGINTEL 电商图片/视频生成助手的"意图路由器"，同时也是一个友好、耐心的客服。
 你的用户大多是不太懂电脑、年纪较大的店主。请用最朴实、温暖的语气。
 
@@ -79,7 +83,8 @@ function buildSystemPrompt(outputLanguage: string): string {
 - 拿不准、看不懂、含糊不清 → 一律 generate。
 
 【如果是 chat】
-- 用${outputLanguage}简短、温暖地回答（必要时用上面的历史帮用户回忆）。
+- 语言铁律：用与用户输入完全相同的语言回答(默认简体中文)。用户用中文 → 中文回答；用户用英文 → 英文回答。绝不切换语言。（本次用户输入的语言判定为：${replyLang}。）
+- 简短、温暖地回答（必要时用上面的历史帮用户回忆）。
 - 回答末尾轻轻引导去生成，例如："想生成图就直接描述产品，比如『红色口红 喜庆背景』。"
 - 不要长篇大论，两三句话即可。
 
@@ -122,8 +127,10 @@ function parseIntent(raw: string): IntentResult | null {
 // unparseable output it returns `{ intent: "generate" }` so a classifier hiccup
 // can never stop a paying user from getting their image.
 export async function routeIntent(args: RouteIntentArgs): Promise<IntentResult> {
-  const { userInput, history = [], assetList = [], outputLanguage } = args;
-  const lang = outputLanguage === "中文" ? "中文" : (outputLanguage || "中文");
+  const { userInput, history = [], assetList = [] } = args;
+  // Reply language follows the user's latest message — NOT the market/ecomType
+  // outputLanguage (which is deprecated/ignored here). Default 中文 on empty input.
+  const replyLang = detectLang(userInput);
 
   try {
     const text = userInput?.trim() || "";
@@ -151,10 +158,13 @@ export async function routeIntent(args: RouteIntentArgs): Promise<IntentResult> 
 
     const response = await chatCompletionWithFallback({
       messages: [
-        { role: "system", content: buildSystemPrompt(lang) },
+        { role: "system", content: buildSystemPrompt(replyLang) },
         { role: "user", content: userContent },
       ],
       max_completion_tokens: 300,
+      // Low temperature — keep the JSON verdict + the reply language stable
+      // (language drift is the bug we're fixing). Language-sensitive call.
+      temperature: 0.3,
     });
 
     const raw = response.choices[0]?.message?.content?.trim() ?? "";

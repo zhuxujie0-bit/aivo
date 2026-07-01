@@ -162,9 +162,15 @@ type Message =
       imageContext?: string;
       imagePrompt?: string;
     }
-  // `prompts` = the REAL backend prompts (may be English) used for generation — NEVER shown to the user.
-  // `brief` = the user's original (Chinese) brief, used to render a Chinese-only display in the card.
-  | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number; brief?: string }
+  // `prompts` = the backend prompts used for generation. When ChatGPT (expand-prompt)
+  //   SUCCEEDS with a Chinese-input brief, this IS the localized Chinese plan and is
+  //   shown to the user. When it TIMES OUT/fails, this is the English fallback template
+  //   (buildCommercialPrompt) — used for generation but NEVER shown (we render the
+  //   Chinese buildCnPromptDisplay instead).
+  // `fallbackFlags[i]` = true when style i fell back (English template) → show 中文 summary;
+  //   false when ChatGPT returned successfully → show prompts[i] (its Chinese content).
+  // `brief` = the user's original (Chinese) brief, used to render the Chinese fallback display.
+  | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number; brief?: string; fallbackFlags?: [boolean, boolean] }
   // 视频「AI 编剧分镜」卡片:替换视频的 2-变体提示词选择器。batch=best-of-N+评优结果,
   // chosen=用户当前在看的第几版 top 方案,ratio=点「用这版」时交给视频生成的比例快照。
   // resolved = 服务端「理解+联网」得到的干净 subject / 真实外观 / 参考图,透传给逐镜首帧(#4 反幻觉)。
@@ -3516,6 +3522,12 @@ export default function InspirationPage() {
 
       let p1 = fallback;
       let p2 = fallback;
+      // Track whether each style used the English fallback template. Starts true
+      // (defaults to fallback); flips to false only when ChatGPT returns a prompt.
+      // Drives whether the card shows ChatGPT's Chinese content (success) or the
+      // Chinese fallback summary (timeout).
+      let s0Fallback = true;
+      let s1Fallback = true;
       // Reference resolution (Phase 3): if the model decided this turn edits a
       // SPECIFIC prior image, expand-prompt returns its resolved URL. Park it as
       // the image-to-image source so the chosen-variant generation runs
@@ -3523,7 +3535,7 @@ export default function InspirationPage() {
       // path). Only in image mode, and only when no explicit upload overrides it.
       if (res1.ok) {
         const d = await res1.json();
-        if (d.expandedPrompt) p1 = d.expandedPrompt;
+        if (d.expandedPrompt) { p1 = d.expandedPrompt; s0Fallback = false; }
         if (d.suggestedCta && isVideoMode) setCtaText((prev) => prev || d.suggestedCta);
         if (!isVideoMode && !uploadedImageUrl && d.editTargetUrl) {
           setEditSourceUrl(d.editTargetUrl);
@@ -3531,7 +3543,7 @@ export default function InspirationPage() {
           showToast(t(`将基于${d.editTargetLabel || "所选图片"}进行修改`, "Editing the referenced image"));
         }
       }
-      if (res2.ok) { const d = await res2.json(); if (d.expandedPrompt) p2 = d.expandedPrompt; }
+      if (res2.ok) { const d = await res2.json(); if (d.expandedPrompt) { p2 = d.expandedPrompt; s1Fallback = false; } }
 
       setPromptDraft(p1);
       setEditedStyle0(p1);
@@ -3540,7 +3552,7 @@ export default function InspirationPage() {
       setExpandedPromptCards(new Set()); // new round → start expanded
       setMessages((prev) => {
         const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "prompt-select", prompts: [p1, p2], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图", brief: userText }];
+        return [...without, { type: "prompt-select", prompts: [p1, p2], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图", brief: userText, fallbackFlags: [s0Fallback, s1Fallback] }];
       });
     } catch {
       // Always show prompt selector even if expand-prompt fails — use fallback prompts
@@ -3551,7 +3563,7 @@ export default function InspirationPage() {
       setExpandedPromptCards(new Set()); // new round → start expanded
       setMessages((prev) => {
         const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "prompt-select", prompts: [fallback, fallback], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图", brief: userText }];
+        return [...without, { type: "prompt-select", prompts: [fallback, fallback], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图", brief: userText, fallbackFlags: [true, true] }];
       });
     } finally {
       setIsGenerating(false); setGenPhase("idle");
@@ -5487,29 +5499,43 @@ export default function InspirationPage() {
                               }
                             </div>
                           </div>
-                          {/* Chinese-only display of what the AI will create.
-                            * The REAL backend prompt (msg.prompts / editedStyle0/1, which may be
-                            * English) is NEVER shown here — it stays in state and is what gets sent
-                            * to image/video generation. This box renders a localized Chinese summary
-                            * built from the user's brief + context so the user only ever sees 中文.
-                            * Read-only by design: fine-tuning happens via the 自定义 tab's guided
-                            * Chinese builder, not by hand-editing English. */}
-                          <div
-                            style={{
-                              width: "100%", boxSizing: "border-box",
-                              background: "rgba(0,0,0,0.25)", border: "1px solid rgba(var(--et-accent-rgb),0.2)",
-                              borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.8)", fontSize: 11,
-                              padding: "9px 10px", fontFamily: "'Noto Sans SC', sans-serif",
-                              lineHeight: 1.7, whiteSpace: "pre-wrap",
-                            }}
-                          >
-                            {buildCnPromptDisplay({
-                              brief: msg.brief ?? lastUserTextRef.current ?? "",
-                              context: msg.context,
-                              isVideo: msg.isVideo,
-                              styleIndex: (promptTab === 0 ? 0 : 1),
-                            })}
-                          </div>
+                          {/* What this box shows depends on whether ChatGPT succeeded:
+                            *  • SUCCESS (fallbackFlags[i] === false) → show ChatGPT's real returned
+                            *    content (editedStyle0/1 for the latest card, msg.prompts[i] for
+                            *    history). For a Chinese-input brief that content IS Chinese (promptLang
+                            *    follows the input language — see expand-prompt route), so no English
+                            *    leaks here.
+                            *  • TIMEOUT/FAIL (fallbackFlags[i] !== false, default true) → the backend
+                            *    prompt is the English fallback template, so we DON'T show it — render
+                            *    the Chinese buildCnPromptDisplay summary instead.
+                            * Read-only by design: fine-tuning happens via the 自定义 tab. */}
+                          {(() => {
+                            const styleIdx: 0 | 1 = promptTab === 0 ? 0 : 1;
+                            const fellBack = msg.fallbackFlags?.[styleIdx] ?? true;
+                            const text = fellBack
+                              ? buildCnPromptDisplay({
+                                  brief: msg.brief ?? lastUserTextRef.current ?? "",
+                                  context: msg.context,
+                                  isVideo: msg.isVideo,
+                                  styleIndex: styleIdx,
+                                })
+                              : (isLatest
+                                  ? (styleIdx === 0 ? editedStyle0 : editedStyle1)
+                                  : msg.prompts[styleIdx]);
+                            return (
+                              <div
+                                style={{
+                                  width: "100%", boxSizing: "border-box",
+                                  background: "rgba(0,0,0,0.25)", border: "1px solid rgba(var(--et-accent-rgb),0.2)",
+                                  borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.8)", fontSize: 11,
+                                  padding: "9px 10px", fontFamily: "'Noto Sans SC', sans-serif",
+                                  lineHeight: 1.7, whiteSpace: "pre-wrap",
+                                }}
+                              >
+                                {text}
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
                     </div>

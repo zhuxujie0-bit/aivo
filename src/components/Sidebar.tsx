@@ -97,16 +97,16 @@ export default function Sidebar() {
   // for WCAG-readable contrast. Dark mode keeps its original soft-gold look.
   const isLight = mode === "light";
   const goldCard = {
-    border: isLight ? "1px solid rgba(184,134,11,0.55)" : "1px solid rgba(255,215,0,0.4)",
+    border: isLight ? "1px solid rgba(232,185,35,0.70)" : "1px solid rgba(255,215,0,0.4)",
     background: isLight
-      ? "linear-gradient(160deg, rgba(214,158,20,0.22), rgba(214,158,20,0.10))"
+      ? "linear-gradient(160deg, rgba(255,207,51,0.34), rgba(232,185,35,0.18))"
       : "linear-gradient(160deg, rgba(255,215,0,0.13), rgba(255,215,0,0.04))",
-    borderHover: isLight ? "rgba(184,134,11,0.85)" : "rgba(255,215,0,0.65)",
-    borderRest: isLight ? "rgba(184,134,11,0.55)" : "rgba(255,215,0,0.4)",
-    star: isLight ? "#B8860B" : "#FFD700",
-    label: isLight ? "#8A6D0B" : "rgba(255,215,0,0.6)",
-    divider: isLight ? "rgba(184,134,11,0.35)" : "rgba(255,215,0,0.18)",
-    cta: isLight ? "#9A6B00" : "#FFD700",
+    borderHover: isLight ? "rgba(240,194,43,1)" : "rgba(255,215,0,0.65)",
+    borderRest: isLight ? "rgba(232,185,35,0.70)" : "rgba(255,215,0,0.4)",
+    star: isLight ? "#F0C22B" : "#FFD700",
+    label: isLight ? "#7A5B00" : "rgba(255,215,0,0.6)",
+    divider: isLight ? "rgba(232,185,35,0.50)" : "rgba(255,215,0,0.18)",
+    cta: isLight ? "#7A5B00" : "#FFD700",
   };
   const [showQR, setShowQR] = useState(true);
   const [showUserMenu, setShowUserMenu] = useState(false);

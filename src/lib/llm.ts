@@ -44,6 +44,56 @@ export type ChatFallbackParams = Omit<ChatCompletionCreateParamsNonStreaming, "m
 // own `timeout` raises APIConnectionTimeoutError, which we treat as retryable.
 const PROVIDER_TIMEOUT_MS = Number(process.env.LLM_PROVIDER_TIMEOUT_MS) || 30_000;
 
+// ── Automatic per-provider retry (transient failures) ────────────────────────
+//
+// WHY: the 文字 chain is often configured with a SINGLE provider (只有 ChatGPT).
+// With no second provider to fail over to, one transient hiccup (timeout / 5xx /
+// 429 / connection reset) used to throw immediately → the route's catch fell back
+// to the English `buildCommercialPrompt` template. Retrying the SAME provider a
+// few times before giving up dramatically cuts that "掉到英文兜底" rate.
+//
+// THE 60s VERCEL CEILING (最重要的坑): `/api/expand-prompt` fires TWO expand calls
+// in PARALLEL (风格一 + 风格二) plus downstream work, all inside one 60s function.
+// Naïve "5 retries × 30s SDK timeout = 150s" would be killed by Vercel at 60s —
+// strictly worse. So the retry loop is bounded by a WALL-CLOCK BUDGET (deadline),
+// NOT just a retry count:
+//   • LLM_RETRY_DEADLINE_MS (default 40s) — the whole chatCompletionWithFallback
+//     retry budget. Once Date.now() passes the deadline we STOP retrying and let
+//     the error propagate so the route returns well under 60s. This deadline is
+//     shared across ALL providers + ALL their retries (not per-provider).
+//   • LLM_RETRY_TIMEOUT_MS (default 15s) — a SHORTER single-attempt timeout used
+//     ONLY on the retry path (overrides the 30s PROVIDER_TIMEOUT_MS via the SDK's
+//     per-request `timeout` option), so several attempts fit inside the budget.
+//     Connection-refused / blocked hosts fail fast anyway; only slow timeouts eat
+//     wall-clock, so a shorter per-attempt timeout is what makes retries affordable.
+//   • LLM_RETRY_BASE_MS / LLM_RETRY_MAX_BACKOFF_MS — exponential backoff base + cap
+//     (300ms → 600 → 1200 …, capped) with ±50% jitter to avoid thundering herd.
+//     The backoff is kept small so the sleep itself doesn't eat the budget.
+//
+// Worst-case wall clock is bounded by the deadline, NOT by retries × timeout: the
+// loop never STARTS a new attempt (or sleep) once the deadline has passed, so the
+// only overshoot is at most one in-flight attempt (≤ LLM_RETRY_TIMEOUT_MS). With
+// the defaults: 40s deadline + one straggler ≤15s = ≤55s < 60s. See computeBudget.
+const RETRY_MAX_ATTEMPTS = Math.max(1, Number(process.env.LLM_MAX_RETRIES) || 5);
+const RETRY_DEADLINE_MS = Number(process.env.LLM_RETRY_DEADLINE_MS) || 40_000;
+const RETRY_TIMEOUT_MS = Number(process.env.LLM_RETRY_TIMEOUT_MS) || 15_000;
+const RETRY_BASE_MS = Number(process.env.LLM_RETRY_BASE_MS) || 400;
+const RETRY_MAX_BACKOFF_MS = Number(process.env.LLM_RETRY_MAX_BACKOFF_MS) || 4_000;
+
+// Sleep helper (business code — plain Date.now()/setTimeout is fine here).
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Backoff for the Nth retry (attempt index 0 = first retry). Exponential off
+// RETRY_BASE_MS, capped at RETRY_MAX_BACKOFF_MS, with ±50% jitter so parallel
+// callers (the two风格 expand calls) don't retry in lockstep.
+function backoffFor(attemptIndex: number): number {
+  const exp = Math.min(RETRY_MAX_BACKOFF_MS, RETRY_BASE_MS * 2 ** attemptIndex);
+  const jitter = exp * (0.5 + Math.random()); // 0.5×–1.5× of the capped value
+  return Math.round(Math.min(RETRY_MAX_BACKOFF_MS, jitter));
+}
+
 // Cache one OpenAI client per (baseURL|apiKey) so we don't open a fresh
 // connection pool on every call. Keyed by both so a key rotation re-clients.
 const clientCache = new Map<string, OpenAI>();
@@ -66,13 +116,20 @@ function clientFor(p: ResolvedProvider): OpenAI {
 }
 
 // Is this error a transport/server failure we should fail OVER on (vs a 4xx)?
+// This is also the "should we RETRY the same provider?" predicate — the two
+// notions coincide: timeout / connection / 5xx / 429 are transient (retry helps),
+// whereas other 4xx (401/403 auth, 400 bad request, 404 missing model) are NOT —
+// retrying them just wastes the 60s budget. 429 (rate-limit) is the one 4xx we DO
+// retry, because backing off and trying again is exactly the right response to it.
 function isRetryableTransport(err: unknown): boolean {
   if (err instanceof OpenAI.APIConnectionTimeoutError) return true;
   if (err instanceof OpenAI.APIConnectionError) return true;
   if (err instanceof OpenAI.InternalServerError) return true;
+  if (err instanceof OpenAI.RateLimitError) return true; // 429 — back off + retry
   if (err instanceof OpenAI.APIError) {
     const status = err.status;
     if (typeof status === "number" && status >= 500) return true;
+    if (status === 429) return true; // 429 even if not surfaced as RateLimitError
   }
   return false;
 }
@@ -170,6 +227,12 @@ export async function chatCompletionWithFallback(
   let lastError: unknown = null;
   let attempted = 0;
 
+  // Shared wall-clock retry budget across ALL providers + ALL their retries. Once
+  // Date.now() passes this, we stop retrying (and stop starting new providers'
+  // retries) so the whole call returns comfortably inside Vercel's 60s cap. Plain
+  // Date.now() is fine — this is ordinary business code, not a monotonic-clock use.
+  const deadline = Date.now() + RETRY_DEADLINE_MS;
+
   for (const p of enabled) {
     // No usable key → skip without counting as a real attempt (nothing was sent).
     if (!p.apiKey) {
@@ -207,36 +270,101 @@ export async function chatCompletionWithFallback(
         );
       }
 
-      try {
-        const res = await client.chat.completions.create({
-          ...sendParams,
-          model: p.model,
-          stream: false,
-        });
-        // Non-streaming create → ChatCompletion. (stream:false is pinned above so
-        // the union narrows; callers never request streaming through this helper.)
-        return res as ChatCompletion;
-      } catch (innerErr) {
-        // A text-only provider rejecting our image_url part? Retry this SAME
-        // provider ONCE with image parts stripped — vision degrades to text. Only
-        // when (a) it's a vision-unsupported 4xx and (b) we actually sent images
-        // (if we already stripped them, hadImageParts is true but sendParams is
-        // clean, so the retry would be identical → guard on the current payload).
-        if (isVisionUnsupportedError(innerErr) && messagesHaveImageParts(sendParams.messages)) {
+      // ── Per-provider transient-failure retry loop ─────────────────────────
+      // Try this SAME provider up to RETRY_MAX_ATTEMPTS times on transient errors
+      // (timeout / connection / 5xx / 429), bounded by the shared `deadline`. A
+      // NON-retryable error (4xx auth/bad-request/missing-model, or the vision
+      // path below) breaks out to the outer catch → next provider, unchanged. On a
+      // retry path we pass a SHORTER per-request timeout (RETRY_TIMEOUT_MS) so
+      // several attempts fit inside the 60s ceiling; the FIRST attempt keeps the
+      // client's default (PROVIDER_TIMEOUT_MS) to not slow the happy path.
+      let providerErr: unknown = null;
+      for (let attempt = 0; attempt < RETRY_MAX_ATTEMPTS; attempt++) {
+        // Budget check BEFORE starting an attempt (except the very first, which we
+        // always allow — every provider deserves at least one real try). Stopping
+        // here is what guarantees we never overshoot 60s by more than one in-flight
+        // request. We DON'T `return` — we break to the outer catch so failover to
+        // the next provider (if any) still happens, then the last error propagates.
+        if (attempt > 0 && Date.now() >= deadline) {
           console.warn(
-            `[llm] provider "${p.label}" (${p.model}) rejected image_url (vision unsupported) → retrying text-only:`,
+            `[llm] provider "${p.label}" (${p.model}) retry budget exhausted (deadline hit after ${attempt} attempt(s)) → giving up on this provider`,
+          );
+          break;
+        }
+        // Only the retries (attempt > 0) get the shorter timeout override; the
+        // first attempt uses the client default so the happy path is unaffected.
+        const perRequestTimeout = attempt === 0 ? undefined : RETRY_TIMEOUT_MS;
+        try {
+          const res = await client.chat.completions.create(
+            {
+              ...sendParams,
+              model: p.model,
+              stream: false,
+            },
+            perRequestTimeout != null ? { timeout: perRequestTimeout } : undefined,
+          );
+          // Non-streaming create → ChatCompletion. (stream:false is pinned above so
+          // the union narrows; callers never request streaming through this helper.)
+          return res as ChatCompletion;
+        } catch (innerErr) {
+          // A text-only provider rejecting our image_url part? Retry this SAME
+          // provider ONCE with image parts stripped — vision degrades to text. Only
+          // when (a) it's a vision-unsupported 4xx and (b) we actually sent images
+          // (if we already stripped them, hadImageParts is true but sendParams is
+          // clean, so the retry would be identical → guard on the current payload).
+          // This vision degrade is INDEPENDENT of the transient-retry loop: it's a
+          // one-shot payload fix, not a "same request again" retry, so it lives here
+          // and its own success returns directly.
+          if (isVisionUnsupportedError(innerErr) && messagesHaveImageParts(sendParams.messages)) {
+            console.warn(
+              `[llm] provider "${p.label}" (${p.model}) rejected image_url (vision unsupported) → retrying text-only:`,
+              (innerErr as Error).message,
+            );
+            const res = await client.chat.completions.create({
+              ...sendParams,
+              messages: sanitizeMessagesToTextOnly(sendParams.messages),
+              model: p.model,
+              stream: false,
+            });
+            return res as ChatCompletion;
+          }
+
+          providerErr = innerErr;
+
+          // NON-transient (4xx auth/bad-request/missing-model)? Retrying won't help
+          // → break out and let the outer catch move to the next provider.
+          if (!isRetryableTransport(innerErr)) break;
+
+          // Transient. If we have retries left AND budget left, back off + retry
+          // this same provider; otherwise fall out to the next provider.
+          const isLastAttempt = attempt >= RETRY_MAX_ATTEMPTS - 1;
+          const backoff = backoffFor(attempt);
+          const budgetLeft = deadline - Date.now();
+          if (isLastAttempt || backoff >= budgetLeft) {
+            if (isLastAttempt) {
+              console.warn(
+                `[llm] provider "${p.label}" (${p.model}) exhausted ${RETRY_MAX_ATTEMPTS} attempt(s), all transient → next provider:`,
+                (innerErr as Error).message,
+              );
+            } else {
+              console.warn(
+                `[llm] provider "${p.label}" (${p.model}) transient error but retry budget too low (${budgetLeft}ms left, need ${backoff}ms backoff) → next provider:`,
+                (innerErr as Error).message,
+              );
+            }
+            break;
+          }
+          const status = statusOf(innerErr);
+          console.warn(
+            `[llm] provider "${p.label}" (${p.model}) transient error${status ? ` [${status}]` : ""} on attempt ${attempt + 1}/${RETRY_MAX_ATTEMPTS} → retrying in ${backoff}ms:`,
             (innerErr as Error).message,
           );
-          const res = await client.chat.completions.create({
-            ...sendParams,
-            messages: sanitizeMessagesToTextOnly(sendParams.messages),
-            model: p.model,
-            stream: false,
-          });
-          return res as ChatCompletion;
+          await sleep(backoff);
         }
-        throw innerErr;
       }
+      // The retry loop only falls through here when it gave up on this provider;
+      // rethrow the captured error into the outer catch for failover/last-error.
+      throw providerErr ?? new Error(`[llm] provider "${p.label}" failed with no captured error`);
     } catch (err) {
       lastError = err;
       if (isRetryableTransport(err)) {

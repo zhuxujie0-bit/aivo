@@ -4407,7 +4407,13 @@ export default function InspirationPage() {
     if (!url) return;
     showToast(t("正在下载视频...", "Downloading video..."));
     try {
-      const res = await fetch(url);
+      // 走服务端下载(而非直接 fetch),免费/仅充值档用户会被烧进 AIVO 水印;
+      // 订阅用户拿干净视频。服务端水印失败会回退原视频,下载不受影响。
+      const res = await fetch("/api/download-video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ videoUrl: url }),
+      });
       if (!res.ok) throw new Error(String(res.status));
       const blob = await res.blob();
       const objUrl = URL.createObjectURL(blob);

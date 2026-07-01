@@ -4,6 +4,9 @@ import { isAllowedImageHost, isAllowedMediaHost } from "@/lib/url-allowlist";
 import { makeZip } from "@/lib/zip";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput } from "@/lib/media-proxy";
+import { resolveUserId } from "@/lib/credit-guard";
+import { userHasPaidPlan } from "@/lib/credits";
+import { watermarkImageBuffer, WATERMARK_TEXT } from "@/lib/watermark";
 
 export const maxDuration = 120;
 
@@ -51,6 +54,11 @@ export async function POST(req: NextRequest) {
     // host allowlist checks + server-side fetch below (covers both items and flatten modes).
     for (const l of layers) l.url = resolveInput(l.url);
 
+    // 免费/仅充值档用户导出 → 图片打 AIVO 水印;买过订阅套餐的用户拿干净图。
+    // 视频水印很重(ffmpeg 重编码),ZIP 里可能多条 → 会顶爆 120s 上限,故 ZIP 内视频
+    // 直接透传;单条视频下载走 /api/download-video 才打视频水印。
+    const applyMark = !(await userHasPaidPlan(resolveUserId(req)));
+
     // ── items mode: bundle each layer into a zip (images converted, videos passed through) ──
     if (mode === "items") {
       // Validate against the media allowlist (permits 火山/Ark video hosts too).
@@ -70,10 +78,16 @@ export async function POST(req: NextRequest) {
           if (!res.ok) { skipped++; continue; }
           const buf = Buffer.from(await res.arrayBuffer());
           if (layers[i].kind === "video") {
-            // Video bytes go in raw — sharp can't process video.
+            // Video bytes go in raw — sharp can't process video; ZIP-video watermark
+            // skipped to protect the 120s route budget (see applyMark note above).
             files.push({ name: `素材-${nn}.mp4`, data: new Uint8Array(buf) });
           } else {
-            const { data, ext } = await convert(buf, fmt, quality);
+            let ibuf: Buffer = buf;
+            if (applyMark) {
+              try { ibuf = await watermarkImageBuffer(buf); }
+              catch (e) { console.error(`[export] watermark layer ${nn} skipped:`, String(e)); }
+            }
+            const { data, ext } = await convert(ibuf, fmt, quality);
             files.push({ name: `图层-${nn}.${ext}`, data: new Uint8Array(data) });
           }
         } catch (err) {
@@ -130,9 +144,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Optional bottom-right text watermark.
-    if (typeof watermark === "string" && watermark.trim()) {
-      const text = watermark.trim().slice(0, 40).replace(/[<>&]/g, "");
+    // Bottom-right text watermark. Free/topup-only users are FORCED to AIVO (overrides
+    // any client-supplied text); paid-plan users keep their own optional canvas watermark.
+    const effWatermark = applyMark ? WATERMARK_TEXT : (typeof watermark === "string" ? watermark : "");
+    if (effWatermark.trim()) {
+      const text = effWatermark.trim().slice(0, 40).replace(/[<>&]/g, "");
       const fs = Math.max(16, Math.round(Math.min(W, H) * 0.035));
       const padX = Math.round(fs * 0.7), padY = Math.round(fs * 0.5);
       const boxW = Math.round(text.length * fs * 0.62) + padX * 2;

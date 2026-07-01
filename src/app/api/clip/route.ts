@@ -25,44 +25,9 @@ import { submitAiClipping, HEYGEN_CLIP_MODEL } from "@/lib/heygen";
 import { createPending } from "@/lib/generated-assets";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput } from "@/lib/media-proxy";
+import { isSafePublicHttpsUrl } from "@/lib/url-guard";
 
 export const maxDuration = 60;
-
-// Basic SSRF guard for a caller-supplied source video url. Our server never
-// fetches this url (HeyGen does), so this is defense-in-depth: https-only, reject
-// internal / loopback / link-local / RFC1918 hosts. Vercel Blob urls
-// (*.public.blob.vercel-storage.com) and other public CDNs pass.
-function isSafeVideoUrl(raw: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== "https:") return false;
-  // Defense-in-depth only: HeyGen fetches this url from THEIR infra, not ours, so
-  // this is not a same-host SSRF surface — these checks just stop obvious abuse.
-  // Reject embedded credentials (https://user:pass@evil/…) — a classic guard bypass.
-  if (url.username || url.password) return false;
-  const host = url.hostname.toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost")) return false;
-  // IPv6 literal in ANY form ([::1], [fc00::…], [fe80::…]) — Node's hostname always
-  // brackets IPv6, so a leading "[" reliably flags every IPv6 literal.
-  if (host.startsWith("[")) return false;
-  // Bare IPv4 literal in a non-dotted encoding: decimal (2130706433), hex
-  // (0x7f.0.0.1), or octal (0177.0.0.1) — these bypass the dotted-range checks below.
-  if (/^(0x|0\d|\d+$)/i.test(host)) return false;
-  // IPv4 internal ranges (loopback, link-local, RFC1918).
-  if (/^127\./.test(host)) return false;
-  if (/^169\.254\./.test(host)) return false;
-  if (/^10\./.test(host)) return false;
-  if (/^192\.168\./.test(host)) return false;
-  if (/^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)) return false;
-  if (host === "0.0.0.0") return false;
-  // Common internal hostnames.
-  if (host === "metadata" || host.endsWith(".internal") || host.endsWith(".local")) return false;
-  return true;
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -99,7 +64,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    if (hasUrl && !isSafeVideoUrl((videoUrl as string).trim())) {
+    if (hasUrl && !isSafePublicHttpsUrl((videoUrl as string).trim())) {
       return NextResponse.json(
         { error: "videoUrl must be a public https URL" },
         { status: 400 },

@@ -68,6 +68,37 @@ export default function AgentMain({
           }}
         />
       )}
+      {/* Light-mode ambience — the counterpart to the dark-mode aurora video.
+          The opaque light --et-bg (#f5f6f8) reads as a flat dead-white on the
+          create/composer pages, so paint a restrained lavender bloom over it:
+          the "light version" of the dark nebula. Colors are the locked brand
+          purple #6B4EFF (rgb 107,78,255) at very low alpha only — no new hue,
+          just a whisper of tint so the white canvas has depth and breathing
+          room. DARK MODE IS UNTOUCHED: this layer never renders when dark. */}
+      {mode === "light" && (
+        <div
+          aria-hidden
+          style={{
+            position: "fixed",
+            top: 0,
+            left: isMobile ? 0 : 85,
+            width: isMobile ? "100vw" : "calc(100vw - 85px)",
+            height: "100dvh",
+            zIndex: 0,
+            pointerEvents: "none",
+            background: [
+              // soft halo behind the hero (upper-centre), the light echo of the
+              // dark hero glow
+              "radial-gradient(52% 46% at 50% 8%, rgba(107,78,255,0.10), transparent 72%)",
+              // two drifting side blooms, upper-left & upper-right
+              "radial-gradient(42% 50% at 12% 14%, rgba(107,78,255,0.07), transparent 70%)",
+              "radial-gradient(44% 52% at 88% 10%, rgba(107,78,255,0.06), transparent 72%)",
+              // faint lift from the bottom so the page doesn't die into flat white
+              "radial-gradient(60% 44% at 50% 104%, rgba(107,78,255,0.05), transparent 74%)",
+            ].join(", "),
+          }}
+        />
+      )}
       <div style={{ position: "relative", zIndex: 1 }}>{children}</div>
     </main>
   );

@@ -480,7 +480,7 @@ export default function WalletPanel({
         </div>
 
         {/* 月付 / 年付 切换(个人订阅 + 企业版 共用;算力包不显示) */}
-        {tab === "plan" && (
+        {(tab === "plan" || tab === "enterprise") && (
           <div style={{ display: "flex", justifyContent: "center", marginTop: -14, marginBottom: 28 }}>
             <div style={{ display: "inline-flex", padding: 4, borderRadius: 999, background: BG, border: "1px solid var(--et-border)" }}>
               {([["annual", "按年付 · 更省"], ["monthly", "按月付"]] as const).map(([key, label]) => {
@@ -780,23 +780,27 @@ export default function WalletPanel({
             >
               {[
                 {
-                  name: "团队版", badge: "团队专属", price: 2980, period: "/年",
-                  audience: "适合 5–20 人团队", popular: false, contact: false, credits: 20000,
+                  name: "团队版", badge: "团队专属", price: 2980, monthlyPrice: 299, period: "/年",
+                  audience: "适合 5–20 人团队", popular: false, contact: false, credits: 20000, monthlyCredits: 20000,
                   features: ["20,000 算力/月", "API 接入", "专属客服"],
                 },
                 {
-                  name: "旗舰团队", badge: "推荐", price: 12800, period: "/年",
-                  audience: "适合 20–100 人团队", popular: true, contact: false, credits: 80000,
+                  name: "旗舰团队", badge: "推荐", price: 12800, monthlyPrice: 1299, period: "/年",
+                  audience: "适合 20–100 人团队", popular: true, contact: false, credits: 80000, monthlyCredits: 80000,
                   features: ["80,000 算力/月", "API + Webhook", "SLA 保障", "私有化部署咨询"],
                 },
                 {
-                  name: "定制企业", badge: "灵活定制", price: 29800, period: "/年起",
-                  audience: "百人以上 / 品牌定制", popular: false, contact: true, credits: 0,
+                  name: "定制企业", badge: "灵活定制", price: 29800, monthlyPrice: 2999, period: "/年起",
+                  audience: "百人以上 / 品牌定制", popular: false, contact: true, credits: 0, monthlyCredits: 0,
                   features: ["无限算力（按需结算）", "专属模型微调", "驻场培训", "白标授权"],
                 },
               ].map((plan) => {
-                // 非定制档位走与「个人订阅 / 算力包」一致的支付宝下单流程（按 title 匹配 plan 目录）
-                const pkg = plan.contact ? undefined : planPkgs.find((p) => p.title === plan.name);
+                const isMonthly = billing === "monthly";
+                const entPrice = isMonthly ? plan.monthlyPrice : plan.price;
+                const entPeriod = isMonthly ? (plan.period.includes("起") ? "/月起" : "/月") : plan.period;
+                // 非定制档位走支付宝下单（按 title 匹配 plan 目录;月付匹配「<名>-月」）
+                const wantTitle = isMonthly ? `${plan.name}-月` : plan.name;
+                const pkg = plan.contact ? undefined : planPkgs.find((p) => p.title === wantTitle);
                 const buyable = !plan.contact && !!pkg?.packageId;
                 return (
                 <div
@@ -842,12 +846,12 @@ export default function WalletPanel({
                     <span style={{ fontSize: 13, color: "var(--et-text-subtle)", marginRight: 4 }}>低至</span>
                     <span style={{ fontSize: 14, color: "var(--et-text-subtle)" }}>¥</span>
                     <span style={{ fontSize: 40, fontWeight: 900, color: "var(--et-text)", lineHeight: 1, letterSpacing: -0.5, fontVariantNumeric: "tabular-nums" }}>
-                      {plan.price.toLocaleString()}
+                      {entPrice.toLocaleString()}
                     </span>
-                    <span style={{ fontSize: 13, color: "var(--et-text-faint)" }}>{plan.period}</span>
+                    <span style={{ fontSize: 13, color: "var(--et-text-faint)" }}>{entPeriod}</span>
                   </div>
                   <p style={{ fontSize: 12, color: "var(--et-text-faint)", margin: "6px 0 16px" }}>
-                    企业年付方案
+                    {plan.contact ? "按需定制" : isMonthly ? "企业月付方案" : "企业年付方案"}
                   </p>
 
                   <div style={{ height: 1, background: "var(--et-border)", marginBottom: 16 }} />
@@ -867,8 +871,10 @@ export default function WalletPanel({
                       if (plan.contact) { setContactOpen(true); return; }
                       if (buyable) startPayment({
                         packageId: pkg!.packageId,
-                        title: `订阅 ${plan.name}`,
-                        subtitle: `¥${plan.price.toLocaleString()} / 年 · ${plan.credits.toLocaleString()} 算力/月`,
+                        title: `订阅 ${plan.name}${isMonthly ? "(月付)" : ""}`,
+                        subtitle: isMonthly
+                          ? `¥${entPrice.toLocaleString()} / 月 · ${plan.monthlyCredits.toLocaleString()} 算力/月`
+                          : `¥${plan.price.toLocaleString()} / 年 · ${plan.credits.toLocaleString()} 算力/月`,
                       });
                     }}
                     disabled={!plan.contact && !buyable}

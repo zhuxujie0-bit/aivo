@@ -77,6 +77,37 @@ function newLoadingId(): string {
   return `vload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+// 风格卡片【只给用户看的中文文案】。底层真正交给模型的 prompt（可能是英文）保留在
+// msg.prompts / editedStyle0/1 里，绝不在界面上暴露。这里用「用户中文描述 + 中文上下文链
+// （类型·平台·受众·情绪·风格）+ 风格说明」拼出一段纯中文展示，供风格一/风格二的展示框使用。
+function buildCnPromptDisplay(opts: {
+  brief: string;          // 用户原始中文描述
+  context: string;        // contextTrail，已是中文（如「主图 · 拼多多 · 精致女性 · 憧憬 · 简约」）
+  isVideo: boolean;
+  styleIndex: 0 | 1;      // 0 = 风格一（AI 推荐）, 1 = 风格二（变体方案）
+}): string {
+  const { brief, context, isVideo, styleIndex } = opts;
+  const lines: string[] = [];
+  const briefText = brief?.trim();
+  if (briefText) lines.push(`创作需求：${briefText}`);
+  if (context?.trim()) lines.push(`方案设定：${context.trim()}`);
+  if (styleIndex === 0) {
+    lines.push(
+      isVideo
+        ? "执行方向：AI 推荐方案 —— 按以上平台 / 风格 / 情绪 / 受众，给出商业级运镜与叙事节奏。"
+        : "执行方向：AI 推荐方案 —— 按以上平台 / 风格 / 情绪 / 受众，给出商业级构图、布光与画面层次。"
+    );
+  } else {
+    lines.push(
+      isVideo
+        ? "执行方向：风格变体 —— 在相同约束内换一种运镜、场景与叙事节奏，给出第二种视频方案。"
+        : "执行方向：风格变体 —— 在相同约束内换一种构图角度、背景色调、景别与光线方向，给出第二种画面方案。"
+    );
+  }
+  lines.push("（专业商业广告级画质，已为你自动调好，无需手动填写英文提示词）");
+  return lines.join("\n");
+}
+
 // 把一版分镜压成一句「导演简报」式视频提示词,交给现有单段视频生成(veo3/seeddance)。
 // 逐镜首帧→图生视频→ffmpeg 拼接的多镜成片是后续阶段;这里先让「用这版」能真的出一段视频。
 // 把一版分镜压成「必遵分镜表」,交给 buildVideoCOTSystemPrompt 框架扩写。
@@ -127,7 +158,9 @@ type Message =
       imageContext?: string;
       imagePrompt?: string;
     }
-  | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number }
+  // `prompts` = the REAL backend prompts (may be English) used for generation — NEVER shown to the user.
+  // `brief` = the user's original (Chinese) brief, used to render a Chinese-only display in the card.
+  | { type: "prompt-select"; prompts: [string, string]; context: string; ratio: string; isVideo: boolean; isDetail?: boolean; chosenStyle?: number; brief?: string }
   // 视频「AI 编剧分镜」卡片:替换视频的 2-变体提示词选择器。batch=best-of-N+评优结果,
   // chosen=用户当前在看的第几版 top 方案,ratio=点「用这版」时交给视频生成的比例快照。
   // resolved = 服务端「理解+联网」得到的干净 subject / 真实外观 / 参考图,透传给逐镜首帧(#4 反幻觉)。
@@ -3503,7 +3536,7 @@ export default function InspirationPage() {
       setExpandedPromptCards(new Set()); // new round → start expanded
       setMessages((prev) => {
         const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "prompt-select", prompts: [p1, p2], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图" }];
+        return [...without, { type: "prompt-select", prompts: [p1, p2], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图", brief: userText }];
       });
     } catch {
       // Always show prompt selector even if expand-prompt fails — use fallback prompts
@@ -3514,7 +3547,7 @@ export default function InspirationPage() {
       setExpandedPromptCards(new Set()); // new round → start expanded
       setMessages((prev) => {
         const without = prev.filter((m) => m.type !== "loading");
-        return [...without, { type: "prompt-select", prompts: [fallback, fallback], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图" }];
+        return [...without, { type: "prompt-select", prompts: [fallback, fallback], context, ratio: effectiveRatio, isVideo: isVideoMode, isDetail: wf.deliverable === "详情图", brief: userText }];
       });
     } finally {
       setIsGenerating(false); setGenPhase("idle");
@@ -5440,37 +5473,39 @@ export default function InspirationPage() {
                             <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.38)", lineHeight: 1.6, fontFamily: "'Noto Sans SC', sans-serif" }}>
                               {msg.isVideo
                                 ? t(
-                                    "AI 已生成专业视频提示词，包含时间戳分镜 + 镜头运动 + 声音设计 + 禁止项。检查参考图约束后可直接用于生成。",
-                                    "AI generated a pro video prompt with timestamps · camera motion · sound design · prohibitions. Review reference constraints then generate."
+                                    "AI 已按你的需求生成专业视频方案（运镜 + 叙事节奏 + 声音设计已自动配置）。如需自定义，切到「自定义」标签按引导填写即可。",
+                                    "AI prepared a pro video plan (camera motion · pacing · sound auto-configured). To customize, use the Custom tab's guided builder."
                                   )
                                 : t(
-                                    "好的电商提示词包含：产品材质/颜色 + 背景环境 + 拍摄角度 + 光线氛围",
-                                    "Good e-commerce prompts include: material/color + background + angle + lighting"
+                                    "AI 已按你的需求生成专业出图方案（构图 + 背景 + 光线 + 画质已自动配置）。如需自定义，切到「自定义」标签按引导填写即可。",
+                                    "AI prepared a pro image plan (composition · background · lighting · quality auto-configured). To customize, use the Custom tab's guided builder."
                                   )
                               }
                             </div>
                           </div>
-                          {/* Editable prompt */}
-                          <textarea
-                            // Historical prompt-select cards show THEIR OWN prompts (msg.prompts).
-                            // Only the LATEST card binds to the shared editable editedStyle0/1 —
-                            // otherwise a new generation re-seeds editedStyle0/1 and visibly
-                            // OVERWRITES every earlier card's prompt (the reported bug: 杯子's card
-                            // showed 水壶's prompt). Earlier cards are read-only history.
-                            value={isLatest
-                              ? (promptTab === 0 ? editedStyle0 : editedStyle1)
-                              : (promptTab === 0 ? msg.prompts[0] : msg.prompts[1])}
-                            onChange={e => { if (!isLatest) return; promptTab === 0 ? setEditedStyle0(e.target.value) : setEditedStyle1(e.target.value); }}
-                            readOnly={!isLatest}
-                            rows={6}
+                          {/* Chinese-only display of what the AI will create.
+                            * The REAL backend prompt (msg.prompts / editedStyle0/1, which may be
+                            * English) is NEVER shown here — it stays in state and is what gets sent
+                            * to image/video generation. This box renders a localized Chinese summary
+                            * built from the user's brief + context so the user only ever sees 中文.
+                            * Read-only by design: fine-tuning happens via the 自定义 tab's guided
+                            * Chinese builder, not by hand-editing English. */}
+                          <div
                             style={{
                               width: "100%", boxSizing: "border-box",
                               background: "rgba(0,0,0,0.25)", border: "1px solid rgba(var(--et-accent-rgb),0.2)",
                               borderRadius: 8, color: "rgba(var(--et-ink-rgb),0.8)", fontSize: 11,
                               padding: "9px 10px", fontFamily: "'Noto Sans SC', sans-serif",
-                              lineHeight: 1.7, resize: "vertical", outline: "none",
+                              lineHeight: 1.7, whiteSpace: "pre-wrap",
                             }}
-                          />
+                          >
+                            {buildCnPromptDisplay({
+                              brief: msg.brief ?? lastUserTextRef.current ?? "",
+                              context: msg.context,
+                              isVideo: msg.isVideo,
+                              styleIndex: (promptTab === 0 ? 0 : 1),
+                            })}
+                          </div>
                         </div>
                       )}
                     </div>

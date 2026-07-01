@@ -90,7 +90,24 @@ export default function Sidebar() {
   const router = useRouter();
   const isMobile = useIsMobile();
   const { t } = useI18n();
-  const { tokens } = useTheme();
+  const { tokens, mode } = useTheme();
+  // Light theme washes out the low-alpha gold on the near-white sidebar, so the
+  // 算力余额 / 开会员 card is nearly invisible. In light mode swap to deeper,
+  // more saturated amber (solid ink for the amount, darker gold text/border/bg)
+  // for WCAG-readable contrast. Dark mode keeps its original soft-gold look.
+  const isLight = mode === "light";
+  const goldCard = {
+    border: isLight ? "1px solid rgba(184,134,11,0.55)" : "1px solid rgba(255,215,0,0.4)",
+    background: isLight
+      ? "linear-gradient(160deg, rgba(214,158,20,0.22), rgba(214,158,20,0.10))"
+      : "linear-gradient(160deg, rgba(255,215,0,0.13), rgba(255,215,0,0.04))",
+    borderHover: isLight ? "rgba(184,134,11,0.85)" : "rgba(255,215,0,0.65)",
+    borderRest: isLight ? "rgba(184,134,11,0.55)" : "rgba(255,215,0,0.4)",
+    star: isLight ? "#B8860B" : "#FFD700",
+    label: isLight ? "#8A6D0B" : "rgba(255,215,0,0.6)",
+    divider: isLight ? "rgba(184,134,11,0.35)" : "rgba(255,215,0,0.18)",
+    cta: isLight ? "#9A6B00" : "#FFD700",
+  };
   const [showQR, setShowQR] = useState(true);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showApiModal, setShowApiModal] = useState(false);
@@ -493,27 +510,27 @@ export default function Sidebar() {
             padding: "9px 10px",
             borderRadius: 14,
             cursor: "pointer",
-            border: "1px solid rgba(255,215,0,0.4)",
-            background: "linear-gradient(160deg, rgba(255,215,0,0.13), rgba(255,215,0,0.04))",
+            border: goldCard.border,
+            background: goldCard.background,
             gap: 0,
             transition: "border-color 0.2s",
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.borderColor = "rgba(255,215,0,0.65)"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(255,215,0,0.4)"; }}
+          onMouseEnter={(e) => { e.currentTarget.style.borderColor = goldCard.borderHover; }}
+          onMouseLeave={(e) => { e.currentTarget.style.borderColor = goldCard.borderRest; }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 3, marginBottom: 1 }}>
-            <span style={{ fontSize: 10, color: "#FFD700" }}>✦</span>
+            <span style={{ fontSize: 10, color: goldCard.star }}>✦</span>
             <span style={{ fontSize: 15, fontWeight: 800, color: "var(--et-text)", lineHeight: 1 }}>
               {balance === null ? "—" : balance.toLocaleString()}
             </span>
           </div>
-          <span style={{ fontSize: 9, color: "rgba(255,215,0,0.6)", marginBottom: 5 }}>
+          <span style={{ fontSize: 9, fontWeight: isLight ? 700 : 400, color: goldCard.label, marginBottom: 5 }}>
             {t("算力余额", "Credits")}
           </span>
-          <div style={{ width: "70%", height: 1, background: "rgba(255,215,0,0.18)", marginBottom: 5 }} />
+          <div style={{ width: "70%", height: 1, background: goldCard.divider, marginBottom: 5 }} />
           <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ fontSize: 10, color: "#FFD700" }}>✦</span>
-            <span style={{ fontSize: 11, fontWeight: 700, color: "#FFD700" }}>{t("开会员", "Join VIP")}</span>
+            <span style={{ fontSize: 10, color: goldCard.star }}>✦</span>
+            <span style={{ fontSize: 11, fontWeight: 700, color: goldCard.cta }}>{t("开会员", "Join VIP")}</span>
           </div>
         </button>
 

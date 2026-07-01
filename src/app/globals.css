@@ -286,6 +286,83 @@ body::after {
   body::before { animation: none; }
 }
 
+/* Light-mode agent-shell ambience — the flowing counterpart to the dark-mode
+   aurora video, rendered by AgentMain.tsx ONLY when mode === 'light'. This is
+   now the SECONDARY layer — the app-bg.mp4 video (multiply) supplies the
+   organic flowing shapes; this CSS field is just a faint even wash that
+   breathes to unify the tint. Kept intentionally very light (alpha 0.03–0.045)
+   so NO spot ever reads as a heavy purple blob — the earlier upper-left patch
+   near the tab band was this ::before at 0.09, now dropped to 0.03. Locked
+   brand-purple #6B4EFF (rgb 107,78,255) only, no new hue, no dependency. Dark
+   mode never mounts this element, so it can't leak. */
+.et-light-ambience {
+  overflow: hidden;
+}
+.et-light-ambience,
+.et-light-ambience::before,
+.et-light-ambience::after {
+  content: "";
+}
+.et-light-ambience {
+  background:
+    radial-gradient(52% 46% at 50% 8%,  rgba(107, 78, 255, 0.045), transparent 72%),
+    radial-gradient(60% 44% at 50% 104%, rgba(107, 78, 255, 0.035), transparent 74%);
+  background-repeat: no-repeat;
+  background-size: 160% 160%, 180% 180%;
+  animation: etLightAmbienceBreathe 34s ease-in-out infinite alternate;
+  will-change: background-position, opacity;
+}
+.et-light-ambience::before,
+.et-light-ambience::after {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+/* upper-left drifting bloom */
+.et-light-ambience::before {
+  top: -14%;
+  left: -12%;
+  width: 62%;
+  height: 66%;
+  background: radial-gradient(closest-side, rgba(107, 78, 255, 0.03), transparent 72%);
+  animation: etLightBloomA 28s ease-in-out infinite alternate;
+}
+/* upper-right drifting bloom, slower + offset phase */
+.et-light-ambience::after {
+  top: -10%;
+  right: -14%;
+  width: 58%;
+  height: 64%;
+  background: radial-gradient(closest-side, rgba(107, 78, 255, 0.035), transparent 74%);
+  animation: etLightBloomB 38s ease-in-out infinite alternate;
+}
+@keyframes etLightAmbienceBreathe {
+  0%   { background-position: 50% 0%,  50% 100%; opacity: 0.85; }
+  50%  { background-position: 46% 8%,  54% 96%;  opacity: 1;    }
+  100% { background-position: 54% 4%,  46% 100%; opacity: 0.9;  }
+}
+@keyframes etLightBloomA {
+  0%   { transform: translate3d(0, 0, 0)        scale(1);    opacity: 0.75; }
+  50%  { transform: translate3d(6%, 4%, 0)      scale(1.08); opacity: 1;    }
+  100% { transform: translate3d(2%, -3%, 0)     scale(1.02); opacity: 0.85; }
+}
+@keyframes etLightBloomB {
+  0%   { transform: translate3d(0, 0, 0)        scale(1.04); opacity: 0.7;  }
+  50%  { transform: translate3d(-5%, 5%, 0)     scale(1);    opacity: 0.95; }
+  100% { transform: translate3d(-2%, 2%, 0)     scale(1.1);  opacity: 0.8;  }
+}
+/* Accessibility: freeze the flow to a calm static bloom for users who ask for
+   reduced motion (also our晕动 / motion-sickness safety net). */
+@media (prefers-reduced-motion: reduce) {
+  .et-light-ambience,
+  .et-light-ambience::before,
+  .et-light-ambience::after {
+    animation: none;
+  }
+  .et-light-ambience { opacity: 1; }
+}
+
 ::-webkit-scrollbar {
   width: 4px;
   height: 4px;
@@ -652,4 +729,39 @@ input[type='range']::-webkit-slider-thumb {
   .et-load-bar,
   .et-load-bar-done,
   .et-load-marker { transition: none; }
+}
+
+/* ============================================================================
+   CreateComposer (create-landing 输入框) — theme-scoped surface tokens.
+   The composer card + pill row previously used a HARDCODED gray fill
+   (rgba(72,72,80,.3)) which reads fine on the dark hero but turns into a
+   muddy mid-gray slab on the light hero. These vars flip the card/pill look
+   per theme. DARK values reproduce the original hardcoded look 1:1 (zero
+   visual change); LIGHT values give a clean, near-white premium glass:
+   soft translucent fill, a very faint brand-purple border, and a soft shadow.
+   Palette stays inside the locked brand: neutral white/gray + --et-accent purple.
+   ==========================================================================*/
+:root,
+[data-theme='light'] {
+  --cc-card-bg: rgba(255, 255, 255, 0.72);
+  --cc-card-border: rgba(107, 78, 255, 0.14);
+  --cc-card-shadow: 0 10px 34px rgba(20, 21, 26, 0.08), 0 2px 8px rgba(107, 78, 255, 0.06);
+  --cc-pill-bg: rgba(255, 255, 255, 0.66);
+  --cc-pill-border: 1px solid rgba(107, 78, 255, 0.12);
+  --cc-pill-hover: rgba(107, 78, 255, 0.09);
+  /* deliverable pill — light matches the other pills */
+  --cc-pill2-bg: rgba(255, 255, 255, 0.66);
+  --cc-pill2-hover: rgba(107, 78, 255, 0.09);
+}
+[data-theme='dark'] {
+  /* 1:1 with the original inline hardcodes — dark theme must not change */
+  --cc-card-bg: rgba(72, 72, 80, 0.3);
+  --cc-card-border: rgba(255, 255, 255, 0.1);
+  --cc-card-shadow: none;
+  --cc-pill-bg: rgba(255, 255, 255, 0.1);
+  --cc-pill-border: 1px solid transparent;
+  --cc-pill-hover: rgba(255, 255, 255, 0.16);
+  /* deliverable pill — dark keeps its original .06 / .16 exactly */
+  --cc-pill2-bg: rgba(255, 255, 255, 0.06);
+  --cc-pill2-hover: rgba(255, 255, 255, 0.16);
 }

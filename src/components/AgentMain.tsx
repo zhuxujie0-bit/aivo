@@ -68,36 +68,58 @@ export default function AgentMain({
           }}
         />
       )}
-      {/* Light-mode ambience — the counterpart to the dark-mode aurora video.
-          The opaque light --et-bg (#f5f6f8) reads as a flat dead-white on the
-          create/composer pages, so paint a restrained lavender bloom over it:
-          the "light version" of the dark nebula. Colors are the locked brand
-          purple #6B4EFF (rgb 107,78,255) at very low alpha only — no new hue,
-          just a whisper of tint so the white canvas has depth and breathing
-          room. DARK MODE IS UNTOUCHED: this layer never renders when dark. */}
+      {/* Light-mode ambience — the flowing counterpart to the dark-mode aurora.
+          Two stacked layers, both fixed behind content, both light-only:
+          (1) the SAME app-bg.mp4 nebula video (same framing as dark) rendered
+              through mix-blend-mode:multiply + low opacity + a desaturate/
+              brighten filter so the dark violet liquid blobs drop out to soft
+              LAVENDER SHAPES on white (organic flowing outlines, not round
+              halos) — clean & airy, not dirty grey;
+          (2) a very-low-alpha CSS glow field (.et-light-ambience in globals.css)
+              that slowly breathes to unify the tint and round off the ambience.
+          Colors are the locked brand purple #6B4EFF (rgb 107,78,255) at very
+          low alpha only — no new hue. DARK MODE IS UNTOUCHED: neither layer nor
+          its keyframes render when dark, so nothing can leak into the dark
+          video branch. */}
       {mode === "light" && (
-        <div
-          aria-hidden
-          style={{
-            position: "fixed",
-            top: 0,
-            left: isMobile ? 0 : 85,
-            width: isMobile ? "100vw" : "calc(100vw - 85px)",
-            height: "100dvh",
-            zIndex: 0,
-            pointerEvents: "none",
-            background: [
-              // soft halo behind the hero (upper-centre), the light echo of the
-              // dark hero glow
-              "radial-gradient(52% 46% at 50% 8%, rgba(107,78,255,0.10), transparent 72%)",
-              // two drifting side blooms, upper-left & upper-right
-              "radial-gradient(42% 50% at 12% 14%, rgba(107,78,255,0.07), transparent 70%)",
-              "radial-gradient(44% 52% at 88% 10%, rgba(107,78,255,0.06), transparent 72%)",
-              // faint lift from the bottom so the page doesn't die into flat white
-              "radial-gradient(60% 44% at 50% 104%, rgba(107,78,255,0.05), transparent 74%)",
-            ].join(", "),
-          }}
-        />
+        <>
+          <video
+            aria-hidden
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="auto"
+            src={APP_BG_VIDEO}
+            style={{
+              position: "fixed",
+              top: 0,
+              left: isMobile ? 0 : 85,
+              width: isMobile ? "100vw" : "calc(100vw - 85px)",
+              height: "100dvh",
+              objectFit: "cover",
+              objectPosition: "center",
+              opacity: 0.16,
+              mixBlendMode: "multiply",
+              filter: "saturate(0.72) brightness(1.12)",
+              zIndex: 0,
+              pointerEvents: "none",
+            }}
+          />
+          <div
+            aria-hidden
+            className="et-light-ambience"
+            style={{
+              position: "fixed",
+              top: 0,
+              left: isMobile ? 0 : 85,
+              width: isMobile ? "100vw" : "calc(100vw - 85px)",
+              height: "100dvh",
+              zIndex: 0,
+              pointerEvents: "none",
+            }}
+          />
+        </>
       )}
       <div style={{ position: "relative", zIndex: 1 }}>{children}</div>
     </main>

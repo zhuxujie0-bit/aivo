@@ -16,6 +16,11 @@
 
 import type OpenAI from "openai";
 import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
+import { detectLang, type InputLang } from "@/lib/lang";
+
+// NOTE: these pipeline calls hit OPENAI_TEXT_MODEL directly with NO failover, so we
+// do NOT pass a custom temperature — a reasoning-family model would 400 and hard-break
+// this paid path. Dialogue language is enforced by the hard directive in the prompt.
 
 // ~3.5 Chinese chars (≈2 English words) of spoken line per second of shot,
 // leaving room for breaths/pauses. Matches the budget baked into the prompt
@@ -31,18 +36,24 @@ export interface VideoPipelineInput {
   userContent: string | unknown;
   isVeo3: boolean;
   durationSecs: number;
+  // Language of the SPOKEN dialogue / 台词 — the user's detected INPUT language
+  // ("中文" | "English"), NOT the market/ecomType-derived language. When omitted we
+  // detect it from userText. Product decision (Winston): output always matches input.
+  promptLang?: InputLang;
+  /** @deprecated market-derived language — no longer used for dialogue. */
   outputLanguage?: string;
 }
 
 type ChatMessages = Parameters<OpenAI["chat"]["completions"]["create"]>[0]["messages"];
 
-const PROMPT_LANG = (lang?: string) =>
-  lang === "中文" || !lang ? "中文" : lang;
+// Dialogue language = detected INPUT language, independent of the market.
+const dialogueLangOf = (input: VideoPipelineInput): InputLang =>
+  input.promptLang ?? detectLang(input.userText);
 
 // ── Pass A: PLAN ─────────────────────────────────────────────────────────────
 async function planOutline(input: VideoPipelineInput): Promise<string> {
-  const { openai, systemPrompt, userContent, durationSecs, outputLanguage } = input;
-  const lang = PROMPT_LANG(outputLanguage);
+  const { openai, systemPrompt, userContent, durationSecs } = input;
+  const lang = dialogueLangOf(input);
   const budgetForShot = (s: number) => Math.round(s * CHARS_PER_SECOND);
 
   const planInstruction = `

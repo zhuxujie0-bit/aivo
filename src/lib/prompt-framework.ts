@@ -164,6 +164,19 @@ EDIT_TARGET 行只允许在确实要编辑某张已生成图片时出现，绝�
 `;
 }
 
+// ── Output-language directive (HARD, prominent) ──────────────────────────────
+// Cause #3 fix: the old single "Write the entire prompt in ${lang}" line was too
+// weak against ~95% English scaffolding, so the model intermittently drifted to
+// English. This block is injected at the TOP of the system prompt (and echoed as a
+// closing reminder) and explicitly subordinates the English rules/examples to it:
+// they guide STRUCTURE, never the output language. `lang` is fed from the detected
+// INPUT language, so Chinese input → 简体中文 output, English input → English.
+function outputLanguageDirective(lang: string): string {
+  return `━━ OUTPUT LANGUAGE — 输出语言 (HARD REQUIREMENT, HIGHEST PRIORITY) ━━
+整段最终提示词必须使用 ${lang} 书写。若用户输入为中文，则所有文字（包括图内文案/标题/标签）一律为简体中文。
+The ENTIRE final prompt MUST be written in ${lang}. The English wording in the rules and examples below is for STRUCTURE/GUIDANCE only — it does NOT set the output language. This language requirement overrides everything below.`;
+}
+
 export function buildCOTSystemPrompt(params: COTParams): string {
   const { platform, deliverable, style, mood, audience, hasReferenceImage, ratio, ecomType, isContinuation, assetManifest, promptLang, approvedCopy } = params;
   const approvedCopyRule = buildApprovedCopyRule(approvedCopy);
@@ -182,9 +195,13 @@ export function buildCOTSystemPrompt(params: COTParams): string {
   // EDIT_TARGET protocol without disturbing the CoT rules below.
   const memoryPreamble = isContinuation ? buildContinuationPreamble(assetManifest) : "";
 
+  const langDirective = outputLanguageDirective(lang);
+
   if (hasReferenceImage) {
     // Reference image path → Nano Banana 2 Edit
-    return `${memoryPreamble}You are an expert e-commerce creative director writing prompts for Nano Banana 2, an AI image editor that accepts a reference product photo.
+    return `${memoryPreamble}${langDirective}
+
+You are an expert e-commerce creative director writing prompts for Nano Banana 2, an AI image editor that accepts a reference product photo.
 
 The model will receive the user's uploaded product photo. Your prompt must preserve the product while changing the scene around it.
 
@@ -216,11 +233,13 @@ Begin the prompt by restating the product-preservation requirement above for the
 
 - Be specific about colors, materials, light direction
 - Length: 60-100 words
-- Write the entire prompt in ${lang}
+- 整段输出必须使用 ${lang}；若用户输入为中文，所有文字均为简体中文。Write the ENTIRE prompt in ${lang} — no other language.
 - Output ONLY the final prompt — no explanation, no labels`;
   }
 
-  return `${memoryPreamble}You are an expert e-commerce creative director and AI image prompt engineer generating conversion-optimized prompts for Nano Banana 2.
+  return `${memoryPreamble}${langDirective}
+
+You are an expert e-commerce creative director and AI image prompt engineer generating conversion-optimized prompts for Nano Banana 2.
 
 Use this structured Chain of Thought process:
 
@@ -247,7 +266,7 @@ Write the final Nano Banana 2 prompt.
 
 Requirements:
 - LEAD the prompt with an accurate, specific description of the ACTUAL product from STEP 1 — its true shape, color(s), surface texture, and the variety-specific features that make it unmistakably the named product — BEFORE any scene, lighting or styling. A beautiful photo of the WRONG-looking product (e.g. a spiky 刺参 sold as 加拿大海参) is unusable, no matter how good the lighting.
-- Write the entire prompt in ${lang}
+- 整段输出必须使用 ${lang}；若用户输入为中文，所有文字均为简体中文。Write the ENTIRE prompt in ${lang} — no other language.
 - Photorealistic photography language (lens: 85mm f/1.8 or 50mm f/1.4 for lifestyle; lighting: specify direction — soft window light, Rembrandt, rim light; depth of field: shallow for portraits)
 - For any human subjects: natural skin texture with visible pores (no AI smoothing, no airbrushing), subtle freckles or slight natural asymmetry, faint under-eye shadows, candid unposed expression, individual hair strands with natural flyaways, real eye catchlights, 85mm f/1.8 portrait lens shallow bokeh — documentary portrait photography style
 - Any text overlays must have exact words in "quotes"
@@ -286,6 +305,12 @@ export interface VideoCOTParams {
   duration?: number;
   ratio?: string;
   seedanceSkillContext?: string;
+  // Language for the SPOKEN dialogue / 台词 / 口播 — follows the user's INPUT
+  // language (a label such as "Simplified Chinese (中文简体)" or "English"), NOT the
+  // market/ecomType toggle. The prompt scaffolding may stay in its base language
+  // (English for veo3, Chinese for SeedDance), but every quoted spoken line must be
+  // in this language. Default Chinese.
+  promptLang?: string;
   /** 出镜方式(分镜引擎传入):锁定纯产品/真人口播/真人场景/数字人,覆盖 LLM 自行判断"有没有人"。 */
   presenter?: "product" | "real-host" | "real-scene" | "digital-host";
   /** 已审定的「必遵分镜表」(分镜引擎传入):框架据此扩写、不自行重排镜头。 */
@@ -295,8 +320,21 @@ export interface VideoCOTParams {
 const VEO3_PROHIBITED = "Prohibited: subtitles, logos, watermarks, distortion, color shift, gibberish text, mouth not moving during speech, lip sync mismatch, person not looking at camera, AI-look, plastic/waxy skin, over-smoothed or over-retouched skin, beauty-filter face, zero-pore flawless skin, influencer face, distorted or morphing features, misaligned/drifting eyes, heavy fake eyelashes, heavy makeup, cartoon/CG/anime look, unrealistic strobe flicker, overexposure, blown-out highlights, shaky face, wild/dizzy camera shake, low-quality hair";
 const SEEDANCE_PROHIBITED = "禁止：字幕、Logo、水印、乱码文字、变形、改变颜色、嘴巴不动只有旁白、口型不同步、人物不看镜头、AI感、塑料皮/蜡像皮、过度磨皮、过度美颜、零毛孔无瑕皮、网红脸、五官变形/漂移、眼睛错位乱飘、假睫毛过重、浓妆、卡通感/CG感/二次元、闪光灯频闪不合理、过曝/高光溢出、脸部抖动、镜头乱晃/眩晕、低质发丝";
 
+// ── Spoken-dialogue language directive (HARD) ─────────────────────────────────
+// Video output must speak the user's INPUT language. The veo3 prompt scaffolding
+// stays English and the SeedDance scaffolding stays Chinese (that's how each model
+// is best driven), but the 台词/口播 the on-camera person actually SAYS must follow
+// the detected input language, never the market/ecomType toggle. Fed from promptLang.
+function videoDialogueDirective(lang: string): string {
+  return `━━ SPOKEN DIALOGUE LANGUAGE — 台词/口播语言 (HARD REQUIREMENT) ━━
+All SPOKEN dialogue / 台词 / 口播 / on-camera narration in the video MUST be written in ${lang}. This follows the user's INPUT language and is INDEPENDENT of the market/platform/ecomType. The structural wording of THIS prompt may stay in its base language, but EVERY quoted spoken line the person says MUST be in ${lang}. If the user typed Chinese, all 台词 are Simplified Chinese; if English, all spoken lines are English.`;
+}
+
 export function buildVideoCOTSystemPrompt(params: VideoCOTParams): string {
-  const { model, hasReferenceImage, platform, deliverable, style, mood, audience, ecomType, duration, ratio, seedanceSkillContext } = params;
+  const { model, hasReferenceImage, platform, deliverable, style, mood, audience, ecomType, duration, ratio, seedanceSkillContext, promptLang } = params;
+  // Spoken-dialogue language = user's input language (label). Default Chinese.
+  const dialogueLang = promptLang || "Simplified Chinese (中文简体)";
+  const dialogueDirective = videoDialogueDirective(dialogueLang);
   const market = ecomType === "domestic" ? "China" : ecomType === "international" ? "Western" : getMarket(platform);
   const marketRule = MARKET_RULES[market];
   const platformRule = platform ? (PLATFORM_VISUAL_RULES[platform] ?? "") : "";
@@ -451,6 +489,8 @@ Describe audio SEPARATELY from visuals:
   if (model === "veo3") {
     return `You are a video prompt engineer for SeedDance 2.0 / Google Veo 3. Output a complete, production-ready video prompt in ENGLISH.
 
+${dialogueDirective}
+
 ${sharedMethodology}
 ${overrideBlock}
 ## Market & Platform
@@ -514,6 +554,8 @@ CRITICAL:
 
   // ── SeedDance (Chinese) ─────────────────────────────────────────────────
   return `你是字节跳动 SeedDance 2.0 / 即梦视频提示词工程师。输出可直接使用的完整中文视频提示词。
+
+${dialogueDirective}
 
 ${sharedMethodology}
 ${overrideBlock}

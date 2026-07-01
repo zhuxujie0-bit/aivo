@@ -290,9 +290,9 @@ body::after {
    aurora video, rendered by AgentMain.tsx ONLY when mode === 'light'. This is
    now the SECONDARY layer — the app-bg.mp4 video (multiply) supplies the
    organic flowing shapes; this CSS field is just a faint even wash that
-   breathes to unify the tint. Kept intentionally whisper-light (alpha
-   0.02–0.028) so the field stays essentially pure white — only the faintest
-   lavender breath, never a grey/purple haze. Locked
+   breathes to unify the tint. Kept intentionally very light (alpha 0.03–0.045)
+   so NO spot ever reads as a heavy purple blob — the earlier upper-left patch
+   near the tab band was this ::before at 0.09, now dropped to 0.03. Locked
    brand-purple #6B4EFF (rgb 107,78,255) only, no new hue, no dependency. Dark
    mode never mounts this element, so it can't leak. */
 .et-light-ambience {
@@ -305,8 +305,8 @@ body::after {
 }
 .et-light-ambience {
   background:
-    radial-gradient(52% 46% at 50% 8%,  rgba(107, 78, 255, 0.028), transparent 72%),
-    radial-gradient(60% 44% at 50% 104%, rgba(107, 78, 255, 0.02), transparent 74%);
+    radial-gradient(52% 46% at 50% 8%,  rgba(107, 78, 255, 0.045), transparent 72%),
+    radial-gradient(60% 44% at 50% 104%, rgba(107, 78, 255, 0.035), transparent 74%);
   background-repeat: no-repeat;
   background-size: 160% 160%, 180% 180%;
   animation: etLightAmbienceBreathe 34s ease-in-out infinite alternate;
@@ -325,7 +325,7 @@ body::after {
   left: -12%;
   width: 62%;
   height: 66%;
-  background: radial-gradient(closest-side, rgba(107, 78, 255, 0.02), transparent 72%);
+  background: radial-gradient(closest-side, rgba(107, 78, 255, 0.03), transparent 72%);
   animation: etLightBloomA 28s ease-in-out infinite alternate;
 }
 /* upper-right drifting bloom, slower + offset phase */
@@ -334,7 +334,7 @@ body::after {
   right: -14%;
   width: 58%;
   height: 64%;
-  background: radial-gradient(closest-side, rgba(107, 78, 255, 0.022), transparent 74%);
+  background: radial-gradient(closest-side, rgba(107, 78, 255, 0.035), transparent 74%);
   animation: etLightBloomB 38s ease-in-out infinite alternate;
 }
 @keyframes etLightAmbienceBreathe {

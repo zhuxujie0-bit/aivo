@@ -1357,6 +1357,19 @@ function ghostBtnStyle(c: Colors, disabled: boolean): React.CSSProperties {
   };
 }
 
+// 多平台目标尺寸（仅前端展示用；真正的转码在 /api/clip-reframe 的 ffmpeg）。
+// 每个比例标注它覆盖的社媒平台：中文用户看到国内平台，英文用户看到国际平台。
+type ClipRatioKey = "9:16" | "3:4" | "1:1" | "16:9";
+const RATIO_META: { ratio: ClipRatioKey; dims: string; zh: string; en: string }[] = [
+  { ratio: "9:16", dims: "1080×1920", zh: "抖音 · 快手 · 视频号", en: "TikTok · Reels · Shorts" },
+  { ratio: "3:4", dims: "1080×1440", zh: "小红书", en: "小红书 RED" },
+  { ratio: "1:1", dims: "1080×1080", zh: "小红书 · 微博", en: "Feed · Weibo" },
+  { ratio: "16:9", dims: "1920×1080", zh: "B站 · 微博", en: "YouTube · Bilibili" },
+];
+function nativeRatioKey(a: AspectRatio): ClipRatioKey {
+  return a === "portrait" ? "9:16" : a === "landscape" ? "16:9" : "1:1";
+}
+
 function ClipCard({
   clip,
   c,
@@ -1374,6 +1387,36 @@ function ClipCard({
     clip.aspectRatio === "portrait" ? "竖屏" : clip.aspectRatio === "landscape" ? "横屏" : "方形";
   const aspectEn =
     clip.aspectRatio === "portrait" ? "Portrait" : clip.aspectRatio === "landscape" ? "Landscape" : "Square";
+
+  // ── 多平台尺寸改版（本地 ffmpeg，见 /api/clip-reframe）─────────────────────
+  const nativeRatio = nativeRatioKey(clip.aspectRatio);
+  const otherRatios = RATIO_META.filter((m) => m.ratio !== nativeRatio);
+  const [reframing, setReframing] = useState(false);
+  const [reframeErr, setReframeErr] = useState(false);
+  const [sizes, setSizes] = useState<Partial<Record<ClipRatioKey, string>>>({});
+  const [reframed, setReframed] = useState(false);
+
+  async function generateSizes() {
+    setReframing(true);
+    setReframeErr(false);
+    try {
+      const res = await fetch("/api/clip-reframe", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ videoUrl: clip.videoUrl, ratios: otherRatios.map((m) => m.ratio) }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { outputs?: { ratio: ClipRatioKey; url: string }[] };
+      const map: Partial<Record<ClipRatioKey, string>> = {};
+      for (const o of data.outputs || []) map[o.ratio] = o.url;
+      setSizes(map);
+      setReframed(true);
+    } catch {
+      setReframeErr(true);
+    } finally {
+      setReframing(false);
+    }
+  }
   return (
     <div
       style={{
@@ -1505,8 +1548,86 @@ function ClipCard({
             fontFamily: FONT,
           }}
         >
-          {t("下载", "Download")}
+          {t(`下载 ${nativeRatio}（原始）`, `Download ${nativeRatio} (native)`)}
         </a>
+
+        {/* 多平台尺寸：一次生成其余比例，供不同社媒平台使用 */}
+        {!reframed ? (
+          <button
+            onClick={generateSizes}
+            disabled={reframing}
+            style={{
+              textAlign: "center",
+              padding: "8px 0",
+              borderRadius: 9,
+              border: `1px solid ${c.border}`,
+              background: "transparent",
+              color: reframing ? c.text : c.text,
+              opacity: reframing ? 0.6 : 1,
+              fontSize: 12,
+              fontWeight: 600,
+              fontFamily: FONT,
+              cursor: reframing ? "default" : "pointer",
+            }}
+          >
+            {reframing ? t("生成中…", "Generating…") : t("生成其他平台尺寸", "Make other platform sizes")}
+          </button>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {otherRatios.map((m) => {
+              const url = sizes[m.ratio];
+              return url ? (
+                <a
+                  key={m.ratio}
+                  href={url}
+                  download
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    textDecoration: "none",
+                    padding: "7px 10px",
+                    borderRadius: 8,
+                    border: `1px solid ${c.border}`,
+                    background: "transparent",
+                    color: c.text,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    fontFamily: FONT,
+                  }}
+                >
+                  <span>
+                    {m.ratio} · {t(m.zh, m.en)}
+                  </span>
+                  <span style={{ fontSize: 10, opacity: 0.5, fontWeight: 500 }}>beta</span>
+                </a>
+              ) : (
+                <div
+                  key={m.ratio}
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: 8,
+                    border: `1px dashed ${c.border}`,
+                    color: c.text,
+                    opacity: 0.4,
+                    fontSize: 12,
+                    fontFamily: FONT,
+                  }}
+                >
+                  {m.ratio} · {t("生成失败", "failed")}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {reframeErr && (
+          <div style={{ fontSize: 11, color: "#ff6b6b", fontFamily: FONT }}>
+            {t("生成失败，请重试", "Failed — please retry")}
+          </div>
+        )}
       </div>
     </div>
   );

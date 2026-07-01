@@ -1,0 +1,100 @@
+// ── Shared ffmpeg plumbing ───────────────────────────────────────────────────
+//
+// Extracted from media-fit.ts so multiple callers (lip-sync auto-fit, clip
+// multi-platform reframe, …) reuse ONE copy of the binary resolution + spawn +
+// download + fal-upload logic. media-fit.ts keeps its own domain logic and just
+// imports these primitives; behavior there is unchanged.
+//
+// Key gotchas preserved from the original:
+//   · `ffmpeg-static`'s exported path is computed from its module __dirname; if
+//     Next bundles the route that path points next to the bundled file and
+//     `spawn` ENOENTs. So we probe several candidates and fall back to $PATH.
+//   · ffmpeg is NEVER pointed at a remote URL — the fal CDN rejects ffmpeg's own
+//     HTTP fetch. Download with Node's fetch first, then run ffmpeg on the LOCAL
+//     file. fal.storage is used purely to HOST the result.
+
+import { spawn } from "child_process";
+import { promises as fs, existsSync } from "fs";
+import os from "os";
+import path from "path";
+import { randomUUID } from "crypto";
+import ffmpegPath from "ffmpeg-static";
+import { fal } from "@fal-ai/client";
+
+fal.config({ credentials: process.env.FAL_KEY });
+
+function resolveFfmpeg(): string {
+  const candidates = [
+    ffmpegPath as unknown as string,
+    path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
+    "/usr/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg",
+  ].filter((p): p is string => typeof p === "string" && p.length > 0);
+  for (const c of candidates) {
+    try { if (existsSync(c)) return c; } catch { /* keep trying */ }
+  }
+  return "ffmpeg"; // last resort: rely on PATH
+}
+
+export const FFMPEG = resolveFfmpeg();
+
+// Run ffmpeg; resolve with {code, stderr} regardless of exit status (a probe runs
+// ffmpeg with no output file, which exits non-zero by design but still prints the
+// duration to stderr). Rejects only if the binary can't be spawned.
+export function runFfmpeg(args: string[]): Promise<{ code: number | null; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(FFMPEG, args, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    p.stderr.on("data", (d) => { stderr += d.toString(); });
+    p.on("error", reject);
+    p.on("close", (code) => resolve({ code, stderr }));
+  });
+}
+
+export function parseDurationSec(stderr: string): number | null {
+  const m = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const total = parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + parseFloat(m[3]);
+  return Number.isFinite(total) && total > 0 ? total : null;
+}
+
+/** Local-file media duration in seconds via ffmpeg. Null if unreadable. */
+export async function probeLocalDurationSec(file: string): Promise<number | null> {
+  try {
+    const { stderr } = await runFfmpeg(["-hide_banner", "-i", file]);
+    return parseDurationSec(stderr);
+  } catch {
+    return null;
+  }
+}
+
+// Download a (fal CDN or other public) url to a temp file via Node fetch — NOT
+// ffmpeg, which the CDN rejects. `ext` is the file extension (no dot), e.g. "mp4"
+// / "mp3". Returns the temp path; caller MUST unlink it.
+export async function downloadToTemp(url: string, ext: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`download failed ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const tmp = path.join(os.tmpdir(), `ffcore-${randomUUID()}.${ext}`);
+  await fs.writeFile(tmp, buf);
+  return tmp;
+}
+
+// Upload a local file to fal.storage and return its public https url.
+export async function uploadFileToFal(file: string, mime: string): Promise<string> {
+  const buf = await fs.readFile(file);
+  const blob = new Blob([new Uint8Array(buf)], { type: mime });
+  return await fal.storage.upload(blob);
+}
+
+/** Make a unique temp path in the OS tmp dir with the given extension (no dot). */
+export function tempPath(ext: string): string {
+  return path.join(os.tmpdir(), `ffcore-out-${randomUUID()}.${ext}`);
+}
+
+/** Best-effort unlink; never throws. */
+export function cleanup(...files: Array<string | null | undefined>): void {
+  for (const f of files) {
+    if (f) fs.unlink(f).catch(() => {});
+  }
+}

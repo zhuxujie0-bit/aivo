@@ -42,6 +42,11 @@ export const HEYGEN_VIDEO_COST = {
 // 取，不按 clip 数量缩放（与现有「扣费在提交前一次性发生」的模型一致）。
 export const HEYGEN_CLIP_COST = 150;
 
+// 多平台尺寸改版（/api/clip-reframe）：把已生成的切片本地 ffmpeg 重新裁切成
+// 9:16 / 3:4 / 1:1 / 16:9，供不同社媒平台使用。纯本地转码、成本极低，v1 暂不收费
+// （标 0 → 不扣费）。若日后被滥用，只需在此改一个数字即可开始计费。
+export const CLIP_REFRAME_COST = 0;
+
 // veo3：文生视频 / 图生视频走 textToVideo / imageToVideo 档（40）。
 export const VEO3_COST = COMPUTE_COST.textToVideo; // 40
 // seeddance：参考图生视频（种草），按 50 计（与画布/UI 的视频档对齐）。

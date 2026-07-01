@@ -221,6 +221,28 @@ export async function listPaidPackageTitles(userId: string): Promise<string[]> {
   }
 }
 
+// 该用户是否购买过任意「订阅套餐」(package_type='plan')。
+// 水印判定用：从未付费 / 仅买过充值算力包(topup)的用户 = 免费档 → 导出时打 AIVO 水印；
+// 买过任意订阅套餐(个人/企业)的用户 → 不打水印。DB 异常时返回 false(即按免费档处理，
+// 宁可多打水印也不放过应打的，符合水印的商业目的)。
+export async function userHasPaidPlan(userId: string | null): Promise<boolean> {
+  const pool = getPool();
+  if (!pool || !userId) return false;
+  try {
+    const { rows } = await pool.query(
+      `SELECT 1
+         FROM orders o JOIN credit_packages cp ON cp.id = o.package_id
+        WHERE o.user_id = $1 AND o.status = 'paid' AND cp.package_type = 'plan'
+        LIMIT 1`,
+      [userId],
+    );
+    return rows.length > 0;
+  } catch (err) {
+    console.error("[credits] userHasPaidPlan failed:", (err as Error).message);
+    return false;
+  }
+}
+
 export interface LedgerEntry {
   id: string;
   delta: number;          // +充值 / -扣费

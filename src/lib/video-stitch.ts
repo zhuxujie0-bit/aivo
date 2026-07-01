@@ -29,7 +29,7 @@ function probe(bin: string): Promise<boolean> {
     p.on("close", (code) => resolve(code === 0));
   });
 }
-async function ffmpegBin(): Promise<string> {
+export async function ffmpegBin(): Promise<string> {
   if (_ffmpeg) return _ffmpeg;
   const candidates = [
     ffmpegPath as unknown as string,

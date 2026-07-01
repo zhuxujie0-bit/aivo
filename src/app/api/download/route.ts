@@ -3,6 +3,9 @@ import sharp from "sharp";
 import { isAllowedImageHost } from "@/lib/url-allowlist";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput } from "@/lib/media-proxy";
+import { resolveUserId } from "@/lib/credit-guard";
+import { userHasPaidPlan } from "@/lib/credits";
+import { watermarkImageBuffer } from "@/lib/watermark";
 
 export async function POST(req: NextRequest) {
   try {
@@ -19,7 +22,15 @@ export async function POST(req: NextRequest) {
 
     const res = await fetch(imageUrl);
     if (!res.ok) throw new Error(`Failed to fetch image: ${res.status}`);
-    const buffer = Buffer.from(await res.arrayBuffer());
+    let buffer: Buffer = Buffer.from(await res.arrayBuffer());
+
+    // 免费/仅充值档用户导出 → 右下角烧进 AIVO 水印;买过订阅套餐的用户不打。
+    // 水印失败绝不该让下载失败,失败就下原图。
+    const paidPlan = await userHasPaidPlan(resolveUserId(req));
+    if (!paidPlan) {
+      try { buffer = await watermarkImageBuffer(buffer); }
+      catch (e) { console.error("[download] image watermark failed, serving clean:", String(e)); }
+    }
 
     let converted: Buffer;
     let contentType: string;

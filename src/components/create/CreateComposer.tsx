@@ -16,7 +16,14 @@ const FONT = "'Noto Sans SC', sans-serif";
 const PURPLE = 'var(--et-accent)';
 const GRADIENT = 'linear-gradient(135deg,var(--et-accent),var(--et-accent-soft))';
 const PANEL_BG = 'var(--et-surface-2)';
-const PILL_BG = 'rgba(var(--et-ink-rgb),.1)';
+// Theme-scoped composer surfaces — see globals.css (--cc-*). Dark keeps the
+// original hardcoded look 1:1; light flips to a clean near-white glass.
+const PILL_BG = 'var(--cc-pill-bg)';
+const PILL_BORDER = 'var(--cc-pill-border)';
+const PILL_HOVER = 'var(--cc-pill-hover)';
+// deliverable pill — dark keeps its original .06/.16, light matches other pills
+const PILL2_BG = 'var(--cc-pill2-bg)';
+const PILL2_HOVER = 'var(--cc-pill2-hover)';
 
 type Mode = 'image' | 'video';
 
@@ -374,7 +381,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   /* ---- pill primitive ---*/
   const pillBase: React.CSSProperties = {
     display: 'inline-flex', alignItems: 'center', gap: 6, height: 34,
-    padding: '0 11px', borderRadius: 10, background: PILL_BG, border: 'none',
+    padding: '0 11px', borderRadius: 10, background: PILL_BG, border: PILL_BORDER,
     color: 'var(--et-text)', fontSize: 11, fontWeight: 300, fontFamily: FONT,
     cursor: 'pointer', position: 'relative', whiteSpace: 'nowrap',
     transition: 'background .16s ease',
@@ -395,7 +402,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           ...pillBase,
           background: active ? 'rgba(var(--et-accent-rgb),.22)' : PILL_BG,
         }}
-        onMouseEnter={(e) => { if (!active) (e.currentTarget.style.background = 'rgba(var(--et-ink-rgb),.16)'); }}
+        onMouseEnter={(e) => { if (!active) (e.currentTarget.style.background = PILL_HOVER); }}
         onMouseLeave={(e) => { if (!active) (e.currentTarget.style.background = PILL_BG); }}
       >
         {badge && (
@@ -446,8 +453,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
       {/* ===== composer card ===== */}
       <div style={{
         position: 'relative', minHeight: 159, borderRadius: 20,
-        background: 'rgba(72,72,80,.3)', border: '1px solid rgba(var(--et-ink-rgb),.1)',
-        backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)',
+        background: 'var(--cc-card-bg)', border: '1px solid var(--cc-card-border)',
+        boxShadow: 'var(--cc-card-shadow)',
+        backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',
         padding: '22px 24px 18px',
       }}>
         {/* top-right 查看示例 */}
@@ -558,9 +566,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           {/* 产品主图 / 主图视频 — clickable type + model selector */}
           <span style={{ position: 'relative' }}>
             <button type="button" onClick={() => togglePanel('deliv')}
-              style={{ ...pillBase, background: openPanel === 'deliv' ? 'rgba(var(--et-accent-rgb),.22)' : 'rgba(var(--et-ink-rgb),.06)' }}
-              onMouseEnter={(e) => { if (openPanel !== 'deliv') e.currentTarget.style.background = 'rgba(var(--et-ink-rgb),.16)'; }}
-              onMouseLeave={(e) => { if (openPanel !== 'deliv') e.currentTarget.style.background = 'rgba(var(--et-ink-rgb),.06)'; }}>
+              style={{ ...pillBase, background: openPanel === 'deliv' ? 'rgba(var(--et-accent-rgb),.22)' : PILL2_BG }}
+              onMouseEnter={(e) => { if (openPanel !== 'deliv') e.currentTarget.style.background = PILL2_HOVER; }}
+              onMouseLeave={(e) => { if (openPanel !== 'deliv') e.currentTarget.style.background = PILL2_BG; }}>
               <span style={{
                 position: 'absolute', top: -9, left: 10,
                 background: '#ff4d4f', color: '#fff', fontSize: 9, lineHeight: '14px',
@@ -745,7 +753,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           {/* 上传文件 (image) — file picker, read-only-ish */}
           {mode === 'image' && (
             <label style={{ ...pillBase }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(var(--et-ink-rgb),.16)')}
+              onMouseEnter={(e) => (e.currentTarget.style.background = PILL_HOVER)}
               onMouseLeave={(e) => (e.currentTarget.style.background = PILL_BG)}>
               <input type="file" accept="image/*" multiple
                 onChange={(e) => { handleFiles(e.target.files); e.target.value = ''; }}
@@ -761,7 +769,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
             style={{
               ...pillBase,
               background: aiOptimize ? 'rgba(var(--et-accent-rgb),.18)' : PILL_BG,
-              border: aiOptimize ? `1px solid ${PURPLE}` : '1px solid transparent',
+              border: aiOptimize ? `1px solid ${PURPLE}` : PILL_BORDER,
               color: aiOptimize ? 'var(--et-text)' : 'rgba(var(--et-ink-rgb),.55)',
             }}>
             <span style={{ display: 'inline-flex', opacity: 0.9, color: aiOptimize ? PURPLE : 'inherit' }}>{IconSparkle}</span>

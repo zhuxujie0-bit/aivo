@@ -41,7 +41,17 @@ export default function AgentMain({
 
   return (
     <main
-      style={{ marginLeft: 85, minHeight: "100dvh", background: "var(--et-bg)" }}
+      style={{
+        marginLeft: 85,
+        minHeight: "100dvh",
+        // Light: force the content base to the SAME pure #ffffff the sidebar
+        // uses (--et-sidebar / --et-surface) so left nav and right content read
+        // as one seamless white — the default --et-bg (#f5f6f8) was a greyer
+        // off-white that split the two panels. Dark keeps its global --et-bg
+        // token untouched. Scoped inline here → no global token change, nothing
+        // else affected.
+        background: mode === "light" ? "#ffffff" : "var(--et-bg)",
+      }}
       className="agent-main"
     >
       {mode === "dark" && (
@@ -67,6 +77,63 @@ export default function AgentMain({
             pointerEvents: "none",
           }}
         />
+      )}
+      {/* Light-mode ambience — the flowing counterpart to the dark-mode aurora.
+          Two stacked layers, both fixed behind content, both light-only:
+          (1) the SAME app-bg.mp4 nebula video (same framing as dark), rendered
+              at very LOW opacity through mix-blend-mode:multiply. multiply
+              darkens the white base in proportion to opacity, so opacity is kept
+              tiny (0.06) — the flowing violet blobs stay as a faint "若隐若现"
+              trace while the field itself reads essentially white, matching the
+              pure-white sidebar. A desaturate/brighten filter keeps the trace
+              clean lavender, never dirty grey;
+          (2) a very-low-alpha CSS glow field (.et-light-ambience in globals.css)
+              that slowly breathes to unify the tint and round off the ambience.
+          The content base is forced to the SAME #ffffff the sidebar uses (see
+          the base <main> below) so left/right whites are seamless.
+          Colors are the locked brand purple #6B4EFF (rgb 107,78,255) at very
+          low alpha only — no new hue. DARK MODE IS UNTOUCHED: neither layer nor
+          its keyframes render when dark, so nothing can leak into the dark
+          video branch. */}
+      {mode === "light" && (
+        <>
+          <video
+            aria-hidden
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="auto"
+            src={APP_BG_VIDEO}
+            style={{
+              position: "fixed",
+              top: 0,
+              left: isMobile ? 0 : 85,
+              width: isMobile ? "100vw" : "calc(100vw - 85px)",
+              height: "100dvh",
+              objectFit: "cover",
+              objectPosition: "center",
+              opacity: 0.03,
+              mixBlendMode: "multiply",
+              filter: "saturate(0.7) brightness(1.16)",
+              zIndex: 0,
+              pointerEvents: "none",
+            }}
+          />
+          <div
+            aria-hidden
+            className="et-light-ambience"
+            style={{
+              position: "fixed",
+              top: 0,
+              left: isMobile ? 0 : 85,
+              width: isMobile ? "100vw" : "calc(100vw - 85px)",
+              height: "100dvh",
+              zIndex: 0,
+              pointerEvents: "none",
+            }}
+          />
+        </>
       )}
       <div style={{ position: "relative", zIndex: 1 }}>{children}</div>
     </main>

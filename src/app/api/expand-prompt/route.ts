@@ -10,6 +10,7 @@ import { runVideoScriptPipeline } from "@/lib/video-script-pipeline";
 import { runImageDeepThinkPipeline } from "@/lib/image-deepthink-pipeline";
 import { safeErrorResponse } from "@/lib/client-error";
 import { unaliasModel } from "@/lib/model-alias";
+import { detectLang, promptLangLabel } from "@/lib/lang";
 import {
   type HistoryTurn,
   type AssetEntry,
@@ -167,7 +168,9 @@ export async function POST(req: NextRequest) {
       style,
       mood,
       audience,
-      outputLanguage,
+      // NOTE: `outputLanguage` is still sent by the client but is DELIBERATELY not
+      // destructured/used — output language now ALWAYS follows the detected input
+      // language (see `inputLang`/`promptLang` below), never the market toggle.
       imageModel: imageModelRaw = "gpt-image-2",
       hasReferenceImage = false,
       imageUrl,
@@ -223,10 +226,14 @@ export async function POST(req: NextRequest) {
     const effectiveInput = userInput?.trim() || "（请根据图片识别商品并生成内容）";
     const isVideo = imageModel === "video" || imageModel === "veo3";
     // The OPTIMIZED PROMPT is written in the user's input language — Chinese input
-    // → 中文 prompt, otherwise English. (In-image text language is separate; it
-    // stays driven by outputLanguage.) This is what the user reads/edits, so it
-    // must match how they typed instead of being hard-forced to one language.
-    const promptLang = /[一-鿿]/.test(effectiveInput) ? "Simplified Chinese (中文简体)" : "English";
+    // → 中文 prompt, otherwise English. In-image text follows the SAME detected input
+    // language (textLang = promptLang below), NOT the market-driven outputLanguage.
+    // This is what the user reads/edits, so it must match how they typed.
+    // Shared detector (src/lib/lang.ts) is the single source of truth. `inputLang`
+    // ("中文"|"English") feeds the video dialogue + pipeline; `promptLang` is its
+    // human-readable label injected into the prompt instructions.
+    const inputLang = detectLang(effectiveInput);
+    const promptLang = promptLangLabel(inputLang);
 
     // ── Build user message (the brief) ────────────────────────────────────────
     const parts: string[] = [`Product/Creative brief: ${effectiveInput}`];
@@ -235,7 +242,10 @@ export async function POST(req: NextRequest) {
     if (style)          parts.push(`Style: ${style}`);
     if (mood)           parts.push(`Mood: ${mood}`);
     if (audience)       parts.push(`Target audience: ${audience}`);
-    const textLang = outputLanguage === "中文" ? "Simplified Chinese (中文简体)" : (outputLanguage || "Simplified Chinese (中文简体)");
+    // Product decision (Winston): output ALWAYS matches the user's input language.
+    // In-image text follows the detected INPUT language too (promptLang), NOT the
+    // market-driven outputLanguage. `outputLanguage` is now ignored for language.
+    const textLang = promptLang;
     parts.push(`In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${textLang}. Write this prompt in ${promptLang}.`);
     if (imageUrl && !hasReferenceImage) parts.push("(Reference product image uploaded)");
     if (variantNote)    parts.push(`Variant direction: ${variantNote}`);
@@ -282,6 +292,8 @@ export async function POST(req: NextRequest) {
         seedanceSkillContext,
         presenter,
         shotPlan,
+        // Spoken 台词 follows the detected INPUT language, not the market.
+        promptLang,
       });
     } else {
       systemPrompt = buildCOTSystemPrompt({
@@ -328,7 +340,8 @@ export async function POST(req: NextRequest) {
           userContent,
           isVeo3: imageModel === "veo3",
           durationSecs: videoDuration ?? 8,
-          outputLanguage,
+          // Dialogue language = detected INPUT language, not the market outputLanguage.
+          promptLang: inputLang,
         })
       ).trim();
     } else if (deepThink) {
@@ -361,6 +374,9 @@ export async function POST(req: NextRequest) {
           { role: "user", content: userContent },
         ],
         max_completion_tokens: 1200,
+        // Low temperature — reduce language drift / non-determinism on this
+        // language-sensitive expand call (output must match the input language).
+        temperature: 0.3,
       });
       raw = response.choices[0]?.message?.content?.trim() ?? "";
     }

@@ -23,6 +23,10 @@
 import type OpenAI from "openai";
 import { OPENAI_TEXT_MODEL } from "@/lib/openai-model";
 
+// NOTE: these pipeline calls hit OPENAI_TEXT_MODEL directly with NO failover, so we
+// do NOT pass a custom temperature — a reasoning-family model would 400 and hard-break
+// this paid path. Output language is enforced by the hard directive in the prompt.
+
 // OpenAI chat content-part shapes (text + vision) — mirrors route.ts so the
 // reference image (if any) rides along on every reasoning pass.
 type ContentPart =

@@ -26,6 +26,8 @@ import {
   type UploadKind,
 } from "@/components/videoRouting";
 import { useWorkflow } from "@/hooks/useWorkflow";
+import { detectTemplateLang } from "@/lib/lang";
+import type { TemplateLang } from "@/lib/prompt-templates-i18n";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { SEEDANCE_SKILLS, getSkillById, CATEGORY_LABELS } from "@/lib/seedance-skills";
@@ -929,7 +931,12 @@ export default function InspirationPage() {
   // orchestration template (China vs Western), which feeds the "direct generate"
   // path (AI优化 off). Declared here, used by the settings panel below.
   const [ecomType, setEcomType] = useState<"international" | "domestic">("international");
-  const wf = useWorkflow(ecomType);
+  // Detected language of the user's current input, threaded into useWorkflow so the
+  // FALLBACK commercial-prompt template (used when AI优化 is off/fails) is written in
+  // the user's INPUT language, not the market. Default 'zh' (empty/ambiguous → 中文).
+  // Kept in sync with the composer text in the input handlers below.
+  const [inputLang, setInputLang] = useState<TemplateLang>("zh");
+  const wf = useWorkflow(ecomType, inputLang);
   const { orchestration, contextTrail } = wf;
   // Live mirror of the current engine, so async upload callbacks read the
   // up-to-date mode without re-creating the callback on every engine switch.
@@ -967,9 +974,13 @@ export default function InspirationPage() {
   const [kbImageUrl, setKbImageUrl] = useState<string | null>(null);
   const [kbAnalysis, setKbAnalysis] = useState<string | null>(null);
   const [kbEntries, setKbEntries] = useState<Record<string, string[]>>({});
-  // 图内文字语言默认跟随默认电商类型(ecomType 初始为 international)→ 默认英文,
-  // 否则选了 Amazon 却出一堆中文字的产品图。切换电商类型时联动(见「电商类型」按钮)。
-  const [outputLang, setOutputLang] = useState("English");
+  // Output language is now SERVER-AUTHORITATIVE from the user's INPUT language
+  // (Winston's decision): the LLM prompt + in-image text always match how the user
+  // typed, never the market/ecomType toggle. `outputLang` no longer drives the image
+  // prompt language (the backend ignores it there); it survives only for overlays /
+  // video CTA / manual override. Default 中文 (our base is Chinese sellers); NOT
+  // bound to ecomType anymore.
+  const [outputLang, setOutputLang] = useState("中文");
   // Whether the user has EXPLICITLY picked these pills. The underlying value
   // Specs are pre-selected and shown highlighted from the start so users can see
   // the active defaults (语言 / 画质 / 分辨率 / 视频语言), matching 类型 / 平台 which
@@ -1080,7 +1091,8 @@ export default function InspirationPage() {
   const switchEcomType = useCallback((next: "international" | "domestic") => {
     setEcomType(next);
     selectPlatform(lastPlatformRef.current[next]);
-    setOutputLang(next === "international" ? "English" : "中文");
+    // NOTE: no longer touches outputLang — language follows the user's INPUT, not
+    // the market (Winston's decision). ecomType now drives aesthetics only.
   }, [selectPlatform]);
   // First load: push the default platform into wf.platform so the 平台 pill shows
   // the (already-highlighted) default instead of an empty grey label. Goes through
@@ -1350,14 +1362,13 @@ export default function InspirationPage() {
     if (typeof payload.ecomType === "string") {
       const intl = payload.ecomType === "跨境设计" || payload.ecomType === "国际电商";
       setEcomType(intl ? "international" : "domestic");
-      // language: prefer the composer's explicit 语言 selection, else market default.
-      // Only an explicit composer choice flips the pill to SELECTED; the market
-      // fallback stays an unselected placeholder (same as the on-load default).
+      // language: restore ONLY an explicit composer 语言 selection. There is no
+      // market-derived fallback anymore — output language follows the user's INPUT
+      // (Winston's decision), so a restore without an explicit choice leaves the
+      // default (中文) / current value untouched rather than re-coupling to ecomType.
       if (typeof payload.language === "string" && payload.language) {
         setOutputLang(payload.language);
         setLangChosen(true);
-      } else {
-        setOutputLang(intl ? "English" : "中文");
       }
     }
     // carried reference material (uploaded product image(s) → image-to-image).
@@ -6394,8 +6405,8 @@ export default function InspirationPage() {
                       handleGenerate();
                     }
                   }}
-                  onInput={() => { setHasInputText(!!promptRef.current?.textContent?.trim()); }}
-                  onFocus={() => { setInputFocused(true); setHasInputText(!!promptRef.current?.textContent?.trim()); }}
+                  onInput={() => { const txt = promptRef.current?.textContent ?? ""; setHasInputText(!!txt.trim()); setInputLang(detectTemplateLang(txt)); }}
+                  onFocus={() => { setInputFocused(true); const txt = promptRef.current?.textContent ?? ""; setHasInputText(!!txt.trim()); setInputLang(detectTemplateLang(txt)); }}
                   onBlur={(e) => {
                     // Delay to allow button clicks to register before hiding
                     setTimeout(() => setInputFocused(false), 200);
@@ -6573,10 +6584,11 @@ export default function InspirationPage() {
                       selectedValue={langChosen ? outputLang : null}
                       options={imageLangOptions}
                       onChange={(v) => {
-                        // Clear (v === null) → back to placeholder but keep a sane
-                        // under-the-hood default for generation (market-derived).
+                        // Clear (v === null) → back to placeholder. Under-the-hood
+                        // default is 中文 now (NOT market-derived) — output language
+                        // follows the user's input, so this is just a neutral base.
                         setLangChosen(v !== null);
-                        setOutputLang(v ?? (ecomType === "international" ? "English" : "中文"));
+                        setOutputLang(v ?? "中文");
                       }}
                       isOpen={openDropdown === "language"}
                       onToggle={() => toggleDropdown("language")}

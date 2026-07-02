@@ -28,7 +28,7 @@ export { resolveUserId };
 
 export type AssetKind = "image" | "video";
 export type AssetStatus = "pending" | "done" | "failed";
-export type AssetProvider = "fal" | "ark";
+export type AssetProvider = "fal" | "ark" | "heygen";
 
 export interface GeneratedAsset {
   id: string;
@@ -44,6 +44,7 @@ export interface GeneratedAsset {
   prompt_preview: string | null;
   urls: string[];
   thumbnail_url: string | null;
+  meta: Record<string, unknown> | null;
   context: string | null;
   error: string | null;
   created_at: string;
@@ -52,7 +53,7 @@ export interface GeneratedAsset {
 
 const COLUMNS =
   "id, user_id, kind, provider, status, request_id, model, cost, charge_ref, charge_reason, " +
-  "prompt_preview, urls, thumbnail_url, context, error, created_at, updated_at";
+  "prompt_preview, urls, thumbnail_url, meta, context, error, created_at, updated_at";
 
 function normalize(row: Record<string, unknown> | null | undefined): GeneratedAsset | null {
   if (!row) return null;
@@ -62,7 +63,12 @@ function normalize(row: Record<string, unknown> | null | undefined): GeneratedAs
     cost: Number(row.cost ?? 0),
     // urls is jsonb; pg parses it to a JS array already, but guard non-arrays.
     urls: Array.isArray(row.urls) ? (row.urls as string[]) : [],
+    meta: isRecord(row.meta) ? row.meta : null,
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 export interface CreatePendingArgs {
@@ -76,6 +82,7 @@ export interface CreatePendingArgs {
   chargeReason?: string | null;
   promptPreview?: string | null;
   context?: string | null;
+  meta?: Record<string, unknown> | null;
   // image sync path can pass urls straight in via markDone instead; optional here.
 }
 
@@ -89,8 +96,8 @@ export async function createPending(args: CreatePendingArgs): Promise<GeneratedA
   try {
     const { rows } = await pool.query(
       `INSERT INTO generated_assets
-         (user_id, kind, provider, status, request_id, model, cost, charge_ref, charge_reason, prompt_preview, context)
-       VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8, $9, $10)
+         (user_id, kind, provider, status, request_id, model, cost, charge_ref, charge_reason, prompt_preview, context, meta)
+       VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
        RETURNING ${COLUMNS}`,
       [
         args.userId,
@@ -103,6 +110,7 @@ export async function createPending(args: CreatePendingArgs): Promise<GeneratedA
         args.chargeReason ?? null,
         args.promptPreview ?? null,
         args.context ?? null,
+        JSON.stringify(args.meta ?? {}),
       ],
     );
     return normalize(rows[0] as Record<string, unknown>);
@@ -121,7 +129,7 @@ export async function createPending(args: CreatePendingArgs): Promise<GeneratedA
 export async function markDone(
   id: string,
   urls: string[],
-  opts?: { thumbnailUrl?: string },
+  opts?: { thumbnailUrl?: string; meta?: Record<string, unknown> },
 ): Promise<GeneratedAsset | null> {
   const pool = getPool();
   if (!pool) return null;
@@ -133,10 +141,15 @@ export async function markDone(
   try {
     const { rows } = await pool.query(
       `UPDATE generated_assets
-          SET status = 'done', urls = $2::jsonb, thumbnail_url = $3, error = NULL, updated_at = now()
+          SET status = 'done',
+              urls = $2::jsonb,
+              thumbnail_url = $3,
+              meta = COALESCE(meta, '{}'::jsonb) || $4::jsonb,
+              error = NULL,
+              updated_at = now()
         WHERE id = $1 AND status = 'pending'
         RETURNING ${COLUMNS}`,
-      [id, JSON.stringify(clean), thumb],
+      [id, JSON.stringify(clean), thumb, JSON.stringify(opts?.meta ?? {})],
     );
     return normalize(rows[0] as Record<string, unknown> | undefined);
   } catch (err) {
@@ -155,7 +168,7 @@ export async function markDoneForUser(
   id: string,
   userId: string,
   urls: string[],
-  opts?: { thumbnailUrl?: string },
+  opts?: { thumbnailUrl?: string; meta?: Record<string, unknown> },
 ): Promise<GeneratedAsset | null> {
   const pool = getPool();
   if (!pool || !userId) return null;
@@ -164,10 +177,15 @@ export async function markDoneForUser(
   try {
     const { rows } = await pool.query(
       `UPDATE generated_assets
-          SET status = 'done', urls = $2::jsonb, thumbnail_url = $3, error = NULL, updated_at = now()
-        WHERE id = $1 AND status = 'pending' AND user_id = $4
+          SET status = 'done',
+              urls = $2::jsonb,
+              thumbnail_url = $3,
+              meta = COALESCE(meta, '{}'::jsonb) || $4::jsonb,
+              error = NULL,
+              updated_at = now()
+        WHERE id = $1 AND status = 'pending' AND user_id = $5
         RETURNING ${COLUMNS}`,
-      [id, JSON.stringify(clean), thumb, userId],
+      [id, JSON.stringify(clean), thumb, JSON.stringify(opts?.meta ?? {}), userId],
     );
     return normalize(rows[0] as Record<string, unknown> | undefined);
   } catch (err) {
@@ -245,6 +263,26 @@ export async function findByRequestId(requestId: string): Promise<GeneratedAsset
   }
 }
 
+/** Look up a single row by provider request id, scoped to its owner. */
+export async function findByRequestIdForUser(requestId: string, userId: string): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !requestId || !userId) return null;
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${COLUMNS}
+         FROM generated_assets
+        WHERE request_id = $1 AND user_id = $2
+        ORDER BY created_at DESC
+        LIMIT 1`,
+      [requestId, userId],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (err) {
+    console.error("[generated_assets] findByRequestIdForUser failed:", String(err));
+    return null;
+  }
+}
+
 /**
  * Owner-scoped single-row lookup by primary id. Used by the IMAGE resume poll
  * (/api/generate-status): image jobs have no provider request_id, so the client
@@ -263,22 +301,6 @@ export async function findByIdForUser(id: string, userId: string): Promise<Gener
     return normalize(rows[0] as Record<string, unknown> | undefined);
   } catch (err) {
     console.error("[generated_assets] findByIdForUser failed:", String(err));
-    return null;
-  }
-}
-
-/** Server-side lookup by primary id. Only use from already-authenticated routes. */
-export async function findById(id: string): Promise<GeneratedAsset | null> {
-  const pool = getPool();
-  if (!pool || !id) return null;
-  try {
-    const { rows } = await pool.query(
-      `SELECT ${COLUMNS} FROM generated_assets WHERE id = $1 LIMIT 1`,
-      [id],
-    );
-    return normalize(rows[0] as Record<string, unknown> | undefined);
-  } catch (err) {
-    console.error("[generated_assets] findById failed:", String(err));
     return null;
   }
 }
@@ -303,7 +325,7 @@ export async function listForUser(userId: string | null, limit = 50): Promise<Ge
     return rows
       .map((r: Record<string, unknown>) => normalize(r))
       .filter((a: GeneratedAsset | null): a is GeneratedAsset => !!a)
-      .flatMap(toGenerations);
+      .map(toGeneration);
   } catch (err) {
     console.error("[generated_assets] listForUser failed:", String(err));
     return [];
@@ -359,25 +381,17 @@ export async function listJobsForUser(userId: string | null, limit = 15): Promis
  *  Urls are proxied here so the gallery never exposes a provider CDN domain — the
  *  raw provider/bucket urls stay in the DB (server-side), only the client view is
  *  rewritten to same-origin /api/m/… links. */
-function toGenerations(a: GeneratedAsset): Generation[] {
-  if (a.kind === "video" && a.urls.length > 1) {
-    return a.urls.map((url, index) => toGeneration(a, index, url));
-  }
-  return [toGeneration(a)];
-}
-
-function toGeneration(a: GeneratedAsset, urlIndex = 0, forcedVideoUrl?: string): Generation {
+function toGeneration(a: GeneratedAsset): Generation {
   const isVideo = a.kind === "video";
-  const videoUrl = forcedVideoUrl ?? a.urls[urlIndex] ?? a.urls[0] ?? null;
   return {
-    id: isVideo && a.urls.length > 1 ? `${a.id}:${urlIndex}` : a.id,
-    thumbnail_url: proxify(urlIndex === 0 ? a.thumbnail_url ?? videoUrl ?? "" : videoUrl ?? ""),
+    id: a.id,
+    thumbnail_url: proxify(a.thumbnail_url ?? a.urls[0] ?? ""),
     media_type: isVideo ? "video" : "image",
-    prompt_preview: isVideo && a.urls.length > 1
-      ? `${a.prompt_preview ?? "AI 视频剪辑"} · ${urlIndex + 1}/${a.urls.length}`
-      : a.prompt_preview ?? "",
+    prompt_preview: a.prompt_preview ?? "",
     images: isVideo ? [] : proxifyAll(a.urls),
-    video_url: isVideo ? proxify(videoUrl) || null : null,
+    video_url: isVideo ? proxify(a.urls[0] ?? null) || null : null,
+    video_urls: isVideo ? proxifyAll(a.urls) : [],
+    meta: a.meta ?? null,
     context: a.context ?? "",
     created_at: a.created_at,
   };

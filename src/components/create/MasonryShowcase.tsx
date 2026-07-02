@@ -16,6 +16,36 @@ const TABS: { key: FilterKind; label: string }[] = [
   { key: 'video', label: '视频' },
 ];
 
+function useDeferredImageLoad(priority: boolean) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [shouldLoad, setShouldLoad] = useState(priority);
+
+  useEffect(() => {
+    if (priority || shouldLoad) return;
+    const node = hostRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setShouldLoad(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setShouldLoad(true);
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      { rootMargin: '260px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [priority, shouldLoad]);
+
+  return { hostRef, shouldLoad };
+}
+
 type ShowcaseManifestItem = {
   title?: string;
   platform?: string;
@@ -70,8 +100,24 @@ function PlayBadge() {
 function Card({ card, onOpen, prioritized = false }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard) => void; prioritized?: boolean }) {
   const [hover, setHover] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [src, setSrc] = useState(card.src);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
   const isCase = Array.isArray(card.longSeq) && card.longSeq.length > 0;
+  const { hostRef, shouldLoad } = useDeferredImageLoad(prioritized);
+
+  useEffect(() => {
+    setSrc(card.src);
+    setLoaded(false);
+  }, [card.src]);
+
+  useEffect(() => {
+    if (!shouldLoad) return;
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [shouldLoad, src]);
 
   const onEnter = () => {
     setHover(true);
@@ -86,6 +132,7 @@ function Card({ card, onOpen, prioritized = false }: { card: ShowcaseCard; onOpe
 
   return (
     <div
+      ref={hostRef}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
       onClick={isCase ? () => onOpen?.(card) : undefined}
@@ -105,7 +152,7 @@ function Card({ card, onOpen, prioritized = false }: { card: ShowcaseCard; onOpe
     >
       {isCase ? (
         // 案例卡: 首屏只渲染一张静态长预览图，避免 5~7 张图逐段加载
-        <div style={{ position: 'relative', display: 'block', width: '100%', maxHeight: CASE_PREVIEW_MAX_HEIGHT, overflow: 'hidden' }}>
+        <div style={{ position: 'relative', display: 'block', width: '100%', height: CASE_PREVIEW_MAX_HEIGHT, overflow: 'hidden' }}>
           <div
             style={{
               position: 'absolute',
@@ -115,22 +162,29 @@ function Card({ card, onOpen, prioritized = false }: { card: ShowcaseCard; onOpe
               transition: 'opacity .35s ease',
             }}
           />
-          <img
-            src={card.src}
-            alt={card.caption || ''}
-            loading={prioritized ? 'eager' : 'lazy'}
-            fetchPriority={prioritized ? 'high' : 'auto'}
-            draggable={false}
-            onLoad={() => setLoaded(true)}
-            style={{
-              display: 'block',
-              width: '100%',
-              opacity: loaded ? 1 : 0,
-              transform: loaded ? 'scale(1)' : 'scale(1.012)',
-              filter: loaded ? 'blur(0px)' : 'blur(8px)',
-              transition: 'opacity .35s ease, transform .45s ease, filter .45s ease',
-            }}
-          />
+          {shouldLoad && (
+            <img
+              ref={imgRef}
+              src={src}
+              alt={card.caption || ''}
+              loading={prioritized ? 'eager' : 'lazy'}
+              fetchPriority={prioritized ? 'high' : 'auto'}
+              draggable={false}
+              onLoad={() => setLoaded(true)}
+              onError={() => {
+                const fallback = card.longSeq?.[0];
+                if (fallback && src !== fallback) setSrc(fallback);
+              }}
+              style={{
+                display: 'block',
+                width: '100%',
+                opacity: loaded ? 1 : 0,
+                transform: loaded ? 'scale(1)' : 'scale(1.012)',
+                filter: loaded ? 'blur(0px)' : 'blur(8px)',
+                transition: 'opacity .35s ease, transform .45s ease, filter .45s ease',
+              }}
+            />
+          )}
           <div
             style={{
               position: 'absolute',
@@ -182,25 +236,42 @@ function Card({ card, onOpen, prioritized = false }: { card: ShowcaseCard; onOpe
           </div>
         </div>
       ) : (
-        <img
-          src={card.src}
-          alt={card.caption || ''}
-          loading={prioritized ? 'eager' : 'lazy'}
-          fetchPriority={prioritized ? 'high' : 'auto'}
-          onLoad={() => setLoaded(true)}
-          draggable={false}
-          style={{
-            display: 'block',
-            width: '100%',
-            aspectRatio: card.ratio,
-            objectFit: 'cover',
-            opacity: loaded ? 1 : 0,
-            transform: loaded ? 'scale(1)' : 'scale(1.012)',
-            filter: loaded ? 'blur(0px)' : 'blur(8px)',
-            transition: 'opacity .35s ease, transform .45s ease, filter .45s ease',
-            // fallback for browsers without aspect-ratio: img keeps natural size
-          }}
-        />
+        <>
+          <div
+            style={{
+              display: 'block',
+              width: '100%',
+              aspectRatio: card.ratio,
+              background: 'linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,.02) 100%)',
+              opacity: loaded ? 0 : 1,
+              transition: 'opacity .35s ease',
+            }}
+          />
+          {shouldLoad && (
+            <img
+              ref={imgRef}
+              src={src}
+              alt={card.caption || ''}
+              loading={prioritized ? 'eager' : 'lazy'}
+              fetchPriority={prioritized ? 'high' : 'auto'}
+              onLoad={() => setLoaded(true)}
+              draggable={false}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                aspectRatio: card.ratio,
+                objectFit: 'cover',
+                opacity: loaded ? 1 : 0,
+                transform: loaded ? 'scale(1)' : 'scale(1.012)',
+                filter: loaded ? 'blur(0px)' : 'blur(8px)',
+                transition: 'opacity .35s ease, transform .45s ease, filter .45s ease',
+                // fallback for browsers without aspect-ratio: img keeps natural size
+              }}
+            />
+          )}
+        </>
       )}
 
       {card.videoSrc && (

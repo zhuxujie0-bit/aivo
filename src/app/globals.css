@@ -19,26 +19,37 @@
    what keeps the marketing/official/admin pages light while the /agent app is dark. */
 :root,
 [data-theme='light'] {
-  /* surfaces — light, white cards on a soft grey canvas */
-  --et-bg: #f5f6f8;
-  --et-bg-deep: #eceef2;
+  /* surfaces — clean 3-tier light system with a clear, restrained lightness
+     step between each level so cards, insets and the canvas never blur into
+     one flat white slab:
+       bg (soft grey canvas) → surface (pure-white card) → surface-2 (subtle
+       tinted inset) → surface-3 (a touch deeper for wells / active fills). */
+  --et-bg: #eef0f4;
+  --et-bg-deep: #e4e7ee;
   --et-surface: #ffffff;
-  --et-surface-2: #f3f4f7;
-  --et-surface-3: #e9ebf0;
+  --et-surface-2: #f4f5f8;
+  --et-surface-3: #eaecf1;
   --et-sidebar: #ffffff;
 
   /* ink — near-black, theme-reactive base for all white-alpha literals */
   --et-ink-rgb: 20, 21, 26;
 
-  /* borders / hairlines */
-  --et-border: rgba(20, 21, 26, 0.10);
-  --et-border-strong: rgba(20, 21, 26, 0.16);
+  /* borders / hairlines — deliberately darker than before so every card,
+     input, upload well and pill reads with a crisp, clean outline.
+     subtle ≈ #DFE1E7, strong ≈ #CDD0D9 — clearly visible hairlines, still calm. */
+  --et-border: rgba(20, 21, 26, 0.14);
+  --et-border-strong: rgba(20, 21, 26, 0.22);
 
-  /* text — near-black ramp */
+  /* text — near-black ramp, tuned for WCAG AA on white/near-white surfaces.
+     Near-black ink over white composites lighter than white-over-dark, so the
+     subtle/faint steps were failing contrast (subtle ~3.2:1, faint ~2:1 — the
+     "can't read the light text" report). Lifted to muted 0.72 (~6.7:1),
+     subtle 0.60 (~4.8:1, AA body), faint 0.46 (~3.1:1, AA-large / captions).
+     Dark ramp is in the [data-theme='dark'] block and is unchanged. */
   --et-text: #14151a;
-  --et-text-muted: rgba(20, 21, 26, 0.62);
-  --et-text-subtle: rgba(20, 21, 26, 0.42);
-  --et-text-faint: rgba(20, 21, 26, 0.26);
+  --et-text-muted: rgba(20, 21, 26, 0.72);
+  --et-text-subtle: rgba(20, 21, 26, 0.60);
+  --et-text-faint: rgba(20, 21, 26, 0.46);
 
   /* accent — 琉璃 blue→violet glass (indigo/violet, refined not harsh).
      --et-accent-rgb drives all the glow rgba()s so they read as a soft
@@ -305,8 +316,8 @@ body::after {
 }
 .et-light-ambience {
   background:
-    radial-gradient(52% 46% at 50% 8%,  rgba(107, 78, 255, 0.045), transparent 72%),
-    radial-gradient(60% 44% at 50% 104%, rgba(107, 78, 255, 0.035), transparent 74%);
+    radial-gradient(52% 46% at 50% 8%,  rgba(107, 78, 255, 0.08), transparent 72%),
+    radial-gradient(60% 44% at 50% 104%, rgba(107, 78, 255, 0.06), transparent 74%);
   background-repeat: no-repeat;
   background-size: 160% 160%, 180% 180%;
   animation: etLightAmbienceBreathe 34s ease-in-out infinite alternate;
@@ -325,7 +336,7 @@ body::after {
   left: -12%;
   width: 62%;
   height: 66%;
-  background: radial-gradient(closest-side, rgba(107, 78, 255, 0.03), transparent 72%);
+  background: radial-gradient(closest-side, rgba(107, 78, 255, 0.06), transparent 72%);
   animation: etLightBloomA 28s ease-in-out infinite alternate;
 }
 /* upper-right drifting bloom, slower + offset phase */
@@ -334,7 +345,7 @@ body::after {
   right: -14%;
   width: 58%;
   height: 64%;
-  background: radial-gradient(closest-side, rgba(107, 78, 255, 0.035), transparent 74%);
+  background: radial-gradient(closest-side, rgba(107, 78, 255, 0.07), transparent 74%);
   animation: etLightBloomB 38s ease-in-out infinite alternate;
 }
 @keyframes etLightAmbienceBreathe {
@@ -743,15 +754,20 @@ input[type='range']::-webkit-slider-thumb {
    ==========================================================================*/
 :root,
 [data-theme='light'] {
-  --cc-card-bg: rgba(255, 255, 255, 0.72);
-  --cc-card-border: rgba(107, 78, 255, 0.14);
-  --cc-card-shadow: 0 10px 34px rgba(20, 21, 26, 0.08), 0 2px 8px rgba(107, 78, 255, 0.06);
-  --cc-pill-bg: rgba(255, 255, 255, 0.66);
-  --cc-pill-border: 1px solid rgba(107, 78, 255, 0.12);
-  --cc-pill-hover: rgba(107, 78, 255, 0.09);
+  /* Clean near-white composer card: solid white glass, a crisp neutral
+     hairline (not the old barely-there purple ghost), and a soft layered
+     shadow so the card lifts cleanly off the grey canvas. */
+  --cc-card-bg: rgba(255, 255, 255, 0.94);
+  --cc-card-border: rgba(20, 21, 26, 0.16);
+  --cc-card-shadow: 0 12px 40px rgba(20, 21, 26, 0.10), 0 2px 6px rgba(20, 21, 26, 0.05);
+  /* pills — solid white with a clean grey outline; hover picks up a faint
+     brand-purple tint so the interaction still reads as on-brand. */
+  --cc-pill-bg: #ffffff;
+  --cc-pill-border: 1px solid rgba(20, 21, 26, 0.14);
+  --cc-pill-hover: rgba(107, 78, 255, 0.08);
   /* deliverable pill — light matches the other pills */
-  --cc-pill2-bg: rgba(255, 255, 255, 0.66);
-  --cc-pill2-hover: rgba(107, 78, 255, 0.09);
+  --cc-pill2-bg: #ffffff;
+  --cc-pill2-hover: rgba(107, 78, 255, 0.08);
 }
 [data-theme='dark'] {
   /* 1:1 with the original inline hardcodes — dark theme must not change */
@@ -764,4 +780,45 @@ input[type='range']::-webkit-slider-thumb {
   /* deliverable pill — dark keeps its original .06 / .16 exactly */
   --cc-pill2-bg: rgba(255, 255, 255, 0.06);
   --cc-pill2-hover: rgba(255, 255, 255, 0.16);
+}
+
+/* ============================================================================
+   Light-mode input / composer focus polish (LIGHT SCOPE ONLY).
+   These rules live under :root/[data-theme='light'] selectors so the dark
+   theme is never touched. They give the CreateComposer card and the clip-page
+   inputs a clean brand-purple focus ring, and a slightly deeper resting border
+   so fields read as crisp white cards rather than muddy grey blocks.
+   ==========================================================================*/
+:root .cc-composer-card:focus-within,
+[data-theme='light'] .cc-composer-card:focus-within {
+  border-color: rgba(107, 78, 255, 0.55);
+  box-shadow: 0 12px 40px rgba(20, 21, 26, 0.10),
+              0 2px 6px rgba(20, 21, 26, 0.05),
+              0 0 0 3px rgba(107, 78, 255, 0.12);
+}
+/* Clip-page + generic light inputs: crisp white field, clear border, soft
+   inner lift, and a brand-purple focus ring. Scoped to .et-input-light so it
+   only applies where a component opts in (clip page passes this class). */
+:root .et-input-light,
+[data-theme='light'] .et-input-light {
+  background: #ffffff !important;
+  border-color: rgba(20, 21, 26, 0.16) !important;
+  box-shadow: inset 0 1px 2px rgba(20, 21, 26, 0.04);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+:root .et-input-light::placeholder,
+[data-theme='light'] .et-input-light::placeholder {
+  color: rgba(20, 21, 26, 0.42);
+}
+:root .et-input-light:hover,
+[data-theme='light'] .et-input-light:hover {
+  border-color: rgba(20, 21, 26, 0.26) !important;
+}
+:root .et-input-light:focus,
+:root .et-input-light:focus-within,
+[data-theme='light'] .et-input-light:focus,
+[data-theme='light'] .et-input-light:focus-within {
+  border-color: rgba(107, 78, 255, 0.6) !important;
+  box-shadow: 0 0 0 3px rgba(107, 78, 255, 0.14);
+  background: #ffffff !important;
 }

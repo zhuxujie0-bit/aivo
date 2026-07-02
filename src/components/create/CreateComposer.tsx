@@ -307,8 +307,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   // generate enabled only when the editor has text (Flyelep parity)
   const [hasText, setHasText] = useState(false);
 
-  // per-deliverable cost (详情图 is heavier)
-  const cost = mode === 'video' ? 255 : deliverable === '详情图' ? 80 : 30;
+  // Keep the landing-page label aligned with /agent/inspiration and the backend
+  // image-generate model cost (20 credits per generated image).
+  const cost = mode === 'video' ? 255 : 20 * imgCount;
   const ratio = mode === 'image' ? imgRatio : vidRatio;
   const crossLabel = mode === 'image' ? t('跨境设计', 'Cross-border') : t('国际电商', 'International');
   const crossTypeOptions = mode === 'image' ? ['跨境设计', '中文电商'] : ['国际电商', '国内电商'];
@@ -451,8 +452,9 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
       `}</style>
 
       {/* ===== composer card ===== */}
-      <div style={{
+      <div className="cc-composer-card" style={{
         position: 'relative', minHeight: 159, borderRadius: 20,
+        transition: 'border-color .16s ease, box-shadow .16s ease',
         background: 'var(--cc-card-bg)', border: '1px solid var(--cc-card-border)',
         boxShadow: 'var(--cc-card-shadow)',
         backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',

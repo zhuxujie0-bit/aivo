@@ -71,6 +71,7 @@ const TOOLS: Tool[] = [
 ];
 
 const FONT = "'Noto Sans SC', sans-serif";
+const PURPLE = 'var(--et-accent)';
 
 // 左下角工具图标（统一描边白色 SVG，14px）
 function ToolIcon() {
@@ -135,21 +136,48 @@ export default function AIToolGallery({ onToolClick }: Props) {
   const { t } = useI18n();
 
   return (
-    <section style={{ width: '100%', fontFamily: FONT }}>
+    <section
+      style={{
+        width: '100%',
+        fontFamily: FONT,
+        border: '1px solid rgba(var(--et-ink-rgb),.10)',
+        borderRadius: 18,
+        padding: '18px 18px 16px',
+        background: 'rgba(var(--et-paper-rgb),.26)',
+        boxShadow: '0 18px 44px rgba(40,38,70,.08), inset 0 1px 0 rgba(var(--et-paper-rgb),.58)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+    >
       {/* @keyframes + scrollbar 注入 */}
       <style id={STYLE_ID} dangerouslySetInnerHTML={{ __html: INJECTED_CSS }} />
 
-      <h2
+      <div
         style={{
-          margin: '0 0 16px',
-          fontSize: 18,
-          fontWeight: 500,
-          color: '#fff',
-          letterSpacing: '.02em',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          marginBottom: 18,
         }}
       >
-        {t('AI工具', 'AI Tools')}
-      </h2>
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            height: 36,
+            padding: '0 20px',
+            borderRadius: 999,
+            background: 'rgba(var(--et-ink-rgb),.10)',
+            border: `1px solid ${PURPLE}22`,
+            color: 'var(--et-text)',
+            fontSize: 15,
+            fontWeight: 500,
+            boxShadow: 'inset 0 0 0 1px rgba(var(--et-paper-rgb),.32)',
+          }}
+        >
+          {t('AI工具', 'AI Tools')}
+        </span>
+      </div>
 
       <div
         className="aitg-scroll"

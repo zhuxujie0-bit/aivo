@@ -200,12 +200,12 @@ export default function MasonryShowcase() {
           font-weight: 400;
           padding: 7px 18px;
           border-radius: 999px;
-          color: rgba(var(--et-ink-rgb),.5);
+          color: #000;
           transition: color .2s ease, background .2s ease;
         }
-        .ms-tab:hover { color: #fff; }
+        .ms-tab:hover { color: #000; }
         .ms-tab--active {
-          color: #fff;
+          color: #000;
           background: rgba(var(--et-ink-rgb),.1);
         }
       `}</style>

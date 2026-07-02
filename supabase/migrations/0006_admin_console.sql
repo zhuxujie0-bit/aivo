@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS model_configs (
 
 -- 从 src/lib/credit-costs.ts 当前常量种子（与代码常量保持一致；改表后路由按表取值）。
 INSERT INTO model_configs (key, label, cost, enabled, sort) VALUES
+  ('expand-prompt',   '提示词/风格方案生成',             10, true, 5),
   ('image-generate',  '商品图生成 (GPT Image 2)',        20, true, 10),
   ('image-white-bg',  '白底图生成 (GPT Image 2)',        15, true, 20),
   ('detail-page',     '详情图 (每 section)',             15, true, 30),

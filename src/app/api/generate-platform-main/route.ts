@@ -55,8 +55,8 @@ export async function POST(req: NextRequest) {
   const userId = resolveUserId(req);
   let charge: ChargeHandle;
   try {
-    const perImage = await withDbRetry(() => getModelCost("image", IMAGE_COST));
-    charge = await withDbRetry(() => chargeForGeneration(userId, perImage * total, "image"));
+    const perImage = await withDbRetry(() => getModelCost("image-generate", IMAGE_COST));
+    charge = await withDbRetry(() => chargeForGeneration(userId, perImage * total, "image-generate"));
   } catch (e) {
     if (e instanceof GuardInsufficient) return insufficientCreditsSSE(e.balance, e.needed, SSE_HEADERS);
     throw e;

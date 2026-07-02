@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState, useEffect, type CSSProperties } from "react";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
@@ -19,9 +19,50 @@ export default function InvitePage() {
   const [creditsEarned, setCreditsEarned] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const { t } = useI18n();
-  const { tokens } = useTheme();
+  const { tokens, mode } = useTheme();
   const isMobile = useIsMobile();
   const padX = isMobile ? 16 : 32;
+  const isLight = mode === "light";
+
+  /* Light-mode button styling (dark mode keeps its original look untouched).
+     Primary = brand-purple solid; secondary = clean white with a crisp border.
+     Hover/focus handled inline so the whole page stays in the inline-style
+     convention (no new deps, no globals). Brand purple #6B4EFF only. */
+  const PURPLE = "#6B4EFF";
+  const primaryBtn: CSSProperties = isLight
+    ? {
+        background: PURPLE,
+        border: "1px solid #6B4EFF",
+        color: "#fff",
+        boxShadow: "0 4px 14px rgba(107,78,255,0.28)",
+      }
+    : {
+        background: tokens.border,
+        border: `1px solid ${tokens.borderAlpha(0.1)}`,
+        color: tokens.text,
+      };
+  const secondaryBtn: CSSProperties = isLight
+    ? {
+        background: "#ffffff",
+        border: "1px solid rgba(20,21,26,0.16)",
+        color: "#14151a",
+        boxShadow: "0 1px 2px rgba(20,21,26,0.04)",
+      }
+    : {
+        background: tokens.border,
+        border: `1px solid ${tokens.borderAlpha(0.1)}`,
+        color: tokens.text,
+      };
+  const copiedBtn: CSSProperties = {
+    background: tokens.accent,
+    border: `1px solid ${isLight ? "transparent" : tokens.borderAlpha(0.1)}`,
+    color: "#fff",
+    boxShadow: isLight ? "0 4px 14px rgba(107,78,255,0.28)" : "none",
+  };
+  // Card hairline: clearly visible in light (was a near-invisible 0.06 alpha);
+  // dark keeps its exact original 0.06 value.
+  const cardBorder = isLight ? "rgba(20,21,26,0.12)" : tokens.borderAlpha(0.06);
+  const cardShadow = isLight ? "0 6px 22px rgba(20,21,26,0.06)" : "none";
 
   // 拉取当前用户真实邀请码 + 统计。失败/未登录 → 保持占位（fail-soft，不报错）。
   useEffect(() => {
@@ -136,8 +177,8 @@ export default function InvitePage() {
         <p style={{ fontSize: 15, color: tokens.textAlpha(0.55) }}>{t("邀请好友，一起分享更多算力", "Invite friends and share more compute together")}</p>
 
         {/* Rules Banner */}
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 16, padding: "8px 16px", background: tokens.textAlpha(0.05), borderRadius: 999, border: `1px solid ${tokens.borderAlpha(0.08)}` }}>
-          <button style={{ background: tokens.card, border: "none", color: tokens.text, fontSize: 12, cursor: "pointer", padding: "2px 8px", borderRadius: 999 }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 16, padding: "8px 16px", background: isLight ? "#ffffff" : tokens.textAlpha(0.05), borderRadius: 999, border: `1px solid ${isLight ? "rgba(20,21,26,0.14)" : tokens.borderAlpha(0.08)}`, boxShadow: isLight ? "0 1px 2px rgba(20,21,26,0.04)" : "none" }}>
+          <button style={{ background: isLight ? "#f4f5f8" : tokens.card, border: `1px solid ${isLight ? "rgba(20,21,26,0.10)" : "transparent"}`, color: tokens.text, fontSize: 12, cursor: "pointer", padding: "2px 10px", borderRadius: 999 }}>
             {t("活动规则", "Rules")}
           </button>
           <span style={{ fontSize: 12, color: "#FFB347" }}>{t("仅套餐用户享有邀请推荐权益", "Referral rewards are exclusive to plan subscribers")}</span>
@@ -166,14 +207,20 @@ export default function InvitePage() {
             flex: 1,
             maxWidth: 580,
             borderRadius: 16,
-            background: "linear-gradient(135deg, #0a3a4a, #0a2a4a)",
-            border: "1px solid rgba(95,223,223,0.15)",
+            // Light: a soft brand-purple highlight card that stays in the light
+            // system (tinted lavender fill + purple hairline), so it sits in
+            // harmony with the left card instead of a jarring dark block.
+            // Dark: original teal gradient, untouched.
+            background: isLight
+              ? "linear-gradient(135deg, rgba(107,78,255,0.10), rgba(107,78,255,0.04))"
+              : "linear-gradient(135deg, #0a3a4a, #0a2a4a)",
+            border: isLight ? "1px solid rgba(107,78,255,0.28)" : "1px solid rgba(95,223,223,0.15)",
             padding: "24px 28px",
           }}
         >
           <p style={{ fontSize: 12, color: "var(--et-text-muted)", marginBottom: 8 }}>{t("好友获得套餐", "Your friend gets")}</p>
           <p style={{ fontSize: 22, fontWeight: "700", color: "var(--et-text)" }}>
-            <span style={{ color: "#5FDFDF" }}>10%</span> {t("额外算力", "extra compute")}
+            <span style={{ color: isLight ? "#6B4EFF" : "#5FDFDF" }}>10%</span> {t("额外算力", "extra compute")}
           </p>
         </div>
       </div>
@@ -188,7 +235,8 @@ export default function InvitePage() {
             background: tokens.card,
             borderRadius: 16,
             padding: 24,
-            border: `1px solid ${tokens.borderAlpha(0.06)}`,
+            border: `1px solid ${cardBorder}`,
+            boxShadow: cardShadow,
           }}
         >
           <h3 style={{ fontSize: 15, fontWeight: "600", color: tokens.text, marginBottom: 16 }}>{t("我的邀请链接", "My Invite Link")}</h3>
@@ -197,6 +245,7 @@ export default function InvitePage() {
             <p style={{ fontSize: 12, color: tokens.textAlpha(0.4), marginBottom: 6 }}>{t("邀请链接", "Invite link")}</p>
             <div style={{ display: "flex", gap: 8 }}>
               <input
+                className={isLight ? "et-input-light" : undefined}
                 readOnly
                 value={inviteUrl || (loaded ? "" : t("加载中…", "Loading…"))}
                 style={{
@@ -213,18 +262,22 @@ export default function InvitePage() {
               />
               <button
                 onClick={() => handleCopy("link")}
+                onMouseEnter={(e) => { if (isLight && copied !== "link") e.currentTarget.style.filter = "brightness(0.96)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.filter = "none"; }}
                 style={{
-                  padding: "8px 16px",
+                  padding: "8px 18px",
                   minHeight: 44,
                   borderRadius: 999,
-                  background: copied === "link" ? tokens.accent : tokens.border,
-                  border: `1px solid ${tokens.borderAlpha(0.1)}`,
-                  color: copied === "link" ? "var(--et-text)" : tokens.text,
+                  ...(copied === "link" ? copiedBtn : primaryBtn),
                   fontSize: 12,
+                  fontWeight: 600,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
-                  transition: "background 0.2s",
+                  transition: "filter 0.16s ease, background 0.2s, box-shadow 0.16s",
+                  outline: "none",
                 }}
+                onFocus={(e) => { if (isLight) e.currentTarget.style.boxShadow = "0 4px 14px rgba(107,78,255,0.28), 0 0 0 3px rgba(107,78,255,0.18)"; }}
+                onBlur={(e) => { e.currentTarget.style.boxShadow = ""; }}
               >
                 {copied === "link" ? t("已复制 ✓", "Copied ✓") : t("复制链接", "Copy link")}
               </button>
@@ -235,6 +288,7 @@ export default function InvitePage() {
             <p style={{ fontSize: 12, color: tokens.textAlpha(0.4), marginBottom: 6 }}>{t("邀请码", "Invite code")}</p>
             <div style={{ display: "flex", gap: 8 }}>
               <input
+                className={isLight ? "et-input-light" : undefined}
                 readOnly
                 value={code || (loaded ? "" : t("加载中…", "Loading…"))}
                 style={{
@@ -253,18 +307,22 @@ export default function InvitePage() {
               />
               <button
                 onClick={() => handleCopy("code")}
+                onMouseEnter={(e) => { if (isLight && copied !== "code") e.currentTarget.style.filter = "brightness(0.96)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.filter = "none"; }}
                 style={{
-                  padding: "8px 16px",
+                  padding: "8px 18px",
                   minHeight: 44,
                   borderRadius: 999,
-                  background: copied === "code" ? tokens.accent : tokens.border,
-                  border: `1px solid ${tokens.borderAlpha(0.1)}`,
-                  color: copied === "code" ? "var(--et-text)" : tokens.text,
+                  ...(copied === "code" ? copiedBtn : primaryBtn),
                   fontSize: 12,
+                  fontWeight: 600,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
-                  transition: "background 0.2s",
+                  transition: "filter 0.16s ease, background 0.2s, box-shadow 0.16s",
+                  outline: "none",
                 }}
+                onFocus={(e) => { if (isLight) e.currentTarget.style.boxShadow = "0 4px 14px rgba(107,78,255,0.28), 0 0 0 3px rgba(107,78,255,0.18)"; }}
+                onBlur={(e) => { e.currentTarget.style.boxShadow = ""; }}
               >
                 {copied === "code" ? t("已复制 ✓", "Copied ✓") : t("复制邀请码", "Copy code")}
               </button>
@@ -284,7 +342,8 @@ export default function InvitePage() {
             background: tokens.card,
             borderRadius: 16,
             padding: 24,
-            border: `1px solid ${tokens.borderAlpha(0.06)}`,
+            border: `1px solid ${cardBorder}`,
+            boxShadow: cardShadow,
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
@@ -321,17 +380,21 @@ export default function InvitePage() {
           </div>
           <button
             onClick={handleDownloadQR}
+            onMouseEnter={(e) => { if (isLight) { e.currentTarget.style.borderColor = "rgba(20,21,26,0.26)"; e.currentTarget.style.background = "#fafafd"; } }}
+            onMouseLeave={(e) => { if (isLight) { e.currentTarget.style.borderColor = "rgba(20,21,26,0.16)"; e.currentTarget.style.background = "#ffffff"; } }}
+            onFocus={(e) => { if (isLight) e.currentTarget.style.boxShadow = "0 1px 2px rgba(20,21,26,0.04), 0 0 0 3px rgba(107,78,255,0.16)"; }}
+            onBlur={(e) => { if (isLight) e.currentTarget.style.boxShadow = "0 1px 2px rgba(20,21,26,0.04)"; }}
             style={{
               width: "100%",
               padding: "10px 0",
               minHeight: 44,
               borderRadius: 999,
-              background: tokens.border,
-              border: `1px solid ${tokens.borderAlpha(0.1)}`,
-              color: tokens.text,
+              ...secondaryBtn,
               fontSize: 13,
               cursor: "pointer",
-              fontWeight: "500",
+              fontWeight: 600,
+              transition: "background 0.16s, border-color 0.16s, box-shadow 0.16s",
+              outline: "none",
             }}
           >
             {t("下载二维码", "Download QR")}
@@ -346,7 +409,8 @@ export default function InvitePage() {
             background: tokens.card,
             borderRadius: 16,
             padding: isMobile ? "24px 20px" : "24px 32px",
-            border: `1px solid ${tokens.borderAlpha(0.06)}`,
+            border: `1px solid ${cardBorder}`,
+            boxShadow: cardShadow,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 20 }}>
@@ -390,7 +454,8 @@ export default function InvitePage() {
                   background: tokens.card,
                   borderRadius: 12,
                   padding: "20px 16px",
-                  border: `1px solid ${tokens.borderAlpha(0.06)}`,
+                  border: `1px solid ${cardBorder}`,
+                  boxShadow: cardShadow,
                   textAlign: "center",
                   display: "flex",
                   flexDirection: "column",

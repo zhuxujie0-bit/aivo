@@ -26,6 +26,15 @@ function isAdminPublic(pathname: string): boolean {
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
 
+  // 0) DEV-ONLY 本地免登录开关 —— 仅在 `npm run dev`(NODE_ENV==='development') 下生效。
+  //    本地没有 Supabase / 短信 / SESSION_SECRET 等密钥，无法走真实登录；为了能在本地浏览器
+  //    里查看 /agent/* 的改动效果，这里在【且仅在】开发环境放行所有路由。
+  //    生产构建(NODE_ENV==='production')永远不会进入此分支，鉴权逻辑原样保留，不受影响。
+  //    额外要求显式设置 DEV_AUTH_BYPASS=1，避免任何意外（即便误把 NODE_ENV 设成 development）。
+  if (process.env.NODE_ENV === 'development' && process.env.DEV_AUTH_BYPASS === '1') {
+    return NextResponse.next()
+  }
+
   // 1) Admin gate first — a normal USER cookie must NOT grant admin access.
   if (isAdminPath(pathname)) {
     if (isAdminPublic(pathname)) return NextResponse.next()

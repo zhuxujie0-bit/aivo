@@ -70,17 +70,22 @@ export default function AgentMain({
       )}
       {/* Light-mode ambience — the flowing counterpart to the dark-mode aurora.
           Two stacked layers, both fixed behind content, both light-only:
-          (1) the SAME app-bg.mp4 nebula video (same framing as dark) rendered
-              through mix-blend-mode:multiply + low opacity + a desaturate/
-              brighten filter so the dark violet liquid blobs drop out to soft
-              LAVENDER SHAPES on white (organic flowing outlines, not round
-              halos) — clean & airy, not dirty grey;
-          (2) a very-low-alpha CSS glow field (.et-light-ambience in globals.css)
-              that slowly breathes to unify the tint and round off the ambience.
-          Colors are the locked brand purple #6B4EFF (rgb 107,78,255) at very
-          low alpha only — no new hue. DARK MODE IS UNTOUCHED: neither layer nor
-          its keyframes render when dark, so nothing can leak into the dark
-          video branch. */}
+          (1) the SAME app-bg.mp4 nebula video (same framing as dark) but
+              treatment flipped from the old dirty look: `invert(1)` turns the
+              DARK violet nebula into a BRIGHT near-white/lavender field, then
+              mix-blend-mode:screen (which can only LIGHTEN, never darken — the
+              opposite of the old multiply that smeared the dark base onto the
+              page as grey fog) lifts those bright liquid blobs onto the light
+              canvas as clean, luminous LAVENDER flow. A hue-rotate nudge +
+              saturate keeps the tint inside the locked brand-purple family, and
+              a brightness lift makes it airy and translucent, never grey;
+          (2) a stronger-but-still-soft CSS glow field (.et-light-ambience in
+              globals.css) that slowly breathes to unify the tint and add a
+              second layer of visible motion.
+          Colors are the locked brand purple #6B4EFF (rgb 107,78,255) family
+          only — no new hue. DARK MODE IS UNTOUCHED: neither layer nor its
+          keyframes render when dark, so nothing can leak into the dark video
+          branch. */}
       {mode === "light" && (
         <>
           <video
@@ -99,9 +104,9 @@ export default function AgentMain({
               height: "100dvh",
               objectFit: "cover",
               objectPosition: "center",
-              opacity: 0.16,
-              mixBlendMode: "multiply",
-              filter: "saturate(0.72) brightness(1.12)",
+              opacity: 0.5,
+              mixBlendMode: "screen",
+              filter: "invert(1) hue-rotate(220deg) saturate(1.15) brightness(1.35)",
               zIndex: 0,
               pointerEvents: "none",
             }}

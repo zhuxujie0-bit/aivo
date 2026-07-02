@@ -10,7 +10,16 @@ import { runVideoScriptPipeline } from "@/lib/video-script-pipeline";
 import { runImageDeepThinkPipeline } from "@/lib/image-deepthink-pipeline";
 import { safeErrorResponse } from "@/lib/client-error";
 import { unaliasModel } from "@/lib/model-alias";
-import { detectLang, promptLangLabel } from "@/lib/lang";
+import { detectLang, normalizeOutputLang, promptLangLabel } from "@/lib/lang";
+import {
+  resolveUserId,
+  chargeForGeneration,
+  GuardInsufficient,
+  insufficientCreditsResponse,
+  type ChargeHandle,
+} from "@/lib/credit-guard";
+import { PROMPT_OPTIMIZE_COST } from "@/lib/credit-costs";
+import { getModelCost } from "@/lib/model-configs";
 import {
   type HistoryTurn,
   type AssetEntry,
@@ -160,6 +169,7 @@ async function getUserExamples(platform: string, deliverable?: string): Promise<
 }
 
 export async function POST(req: NextRequest) {
+  let charge: ChargeHandle | null = null;
   try {
     const {
       userInput,
@@ -168,13 +178,12 @@ export async function POST(req: NextRequest) {
       style,
       mood,
       audience,
-      // NOTE: `outputLanguage` is still sent by the client but is DELIBERATELY not
-      // destructured/used — output language now ALWAYS follows the detected input
-      // language (see `inputLang`/`promptLang` below), never the market toggle.
+      outputLanguage,
       imageModel: imageModelRaw = "gpt-image-2",
       hasReferenceImage = false,
       imageUrl,
       variantNote,
+      billPromptOptimize = false,
       platformContext,
       ratio,
       ecomType,
@@ -206,6 +215,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "userInput is required" }, { status: 400 });
     }
 
+    const shouldChargePromptOptimize = billPromptOptimize === true && !variantNote;
+    if (shouldChargePromptOptimize) {
+      try {
+        const cost = await getModelCost("expand-prompt", PROMPT_OPTIMIZE_COST);
+        charge = await chargeForGeneration(resolveUserId(req), cost, "expand-prompt");
+      } catch (e) {
+        if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
+        throw e;
+      }
+    }
+
     // Normalize + bound the history (defensive — never trust client size).
     const historyTurns: HistoryTurn[] = Array.isArray(history)
       ? (history as HistoryTurn[]).filter(
@@ -225,14 +245,11 @@ export async function POST(req: NextRequest) {
 
     const effectiveInput = userInput?.trim() || "（请根据图片识别商品并生成内容）";
     const isVideo = imageModel === "video" || imageModel === "veo3";
-    // The OPTIMIZED PROMPT is written in the user's input language — Chinese input
-    // → 中文 prompt, otherwise English. In-image text follows the SAME detected input
-    // language (textLang = promptLang below), NOT the market-driven outputLanguage.
-    // This is what the user reads/edits, so it must match how they typed.
-    // Shared detector (src/lib/lang.ts) is the single source of truth. `inputLang`
-    // ("中文"|"English") feeds the video dialogue + pipeline; `promptLang` is its
-    // human-readable label injected into the prompt instructions.
-    const inputLang = detectLang(effectiveInput);
+    // The optimized prompt follows the explicit language picker when present
+    // (创意页/工作台 language dropdown), otherwise it falls back to detecting the
+    // user's input. This keeps Korean/Japanese/Arabic/Portuguese image text from
+    // silently drifting back to English.
+    const inputLang = normalizeOutputLang(outputLanguage) ?? detectLang(effectiveInput);
     const promptLang = promptLangLabel(inputLang);
 
     // ── Build user message (the brief) ────────────────────────────────────────
@@ -420,6 +437,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ expandedPrompt, suggestedCta, editTargetUrl, editTargetLabel });
   } catch (err) {
+    if (charge) {
+      try { await charge.refund(); } catch (refundErr) { console.error("[expand-prompt] refund failed:", refundErr); }
+    }
     return safeErrorResponse(err);
   }
 }

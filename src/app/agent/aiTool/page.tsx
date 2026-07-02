@@ -18,10 +18,13 @@ export default function AIToolPage() {
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const isMobile = useIsMobile();
   const { t } = useI18n();
-  const { tokens } = useTheme();
+  const { tokens, mode } = useTheme();
 
+  // Light mode: keep the root transparent so AgentMain's flowing light ambience
+  // (video + CSS glow) shows through — same pattern as /agent/create. Dark mode
+  // keeps its opaque themed base untouched.
   return (
-    <div style={{ minHeight: "100dvh", background: tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}>
+    <div style={{ minHeight: "100dvh", background: mode === "light" ? "transparent" : tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}>
       <style>{`
         /* ─── Scan bar sweep ─── */
         @keyframes scanSweep {
@@ -197,10 +200,10 @@ export default function AIToolPage() {
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 32 }}>
         <div>
-          <h1 style={{ fontSize: 28, fontWeight: "900", color: tokens.text, marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
+          <h1 style={{ fontSize: 28, fontWeight: "900", color: "var(--et-text)", marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ color: "var(--et-accent)" }}>✦</span> {t("AI 工具箱", "AI Toolbox")}
           </h1>
-          <p style={{ fontSize: 13, color: tokens.textAlpha(0.45) }}>
+          <p style={{ fontSize: 13, color: mode === "light" ? "var(--et-text-subtle)" : tokens.textAlpha(0.45) }}>
             {t("轻松实现真实场景中、建站、翻译、切图、配色等操作", "Easily handle scene swaps, upscaling, translation, cutouts, recoloring and more")}
           </p>
         </div>
@@ -229,8 +232,8 @@ export default function AIToolPage() {
 
       {/* Section Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <span style={{ fontSize: 15, fontWeight: "600", color: tokens.text }}>{t("全部工具", "All Tools")}</span>
-        <span style={{ fontSize: 12, color: tokens.textAlpha(0.35) }}>{t("已上线5个工具", "5 tools live")}</span>
+        <span style={{ fontSize: 15, fontWeight: "600", color: mode === "light" ? "var(--et-text)" : tokens.text }}>{t("全部工具", "All Tools")}</span>
+        <span style={{ fontSize: 12, color: mode === "light" ? "var(--et-text-subtle)" : tokens.textAlpha(0.35) }}>{t("已上线5个工具", "5 tools live")}</span>
       </div>
 
       {/* Tool Grid */}

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SHOWCASE, type ShowcaseCard } from '@/lib/showcase-content';
+import showcaseManifest from '../../../public/showcase/manifest.json';
 
 /* ── tokens ── */
 const FONT = "'Noto Sans SC', sans-serif";
@@ -14,6 +15,29 @@ const TABS: { key: FilterKind; label: string }[] = [
   { key: 'image', label: '图片' },
   { key: 'video', label: '视频' },
 ];
+
+type ShowcaseManifestItem = {
+  title?: string;
+  platform?: string;
+  ratio?: string;
+  brief?: string;
+  main?: string;
+  longSeq?: string[];
+  prompt?: string;
+};
+
+const INITIAL_CASE_CARDS: ShowcaseCard[] = (Array.isArray(showcaseManifest) ? showcaseManifest : [])
+  .filter((g: ShowcaseManifestItem) => g.platform !== '拼多多')
+  .filter((g: ShowcaseManifestItem) => g.main && Array.isArray(g.longSeq) && g.longSeq.length)
+  .map((g: ShowcaseManifestItem) => ({
+    src: g.main as string,
+    ratio: g.ratio === '1:1' ? 1.0 : g.ratio === '9:16' ? 0.5625 : 0.75,
+    caption: g.title,
+    longSeq: g.longSeq,
+    brief: g.brief,
+    prompt: g.prompt,
+    platform: g.platform,
+  }));
 
 function PlayBadge() {
   return (
@@ -42,7 +66,7 @@ function PlayBadge() {
   );
 }
 
-function Card({ card, onOpen }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard) => void }) {
+function Card({ card, onOpen, prioritized = false }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard) => void; prioritized?: boolean }) {
   const [hover, setHover] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const isCase = Array.isArray(card.longSeq) && card.longSeq.length > 0;
@@ -81,7 +105,15 @@ function Card({ card, onOpen }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard)
         // 案例卡:画廊里直接竖排整条长图(主图+详情段),像 Flyelep 的长图瀑布流
         <div style={{ position: 'relative', display: 'block', width: '100%', maxHeight: CASE_PREVIEW_MAX_HEIGHT, overflow: 'hidden' }}>
           {(card.longSeq ?? []).map((s, i) => (
-            <img key={i} src={s} alt="" loading="lazy" draggable={false} style={{ display: 'block', width: '100%' }} />
+            <img
+              key={i}
+              src={s}
+              alt=""
+              loading={prioritized && i < 2 ? 'eager' : 'lazy'}
+              fetchPriority={prioritized && i === 0 ? 'high' : 'auto'}
+              draggable={false}
+              style={{ display: 'block', width: '100%' }}
+            />
           ))}
           <div
             style={{
@@ -137,7 +169,8 @@ function Card({ card, onOpen }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard)
         <img
           src={card.src}
           alt={card.caption || ''}
-          loading="lazy"
+          loading={prioritized ? 'eager' : 'lazy'}
+          fetchPriority={prioritized ? 'high' : 'auto'}
           draggable={false}
           style={{
             display: 'block',
@@ -230,32 +263,9 @@ export default function MasonryShowcase() {
   // /api/showcase responds. On any error we simply keep the defaults.
   const [cards, setCards] = useState<ShowcaseCard[]>(DEFAULT_SHOWCASE);
   // 真实生成的案例集（public/showcase/manifest.json）→ 注入「图片」tab 前排，点开灯箱「做同款」。
-  const [caseCards, setCaseCards] = useState<ShowcaseCard[]>([]);
+  const [caseCards] = useState<ShowcaseCard[]>(INITIAL_CASE_CARDS);
   const [active, setActive] = useState<ShowcaseCard | null>(null);
   const [showFull, setShowFull] = useState(false);
-
-  useEffect(() => {
-    fetch('/showcase/manifest.json')
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((groups: { title?: string; platform?: string; ratio?: string; brief?: string; main?: string; longSeq?: string[]; prompt?: string }[]) => {
-        if (!Array.isArray(groups)) return;
-        setCaseCards(
-          groups
-            .filter((g) => g.platform !== '拼多多')
-            .filter((g) => g.main && Array.isArray(g.longSeq) && g.longSeq.length)
-            .map((g) => ({
-              src: g.main as string,
-              ratio: g.ratio === '1:1' ? 1.0 : g.ratio === '9:16' ? 0.5625 : 0.75,
-              caption: g.title,
-              longSeq: g.longSeq,
-              brief: g.brief,
-              prompt: g.prompt,
-              platform: g.platform,
-            })),
-        );
-      })
-      .catch(() => {/* 无 manifest 时静默,画廊照常显示既有卡 */});
-  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setActive(null);
@@ -343,7 +353,12 @@ export default function MasonryShowcase() {
       {/* waterfall */}
       <div className="ms-masonry">
         {visible.map((card, i) => (
-          <Card key={`${card.src}-${i}`} card={card} onOpen={(c) => { setActive(c); setShowFull(false); }} />
+          <Card
+            key={`${card.src}-${i}`}
+            card={card}
+            prioritized={i < 6}
+            onOpen={(c) => { setActive(c); setShowFull(false); }}
+          />
         ))}
       </div>
 

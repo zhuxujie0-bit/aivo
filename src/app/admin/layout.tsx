@@ -14,7 +14,8 @@ const NAV: { href: string; label: string; icon: string }[] = [
   { href: "/admin/model-health", label: "模型健康", icon: "♥" },
   { href: "/admin/api-keys", label: "接入方式", icon: "⚿" },
   { href: "/admin/packages", label: "订阅情况", icon: "▤" },
-  // 「官网内容」编辑已停用（官网内容改由代码内置维护）——入口下线;恢复见 git 历史。
+  { href: "/admin/withdrawals", label: "提现审核", icon: "¥" },
+  { href: "/admin/site-content", label: "官网内容", icon: "❖" },
   { href: "/admin/showcase", label: "展示画廊", icon: "▩" },
 ];
 
@@ -24,7 +25,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   // 登录页不套后台外壳。
   if (pathname === "/admin/login") {
-    return <div data-theme="light" style={{ fontFamily: FONT }}>{children}</div>;
+    return <div style={{ fontFamily: FONT }}>{children}</div>;
   }
 
   const logout = async () => {
@@ -33,7 +34,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   return (
-    <div data-theme="light" style={{ display: "flex", minHeight: "100dvh", background: BG, fontFamily: FONT, color: "var(--et-text)" }}>
+    <div style={{ display: "flex", minHeight: "100dvh", background: BG, fontFamily: FONT, color: "#fff" }}>
       {/* Sidebar */}
       <aside
         style={{
@@ -55,7 +56,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               width: 32,
               height: 32,
               borderRadius: 9,
-              background: "var(--et-accent-gradient)",
+              background: "linear-gradient(135deg,#6B4EFF,#9B6BFF)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -87,9 +88,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   fontSize: 14,
                   fontWeight: 600,
                   textDecoration: "none",
-                  color: active ? "var(--et-text)" : MUTED,
-                  background: active ? "var(--et-surface-2)" : "transparent",
-                  border: active ? "1px solid var(--et-border-strong)" : "1px solid transparent",
+                  color: active ? "#fff" : MUTED,
+                  background: active ? "rgba(107,78,255,0.16)" : "transparent",
+                  border: active ? "1px solid rgba(107,78,255,0.3)" : "1px solid transparent",
                 }}
               >
                 <span style={{ color: active ? PURPLE_LITE : MUTED, fontSize: 13, width: 16, textAlign: "center" }}>

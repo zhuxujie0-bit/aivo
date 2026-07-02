@@ -5,21 +5,22 @@
     "platform": "淘宝",
     "ratio": "3:4",
     "brief": "抽屉式一体桌面收纳盒，下班把钥匙耳机口红随手收纳，台面立刻清爽",
-    "main": "/showcase/01/main.jpg",
+    "main": "/showcase/01/main.webp",
     "details": [
-      "/showcase/01/detail-01.jpg",
-      "/showcase/01/detail-02.jpg",
-      "/showcase/01/detail-03.jpg",
-      "/showcase/01/detail-04.jpg"
+      "/showcase/01/detail-01.webp",
+      "/showcase/01/detail-02.webp",
+      "/showcase/01/detail-03.webp",
+      "/showcase/01/detail-04.webp"
     ],
     "longSeq": [
-      "/showcase/01/main.jpg",
-      "/showcase/01/detail-01.jpg",
-      "/showcase/01/detail-02.jpg",
-      "/showcase/01/detail-03.jpg",
-      "/showcase/01/detail-04.jpg"
+      "/showcase/01/main.webp",
+      "/showcase/01/detail-01.webp",
+      "/showcase/01/detail-02.webp",
+      "/showcase/01/detail-03.webp",
+      "/showcase/01/detail-04.webp"
     ],
-    "prompt": "抽屉式一体桌面收纳盒，下班把钥匙耳机口红随手收纳，台面立刻清爽\n\n【平台】淘宝 · 主图 3:4\n【AI优化】开启（RAG + 艺术字规则）\n\n== 主图 · 风格一 扩写提示词 ==\n一个抽屉式一体桌面收纳盒，竖向长方体轮廓，顶部开放式分区收纳槽与下方顺滑抽屉连为一体，边角圆润，表面为细腻磨砂塑料质感，米白或奶油白配浅暖灰，结构简洁整齐、容量分区清晰，像一块干净利落的迷你桌面边柜。产品居中略带3/4角度展示，一个抽屉半拉开，内有钥匙、无线耳机、口红，顶部放少量随手物件，表现\"下班顺手收纳\"。背景为温暖整洁的家居桌面场景，浅木色台面，左上暖色窗光，柔和阴影，50mm f/1.4，浅景深，真实商业产品摄影。画面上方和左侧留出文案区，英文主标题用现代粗体无衬线字体：\"DROP & STORE\"，副标题小字：\"Keys, earbuds, lipstick, neatly in place\"，右侧三个极简图标卖点：\"Drawer Design\" \"Tidy Desktop\" \"Easy Access\"，左上加入醒目促销角标，英文艺术字：\"NEW\"，整体淘宝高转化主图风格，温暖、清爽、专业。\n\n== 详情图 · 5 段 ==\n（详情图无单独变体选择；类型选\"详情图\"后直接生成多段）\n段01 搜索首图（=主图复用）\n段02 卖点对比图（前后对比：本品 vs 市面普通款）\n段03 场景种草图\n段04 信任背书图\n段05 纯白底图"
+    "prompt": "抽屉式一体桌面收纳盒，下班把钥匙耳机口红随手收纳，台面立刻清爽\n\n【平台】淘宝 · 主图 3:4\n【AI优化】开启（RAG + 艺术字规则）\n\n== 主图 · 风格一 扩写提示词 ==\n一个抽屉式一体桌面收纳盒，竖向长方体轮廓，顶部开放式分区收纳槽与下方顺滑抽屉连为一体，边角圆润，表面为细腻磨砂塑料质感，米白或奶油白配浅暖灰，结构简洁整齐、容量分区清晰，像一块干净利落的迷你桌面边柜。产品居中略带3/4角度展示，一个抽屉半拉开，内有钥匙、无线耳机、口红，顶部放少量随手物件，表现\"下班顺手收纳\"。背景为温暖整洁的家居桌面场景，浅木色台面，左上暖色窗光，柔和阴影，50mm f/1.4，浅景深，真实商业产品摄影。画面上方和左侧留出文案区，英文主标题用现代粗体无衬线字体：\"DROP & STORE\"，副标题小字：\"Keys, earbuds, lipstick, neatly in place\"，右侧三个极简图标卖点：\"Drawer Design\" \"Tidy Desktop\" \"Easy Access\"，左上加入醒目促销角标，英文艺术字：\"NEW\"，整体淘宝高转化主图风格，温暖、清爽、专业。\n\n== 详情图 · 5 段 ==\n（详情图无单独变体选择；类型选\"详情图\"后直接生成多段）\n段01 搜索首图（=主图复用）\n段02 卖点对比图（前后对比：本品 vs 市面普通款）\n段03 场景种草图\n段04 信任背书图\n段05 纯白底图",
+    "preview": "/showcase/01/preview.webp"
   },
   {
     "id": "02",
@@ -27,21 +28,22 @@
     "platform": "淘宝",
     "ratio": "3:4",
     "brief": "实木开关插座装饰遮丑保护盖，墙面开孔不齐一盖即净，租房老房翻新可用",
-    "main": "/showcase/02/main.jpg",
+    "main": "/showcase/02/main.webp",
     "details": [
-      "/showcase/02/detail-01.jpg",
-      "/showcase/02/detail-02.jpg",
-      "/showcase/02/detail-03.jpg",
-      "/showcase/02/detail-04.jpg"
+      "/showcase/02/detail-01.webp",
+      "/showcase/02/detail-02.webp",
+      "/showcase/02/detail-03.webp",
+      "/showcase/02/detail-04.webp"
     ],
     "longSeq": [
-      "/showcase/02/main.jpg",
-      "/showcase/02/detail-01.jpg",
-      "/showcase/02/detail-02.jpg",
-      "/showcase/02/detail-03.jpg",
-      "/showcase/02/detail-04.jpg"
+      "/showcase/02/main.webp",
+      "/showcase/02/detail-01.webp",
+      "/showcase/02/detail-02.webp",
+      "/showcase/02/detail-03.webp",
+      "/showcase/02/detail-04.webp"
     ],
-    "prompt": "实木开关插座装饰遮丑保护盖，墙面开孔不齐一盖即净，租房老房翻新可用\n\n【平台】淘宝 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n实木开关插座装饰遮丑保护盖，真实木质外观，扁平超薄矩形面板，四角圆润，边框线条干净利落，木纹清晰自然，浅胡桃木与原木色质感温润，作为墙面开关插座外沿装饰框覆盖开孔毛边与缝隙，尺寸贴合墙面，非电器主体而是外部遮盖装饰件。淘宝产品主图，3:4竖版，产品居中略带3/4角度悬挂展示，背景为温暖米白色墙面与简洁家居一角，轻微生活场景感，左上暖色自然光斜射形成柔和阴影，50mm f/1.4，清晰对焦产品、背景浅景深。画面上方预留标题区，放置英文现代无衬线标题\"Cover the Mess, Clean the Wall\"，副标题小字\"Wood Outlet Cover for Uneven Wall Cuts\"。右侧排布3个极简图标卖点\"Easy Cover\" \"Rental Friendly\" \"Refresh Old Walls\"。左上加入小型促销角标\"NEW\"。整体高级干净、温暖促销感、强转化电商构图。\n\n== 套图 · 5 段 ==\n（\"主图\"类型 + AI优化 = 一次生成 5 段套图）\n段01 搜索首图（=主图）  段02 卖点对比图  段03 场景种草图  段04 信任背书图  段05 纯白底图"
+    "prompt": "实木开关插座装饰遮丑保护盖，墙面开孔不齐一盖即净，租房老房翻新可用\n\n【平台】淘宝 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n实木开关插座装饰遮丑保护盖，真实木质外观，扁平超薄矩形面板，四角圆润，边框线条干净利落，木纹清晰自然，浅胡桃木与原木色质感温润，作为墙面开关插座外沿装饰框覆盖开孔毛边与缝隙，尺寸贴合墙面，非电器主体而是外部遮盖装饰件。淘宝产品主图，3:4竖版，产品居中略带3/4角度悬挂展示，背景为温暖米白色墙面与简洁家居一角，轻微生活场景感，左上暖色自然光斜射形成柔和阴影，50mm f/1.4，清晰对焦产品、背景浅景深。画面上方预留标题区，放置英文现代无衬线标题\"Cover the Mess, Clean the Wall\"，副标题小字\"Wood Outlet Cover for Uneven Wall Cuts\"。右侧排布3个极简图标卖点\"Easy Cover\" \"Rental Friendly\" \"Refresh Old Walls\"。左上加入小型促销角标\"NEW\"。整体高级干净、温暖促销感、强转化电商构图。\n\n== 套图 · 5 段 ==\n（\"主图\"类型 + AI优化 = 一次生成 5 段套图）\n段01 搜索首图（=主图）  段02 卖点对比图  段03 场景种草图  段04 信任背书图  段05 纯白底图",
+    "preview": "/showcase/02/preview.webp"
   },
   {
     "id": "03",
@@ -49,21 +51,22 @@
     "platform": "拼多多",
     "ratio": "3:4",
     "brief": "儿童宝宝硅胶分格餐盘 防摔吸盘 辅食喂养 卡通造型",
-    "main": "/showcase/03/main.jpg",
+    "main": "/showcase/03/main.webp",
     "details": [
-      "/showcase/03/detail-01.jpg",
-      "/showcase/03/detail-02.jpg",
-      "/showcase/03/detail-03.jpg",
-      "/showcase/03/detail-04.jpg"
+      "/showcase/03/detail-01.webp",
+      "/showcase/03/detail-02.webp",
+      "/showcase/03/detail-03.webp",
+      "/showcase/03/detail-04.webp"
     ],
     "longSeq": [
-      "/showcase/03/main.jpg",
-      "/showcase/03/detail-01.jpg",
-      "/showcase/03/detail-02.jpg",
-      "/showcase/03/detail-03.jpg",
-      "/showcase/03/detail-04.jpg"
+      "/showcase/03/main.webp",
+      "/showcase/03/detail-01.webp",
+      "/showcase/03/detail-02.webp",
+      "/showcase/03/detail-03.webp",
+      "/showcase/03/detail-04.webp"
     ],
-    "prompt": "儿童宝宝硅胶分格餐盘 防摔吸盘 辅食喂养 卡通造型\n\n【平台】拼多多 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n儿童宝宝硅胶分格餐盘，食品级硅胶质感，整体是柔软厚实的一体成型餐盘，圆润边角，表面细腻哑光，带明显分格结构，底部有大面积吸盘底座可牢固吸附桌面，卡通造型可爱但结构真实可用，颜色明快如奶油黄、珊瑚粉、薄荷绿或天蓝，防摔耐用，适合宝宝辅食喂养。3:4竖版拼多多产品主图，商品居中放大，占画面约70%，纯净高亮背景配明亮饱和色块与轻微放射光效，顶部和左上预留强促销信息区，底部预留超大价格视觉区但不写具体虚构价格。采用专业商业产品摄影，50mm镜头，柔和棚拍主光+侧边轮廓光，清晰锐利，轻微景深。画面加入少量辅食元素如切块水果泥、宝宝勺，增强使用联想。所有画面文字必须为英文，使用粗体高冲击无衬线促销字，主标题可写 \"Suction Toddler Plate\"，副标写 \"Anti-Drop\" \"Divided Design\" \"Baby Feeding\"，搭配醒目英文角标如 \"Cute Shape\"，整体高能量、高转化、干净利落。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 =="
+    "prompt": "儿童宝宝硅胶分格餐盘 防摔吸盘 辅食喂养 卡通造型\n\n【平台】拼多多 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n儿童宝宝硅胶分格餐盘，食品级硅胶质感，整体是柔软厚实的一体成型餐盘，圆润边角，表面细腻哑光，带明显分格结构，底部有大面积吸盘底座可牢固吸附桌面，卡通造型可爱但结构真实可用，颜色明快如奶油黄、珊瑚粉、薄荷绿或天蓝，防摔耐用，适合宝宝辅食喂养。3:4竖版拼多多产品主图，商品居中放大，占画面约70%，纯净高亮背景配明亮饱和色块与轻微放射光效，顶部和左上预留强促销信息区，底部预留超大价格视觉区但不写具体虚构价格。采用专业商业产品摄影，50mm镜头，柔和棚拍主光+侧边轮廓光，清晰锐利，轻微景深。画面加入少量辅食元素如切块水果泥、宝宝勺，增强使用联想。所有画面文字必须为英文，使用粗体高冲击无衬线促销字，主标题可写 \"Suction Toddler Plate\"，副标写 \"Anti-Drop\" \"Divided Design\" \"Baby Feeding\"，搭配醒目英文角标如 \"Cute Shape\"，整体高能量、高转化、干净利落。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 ==",
+    "preview": "/showcase/03/preview.webp"
   },
   {
     "id": "04",
@@ -71,21 +74,22 @@
     "platform": "拼多多",
     "ratio": "3:4",
     "brief": "网红爆款芝士啵啵肠 空气炸锅即食 拉丝爆浆 夜宵神器",
-    "main": "/showcase/04/main.jpg",
+    "main": "/showcase/04/main.webp",
     "details": [
-      "/showcase/04/detail-01.jpg",
-      "/showcase/04/detail-02.jpg",
-      "/showcase/04/detail-03.jpg",
-      "/showcase/04/detail-04.jpg"
+      "/showcase/04/detail-01.webp",
+      "/showcase/04/detail-02.webp",
+      "/showcase/04/detail-03.webp",
+      "/showcase/04/detail-04.webp"
     ],
     "longSeq": [
-      "/showcase/04/main.jpg",
-      "/showcase/04/detail-01.jpg",
-      "/showcase/04/detail-02.jpg",
-      "/showcase/04/detail-03.jpg",
-      "/showcase/04/detail-04.jpg"
+      "/showcase/04/main.webp",
+      "/showcase/04/detail-01.webp",
+      "/showcase/04/detail-02.webp",
+      "/showcase/04/detail-03.webp",
+      "/showcase/04/detail-04.webp"
     ],
-    "prompt": "网红爆款芝士啵啵肠 空气炸锅即食 拉丝爆浆 夜宵神器\n\n【平台】拼多多 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n深金黄色芝士啵啵肠，短粗饱满的迷你香肠外形，表皮微微油亮带轻浅烤痕，切开后内部浓稠芝士呈奶黄色拉丝与爆浆状态，芝士像融化奶酪般顺滑牵丝，几根啵啵肠整齐堆叠，旁边点缀空气炸锅炸篮与少量番茄酱蘸料，突出即食夜宵感。3:4竖版拼多多产品主图，产品居中超大特写，红黄高饱和促销背景配放射光芒和爆炸贴，顶部预留醒目英文标题区，使用粗圆POP英文艺术字，白色填充配明黄色描边与轻微黑色投影，主标题写\"CHEESY BOOM SAUSAGE\"，副标题写\"Air Fryer Ready\" \"Stretchy Cheese\" \"Late Night Snack\"。底部加入大面积价格氛围区但不写具体数字，周围点缀融化芝士、热气、脆感碎屑，50mm f/1.4商业美食摄影，柔和主光加侧逆光强调油润与拉丝质感，清晰锐利、强转化、电商爆款视觉。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 =="
+    "prompt": "网红爆款芝士啵啵肠 空气炸锅即食 拉丝爆浆 夜宵神器\n\n【平台】拼多多 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n深金黄色芝士啵啵肠，短粗饱满的迷你香肠外形，表皮微微油亮带轻浅烤痕，切开后内部浓稠芝士呈奶黄色拉丝与爆浆状态，芝士像融化奶酪般顺滑牵丝，几根啵啵肠整齐堆叠，旁边点缀空气炸锅炸篮与少量番茄酱蘸料，突出即食夜宵感。3:4竖版拼多多产品主图，产品居中超大特写，红黄高饱和促销背景配放射光芒和爆炸贴，顶部预留醒目英文标题区，使用粗圆POP英文艺术字，白色填充配明黄色描边与轻微黑色投影，主标题写\"CHEESY BOOM SAUSAGE\"，副标题写\"Air Fryer Ready\" \"Stretchy Cheese\" \"Late Night Snack\"。底部加入大面积价格氛围区但不写具体数字，周围点缀融化芝士、热气、脆感碎屑，50mm f/1.4商业美食摄影，柔和主光加侧逆光强调油润与拉丝质感，清晰锐利、强转化、电商爆款视觉。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 ==",
+    "preview": "/showcase/04/preview.webp"
   },
   {
     "id": "05",
@@ -93,21 +97,22 @@
     "platform": "小红书",
     "ratio": "3:4",
     "brief": "氨基酸洁面慕斯 温和不紧绷 敏感肌可用 绵密泡泡",
-    "main": "/showcase/05/main.jpg",
+    "main": "/showcase/05/main.webp",
     "details": [
-      "/showcase/05/detail-01.jpg",
-      "/showcase/05/detail-02.jpg",
-      "/showcase/05/detail-03.jpg",
-      "/showcase/05/detail-04.jpg"
+      "/showcase/05/detail-01.webp",
+      "/showcase/05/detail-02.webp",
+      "/showcase/05/detail-03.webp",
+      "/showcase/05/detail-04.webp"
     ],
     "longSeq": [
-      "/showcase/05/main.jpg",
-      "/showcase/05/detail-01.jpg",
-      "/showcase/05/detail-02.jpg",
-      "/showcase/05/detail-03.jpg",
-      "/showcase/05/detail-04.jpg"
+      "/showcase/05/main.webp",
+      "/showcase/05/detail-01.webp",
+      "/showcase/05/detail-02.webp",
+      "/showcase/05/detail-03.webp",
+      "/showcase/05/detail-04.webp"
     ],
-    "prompt": "氨基酸洁面慕斯 温和不紧绷 敏感肌可用 绵密泡泡\n\n【平台】小红书 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n氨基酸洁面慕斯采用圆润按压泡沫瓶，半透明或磨砂白瓶身，细长泵头，挤出的是绵密细腻、像打发牛奶云朵一样的白色泡泡，质地轻盈蓬松而非稀薄水状。小红书3:4竖版产品主图，一位年轻女生在明亮卧室窗边自然捧着洁面慕斯，旁边可见手心丰富泡泡，奶油白床品、米杏色针织、浅木托盘、绿植虚化背景，整体暖米色与淡粉色调。左侧留白放英文文案，主标题用圆润有设计感英文无衬线+轻微描边，写\"AMINO ACID CLEANSING MOUSSE\"，副标题小字\"Soft Foam, Gentle Cleanse\"，标签写\"Sensitive Skin Friendly\"\"No Tight Feeling\"\"Cloud-Like Bubbles\"。柔和窗侧光，50mm f/1.4，真实皮肤纹理与毛发细节，亲切自然，像博主真心推荐。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 =="
+    "prompt": "氨基酸洁面慕斯 温和不紧绷 敏感肌可用 绵密泡泡\n\n【平台】小红书 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n氨基酸洁面慕斯采用圆润按压泡沫瓶，半透明或磨砂白瓶身，细长泵头，挤出的是绵密细腻、像打发牛奶云朵一样的白色泡泡，质地轻盈蓬松而非稀薄水状。小红书3:4竖版产品主图，一位年轻女生在明亮卧室窗边自然捧着洁面慕斯，旁边可见手心丰富泡泡，奶油白床品、米杏色针织、浅木托盘、绿植虚化背景，整体暖米色与淡粉色调。左侧留白放英文文案，主标题用圆润有设计感英文无衬线+轻微描边，写\"AMINO ACID CLEANSING MOUSSE\"，副标题小字\"Soft Foam, Gentle Cleanse\"，标签写\"Sensitive Skin Friendly\"\"No Tight Feeling\"\"Cloud-Like Bubbles\"。柔和窗侧光，50mm f/1.4，真实皮肤纹理与毛发细节，亲切自然，像博主真心推荐。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 ==",
+    "preview": "/showcase/05/preview.webp"
   },
   {
     "id": "06",
@@ -115,21 +120,22 @@
     "platform": "京东",
     "ratio": "1:1",
     "brief": "无线降噪蓝牙耳机 入耳式 长续航 通透模式 商务",
-    "main": "/showcase/06/main.jpg",
+    "main": "/showcase/06/main.webp",
     "details": [
-      "/showcase/06/detail-01.jpg",
-      "/showcase/06/detail-02.jpg",
-      "/showcase/06/detail-03.jpg",
-      "/showcase/06/detail-04.jpg"
+      "/showcase/06/detail-01.webp",
+      "/showcase/06/detail-02.webp",
+      "/showcase/06/detail-03.webp",
+      "/showcase/06/detail-04.webp"
     ],
     "longSeq": [
-      "/showcase/06/main.jpg",
-      "/showcase/06/detail-01.jpg",
-      "/showcase/06/detail-02.jpg",
-      "/showcase/06/detail-03.jpg",
-      "/showcase/06/detail-04.jpg"
+      "/showcase/06/main.webp",
+      "/showcase/06/detail-01.webp",
+      "/showcase/06/detail-02.webp",
+      "/showcase/06/detail-03.webp",
+      "/showcase/06/detail-04.webp"
     ],
-    "prompt": "无线降噪蓝牙耳机 入耳式 长续航 通透模式 商务\n\n【平台】京东 · 主图 1:1\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n一副无线降噪蓝牙耳机，入耳式真无线结构，两只耳塞小巧对称，圆润流线外形，短柄设计，表面为细腻哑光白或冷调银白质感，配套充电盒为圆角矩形翻盖盒，边缘顺滑、比例紧凑，整体商务简洁、精密现代，无夸张灯效与游戏风元素。京东产品主图，1:1方图，纯白背景，产品居中放大占画面约85%，耳机与充电盒稳定陈列，左右留白均衡，蓝白配色的信息图布局。顶部用克制高级的现代无衬线英文标题，深蓝色粗体写 \"Wireless Noise Cancelling Earbuds\"，下方小字写 \"Long Battery Life | Transparency Mode | Business Style\"。右侧纵向排列3个简洁线性蓝色图标和英文标签：\"Noise Cancelling\"、\"Long Playtime\"、\"Transparency Mode\"。右下角加入蓝色圆角信任标签，仅写 \"Quality Build\" 与 \"Fast Shipping\"。50mm产品摄影镜头，柔和箱式布光，干净浅灰投影，超清细节，专业可靠，电商目录级精修质感。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 =="
+    "prompt": "无线降噪蓝牙耳机 入耳式 长续航 通透模式 商务\n\n【平台】京东 · 主图 1:1\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n一副无线降噪蓝牙耳机，入耳式真无线结构，两只耳塞小巧对称，圆润流线外形，短柄设计，表面为细腻哑光白或冷调银白质感，配套充电盒为圆角矩形翻盖盒，边缘顺滑、比例紧凑，整体商务简洁、精密现代，无夸张灯效与游戏风元素。京东产品主图，1:1方图，纯白背景，产品居中放大占画面约85%，耳机与充电盒稳定陈列，左右留白均衡，蓝白配色的信息图布局。顶部用克制高级的现代无衬线英文标题，深蓝色粗体写 \"Wireless Noise Cancelling Earbuds\"，下方小字写 \"Long Battery Life | Transparency Mode | Business Style\"。右侧纵向排列3个简洁线性蓝色图标和英文标签：\"Noise Cancelling\"、\"Long Playtime\"、\"Transparency Mode\"。右下角加入蓝色圆角信任标签，仅写 \"Quality Build\" 与 \"Fast Shipping\"。50mm产品摄影镜头，柔和箱式布光，干净浅灰投影，超清细节，专业可靠，电商目录级精修质感。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 ==",
+    "preview": "/showcase/06/preview.webp"
   },
   {
     "id": "07",
@@ -137,21 +143,22 @@
     "platform": "小红书",
     "ratio": "3:4",
     "brief": "轻奢真皮通勤背包 头层牛皮 极简设计 高级感",
-    "main": "/showcase/07/main.jpg",
+    "main": "/showcase/07/main.webp",
     "details": [
-      "/showcase/07/detail-01.jpg",
-      "/showcase/07/detail-02.jpg",
-      "/showcase/07/detail-03.jpg",
-      "/showcase/07/detail-04.jpg"
+      "/showcase/07/detail-01.webp",
+      "/showcase/07/detail-02.webp",
+      "/showcase/07/detail-03.webp",
+      "/showcase/07/detail-04.webp"
     ],
     "longSeq": [
-      "/showcase/07/main.jpg",
-      "/showcase/07/detail-01.jpg",
-      "/showcase/07/detail-02.jpg",
-      "/showcase/07/detail-03.jpg",
-      "/showcase/07/detail-04.jpg"
+      "/showcase/07/main.webp",
+      "/showcase/07/detail-01.webp",
+      "/showcase/07/detail-02.webp",
+      "/showcase/07/detail-03.webp",
+      "/showcase/07/detail-04.webp"
     ],
-    "prompt": "轻奢真皮通勤背包 头层牛皮 极简设计 高级感\n\n【平台】小红书 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n头层牛皮通勤背包，真实细腻的天然牛皮纹理，柔和微哑光质感，结构干净利落的极简轮廓，圆润挺括的包身，流畅弧线翻盖或拉链开合，低调金属五金点缀，颜色为奶油米白、燕麦驼或深咖棕其一，呈现轻奢高级感。小红书产品主图，3:4竖版，年轻都市女性在明亮通勤场景中自然手持背包，像朋友分享爱用品，背景是浅米色卧室或咖啡馆一角，白色床品、亚麻窗帘、陶瓷花瓶、绿植轻点缀，产品居中突出。暖金色侧窗光，50mm f/1.4，浅景深，空气感留白。画面加入英文极简排版：\"Minimal Leather Backpack\"、\"Full-Grain Cowhide\"、\"Daily Commute\"；字体用高级克制无衬线，主标题大字，副文案细字，浅灰或深咖色，无卡通装饰。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 =="
+    "prompt": "轻奢真皮通勤背包 头层牛皮 极简设计 高级感\n\n【平台】小红书 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n头层牛皮通勤背包，真实细腻的天然牛皮纹理，柔和微哑光质感，结构干净利落的极简轮廓，圆润挺括的包身，流畅弧线翻盖或拉链开合，低调金属五金点缀，颜色为奶油米白、燕麦驼或深咖棕其一，呈现轻奢高级感。小红书产品主图，3:4竖版，年轻都市女性在明亮通勤场景中自然手持背包，像朋友分享爱用品，背景是浅米色卧室或咖啡馆一角，白色床品、亚麻窗帘、陶瓷花瓶、绿植轻点缀，产品居中突出。暖金色侧窗光，50mm f/1.4，浅景深，空气感留白。画面加入英文极简排版：\"Minimal Leather Backpack\"、\"Full-Grain Cowhide\"、\"Daily Commute\"；字体用高级克制无衬线，主标题大字，副文案细字，浅灰或深咖色，无卡通装饰。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 ==",
+    "preview": "/showcase/07/preview.webp"
   },
   {
     "id": "08",
@@ -159,21 +166,22 @@
     "platform": "淘宝",
     "ratio": "3:4",
     "brief": "宠物凉席垫 猫窝藤席 夏季降温 萌宠专属 凉而不冰 自带枕头",
-    "main": "/showcase/08/main.jpg",
+    "main": "/showcase/08/main.webp",
     "details": [
-      "/showcase/08/detail-01.jpg",
-      "/showcase/08/detail-02.jpg",
-      "/showcase/08/detail-03.jpg",
-      "/showcase/08/detail-04.jpg"
+      "/showcase/08/detail-01.webp",
+      "/showcase/08/detail-02.webp",
+      "/showcase/08/detail-03.webp",
+      "/showcase/08/detail-04.webp"
     ],
     "longSeq": [
-      "/showcase/08/main.jpg",
-      "/showcase/08/detail-01.jpg",
-      "/showcase/08/detail-02.jpg",
-      "/showcase/08/detail-03.jpg",
-      "/showcase/08/detail-04.jpg"
+      "/showcase/08/main.webp",
+      "/showcase/08/detail-01.webp",
+      "/showcase/08/detail-02.webp",
+      "/showcase/08/detail-03.webp",
+      "/showcase/08/detail-04.webp"
     ],
-    "prompt": "宠物凉席垫 猫窝藤席 夏季降温 萌宠专属 凉而不冰 自带枕头\n\n【平台】淘宝 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n一张浅蜂蜜色天然藤编宠物凉席垫，扁椭圆到圆角长方形轮廓，表面是细密平整的藤席编织纹理，触感清爽不发亮，边缘包裹米白色柔软布边，自带一体式小枕头，整体低矮贴地，明显为猫咪夏季睡垫而非人用凉席；主产品居中略带3/4角度摆放，一只放松趴卧的短毛猫自然使用中，背景为温馨浅米色家居地面与猫窝角落，暖金色自然窗光从左上方照入，形成干净柔和投影，50mm f/1.4，浅景深，真实商业摄影。版式留出上方与右侧文案区，英文字体用俏皮圆润POP艺术字+白色描边和轻微投影，主标题写 \"Cool Summer Mat\"，副标题写 \"Cool not Cold\"；右侧三个小图标卖点写 \"Built-in Pillow\" \"Woven Surface\" \"Cat Comfort\"；左上角加醒目折扣贴纸 \"SUMMER PICK\"，整体淘宝主图氛围，暖色促销感强但干净高级。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 =="
+    "prompt": "宠物凉席垫 猫窝藤席 夏季降温 萌宠专属 凉而不冰 自带枕头\n\n【平台】淘宝 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n一张浅蜂蜜色天然藤编宠物凉席垫，扁椭圆到圆角长方形轮廓，表面是细密平整的藤席编织纹理，触感清爽不发亮，边缘包裹米白色柔软布边，自带一体式小枕头，整体低矮贴地，明显为猫咪夏季睡垫而非人用凉席；主产品居中略带3/4角度摆放，一只放松趴卧的短毛猫自然使用中，背景为温馨浅米色家居地面与猫窝角落，暖金色自然窗光从左上方照入，形成干净柔和投影，50mm f/1.4，浅景深，真实商业摄影。版式留出上方与右侧文案区，英文字体用俏皮圆润POP艺术字+白色描边和轻微投影，主标题写 \"Cool Summer Mat\"，副标题写 \"Cool not Cold\"；右侧三个小图标卖点写 \"Built-in Pillow\" \"Woven Surface\" \"Cat Comfort\"；左上角加醒目折扣贴纸 \"SUMMER PICK\"，整体淘宝主图氛围，暖色促销感强但干净高级。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 ==",
+    "preview": "/showcase/08/preview.webp"
   },
   {
     "id": "09",
@@ -181,21 +189,22 @@
     "platform": "京东",
     "ratio": "1:1",
     "brief": "不锈钢保温杯 316内胆 长效保温 极简纯色",
-    "main": "/showcase/09/main.jpg",
+    "main": "/showcase/09/main.webp",
     "details": [
-      "/showcase/09/detail-01.jpg",
-      "/showcase/09/detail-02.jpg",
-      "/showcase/09/detail-03.jpg",
-      "/showcase/09/detail-04.jpg"
+      "/showcase/09/detail-01.webp",
+      "/showcase/09/detail-02.webp",
+      "/showcase/09/detail-03.webp",
+      "/showcase/09/detail-04.webp"
     ],
     "longSeq": [
-      "/showcase/09/main.jpg",
-      "/showcase/09/detail-01.jpg",
-      "/showcase/09/detail-02.jpg",
-      "/showcase/09/detail-03.jpg",
-      "/showcase/09/detail-04.jpg"
+      "/showcase/09/main.webp",
+      "/showcase/09/detail-01.webp",
+      "/showcase/09/detail-02.webp",
+      "/showcase/09/detail-03.webp",
+      "/showcase/09/detail-04.webp"
     ],
-    "prompt": "不锈钢保温杯 316内胆 长效保温 极简纯色\n\n【平台】京东 · 主图 1:1\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n一只不锈钢保温杯，修长圆柱轮廓，杯身为极简纯色哑光质感，表面平整无纹理、边缘利落圆润，配同色平顶杯盖，整体比例挺拔克制；杯口可微微展示银灰色316不锈钢内胆，金属内壁光洁细腻，真实高端。1:1京东产品主图，纯白背景，商品居中占画面约85%，蓝白信任系版式，柔和箱式布光与干净浅灰投影，50mm产品摄影，超清商业棚拍。顶部用现代无衬线英文粗体主标题\"316 STAINLESS STEEL TUMBLER\"，下方小字副标题\"Long-lasting Heat Retention · Minimal Solid Color\"。右侧纵向排布4个蓝色线性图标与英文短标签：\"316 INNER LINER\" \"HEAT RETENTION\" \"LEAK-RESISTANT LID\" \"MINIMAL DESIGN\"。右下角加入克制风格英文信任徽章\"AUTHENTIC PRODUCT\"与\"FAST SHIPPING\"，整体干净、专业、可靠。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 =="
+    "prompt": "不锈钢保温杯 316内胆 长效保温 极简纯色\n\n【平台】京东 · 主图 1:1\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n一只不锈钢保温杯，修长圆柱轮廓，杯身为极简纯色哑光质感，表面平整无纹理、边缘利落圆润，配同色平顶杯盖，整体比例挺拔克制；杯口可微微展示银灰色316不锈钢内胆，金属内壁光洁细腻，真实高端。1:1京东产品主图，纯白背景，商品居中占画面约85%，蓝白信任系版式，柔和箱式布光与干净浅灰投影，50mm产品摄影，超清商业棚拍。顶部用现代无衬线英文粗体主标题\"316 STAINLESS STEEL TUMBLER\"，下方小字副标题\"Long-lasting Heat Retention · Minimal Solid Color\"。右侧纵向排布4个蓝色线性图标与英文短标签：\"316 INNER LINER\" \"HEAT RETENTION\" \"LEAK-RESISTANT LID\" \"MINIMAL DESIGN\"。右下角加入克制风格英文信任徽章\"AUTHENTIC PRODUCT\"与\"FAST SHIPPING\"，整体干净、专业、可靠。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 ==",
+    "preview": "/showcase/09/preview.webp"
   },
   {
     "id": "10",
@@ -203,21 +212,22 @@
     "platform": "淘宝",
     "ratio": "3:4",
     "brief": "折叠收纳箱 大容量 透明可视 衣物整理 居家神器",
-    "main": "/showcase/10/main.jpg",
+    "main": "/showcase/10/main.webp",
     "details": [
-      "/showcase/10/detail-01.jpg",
-      "/showcase/10/detail-02.jpg",
-      "/showcase/10/detail-03.jpg",
-      "/showcase/10/detail-04.jpg"
+      "/showcase/10/detail-01.webp",
+      "/showcase/10/detail-02.webp",
+      "/showcase/10/detail-03.webp",
+      "/showcase/10/detail-04.webp"
     ],
     "longSeq": [
-      "/showcase/10/main.jpg",
-      "/showcase/10/detail-01.jpg",
-      "/showcase/10/detail-02.jpg",
-      "/showcase/10/detail-03.jpg",
-      "/showcase/10/detail-04.jpg"
+      "/showcase/10/main.webp",
+      "/showcase/10/detail-01.webp",
+      "/showcase/10/detail-02.webp",
+      "/showcase/10/detail-03.webp",
+      "/showcase/10/detail-04.webp"
     ],
-    "prompt": "折叠收纳箱 大容量 透明可视 衣物整理 居家神器\n\n【平台】淘宝 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n折叠收纳箱是真实家居收纳用品：长方体大容量箱体，四角圆润，透明半透可视箱身，能清晰看到内部叠放衣物，箱体边框为奶白或浅米色硬质塑料，顶部平整翻盖，正面有清晰卡扣把手，结构规整挺括，可折叠收纳、居家衣物整理属性明确。淘宝产品主图，3:4竖版，商品居中略带3/4角度，箱内整齐放置毛衣、T恤、毛毯，旁边补充一个半折叠状态小辅助展示，背景是温馨整洁卧室衣柜角落与木地板，暖金色自然窗光从左上方打来，柔和投影，50mm f/1.4商业摄影，主体清晰背景轻微虚化。画面左上预留标题区，英文现代无衬线排版，主标题写\"Foldable Storage Box\"，副标题写\"Large Capacity · Visible Design · Easy Organizing\"，右侧三枚简洁图标配英文标签\"See-Through\"\"Space Saving\"\"For Clothes\"，再加一个醒目暖橙色促销角标\"New Pick\"，整体干净高级、温暖有购买冲动。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 =="
+    "prompt": "折叠收纳箱 大容量 透明可视 衣物整理 居家神器\n\n【平台】淘宝 · 主图 3:4\n【AI优化】开启\n\n== 主图 · 风格一 扩写提示词 ==\n折叠收纳箱是真实家居收纳用品：长方体大容量箱体，四角圆润，透明半透可视箱身，能清晰看到内部叠放衣物，箱体边框为奶白或浅米色硬质塑料，顶部平整翻盖，正面有清晰卡扣把手，结构规整挺括，可折叠收纳、居家衣物整理属性明确。淘宝产品主图，3:4竖版，商品居中略带3/4角度，箱内整齐放置毛衣、T恤、毛毯，旁边补充一个半折叠状态小辅助展示，背景是温馨整洁卧室衣柜角落与木地板，暖金色自然窗光从左上方打来，柔和投影，50mm f/1.4商业摄影，主体清晰背景轻微虚化。画面左上预留标题区，英文现代无衬线排版，主标题写\"Foldable Storage Box\"，副标题写\"Large Capacity · Visible Design · Easy Organizing\"，右侧三枚简洁图标配英文标签\"See-Through\"\"Space Saving\"\"For Clothes\"，再加一个醒目暖橙色促销角标\"New Pick\"，整体干净高级、温暖有购买冲动。\n\n== 套图 · 5 段：搜索首图(=主图)/卖点对比图/场景种草图/信任背书图/纯白底图 ==",
+    "preview": "/showcase/10/preview.webp"
   },
   {
     "id": "11",
@@ -225,21 +235,22 @@
     "platform": "小红书",
     "ratio": "1:1",
     "brief": "水润修护护肤品套组，清透冰感包装，晨晚搭配，干净高级感",
-    "main": "/showcase/11/%E4%B8%BB%E5%9B%BE1.png",
+    "main": "/showcase/11/%E4%B8%BB%E5%9B%BE1.webp",
     "details": [
-      "/showcase/11/%E4%B8%BB%E5%9B%BE2.png",
-      "/showcase/11/%E4%B8%BB%E5%9B%BE3.png",
-      "/showcase/11/%E4%B8%BB%E5%9B%BE4.png",
-      "/showcase/11/%E4%B8%BB%E5%9B%BE5.png"
+      "/showcase/11/%E4%B8%BB%E5%9B%BE2.webp",
+      "/showcase/11/%E4%B8%BB%E5%9B%BE3.webp",
+      "/showcase/11/%E4%B8%BB%E5%9B%BE4.webp",
+      "/showcase/11/%E4%B8%BB%E5%9B%BE5.webp"
     ],
     "longSeq": [
-      "/showcase/11/%E4%B8%BB%E5%9B%BE1.png",
-      "/showcase/11/%E4%B8%BB%E5%9B%BE2.png",
-      "/showcase/11/%E4%B8%BB%E5%9B%BE3.png",
-      "/showcase/11/%E4%B8%BB%E5%9B%BE4.png",
-      "/showcase/11/%E4%B8%BB%E5%9B%BE5.png"
+      "/showcase/11/%E4%B8%BB%E5%9B%BE1.webp",
+      "/showcase/11/%E4%B8%BB%E5%9B%BE2.webp",
+      "/showcase/11/%E4%B8%BB%E5%9B%BE3.webp",
+      "/showcase/11/%E4%B8%BB%E5%9B%BE4.webp",
+      "/showcase/11/%E4%B8%BB%E5%9B%BE5.webp"
     ],
-    "prompt": "水润修护护肤品套组，清透冰感包装，晨晚搭配，干净高级感。主图与详情图统一为奶白与冰透粉蓝色调，突出补水修护、维稳透亮、成分温和、日常护肤搭配感。"
+    "prompt": "水润修护护肤品套组，清透冰感包装，晨晚搭配，干净高级感。主图与详情图统一为奶白与冰透粉蓝色调，突出补水修护、维稳透亮、成分温和、日常护肤搭配感。",
+    "preview": "/showcase/11/preview.webp"
   },
   {
     "id": "12",
@@ -247,21 +258,22 @@
     "platform": "京东",
     "ratio": "1:1",
     "brief": "蓝盘商务机械手表，质感皮带，性能对比与卖点展示，专业信任感",
-    "main": "/showcase/12/%E5%9B%BE%E5%B1%82-15.jpg",
+    "main": "/showcase/12/%E5%9B%BE%E5%B1%82-15.webp",
     "details": [
-      "/showcase/12/%E5%9B%BE%E5%B1%82-16.jpg",
-      "/showcase/12/%E5%9B%BE%E5%B1%82-19.jpg",
-      "/showcase/12/%E5%9B%BE%E5%B1%82-20.jpg",
-      "/showcase/12/%E5%9B%BE%E5%B1%82-21.jpg"
+      "/showcase/12/%E5%9B%BE%E5%B1%82-16.webp",
+      "/showcase/12/%E5%9B%BE%E5%B1%82-19.webp",
+      "/showcase/12/%E5%9B%BE%E5%B1%82-20.webp",
+      "/showcase/12/%E5%9B%BE%E5%B1%82-21.webp"
     ],
     "longSeq": [
-      "/showcase/12/%E5%9B%BE%E5%B1%82-15.jpg",
-      "/showcase/12/%E5%9B%BE%E5%B1%82-16.jpg",
-      "/showcase/12/%E5%9B%BE%E5%B1%82-19.jpg",
-      "/showcase/12/%E5%9B%BE%E5%B1%82-20.jpg",
-      "/showcase/12/%E5%9B%BE%E5%B1%82-21.jpg"
+      "/showcase/12/%E5%9B%BE%E5%B1%82-15.webp",
+      "/showcase/12/%E5%9B%BE%E5%B1%82-16.webp",
+      "/showcase/12/%E5%9B%BE%E5%B1%82-19.webp",
+      "/showcase/12/%E5%9B%BE%E5%B1%82-20.webp",
+      "/showcase/12/%E5%9B%BE%E5%B1%82-21.webp"
     ],
-    "prompt": "蓝盘商务机械手表，皮质表带与金属表壳结合，强调精准走时、佩戴舒适、材质质感、对比优势与专业背书，整体采用京东式理性可信的商品表达。"
+    "prompt": "蓝盘商务机械手表，皮质表带与金属表壳结合，强调精准走时、佩戴舒适、材质质感、对比优势与专业背书，整体采用京东式理性可信的商品表达。",
+    "preview": "/showcase/12/preview.webp"
   },
   {
     "id": "13",
@@ -269,23 +281,24 @@
     "platform": "淘宝",
     "ratio": "3:4",
     "brief": "现代软包大床，卧室家居主图与多角度细节展示，温暖治愈、舒适高级感",
-    "main": "/showcase/13/main.jpg",
+    "main": "/showcase/13/main.webp",
     "details": [
-      "/showcase/13/detail-01.jpg",
-      "/showcase/13/detail-02.jpg",
-      "/showcase/13/detail-03.jpg",
-      "/showcase/13/detail-04.jpg",
-      "/showcase/13/detail-05.jpg"
+      "/showcase/13/detail-01.webp",
+      "/showcase/13/detail-02.webp",
+      "/showcase/13/detail-03.webp",
+      "/showcase/13/detail-04.webp",
+      "/showcase/13/detail-05.webp"
     ],
     "longSeq": [
-      "/showcase/13/main.jpg",
-      "/showcase/13/detail-01.jpg",
-      "/showcase/13/detail-02.jpg",
-      "/showcase/13/detail-03.jpg",
-      "/showcase/13/detail-04.jpg",
-      "/showcase/13/detail-05.jpg"
+      "/showcase/13/main.webp",
+      "/showcase/13/detail-01.webp",
+      "/showcase/13/detail-02.webp",
+      "/showcase/13/detail-03.webp",
+      "/showcase/13/detail-04.webp",
+      "/showcase/13/detail-05.webp"
     ],
-    "prompt": "现代软包大床，主打柔软靠背、稳固结构、卧室氛围感与舒适睡眠体验。整组图围绕主图展示、材质细节、空间搭配和卖点说明展开，适合淘宝家居场景化表达。"
+    "prompt": "现代软包大床，主打柔软靠背、稳固结构、卧室氛围感与舒适睡眠体验。整组图围绕主图展示、材质细节、空间搭配和卖点说明展开，适合淘宝家居场景化表达。",
+    "preview": "/showcase/13/preview.webp"
   },
   {
     "id": "14",
@@ -293,24 +306,25 @@
     "platform": "淘宝",
     "ratio": "3:4",
     "brief": "普陀山手串，禅意东方气质，首屏KV到信任背书完整详情页案例",
-    "main": "/showcase/14/main.jpg",
+    "main": "/showcase/14/main.webp",
     "details": [
-      "/showcase/14/detail-01.jpg",
-      "/showcase/14/detail-02.jpg",
-      "/showcase/14/detail-03.jpg",
-      "/showcase/14/detail-04.jpg",
-      "/showcase/14/detail-05.jpg",
-      "/showcase/14/detail-06.jpg"
+      "/showcase/14/detail-01.webp",
+      "/showcase/14/detail-02.webp",
+      "/showcase/14/detail-03.webp",
+      "/showcase/14/detail-04.webp",
+      "/showcase/14/detail-05.webp",
+      "/showcase/14/detail-06.webp"
     ],
     "longSeq": [
-      "/showcase/14/main.jpg",
-      "/showcase/14/detail-01.jpg",
-      "/showcase/14/detail-02.jpg",
-      "/showcase/14/detail-03.jpg",
-      "/showcase/14/detail-04.jpg",
-      "/showcase/14/detail-05.jpg",
-      "/showcase/14/detail-06.jpg"
+      "/showcase/14/main.webp",
+      "/showcase/14/detail-01.webp",
+      "/showcase/14/detail-02.webp",
+      "/showcase/14/detail-03.webp",
+      "/showcase/14/detail-04.webp",
+      "/showcase/14/detail-05.webp",
+      "/showcase/14/detail-06.webp"
     ],
-    "prompt": "普陀山手串详情页案例，整组包含首屏KV、痛点共鸣、核心卖点矩阵、细节特写、多场景种草、竞品对比与信任背书，整体偏东方禅意与文玩礼赠气质。"
+    "prompt": "普陀山手串详情页案例，整组包含首屏KV、痛点共鸣、核心卖点矩阵、细节特写、多场景种草、竞品对比与信任背书，整体偏东方禅意与文玩礼赠气质。",
+    "preview": "/showcase/14/preview.webp"
   }
 ]

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SHOWCASE, type ShowcaseCard } from '@/lib/showcase-content';
+import showcaseManifest from '../../../public/showcase/manifest.json';
 
 /* ── tokens ── */
 const FONT = "'Noto Sans SC', sans-serif";
@@ -14,6 +15,60 @@ const TABS: { key: FilterKind; label: string }[] = [
   { key: 'image', label: '图片' },
   { key: 'video', label: '视频' },
 ];
+
+function useDeferredImageLoad(priority: boolean) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [shouldLoad, setShouldLoad] = useState(priority);
+
+  useEffect(() => {
+    if (priority || shouldLoad) return;
+    const node = hostRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setShouldLoad(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setShouldLoad(true);
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      { rootMargin: '260px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [priority, shouldLoad]);
+
+  return { hostRef, shouldLoad };
+}
+
+type ShowcaseManifestItem = {
+  title?: string;
+  platform?: string;
+  ratio?: string;
+  brief?: string;
+  main?: string;
+  preview?: string;
+  longSeq?: string[];
+  prompt?: string;
+};
+
+const INITIAL_CASE_CARDS: ShowcaseCard[] = (Array.isArray(showcaseManifest) ? showcaseManifest : [])
+  .filter((g: ShowcaseManifestItem) => g.platform !== '拼多多')
+  .filter((g: ShowcaseManifestItem) => g.main && Array.isArray(g.longSeq) && g.longSeq.length)
+  .map((g: ShowcaseManifestItem) => ({
+    src: (g.preview || g.main) as string,
+    ratio: g.ratio === '1:1' ? 1.0 : g.ratio === '9:16' ? 0.5625 : 0.75,
+    caption: g.title,
+    longSeq: g.longSeq,
+    brief: g.brief,
+    prompt: g.prompt,
+    platform: g.platform,
+  }));
 
 function PlayBadge() {
   return (
@@ -42,10 +97,27 @@ function PlayBadge() {
   );
 }
 
-function Card({ card, onOpen }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard) => void }) {
+function Card({ card, onOpen, prioritized = false }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard) => void; prioritized?: boolean }) {
   const [hover, setHover] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [src, setSrc] = useState(card.src);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
   const isCase = Array.isArray(card.longSeq) && card.longSeq.length > 0;
+  const { hostRef, shouldLoad } = useDeferredImageLoad(prioritized);
+
+  useEffect(() => {
+    setSrc(card.src);
+    setLoaded(false);
+  }, [card.src]);
+
+  useEffect(() => {
+    if (!shouldLoad) return;
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [shouldLoad, src]);
 
   const onEnter = () => {
     setHover(true);
@@ -60,6 +132,7 @@ function Card({ card, onOpen }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard)
 
   return (
     <div
+      ref={hostRef}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
       onClick={isCase ? () => onOpen?.(card) : undefined}
@@ -78,11 +151,40 @@ function Card({ card, onOpen }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard)
       }}
     >
       {isCase ? (
-        // 案例卡:画廊里直接竖排整条长图(主图+详情段),像 Flyelep 的长图瀑布流
-        <div style={{ position: 'relative', display: 'block', width: '100%', maxHeight: CASE_PREVIEW_MAX_HEIGHT, overflow: 'hidden' }}>
-          {(card.longSeq ?? []).map((s, i) => (
-            <img key={i} src={s} alt="" loading="lazy" draggable={false} style={{ display: 'block', width: '100%' }} />
-          ))}
+        // 案例卡: 首屏只渲染一张静态长预览图，避免 5~7 张图逐段加载
+        <div style={{ position: 'relative', display: 'block', width: '100%', height: CASE_PREVIEW_MAX_HEIGHT, overflow: 'hidden' }}>
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,.02) 100%)',
+              opacity: loaded ? 0 : 1,
+              transition: 'opacity .35s ease',
+            }}
+          />
+          {shouldLoad && (
+            <img
+              ref={imgRef}
+              src={src}
+              alt={card.caption || ''}
+              loading={prioritized ? 'eager' : 'lazy'}
+              fetchPriority={prioritized ? 'high' : 'auto'}
+              draggable={false}
+              onLoad={() => setLoaded(true)}
+              onError={() => {
+                const fallback = card.longSeq?.[0];
+                if (fallback && src !== fallback) setSrc(fallback);
+              }}
+              style={{
+                display: 'block',
+                width: '100%',
+                opacity: loaded ? 1 : 0,
+                transform: loaded ? 'scale(1)' : 'scale(1.012)',
+                filter: loaded ? 'blur(0px)' : 'blur(8px)',
+                transition: 'opacity .35s ease, transform .45s ease, filter .45s ease',
+              }}
+            />
+          )}
           <div
             style={{
               position: 'absolute',
@@ -134,19 +236,42 @@ function Card({ card, onOpen }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard)
           </div>
         </div>
       ) : (
-        <img
-          src={card.src}
-          alt={card.caption || ''}
-          loading="lazy"
-          draggable={false}
-          style={{
-            display: 'block',
-            width: '100%',
-            aspectRatio: card.ratio,
-            objectFit: 'cover',
-            // fallback for browsers without aspect-ratio: img keeps natural size
-          }}
-        />
+        <>
+          <div
+            style={{
+              display: 'block',
+              width: '100%',
+              aspectRatio: card.ratio,
+              background: 'linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,.02) 100%)',
+              opacity: loaded ? 0 : 1,
+              transition: 'opacity .35s ease',
+            }}
+          />
+          {shouldLoad && (
+            <img
+              ref={imgRef}
+              src={src}
+              alt={card.caption || ''}
+              loading={prioritized ? 'eager' : 'lazy'}
+              fetchPriority={prioritized ? 'high' : 'auto'}
+              onLoad={() => setLoaded(true)}
+              draggable={false}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                aspectRatio: card.ratio,
+                objectFit: 'cover',
+                opacity: loaded ? 1 : 0,
+                transform: loaded ? 'scale(1)' : 'scale(1.012)',
+                filter: loaded ? 'blur(0px)' : 'blur(8px)',
+                transition: 'opacity .35s ease, transform .45s ease, filter .45s ease',
+                // fallback for browsers without aspect-ratio: img keeps natural size
+              }}
+            />
+          )}
+        </>
       )}
 
       {card.videoSrc && (
@@ -230,32 +355,9 @@ export default function MasonryShowcase() {
   // /api/showcase responds. On any error we simply keep the defaults.
   const [cards, setCards] = useState<ShowcaseCard[]>(DEFAULT_SHOWCASE);
   // 真实生成的案例集（public/showcase/manifest.json）→ 注入「图片」tab 前排，点开灯箱「做同款」。
-  const [caseCards, setCaseCards] = useState<ShowcaseCard[]>([]);
+  const [caseCards] = useState<ShowcaseCard[]>(INITIAL_CASE_CARDS);
   const [active, setActive] = useState<ShowcaseCard | null>(null);
   const [showFull, setShowFull] = useState(false);
-
-  useEffect(() => {
-    fetch('/showcase/manifest.json')
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((groups: { title?: string; platform?: string; ratio?: string; brief?: string; main?: string; longSeq?: string[]; prompt?: string }[]) => {
-        if (!Array.isArray(groups)) return;
-        setCaseCards(
-          groups
-            .filter((g) => g.platform !== '拼多多')
-            .filter((g) => g.main && Array.isArray(g.longSeq) && g.longSeq.length)
-            .map((g) => ({
-              src: g.main as string,
-              ratio: g.ratio === '1:1' ? 1.0 : g.ratio === '9:16' ? 0.5625 : 0.75,
-              caption: g.title,
-              longSeq: g.longSeq,
-              brief: g.brief,
-              prompt: g.prompt,
-              platform: g.platform,
-            })),
-        );
-      })
-      .catch(() => {/* 无 manifest 时静默,画廊照常显示既有卡 */});
-  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setActive(null);
@@ -280,7 +382,7 @@ export default function MasonryShowcase() {
   const visible =
     filter === 'video'
       ? cards.filter((c) => c.video)
-      : [...caseCards, ...cards.filter((c) => !c.video)];
+      : caseCards.length ? caseCards : cards.filter((c) => !c.video);
 
   return (
     <section style={{ width: '100%', fontFamily: FONT }}>
@@ -343,7 +445,12 @@ export default function MasonryShowcase() {
       {/* waterfall */}
       <div className="ms-masonry">
         {visible.map((card, i) => (
-          <Card key={`${card.src}-${i}`} card={card} onOpen={(c) => { setActive(c); setShowFull(false); }} />
+          <Card
+            key={`${card.src}-${i}`}
+            card={card}
+            prioritized={i < 6}
+            onOpen={(c) => { setActive(c); setShowFull(false); }}
+          />
         ))}
       </div>
 

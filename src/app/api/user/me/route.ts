@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { findUserById, updateUserNickname, updateUserAvatar, type UserRecord } from "@/lib/supabase";
 import { isValidAvatarUrl } from "@/lib/avatars";
 import { verifyUid } from "@/lib/session-cookie";
+import {
+  getReferralCashSummary,
+  getUserPayoutProfile,
+  saveUserPayoutProfile,
+  validatePayoutProfile,
+} from "@/lib/referral-withdrawals";
 
 function maskPhone(phone: string | null): string {
   // WeChat users may not have bound a phone yet → return "" (not "***").
@@ -17,7 +23,11 @@ function getUserId(req: NextRequest): string | null {
 }
 
 // Single source of truth for the public profile shape returned by GET and PUT.
-function profileResponse(user: UserRecord) {
+async function profileResponse(user: UserRecord) {
+  const [cash, payoutProfile] = await Promise.all([
+    getReferralCashSummary(user.id),
+    getUserPayoutProfile(user.id),
+  ]);
   return {
     id: user.id,
     phone: maskPhone(user.phone),
@@ -26,6 +36,10 @@ function profileResponse(user: UserRecord) {
     bio: "",
     credits: user.credits,
     createdAt: user.created_at,
+    cashPendingFen: cash.cashPendingFen,
+    cashAvailableFen: cash.cashAvailableFen,
+    cashTotalFen: cash.cashTotalFen,
+    payoutProfile,
   };
 }
 
@@ -45,7 +59,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "用户不存在" }, { status: 404 });
   }
 
-  return NextResponse.json(profileResponse(user));
+  return NextResponse.json(await profileResponse(user));
 }
 
 /**
@@ -61,7 +75,17 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
   }
 
-  let body: { nickname?: unknown; avatarUrl?: unknown };
+  let body: {
+    nickname?: unknown;
+    avatarUrl?: unknown;
+    payoutProfile?: {
+      payoutMethod?: unknown;
+      accountName?: unknown;
+      alipayAccount?: unknown;
+      bankName?: unknown;
+      bankCardNo?: unknown;
+    };
+  };
   try {
     body = await req.json();
   } catch {
@@ -70,6 +94,7 @@ export async function PUT(req: NextRequest) {
 
   const hasNickname = typeof body.nickname === "string";
   const hasAvatar = typeof body.avatarUrl === "string";
+  const hasPayoutProfile = typeof body.payoutProfile === "object" && body.payoutProfile !== null;
 
   // Validate avatar up-front so an invalid value never reaches the DB.
   let avatarUrl = "";
@@ -91,6 +116,23 @@ export async function PUT(req: NextRequest) {
     }
   }
 
+  if (hasPayoutProfile) {
+    const checked = validatePayoutProfile({
+      payoutMethod: body.payoutProfile?.payoutMethod === "bank" ? "bank" : "alipay",
+      accountName: body.payoutProfile?.accountName as string | undefined,
+      alipayAccount: body.payoutProfile?.alipayAccount as string | undefined,
+      bankName: body.payoutProfile?.bankName as string | undefined,
+      bankCardNo: body.payoutProfile?.bankCardNo as string | undefined,
+    });
+    if (!checked.ok) {
+      return NextResponse.json({ error: checked.error }, { status: 400 });
+    }
+    const saved = await saveUserPayoutProfile(userId, checked.profile);
+    if (!saved) {
+      return NextResponse.json({ error: "收款信息保存失败，请稍后重试" }, { status: 500 });
+    }
+  }
+
   // Apply the avatar after the nickname so the response reflects both. If only
   // the avatar changed, this is the sole write; if neither field was sent, we
   // fall through and just return the current profile.
@@ -107,5 +149,5 @@ export async function PUT(req: NextRequest) {
     }
   }
 
-  return NextResponse.json(profileResponse(user));
+  return NextResponse.json(await profileResponse(user));
 }

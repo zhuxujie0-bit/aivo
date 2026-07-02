@@ -6,6 +6,7 @@ import { DEFAULT_SHOWCASE, type ShowcaseCard } from '@/lib/showcase-content';
 /* ── tokens ── */
 const FONT = "'Noto Sans SC', sans-serif";
 const PURPLE = 'var(--et-accent)';
+const CASE_PREVIEW_MAX_HEIGHT = 'calc(100dvh - 170px)';
 
 type FilterKind = 'image' | 'video';
 
@@ -41,9 +42,10 @@ function PlayBadge() {
   );
 }
 
-function Card({ card }: { card: ShowcaseCard }) {
+function Card({ card, onOpen }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard) => void }) {
   const [hover, setHover] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const isCase = Array.isArray(card.longSeq) && card.longSeq.length > 0;
 
   const onEnter = () => {
     setHover(true);
@@ -60,6 +62,7 @@ function Card({ card }: { card: ShowcaseCard }) {
     <div
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
+      onClick={isCase ? () => onOpen?.(card) : undefined}
       style={{
         position: 'relative',
         breakInside: 'avoid',
@@ -74,19 +77,77 @@ function Card({ card }: { card: ShowcaseCard }) {
         width: '100%',
       }}
     >
-      <img
-        src={card.src}
-        alt={card.caption || ''}
-        loading="lazy"
-        draggable={false}
-        style={{
-          display: 'block',
-          width: '100%',
-          aspectRatio: card.ratio,
-          objectFit: 'cover',
-          // fallback for browsers without aspect-ratio: img keeps natural size
-        }}
-      />
+      {isCase ? (
+        // 案例卡:画廊里直接竖排整条长图(主图+详情段),像 Flyelep 的长图瀑布流
+        <div style={{ position: 'relative', display: 'block', width: '100%', maxHeight: CASE_PREVIEW_MAX_HEIGHT, overflow: 'hidden' }}>
+          {(card.longSeq ?? []).map((s, i) => (
+            <img key={i} src={s} alt="" loading="lazy" draggable={false} style={{ display: 'block', width: '100%' }} />
+          ))}
+          <div
+            style={{
+              position: 'absolute',
+              inset: 'auto 0 0 0',
+              height: 92,
+              background: 'linear-gradient(180deg, rgba(9,8,18,0) 0%, rgba(9,8,18,.74) 55%, rgba(9,8,18,.96) 100%)',
+              pointerEvents: 'none',
+              zIndex: 2,
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              left: 12,
+              right: 12,
+              bottom: 12,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              zIndex: 3,
+              pointerEvents: 'none',
+            }}
+          >
+            <span
+              style={{
+                fontSize: 12,
+                fontWeight: 700,
+                color: '#fff',
+                textShadow: '0 1px 3px rgba(0,0,0,.45)',
+              }}
+            >
+              查看完整案例
+            </span>
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                padding: '4px 9px',
+                borderRadius: 999,
+                background: 'rgba(255,255,255,.14)',
+                color: '#fff',
+                backdropFilter: 'blur(8px)',
+                WebkitBackdropFilter: 'blur(8px)',
+              }}
+            >
+              {Math.max(1, card.longSeq?.length ?? 1)} 张
+            </span>
+          </div>
+        </div>
+      ) : (
+        <img
+          src={card.src}
+          alt={card.caption || ''}
+          loading="lazy"
+          draggable={false}
+          style={{
+            display: 'block',
+            width: '100%',
+            aspectRatio: card.ratio,
+            objectFit: 'cover',
+            // fallback for browsers without aspect-ratio: img keeps natural size
+          }}
+        />
+      )}
 
       {card.videoSrc && (
         <video
@@ -114,21 +175,30 @@ function Card({ card }: { card: ShowcaseCard }) {
 
       {card.video && !hover && <PlayBadge />}
 
-      {/* dark overlay on hover */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background:
-            'linear-gradient(180deg, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%)',
-          opacity: card.caption ? 1 : hover ? 1 : 0,
-          transition: 'opacity .35s ease',
-          pointerEvents: 'none',
-          zIndex: 1,
-        }}
-      />
+      {isCase && card.platform && (
+        <span style={{ position: 'absolute', top: 10, left: 10, zIndex: 3, fontSize: 11, fontWeight: 600, padding: '2px 9px', borderRadius: 999, background: 'rgba(0,0,0,.5)', color: '#fff', backdropFilter: 'blur(4px)', pointerEvents: 'none' }}>{card.platform}</span>
+      )}
+      {isCase && hover && (
+        <span style={{ position: 'absolute', top: 10, right: 10, zIndex: 3, fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: PURPLE, color: '#fff', pointerEvents: 'none' }}>✦ 做同款</span>
+      )}
 
-      {card.caption && (
+      {/* dark overlay on hover — 仅普通卡;案例卡是长图,不加全幅遮罩 */}
+      {!isCase && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background:
+              'linear-gradient(180deg, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%)',
+            opacity: card.caption ? 1 : hover ? 1 : 0,
+            transition: 'opacity .35s ease',
+            pointerEvents: 'none',
+            zIndex: 1,
+          }}
+        />
+      )}
+
+      {!isCase && card.caption && (
         <div
           style={{
             position: 'absolute',
@@ -159,6 +229,39 @@ export default function MasonryShowcase() {
   // so SSR/first paint shows the gallery immediately; swap in the live config when
   // /api/showcase responds. On any error we simply keep the defaults.
   const [cards, setCards] = useState<ShowcaseCard[]>(DEFAULT_SHOWCASE);
+  // 真实生成的案例集（public/showcase/manifest.json）→ 注入「图片」tab 前排，点开灯箱「做同款」。
+  const [caseCards, setCaseCards] = useState<ShowcaseCard[]>([]);
+  const [active, setActive] = useState<ShowcaseCard | null>(null);
+  const [showFull, setShowFull] = useState(false);
+
+  useEffect(() => {
+    fetch('/showcase/manifest.json')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((groups: { title?: string; platform?: string; ratio?: string; brief?: string; main?: string; longSeq?: string[]; prompt?: string }[]) => {
+        if (!Array.isArray(groups)) return;
+        setCaseCards(
+          groups
+            .filter((g) => g.platform !== '拼多多')
+            .filter((g) => g.main && Array.isArray(g.longSeq) && g.longSeq.length)
+            .map((g) => ({
+              src: g.main as string,
+              ratio: g.ratio === '1:1' ? 1.0 : g.ratio === '9:16' ? 0.5625 : 0.75,
+              caption: g.title,
+              longSeq: g.longSeq,
+              brief: g.brief,
+              prompt: g.prompt,
+              platform: g.platform,
+            })),
+        );
+      })
+      .catch(() => {/* 无 manifest 时静默,画廊照常显示既有卡 */});
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setActive(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -177,16 +280,17 @@ export default function MasonryShowcase() {
   const visible =
     filter === 'video'
       ? cards.filter((c) => c.video)
-      : cards.filter((c) => !c.video);
+      : [...caseCards, ...cards.filter((c) => !c.video)];
 
   return (
     <section style={{ width: '100%', fontFamily: FONT }}>
       <style>{`
         .ms-masonry {
-          column-count: 5;
+          column-count: 4;
           column-gap: 16px;
         }
-        @media (max-width: 1280px) { .ms-masonry { column-count: 4; } }
+        @media (min-width: 1900px) { .ms-masonry { column-count: 5; } }
+        @media (max-width: 1280px) { .ms-masonry { column-count: 3; } }
         @media (max-width: 960px)  { .ms-masonry { column-count: 3; } }
         @media (max-width: 680px)  { .ms-masonry { column-count: 2; } }
         .ms-masonry > * { -webkit-column-break-inside: avoid; }
@@ -200,12 +304,12 @@ export default function MasonryShowcase() {
           font-weight: 400;
           padding: 7px 18px;
           border-radius: 999px;
-          color: #000;
+          color: rgba(var(--et-ink-rgb),.5);
           transition: color .2s ease, background .2s ease;
         }
-        .ms-tab:hover { color: #000; }
+        .ms-tab:hover { color: #fff; }
         .ms-tab--active {
-          color: #000;
+          color: #fff;
           background: rgba(var(--et-ink-rgb),.1);
         }
       `}</style>
@@ -239,9 +343,57 @@ export default function MasonryShowcase() {
       {/* waterfall */}
       <div className="ms-masonry">
         {visible.map((card, i) => (
-          <Card key={`${card.src}-${i}`} card={card} />
+          <Card key={`${card.src}-${i}`} card={card} onOpen={(c) => { setActive(c); setShowFull(false); }} />
         ))}
       </div>
+
+      {/* 案例灯箱:长图(主图+详情段) + 提示词 + 做同款 */}
+      {active && (
+        <div
+          onClick={() => setActive(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.82)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)', zIndex: 200, display: 'flex', justifyContent: 'center', alignItems: 'flex-start', overflow: 'auto', padding: '40px 20px' }}
+        >
+          <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', gap: 24, maxWidth: 940, width: '100%', alignItems: 'flex-start' }}>
+            {/* 长图列 — 手机画框 */}
+            <div style={{ width: 360, flexShrink: 0, borderRadius: 20, overflow: 'hidden', border: '8px solid var(--et-surface-2)', boxShadow: '0 20px 60px rgba(0,0,0,.6)', background: '#000' }}>
+              {(active.longSeq ?? []).map((src, i) => (
+                <img key={i} src={src} alt="" style={{ width: '100%', display: 'block' }} />
+              ))}
+            </div>
+            {/* 信息面板 */}
+            <div style={{ flex: 1, minWidth: 240, position: 'sticky', top: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                {active.platform && <span style={{ fontSize: 12, padding: '3px 11px', borderRadius: 999, background: PURPLE, color: '#fff', fontWeight: 600 }}>{active.platform}</span>}
+                <button onClick={() => setActive(null)} style={{ all: 'unset', cursor: 'pointer', width: 34, height: 34, borderRadius: 999, background: 'var(--et-surface-2)', color: 'var(--et-text-muted)', textAlign: 'center', lineHeight: '34px', fontSize: 18, marginLeft: 'auto' }}>✕</button>
+              </div>
+              <h2 style={{ margin: '14px 0 4px', fontSize: 22, fontWeight: 800, color: '#fff' }}>{active.caption}</h2>
+              <div style={{ fontSize: 12, color: 'var(--et-text-muted)' }}>主图 + {Math.max(0, (active.longSeq?.length ?? 1) - 1)} 段详情</div>
+
+              <div style={{ marginTop: 18, background: 'var(--et-surface-1)', border: '1px solid var(--et-border)', borderRadius: 14, padding: 16 }}>
+                <div style={{ fontSize: 12, color: 'var(--et-text-muted)', marginBottom: 8 }}>提示词</div>
+                <div style={{ fontSize: 14, lineHeight: 1.7, color: 'var(--et-text)' }}>{active.brief}</div>
+                {active.prompt && (
+                  <>
+                    <button onClick={() => setShowFull((v) => !v)} style={{ all: 'unset', cursor: 'pointer', marginTop: 12, fontSize: 12, color: PURPLE }}>
+                      {showFull ? '▲ 收起完整提示词' : '▼ 查看完整提示词（含扩写）'}
+                    </button>
+                    {showFull && (
+                      <pre style={{ marginTop: 10, whiteSpace: 'pre-wrap', fontFamily: FONT, fontSize: 12.5, lineHeight: 1.65, color: 'var(--et-text-muted)', maxHeight: 360, overflow: 'auto' }}>{active.prompt}</pre>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <a
+                href={`/agent/inspiration?from=create&mode=image&prompt=${encodeURIComponent(active.brief ?? active.caption ?? '')}`}
+                style={{ display: 'block', marginTop: 18, textAlign: 'center', padding: '13px', borderRadius: 12, background: PURPLE, color: '#fff', fontWeight: 700, fontSize: 15, textDecoration: 'none' }}
+              >
+                ✦ 做同款
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

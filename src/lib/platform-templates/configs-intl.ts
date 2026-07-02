@@ -14,14 +14,18 @@ import {
   groundIntl, keepIdentityIntl, hardRulesIntl, svgSpecsEN, svgFaqEN, svgTrustEN,
 } from "./_intl_shared";
 
+const copyLang = (c: PlatformCtx) => c.textLangLabel || "English";
+const localizedExamples = (c: PlatformCtx, examples: string) =>
+  `Use examples like ${examples} only as meaning references; render the actual visible words in ${copyLang(c)}, never in English unless the target language is English.`;
+
 // 各平台一句话调性(英文,含该平台合规/克制基调),拼进英文合规硬规则。
 const TONE = {
-  amazon: "Style: restrained professional premium e-commerce, clean and uncluttered, absolutely no Taobao-style red/yellow promo; English copy.",
-  ebay: "Style: trust-first inspection / product-archive look, rational and transparent, real-seller photo feel, no hype marketing; English copy. The goal is to let the buyer confirm exactly what they receive, not to over-persuade.",
+  amazon: "Style: restrained professional premium e-commerce, clean and uncluttered, absolutely no Taobao-style red/yellow promo.",
+  ebay: "Style: trust-first inspection / product-archive look, rational and transparent, real-seller photo feel, no hype marketing. The goal is to let the buyer confirm exactly what they receive, not to over-persuade.",
   shopee: "Style: bright clean Southeast-Asia marketplace, mobile-friendly, mild promo allowed on non-cover images but the cover stays clean (never an over-loud Taobao poster); short English / local copy.",
-  temu: "Style: clean white + big product + clear good-value 'affordable but reliable' feel (between Amazon restraint and a loud cheap poster, neither extreme), set quantity and size shown transparently; short English copy, sizes in both cm and inch.",
-  tiktokshop: "Style: clean shelf-compliant listing with TikTok content-commerce energy (light种草 feel), strong thumbnail impact, square composition, minimal text on the main image; English copy.",
-  tiktok: "Style: native TikTok lifestyle / 种草 content look, real-life feel, clean and bright, very little text, scroll-stopping; white background optional (scene main allowed); short English copy.",
+  temu: "Style: clean white + big product + clear good-value 'affordable but reliable' feel (between Amazon restraint and a loud cheap poster, neither extreme), set quantity and size shown transparently; short marketplace copy, sizes in both cm and inch.",
+  tiktokshop: "Style: clean shelf-compliant listing with TikTok content-commerce energy (light种草 feel), strong thumbnail impact, square composition, minimal text on the main image.",
+  tiktok: "Style: native TikTok lifestyle / 种草 content look, real-life feel, clean and bright, very little text, scroll-stopping; white background optional (scene main allowed); short marketplace copy.",
   instagram: "Style: premium editorial lifestyle content (NOT a hard-sell ad), natural light, soft shadow, 2-4 unified colors, breathing space; product clearly identifiable but NOT filling the frame and NEVER an isolated white-background shot — it sits inside a real lifestyle scene; short bilingual hook copy allowed.",
 } as const;
 
@@ -36,8 +40,8 @@ const PAL: Record<string, PlatformPalette> = {
 };
 
 // 组合器:ANCHOR = grounding 前置(role[0]/module[0] 文生图);EDIT = 场景/标注前置 + 产品一致性尾随(图生图角色)。
-const ANCHOR = (c: PlatformCtx, desc: string, plat: keyof typeof TONE) => `${groundIntl(c)} ${desc} ${hardRulesIntl(TONE[plat])}`;
-const EDIT = (c: PlatformCtx, desc: string, plat: keyof typeof TONE) => `${desc} ${keepIdentityIntl(c)} ${hardRulesIntl(TONE[plat])}`;
+const ANCHOR = (c: PlatformCtx, desc: string, plat: keyof typeof TONE) => `${groundIntl(c)} ${desc} ${hardRulesIntl(TONE[plat], copyLang(c))}`;
+const EDIT = (c: PlatformCtx, desc: string, plat: keyof typeof TONE) => `${desc} ${keepIdentityIntl(c)} ${hardRulesIntl(TONE[plat], copyLang(c))}`;
 
 // 货架平台共享英文文字模块(参数/FAQ/售后),仅配色不同。
 const textModulesEN = (startIdx: number): PlatformDetailModule[] => [
@@ -51,18 +55,18 @@ const amazon: PlatformConfig = {
   id: "Amazon", aliases: ["Amazon", "amazon", "亚马逊", "AMZ", "amz"], mainSize: "1024x1024", detailSize: "1024x1536", whiteBgFirst: true, palette: PAL.amazon,
   mainRoles: [
     { index: 0, key: "white", title: "White Main", whiteBackground: true, buildPrompt: (c) => ANCHOR(c, "Amazon image #1, the strictest: the product ALONE, centered, on a 100% pure white background (RGB 255), filling ~85% of the frame, true materials, clean sharp edges, soft natural contact shadow. NO text, NO logo, NO border, NO color block, NO props, NO graphics.", "amazon") },
-    { index: 1, key: "benefits", title: "Key Benefits", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Build an Amazon key-benefits image: keep the product centered on a clean light-gray gradient background; ADD 3-4 thin clean callout lines pointing to real parts, each with a SHORT English benefit label in small sans-serif (real benefits only).", "amazon") },
+    { index: 1, key: "benefits", title: "Key Benefits", whiteBackground: false, buildPrompt: (c) => EDIT(c, `Build an Amazon key-benefits image: keep the product centered on a clean light-gray gradient background; ADD 3-4 thin clean callout lines pointing to real parts, each with a SHORT ${copyLang(c)} benefit label in small sans-serif (real benefits only).`, "amazon") },
     { index: 2, key: "lifestyle", title: "Lifestyle", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Generate a NEW Amazon lifestyle photo: place the product into a real, tasteful usage scene with natural light and shallow depth of field, product clearly dominant. Completely replace the white background with the real scene. No promo text.", "amazon") },
     { index: 3, key: "detail", title: "Detail Close-Up", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Macro close-up: zoom into the product's key material / texture / craftsmanship / structure on a clean light background, crisp, no text.", "amazon") },
     { index: 4, key: "size", title: "Size & Scale", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Amazon size & scale image: show the product's real dimensions / capacity with subtle dimension lines and a scale reference (hand / coin / common object) on a clean light background. Numbers only if real, else leave blank.", "amazon") },
   ],
   detailModules: [
-    { index: 0, key: "hero", title: "Brand Hero", kind: "image", buildPrompt: (c) => ANCHOR(c, "Amazon A+ brand hero banner: a clean premium hero of the product in a tasteful branded setting, one short English headline + subheadline, restrained.", "amazon") },
-    { index: 1, key: "problem", title: "Problem & Solution", kind: "image", buildPrompt: (c) => EDIT(c, "Amazon A+ problem→solution module: left a relatable everyday pain point, right the product solving it; restrained English wording, no exaggeration.", "amazon") },
-    { index: 2, key: "benefits", title: "Key Benefits Grid", kind: "image", buildPrompt: (c) => EDIT(c, "Amazon A+ key-benefits grid: 3-4 benefit cards, each an icon + short English label + one line; the core conversion module, clean and restrained.", "amazon") },
-    { index: 3, key: "lifestyle", title: "Lifestyle Use-Case", kind: "image", buildPrompt: (c) => EDIT(c, "Amazon A+ lifestyle use-case: the product in a real environment with natural light, short English caption, product dominant.", "amazon") },
+    { index: 0, key: "hero", title: "Brand Hero", kind: "image", buildPrompt: (c) => ANCHOR(c, `Amazon A+ brand hero banner: a clean premium hero of the product in a tasteful branded setting, one short ${copyLang(c)} headline + subheadline, restrained.`, "amazon") },
+    { index: 1, key: "problem", title: "Problem & Solution", kind: "image", buildPrompt: (c) => EDIT(c, `Amazon A+ problem→solution module: left a relatable everyday pain point, right the product solving it; restrained ${copyLang(c)} wording, no exaggeration.`, "amazon") },
+    { index: 2, key: "benefits", title: "Key Benefits Grid", kind: "image", buildPrompt: (c) => EDIT(c, `Amazon A+ key-benefits grid: 3-4 benefit cards, each an icon + short ${copyLang(c)} label + one line; the core conversion module, clean and restrained.`, "amazon") },
+    { index: 3, key: "lifestyle", title: "Lifestyle Use-Case", kind: "image", buildPrompt: (c) => EDIT(c, `Amazon A+ lifestyle use-case: the product in a real environment with natural light, short ${copyLang(c)} caption, product dominant.`, "amazon") },
     { index: 4, key: "detail", title: "Detail Close-Ups", kind: "image", buildPrompt: (c) => EDIT(c, "Amazon A+ detail close-ups: 2-3 macro shots of material / craftsmanship / structure on clean backgrounds.", "amazon") },
-    { index: 5, key: "compare", title: "Compare Our Models", kind: "image", buildPrompt: (c) => EDIT(c, "Amazon A+ comparison: compare ONLY this brand's own model variants (Model A / B / C) in a clean table-style layout — NEVER reference or show competitor brands; factual, no exaggeration.", "amazon") },
+    { index: 5, key: "compare", title: "Compare Our Models", kind: "image", buildPrompt: (c) => EDIT(c, `Amazon A+ comparison: compare ONLY this brand's own model variants in a clean table-style layout; ${localizedExamples(c, "Model A / Model B / Model C")} NEVER reference or show competitor brands; factual, no exaggeration.`, "amazon") },
     ...textModulesEN(6),
   ],
 };
@@ -96,7 +100,7 @@ const shopee: PlatformConfig = {
     { index: 2, key: "scene", title: "Usage Scene", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Generate a NEW Shopee usage scene: place the product into a real Southeast-Asian everyday setting (desk / kitchen / bathroom / outdoor), a model's hand allowed. Completely replace the plain background with the real scene.", "shopee") },
     { index: 3, key: "detail", title: "Detail / Material", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Shopee detail / material close-up: macro of material / port / zipper / seam, true color, optional short label.", "shopee") },
     { index: 4, key: "spec", title: "Spec / Size", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Shopee spec / size image: show dimensions / capacity / weight / fit (important for cross-border SEA buyers), clean light layout, real numbers only.", "shopee") },
-    { index: 5, key: "variant", title: "Variants / Trust", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Shopee variants / packaging / trust image: show color variants or the package list with mild trust cues (in-stock / returns supported), bright clean.", "shopee") },
+    { index: 5, key: "variant", title: "Variants / Trust", whiteBackground: false, buildPrompt: (c) => EDIT(c, `Shopee variants / packaging / trust image: show color variants or the package list with mild trust cues; ${localizedExamples(c, "in-stock / returns supported")} bright clean.`, "shopee") },
   ],
   detailModules: [
     { index: 0, key: "hero", title: "First-Screen Benefit", kind: "image", buildPrompt: (c) => ANCHOR(c, "Shopee detail first screen: a big clear product with one core benefit line, bright clean SEA style, mobile-first.", "shopee") },
@@ -114,20 +118,20 @@ const temu: PlatformConfig = {
   id: "Temu", aliases: ["Temu", "temu", "拼多多海外", "拼多多跨境"], mainSize: "1024x1024", detailSize: "1024x1536", whiteBgFirst: true, palette: PAL.temu,
   mainRoles: [
     { index: 0, key: "white", title: "White Click Main", whiteBackground: true, buildPrompt: (c) => ANCHOR(c, "Temu image #1, the white click image: the product at ~80% on a white / light-gray clean background, 45° front, sharp, mild natural shadow (not cut-and-paste floating). For a multi-pack, the FULL set quantity must be visible. Clean, big, clear good-value feel.", "temu") },
-    { index: 1, key: "benefits", title: "Key Benefits", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Temu key-benefits image: 3-5 short icon benefits (≤4 words each, e.g. Waterproof / Foldable / Large Capacity), value-for-money feel, no fake price.", "temu") },
+    { index: 1, key: "benefits", title: "Key Benefits", whiteBackground: false, buildPrompt: (c) => EDIT(c, `Temu key-benefits image: 3-5 short icon benefits (≤4 words each); ${localizedExamples(c, "Waterproof / Foldable / Large Capacity")} value-for-money feel, no fake price.`, "temu") },
     { index: 2, key: "size", title: "Size / Spec", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Temu size / spec image (Temu puts this early — critical anti-return): show L×W×H, capacity, weight with a reference object and the set contents; sizes in both cm and inch, real numbers only.", "temu") },
     { index: 3, key: "material", title: "Material Detail", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Temu material-detail image: 2-3 magnified circles highlighting Thickened / Smooth Edge / Strong Buckle — proving 'cheap but not disposable junk'.", "temu") },
     { index: 4, key: "scene", title: "Real Scene", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Generate a NEW Temu real-life scene: place the product into a simple, life-like home setting (not luxury). Completely replace the plain background with the real scene.", "temu") },
-    { index: 5, key: "set", title: "Set / Value", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Temu set-list / value image: a 'What You Get' layout or generic-ordinary-vs-ours value framing or color variants → makes it feel more worth it. Quantities accurate.", "temu") },
+    { index: 5, key: "set", title: "Set / Value", whiteBackground: false, buildPrompt: (c) => EDIT(c, `Temu set-list / value image: a package-included layout or generic-ordinary-vs-ours value framing or color variants; ${localizedExamples(c, "What You Get")} Quantities accurate.`, "temu") },
   ],
   detailModules: [
     { index: 0, key: "pain", title: "Pain-Point Scene", kind: "image", buildPrompt: (c) => ANCHOR(c, "Temu detail opener — a pain-point scene: a relatable messy / annoying everyday situation with a short pain title, and the product shown as the fix. Life-like, no exaggeration.", "temu") },
     { index: 1, key: "benefits", title: "Core Function", kind: "image", buildPrompt: (c) => EDIT(c, "Temu detail core-function: 3-5 benefits, ≤4 words each with icons, value feel.", "temu") },
     { index: 2, key: "size", title: "Size / Spec", kind: "image", buildPrompt: (c) => EDIT(c, "Temu detail size / spec: L×W×H / capacity / weight / fit with a reference object, cm + inch, real numbers only (critical anti-return).", "temu") },
     { index: 3, key: "material", title: "Material Detail", kind: "image", buildPrompt: (c) => EDIT(c, "Temu detail material: thickness / edge / buckle / zipper / anti-slip / waterproof macros, proving durability.", "temu") },
-    { index: 4, key: "steps", title: "Usage Steps", kind: "image", buildPrompt: (c) => EDIT(c, "Temu detail usage steps: Step 1 / 2 / 3, showing it's very simple, not troublesome.", "temu") },
+    { index: 4, key: "steps", title: "Usage Steps", kind: "image", buildPrompt: (c) => EDIT(c, `Temu detail usage steps: show three numbered steps; ${localizedExamples(c, "Step 1 / Step 2 / Step 3")} showing it's very simple, not troublesome.`, "temu") },
     { index: 5, key: "scene", title: "Usage Scenes", kind: "image", buildPrompt: (c) => EDIT(c, "Temu detail usage scenes: kitchen / bath / car / desk / dorm, life-like; replace the plain background with the real scene.", "temu") },
-    { index: 6, key: "set", title: "Set / Value", kind: "image", buildPrompt: (c) => EDIT(c, "Temu detail set-list / value: 'What You Get' list or generic-ordinary-vs-ours table or multi-color, accurate quantities, clear good value.", "temu") },
+    { index: 6, key: "set", title: "Set / Value", kind: "image", buildPrompt: (c) => EDIT(c, `Temu detail set-list / value: package-included list or generic-ordinary-vs-ours table or multi-color; ${localizedExamples(c, "What You Get")} accurate quantities, clear good value.`, "temu") },
     ...textModulesEN(7),
   ],
 };
@@ -147,9 +151,9 @@ const tiktokshop: PlatformConfig = {
     { index: 0, key: "pain", title: "Pain Scene", kind: "image", buildPrompt: (c) => ANCHOR(c, "TikTok Shop detail opener — a relatable pain scene (no scare / no exaggeration), product hinted as the fix, short-video种草 feel.", "tiktokshop") },
     { index: 1, key: "benefits", title: "Key Selling Point", kind: "image", buildPrompt: (c) => EDIT(c, "TikTok Shop detail key point: ONE strongest point + 2-3 short tags, punchy, thumbnail impact.", "tiktokshop") },
     { index: 2, key: "scene", title: "Usage Scene", kind: "image", buildPrompt: (c) => EDIT(c, "TikTok Shop detail usage scene: short-video种草 feel, product in a real environment; replace the plain background with the real scene.", "tiktokshop") },
-    { index: 3, key: "proof", title: "Function Proof", kind: "image", buildPrompt: (c) => EDIT(c, "TikTok Shop detail function proof: make the benefit visible (e.g. leak-proof shown inverted, before/after) — must be TRUE, no fake demo.", "tiktokshop") },
+    { index: 3, key: "proof", title: "Function Proof", kind: "image", buildPrompt: (c) => EDIT(c, `TikTok Shop detail function proof: make the benefit visible; ${localizedExamples(c, "leak-proof / before-after")} must be TRUE, no fake demo.`, "tiktokshop") },
     { index: 4, key: "detail", title: "Material Detail", kind: "image", buildPrompt: (c) => EDIT(c, "TikTok Shop detail material: 2-3 real macro shots, true to life.", "tiktokshop") },
-    { index: 5, key: "size", title: "Size / Spec", kind: "image", buildPrompt: (c) => EDIT(c, "TikTok Shop detail size / spec: explicit units (e.g. 40oz / 1.18L, Height 27cm) with a model/object reference, real numbers only.", "tiktokshop") },
+    { index: 5, key: "size", title: "Size / Spec", kind: "image", buildPrompt: (c) => EDIT(c, `TikTok Shop detail size / spec: explicit units with a model/object reference; ${localizedExamples(c, "40oz / 1.18L / Height 27cm")} real numbers only.`, "tiktokshop") },
     ...textModulesEN(6),
   ],
 };
@@ -169,7 +173,7 @@ const tiktok: PlatformConfig = {
     { index: 1, key: "scene", title: "Real Usage Scene", kind: "image", buildPrompt: (c) => EDIT(c, "TikTok detail real usage scene: who / where / how it feels, native种草 feel; replace the background with the real scene.", "tiktok") },
     { index: 2, key: "benefits", title: "Key Benefits", kind: "image", buildPrompt: (c) => EDIT(c, "TikTok detail key benefits: ≤3 points + icon, 1-second readable.", "tiktok") },
     { index: 3, key: "detail", title: "Detail Close-Up", kind: "image", buildPrompt: (c) => EDIT(c, "TikTok detail close-up: material / port / seal / seam macro, real.", "tiktok") },
-    { index: 4, key: "steps", title: "Usage Steps", kind: "image", buildPrompt: (c) => EDIT(c, "TikTok detail usage steps: Step 1 / 2 / 3, like a short-video storyboard.", "tiktok") },
+    { index: 4, key: "steps", title: "Usage Steps", kind: "image", buildPrompt: (c) => EDIT(c, `TikTok detail usage steps: show three numbered steps like a short-video storyboard; ${localizedExamples(c, "Step 1 / Step 2 / Step 3")}`, "tiktok") },
     { index: 5, key: "audience", title: "Who It's For", kind: "image", buildPrompt: (c) => EDIT(c, "TikTok detail audience / scenarios: a 4-grid (Office / Gym / Travel / Outdoor...), relatable.", "tiktok") },
     { index: 6, key: "size", title: "Size / Spec", kind: "text", buildSvg: svgSpecsEN },
   ],
@@ -179,7 +183,7 @@ const tiktok: PlatformConfig = {
 const instagram: PlatformConfig = {
   id: "Instagram", aliases: ["Instagram", "instagram", "IG", "ig", "ins", "照片墙"], mainSize: "1024x1536", detailSize: "1024x1536", whiteBgFirst: false, palette: PAL.instagram,
   mainRoles: [
-    { index: 0, key: "hero", title: "Lifestyle Hero", whiteBackground: false, buildPrompt: (c) => ANCHOR(c, "Instagram composed lifestyle HERO (4:5 vertical, NEVER an isolated white-background shot): the product at 35-60% inside a real premium lifestyle scene with natural light and soft shadow; a one-line English hook (result + feeling) near the top, 2-3 light benefit tags, a small brand logo in a corner, and a soft CTA at the bottom (Shop Now). Editorial, breathing space.", "instagram") },
+    { index: 0, key: "hero", title: "Lifestyle Hero", whiteBackground: false, buildPrompt: (c) => ANCHOR(c, `Instagram composed lifestyle HERO (4:5 vertical, NEVER an isolated white-background shot): the product at 35-60% inside a real premium lifestyle scene with natural light and soft shadow; a one-line ${copyLang(c)} hook (result + feeling) near the top, 2-3 light benefit tags, a small brand logo in a corner, and a soft CTA at the bottom. Editorial, breathing space.`, "instagram") },
     { index: 1, key: "ugc", title: "UGC Variant", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Instagram UGC-style variant: the product held / used by a real person, candid native-feed look, minimal text. Keep it a lifestyle scene, never white-bg.", "instagram") },
     { index: 2, key: "minimal", title: "Premium Minimal", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Instagram premium-minimal variant: the product on a tasteful styled surface with props and soft natural light, editorial product photography, 2-4 unified colors. Lifestyle, never sterile white-bg.", "instagram") },
     { index: 3, key: "detail", title: "Detail / Texture", whiteBackground: false, buildPrompt: (c) => EDIT(c, "Instagram detail / texture close-up: macro of material / craft conveying premium quality, soft natural light.", "instagram") },

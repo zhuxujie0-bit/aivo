@@ -13,6 +13,7 @@ import { DETAIL_PAGE_PER_SECTION } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
 import { safeClientMessage } from "@/lib/client-error";
 import { proxify, resolveInput, resolveInputs } from "@/lib/media-proxy";
+import { normalizeOutputLang, promptLangLabel } from "@/lib/lang";
 
 // ── 通用「平台详情页」生成路由 ──────────────────────────────────────────────────
 // body.platform → 取配置。IMAGE 模块:web-grounding → 首屏KV为锚 → 其余图生图锚定;
@@ -49,6 +50,8 @@ export async function POST(req: NextRequest) {
   const category = typeof body.category === "string" ? body.category : undefined;
   const evidence = body.evidence as Evidence | undefined;
   const isFood = resolveIsFood(productName, category, body.isFood as boolean | undefined);
+  const textLang = normalizeOutputLang(typeof body.outputLanguage === "string" ? body.outputLanguage : undefined);
+  const textLangLabel = textLang ? promptLangLabel(textLang) : "English";
   const specs = Array.isArray(body.specs) ? (body.specs as PlatformCtx["specs"]) : undefined;
   const faqs = Array.isArray(body.faqs) ? (body.faqs as PlatformCtx["faqs"]) : undefined;
 
@@ -109,7 +112,7 @@ export async function POST(req: NextRequest) {
           refAssign = assignRefsForRoles(modules.map((m) => m.key), userRefs, refKinds);
           send({ event: "refs-analyzed", kinds: refKinds });
         }
-        const ctx: PlatformCtx = { productName, appearance, isFood, specs, faqs };
+        const ctx: PlatformCtx = { productName, appearance, isFood, specs, faqs, textLangLabel };
 
         const renderModule = async (idx: number, anchorUrl: string | null): Promise<string | undefined> => {
           const m = modules[idx];

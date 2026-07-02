@@ -26,7 +26,7 @@ import {
   type UploadKind,
 } from "@/components/videoRouting";
 import { useWorkflow } from "@/hooks/useWorkflow";
-import { detectTemplateLang, normalizeOutputLang } from "@/lib/lang";
+import { detectLang, detectTemplateLang, normalizeOutputLang } from "@/lib/lang";
 import type { TemplateLang } from "@/lib/prompt-templates-i18n";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -197,6 +197,15 @@ type Message =
 // image-edit). User turns contribute their text. URLs are short CDN links — never
 // base64. We cap how many prior turns we ship from the page (server then summarizes
 // the overflow), so even a very long session stays bounded on the wire.
+function sanitizeStoredMessages(value: unknown): Message[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((message): message is Message => {
+    if (!message || typeof message !== "object") return false;
+    const type = (message as { type?: unknown }).type;
+    return type !== "result" && type !== "detail-sections";
+  });
+}
+
 const MAX_HISTORY_TURNS_SENT = 24; // page-side cap; server summarizes older still
 function buildChatHistory(messages: Message[]): { history: HistoryTurn[]; assetManifest: string; assetList: AssetEntry[] } {
   const turns: HistoryTurn[] = [];
@@ -991,15 +1000,9 @@ export default function InspirationPage() {
   const videoType = wf.deliverable === "种草视频" ? "grass" : wf.deliverable === "品牌宣传" ? "brand" : "main";
 
 
-  const [messages, setMessages] = useState<Message[]>(() => {
-    try { return JSON.parse(localStorage.getItem("szyqai_messages") ?? "[]"); } catch { return []; }
-  });
-  const [selectedImage, setSelectedImage] = useState<string | null>(() => {
-    try { return localStorage.getItem("szyqai_selectedImage"); } catch { return null; }
-  });
-  const [selectedVideo, setSelectedVideo] = useState<string | null>(() => {
-    try { return localStorage.getItem("szyqai_selectedVideo"); } catch { return null; }
-  });
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [selectedVideo, setSelectedVideo] = useState<string | null>(null);
   // Active project (one conversation = one project). The flat szyqai_* keys hold
   // the live working copy; on every change it's also snapshotted into this project.
   const [currentProjectId, setCurrentProjectId] = useState<string>("");
@@ -1014,6 +1017,12 @@ export default function InspirationPage() {
   const [kbUploading, setKbUploading] = useState(false);
   const [kbSaving, setKbSaving] = useState(false);
   const [kbPreview, setKbPreview] = useState<string | null>(null);
+
+  useEffect(() => {
+    try { setMessages(sanitizeStoredMessages(JSON.parse(localStorage.getItem("szyqai_messages") ?? "[]"))); } catch {}
+    try { setSelectedImage(localStorage.getItem("szyqai_selectedImage")); } catch {}
+    try { setSelectedVideo(localStorage.getItem("szyqai_selectedVideo")); } catch {}
+  }, []);
   const [kbImageUrl, setKbImageUrl] = useState<string | null>(null);
   const [kbAnalysis, setKbAnalysis] = useState<string | null>(null);
   const [kbEntries, setKbEntries] = useState<Record<string, string[]>>({});
@@ -1031,7 +1040,7 @@ export default function InspirationPage() {
   // the active defaults (语言 / 画质 / 分辨率 / 视频语言), matching 类型 / 平台 which
   // now also default to a concrete value. Each *Chosen flag starts true; deselecting
   // a pill (onChange → null) flips it back to the placeholder.
-  const [langChosen, setLangChosen] = useState(true);
+  const [langChosen, setLangChosen] = useState(false);
   const [qualityChosen, setQualityChosen] = useState(true);
   const [videoLangChosen, setVideoLangChosen] = useState(true);
   const [resolutionChosen, setResolutionChosen] = useState(true);
@@ -1058,8 +1067,16 @@ export default function InspirationPage() {
   }, []);
   useEffect(() => {
     const explicit = normalizeOutputLang(outputLang);
-    if (explicit) setInputLang(explicit === "中文" ? "zh" : "en");
+    // inputLang only drives the legacy zh/en fallback template. Preserve the
+    // full language picker value in outputLang for backend prompt generation;
+    // otherwise Korean/Japanese/etc. get collapsed to English too early.
+    if (explicit === "中文") setInputLang("zh");
+    else if (explicit === "English") setInputLang("en");
   }, [outputLang]);
+  const outputLangFor = useCallback(
+    (text?: string | null) => (langChosen ? outputLang : detectLang(text || "")),
+    [langChosen, outputLang],
+  );
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   // ── "继续编辑" edit source (Phase 0 chat-iterate) ──────────────────────────
@@ -1886,16 +1903,20 @@ export default function InspirationPage() {
         ({ x, y, width } = placement);
       } else {
         const el = canvasRef.current;
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        const off = canvasOffsetRef.current;
-        const zoom = canvasZoomRef.current;
         const items = canvasItemsRef.current;
-        const cx = (-off.x + rect.width / 2) / zoom;
-        const cy = (-off.y + rect.height / 2) / zoom;
         const jitter = (items.length % 5) * 40 + 20;
-        x = cx - 150 + jitter;
-        y = cy - 150 + jitter;
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          const off = canvasOffsetRef.current;
+          const zoom = canvasZoomRef.current;
+          const cx = (-off.x + rect.width / 2) / zoom;
+          const cy = (-off.y + rect.height / 2) / zoom;
+          x = cx - 150 + jitter;
+          y = cy - 150 + jitter;
+        } else {
+          x = 20 + jitter;
+          y = 20 + jitter;
+        }
         width = 300;
       }
       commitHistory();
@@ -2240,7 +2261,7 @@ export default function InspirationPage() {
       clearInterval(timer);
 
       if (urls && urls.length) {
-        replaceLoading({ type: "result", images: urls, context, prompt });
+        setMessages((prev) => prev.filter((m) => m.type !== "loading"));
         setSelectedImage(urls[0]); setSelectedVideo(null);
         // Adopt any skeleton placeholders dropped at request time (resumable path);
         // falls back to a fresh drop if they're gone (e.g. after a full reload).
@@ -3084,7 +3105,7 @@ export default function InspirationPage() {
           appearance: resolved?.appearance || undefined,
           platform: wf.platform || undefined,
           ecomType,
-          outputLanguage: outputLang,
+          outputLanguage: outputLangFor(resolved?.subject || sb.hook || lastUserTextRef.current),
           productImageUrl: uploadedImageUrl || undefined,
         }),
       });
@@ -3375,6 +3396,7 @@ export default function InspirationPage() {
   // generates the image directly — 1:1 with Flyelep's submit→photo flow.
   const handleGenerate = async (directOverride?: boolean) => {
     const userText = promptRef.current?.textContent?.trim() ?? "";
+    const targetOutputLang = outputLangFor(userText);
     // ── Multi-modal video path (NEW /api/generate-video). Triggered in 视频生成
     // mode whenever the inputs go beyond a single image (≥2 images, or any
     // audio/video). For lipsync (video+audio) a text prompt is optional. ──
@@ -3481,7 +3503,7 @@ export default function InspirationPage() {
       const chatRes = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userInput: userText, history, assetList, outputLanguage: outputLang }),
+        body: JSON.stringify({ userInput: userText, history, assetList, outputLanguage: targetOutputLang }),
       });
       if (chatRes.ok) {
         const chatData = await chatRes.json();
@@ -3507,7 +3529,7 @@ export default function InspirationPage() {
       style: wf.style ?? "",
       mood: wf.mood ?? "",
       audience: wf.audience ?? "",
-      outputLanguage: outputLang,
+      outputLanguage: targetOutputLang,
       imageModel: aliasModel(modelKey),
       hasReferenceImage: hasImage,
       imageUrl: editImageUrl ?? undefined,
@@ -3650,7 +3672,7 @@ export default function InspirationPage() {
             style: wf.style ?? "",
             mood: wf.mood ?? "",
             audience: wf.audience ?? "",
-            outputLanguage: outputLang,
+            outputLanguage: outputLangFor(userText || chosenPrompt),
             imageModel: aliasModel(isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2"),
             ...(isVideo ? { videoDuration: wf.videoDuration } : {}),
             ...(isVideo && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
@@ -3749,7 +3771,7 @@ export default function InspirationPage() {
           // the product's true appearance (anti-hallucination) when no photo was uploaded.
           productName: lastUserTextRef.current || undefined,
           deliverable: wf.deliverable,
-          outputLanguage: outputLang,
+          outputLanguage: outputLangFor(lastUserTextRef.current || finalPrompt),
         }),
       });
       if (!res.body) throw new Error("No response body");
@@ -3787,10 +3809,7 @@ export default function InspirationPage() {
               }
             } else if (data.event === "result") {
               const imageUrls: string[] = data.imageUrls;
-              setMessages((prev) => {
-                const without = prev.filter((m) => m.type !== "loading");
-                return [...without, { type: "result", images: imageUrls, context, prompt: finalPrompt }];
-              });
+              setMessages((prev) => prev.filter((m) => m.type !== "loading"));
               if (imageUrls[0]) {
                 setSelectedImage(imageUrls[0]); setSelectedVideo(null);
                 // Swap the skeleton placeholder(s) for the finished images in place.
@@ -3887,7 +3906,7 @@ export default function InspirationPage() {
           ecomType,
           imageModel: aliasModel(wf.videoModel === "veo3" ? "veo3" : "video"),
           hasReferenceImage: true,
-          outputLanguage: outputLang,
+          outputLanguage: outputLangFor(baseText),
           imageUrl: imageToUse,
           videoDuration: wf.videoDuration,
           ...(wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
@@ -4000,8 +4019,9 @@ export default function InspirationPage() {
                 // 传全部已上传参考图(不止第一张),引擎每个角色都吃,模型灵活取角度。
                 imageUrls: readyImages.map((f) => f.url).filter((u): u is string => !!u),
                 imageQuality,
+                outputLanguage: outputLangFor(productDesc),
               }
-            : { productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLang, imageQuality, ecomType },
+            : { productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLangFor(productDesc), imageQuality, ecomType },
         ),
       });
 
@@ -4041,36 +4061,36 @@ export default function InspirationPage() {
             // opens only when the user clicks the chat thumbnail (detail-sections msg).
             // Auto-insert each section into the canvas as it streams in,
             // arranged in a vertical column centred on the current viewport.
-            if (data.url && canvasRef.current) {
+            if (data.url) {
               const el = canvasRef.current;
-              const rect = el.getBoundingClientRect();
-              const off = canvasOffsetRef.current;
-              const zoom = canvasZoomRef.current;
-              const cx = (-off.x + rect.width / 2) / zoom;
-              const cy = (-off.y + rect.height / 2) / zoom;
               const SLOT_W = 360;
               const SLOT_H = opts?.platformMode === "main" ? 360 : 540; // taobao 主图 1:1 square, else portrait
               const GAP = 20;
-              const numSections = ecomType === "domestic" ? 8 : 6;
-              const totalH = numSections * (SLOT_H + GAP) - GAP;
-              const startY = cy - totalH / 2;
+              let placement: { x: number; y: number; width: number };
+              if (el) {
+                const rect = el.getBoundingClientRect();
+                const off = canvasOffsetRef.current;
+                const zoom = canvasZoomRef.current;
+                const cx = (-off.x + rect.width / 2) / zoom;
+                const cy = (-off.y + rect.height / 2) / zoom;
+                const numSections = ecomType === "domestic" ? 8 : 6;
+                const totalH = numSections * (SLOT_H + GAP) - GAP;
+                const startY = cy - totalH / 2;
+                placement = { x: cx - SLOT_W / 2, y: startY + idx * (SLOT_H + GAP), width: SLOT_W };
+              } else {
+                placement = { x: 40, y: 40 + idx * (SLOT_H + GAP), width: SLOT_W };
+              }
               addImageToCanvas(
                 data.url as string,
                 data.title as string,
-                { x: cx - SLOT_W / 2, y: startY + idx * (SLOT_H + GAP), width: SLOT_W },
+                placement,
               );
             }
           }
 
           if (data.event === "done") {
             clearInterval(timer);
-            setMessages((prev) => {
-              const without = prev.filter((m) => m.type !== "loading");
-              return [
-                ...without,
-                { type: "detail-sections", sections: [...accumulated], productName: productDesc, label: opts?.platformMode === "main" ? "主图套图" : "详情图" },
-              ];
-            });
+            setMessages((prev) => prev.filter((m) => m.type !== "loading"));
           }
         }
       }
@@ -4368,7 +4388,7 @@ export default function InspirationPage() {
       await streamAgent({
         goal,
         ecomType,
-        outputLanguage: outputLang,
+        outputLanguage: outputLangFor(goal),
         referenceImageUrl: uploadedImageUrl ?? undefined,
         platformHint: selectedPlatform,
         deliverableHint: wf.deliverable ?? undefined,
@@ -6620,7 +6640,7 @@ export default function InspirationPage() {
                             mood: wf.mood ?? "",
                             audience: wf.audience ?? "",
                             ecomType,
-                            outputLanguage: outputLang,
+                            outputLanguage: outputLangFor(text),
                             imageModel: aliasModel(orchestration.isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2"),
                             hasReferenceImage: !!uploadedImageUrl,
                             imageUrl: uploadedImageUrl,

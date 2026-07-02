@@ -245,12 +245,14 @@ export async function POST(req: NextRequest) {
 
     const effectiveInput = userInput?.trim() || "（请根据图片识别商品并生成内容）";
     const isVideo = imageModel === "video" || imageModel === "veo3";
-    // The optimized prompt follows the explicit language picker when present
-    // (创意页/工作台 language dropdown), otherwise it falls back to detecting the
-    // user's input. This keeps Korean/Japanese/Arabic/Portuguese image text from
-    // silently drifting back to English.
-    const inputLang = normalizeOutputLang(outputLanguage) ?? detectLang(effectiveInput);
-    const promptLang = promptLangLabel(inputLang);
+    // Two separate language tracks:
+    // 1) The prompt/card the user reads and edits is always Chinese in the UI.
+    // 2) Text rendered inside the generated image may follow the explicit language
+    //    picker (Korean/Japanese/etc.) so export copy does not drift back to English.
+    const promptInputLang = detectLang(effectiveInput);
+    const imageTextLang = normalizeOutputLang(outputLanguage) ?? promptInputLang;
+    const promptLang = promptLangLabel("中文");
+    const imageTextLangLabel = promptLangLabel(imageTextLang);
 
     // ── Build user message (the brief) ────────────────────────────────────────
     const parts: string[] = [`Product/Creative brief: ${effectiveInput}`];
@@ -259,11 +261,7 @@ export async function POST(req: NextRequest) {
     if (style)          parts.push(`Style: ${style}`);
     if (mood)           parts.push(`Mood: ${mood}`);
     if (audience)       parts.push(`Target audience: ${audience}`);
-    // Product decision (Winston): output ALWAYS matches the user's input language.
-    // In-image text follows the detected INPUT language too (promptLang), NOT the
-    // market-driven outputLanguage. `outputLanguage` is now ignored for language.
-    const textLang = promptLang;
-    parts.push(`In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${textLang}. Write this prompt in ${promptLang}.`);
+    parts.push(`In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${imageTextLangLabel}. Write this prompt in ${promptLang}.`);
     if (imageUrl && !hasReferenceImage) parts.push("(Reference product image uploaded)");
     if (variantNote)    parts.push(`Variant direction: ${variantNote}`);
     if (ratio)          parts.push(`Aspect ratio: ${ratio}`);
@@ -357,8 +355,8 @@ export async function POST(req: NextRequest) {
           userContent,
           isVeo3: imageModel === "veo3",
           durationSecs: videoDuration ?? 8,
-          // Dialogue language = detected INPUT language, not the market outputLanguage.
-          promptLang: inputLang,
+          // Dialogue/prompt language follows what the user typed, not the market picker.
+          promptLang: promptInputLang,
         })
       ).trim();
     } else if (deepThink) {

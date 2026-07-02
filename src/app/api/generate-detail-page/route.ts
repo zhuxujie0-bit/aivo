@@ -22,7 +22,7 @@ import { DETAIL_PAGE_PER_SECTION } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
 import { safeClientMessage } from "@/lib/client-error";
 import { proxify, resolveInput } from "@/lib/media-proxy";
-import { detectLang } from "@/lib/lang";
+import { detectLang, normalizeOutputLang, promptLangLabel, type InputLang } from "@/lib/lang";
 
 export const maxDuration = 300;
 
@@ -33,12 +33,14 @@ const SSE_HEADERS = {
   "X-Accel-Buffering": "no",
 };
 
-function buildPlannerText(lang: string, blueprintBlock: string, sectionCount: number, copyPolicyBlock: string): string {
-  const textLang = !lang || lang === "中文" ? "Chinese" : lang;
-  const titleNote = lang === "中文" || !lang ? "3-6 Chinese characters only" : `3-6 words in ${lang}`;
-  const headlineNote = lang === "中文" || !lang
+function buildPlannerText(lang: InputLang, blueprintBlock: string, sectionCount: number, copyPolicyBlock: string): string {
+  const textLang = promptLangLabel(lang);
+  const isChinese = lang === "中文";
+  const titleNote = isChinese ? "3-6 Chinese characters only" : `3-6 short words in ${textLang}`;
+  const promptLanguageNote = `Write the entire section prompt in ${textLang}.`;
+  const headlineNote = isChinese
     ? `the APPROVED COPY rendered as a clear ${textLang} headline/callout in quotes`
-    : `any ${textLang} headline text in quotes — ALL text must be in ${lang}, NO Chinese characters`;
+    : `any ${textLang} headline text in quotes — ALL visible text must be in ${textLang}`;
 
   return `You are a product detail page (详情图) designer and AI prompt engineer.
 
@@ -56,25 +58,26 @@ Output valid JSON ONLY — no markdown fences, no explanation, no preamble:
 {
   "brandColor": "#RRGGBB",
   "sections": [
-    { "title": "${titleNote}", "prompt": "90-130 word English visual prompt for GPT Image 2" }
+    { "title": "${titleNote}", "prompt": "90-130 word visual prompt for GPT Image 2 in ${textLang}" }
   ]
 }
 
 Requirements:
 - brandColor: color that matches the product's brand personality
 - title: ${titleNote}
-- prompt: English only. Describe EXACTLY what to render in a 1024x1536 portrait panel. Include: layout, ${headlineNote}, product placement, background, typography style, lighting.
+- prompt: ${promptLanguageNote} Describe EXACTLY what to render in a 1024x1536 portrait panel. Include: layout, ${headlineNote}, product placement, background, typography style, lighting.
 - COPY: For detail-page (非主图) sections, the prompt MUST instruct the model to render the relevant APPROVED COPY phrases as clear, legible ${textLang} section headlines / selling-point callouts — quote them exactly. Do NOT leave panels almost text-free, and do NOT invent any copy, number, certification, rating, sales figure, or refund promise outside the APPROVED COPY. Keep the 主图/hero text-light (at most one short approved phrase). Render size numbers only if the user supplied real dimensions.
 - CRITICAL: Every word of text rendered in the image must be in ${textLang}. No other language.
 - STRICT RULE: Every section prompt MUST feature the actual product as the primary visual subject. The final section must show the product itself with trust/warranty/quality messaging — NEVER introduce unrelated subjects such as craftsmen, instruments, factories, or metaphors. The product is always the hero.`;
 }
 
-function buildPlannerImage(lang: string, blueprintBlock: string, sectionCount: number, copyPolicyBlock: string): string {
-  const textLang = !lang || lang === "中文" ? "Chinese" : lang;
-  const titleNote = lang === "中文" || !lang ? "3-6 Chinese characters" : `3-6 words in ${lang}`;
-  const marketingTextNote = lang === "中文" || !lang
+function buildPlannerImage(lang: InputLang, blueprintBlock: string, sectionCount: number, copyPolicyBlock: string): string {
+  const textLang = promptLangLabel(lang);
+  const isChinese = lang === "中文";
+  const titleNote = isChinese ? "3-6 Chinese characters" : `3-6 short words in ${textLang}`;
+  const marketingTextNote = isChinese
     ? `the relevant APPROVED COPY rendered as a large clear Chinese headline in quotes at top + selling-point callouts/labels (APPROVED COPY only), benefit icons, spec table`
-    : `large ${lang} headline text in quotes at top, benefit icons with ${lang} labels, callout boxes in ${lang}, spec table in ${lang}. ALL text must be ${lang} — absolutely NO Chinese characters anywhere`;
+    : `large ${textLang} headline text in quotes at top, benefit icons with ${textLang} labels, callout boxes in ${textLang}, spec table in ${textLang}. ALL visible text must be ${textLang}`;
 
   return `You are a product detail page (详情图) designer and AI prompt engineer. The user has uploaded their actual product photo.
 
@@ -95,13 +98,13 @@ Chain of Thought:
 Output valid JSON ONLY — no markdown fences, no explanation, no preamble:
 {
   "brandColor": "#RRGGBB",
-  "productDescription": "one precise English sentence: every color, exact text on packaging quoted, shape, material, finish",
+  "productDescription": "one precise sentence in ${textLang}: every color, exact text on packaging quoted, shape, material, finish",
   "sections": [
     { "title": "${titleNote}", "prompt": "edit prompt" }
   ]
 }
 
-ALL prompts — English only. Always start with "Keep the product exactly as-is." Then describe:
+ALL prompts must be written in ${textLang}. Always start with the ${textLang} equivalent of "Keep the product exactly as-is." Then describe:
 - For section 1 (hero): Staging only — new background, lighting, props, camera angle, atmosphere. Keep it text-light: at most one short APPROVED COPY phrase, no dense overlays.
 - For sections 2-${sectionCount} (marketing): Keep product in one area of the frame. Design the rest as a premium detail page that clearly RENDERS ${marketingTextNote}, deep colored background matching brandColor. Render the APPROVED COPY phrases as legible ${textLang} headlines/callouts — do NOT leave panels almost text-free.
 - COPY DISCIPLINE: only ever render text from the APPROVED COPY list. NEVER invent or render a certification, rating, sales/review number, refund promise, or food-efficacy claim. Render size numbers only if the user supplied real dimensions.
@@ -125,7 +128,7 @@ type SectionOutcome = { index: number; title: string; reason: string };
 export async function POST(req: NextRequest) {
   let productDesc: string;
   let imageUrl: string | undefined;
-  let outputLanguage = "中文";
+  let outputLanguage: InputLang = "中文";
   let imageQuality: "low" | "medium" | "high" = "medium";
   let ecomType: "domestic" | "international" = "domestic";
   let isFood = false;
@@ -138,12 +141,10 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     productDesc = body.productDesc?.trim();
     imageUrl = body.imageUrl ? resolveInput(body.imageUrl) : undefined;
-    // In-image text language ALWAYS follows the user's detected INPUT language
-    // (from the product description), NOT the market-derived client outputLanguage.
-    // The prompt BODY stays English (intentional — best for the image model); only
-    // the language of TEXT rendered inside the images tracks the input. Empty/ambiguous
-    // → 中文. Chinese/English default the same as before for Chinese/English input.
-    outputLanguage = detectLang(productDesc);
+    // In-image text language follows an explicit language picker when present
+    // (Korean/Japanese/etc.), otherwise falls back to the product description.
+    // This is separate from chat/style-card language, which stays with user input.
+    outputLanguage = normalizeOutputLang(body.outputLanguage) ?? detectLang(productDesc);
     imageQuality = (body.imageQuality === "high" || body.imageQuality === "low") ? body.imageQuality : "medium";
     ecomType = body.ecomType === "international" ? "international" : "domestic";
     categoryHint = typeof body.category === "string" ? body.category : undefined;

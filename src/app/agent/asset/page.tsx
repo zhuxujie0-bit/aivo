@@ -233,8 +233,11 @@ export default function AssetPage() {
 
   const gridStyle = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16 } as const;
 
+  // Light mode: keep the root transparent so AgentMain's flowing light ambience
+  // (video + CSS glow) shows through — same pattern as /agent/create. Dark mode
+  // keeps its opaque themed base untouched.
   return (
-    <div style={{ minHeight: "100vh", background: tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}
+    <div style={{ minHeight: "100vh", background: mode === "light" ? "transparent" : tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}
       onClick={() => setMenuId(null)}>
 
       {/* Toast */}

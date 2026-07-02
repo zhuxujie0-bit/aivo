@@ -13,9 +13,13 @@ import { HEYGEN_TALKING_AVATAR_COST, HEYGEN_LIPSYNC_COST } from "@/lib/heygen";
 // 复用上面已 import 的 HEYGEN_* 约定。HEYGEN_CLIP_COST 见文件下方常量区。
 
 // ── 图片生成（/api/generate-stream） ─────────────────────────────────────────
-// workflow.ts 里主图/场景图 = 20，白底图 = 15。生成多张时按张数计费，避免少扣。
+// 最终出图按 20 算力/张；平台主图 5 张约 100 算力。
 export const IMAGE_COST = 20;
 export const IMAGE_COST_WHITE_BG = 15;
+
+// ── 提示词/风格方案生成（/api/expand-prompt） ───────────────────────────────
+// 两段式出图的第一段：用户点击「生成图片」时先生成 2 个风格方案，只扣一次轻量 LLM 算力。
+export const PROMPT_OPTIMIZE_COST = 10;
 
 // ── 详情图（/api/generate-detail-page） ──────────────────────────────────────
 // 按 section 张数计费（中文 8 张、海外 6 张）。每 section 一次 gpt-image-2，按 15 计。

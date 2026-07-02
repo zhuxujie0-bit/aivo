@@ -10,7 +10,16 @@ import { runVideoScriptPipeline } from "@/lib/video-script-pipeline";
 import { runImageDeepThinkPipeline } from "@/lib/image-deepthink-pipeline";
 import { safeErrorResponse } from "@/lib/client-error";
 import { unaliasModel } from "@/lib/model-alias";
-import { detectLang, promptLangLabel } from "@/lib/lang";
+import { detectLang, normalizeOutputLang, promptLangLabel } from "@/lib/lang";
+import {
+  resolveUserId,
+  chargeForGeneration,
+  GuardInsufficient,
+  insufficientCreditsResponse,
+  type ChargeHandle,
+} from "@/lib/credit-guard";
+import { PROMPT_OPTIMIZE_COST } from "@/lib/credit-costs";
+import { getModelCost } from "@/lib/model-configs";
 import {
   type HistoryTurn,
   type AssetEntry,
@@ -160,6 +169,7 @@ async function getUserExamples(platform: string, deliverable?: string): Promise<
 }
 
 export async function POST(req: NextRequest) {
+  let charge: ChargeHandle | null = null;
   try {
     const {
       userInput,
@@ -168,13 +178,12 @@ export async function POST(req: NextRequest) {
       style,
       mood,
       audience,
-      // NOTE: `outputLanguage` is still sent by the client but is DELIBERATELY not
-      // destructured/used — output language now ALWAYS follows the detected input
-      // language (see `inputLang`/`promptLang` below), never the market toggle.
+      outputLanguage,
       imageModel: imageModelRaw = "gpt-image-2",
       hasReferenceImage = false,
       imageUrl,
       variantNote,
+      billPromptOptimize = false,
       platformContext,
       ratio,
       ecomType,
@@ -206,6 +215,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "userInput is required" }, { status: 400 });
     }
 
+    const shouldChargePromptOptimize = billPromptOptimize === true && !variantNote;
+    if (shouldChargePromptOptimize) {
+      try {
+        const cost = await getModelCost("expand-prompt", PROMPT_OPTIMIZE_COST);
+        charge = await chargeForGeneration(resolveUserId(req), cost, "expand-prompt");
+      } catch (e) {
+        if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
+        throw e;
+      }
+    }
+
     // Normalize + bound the history (defensive — never trust client size).
     const historyTurns: HistoryTurn[] = Array.isArray(history)
       ? (history as HistoryTurn[]).filter(
@@ -225,15 +245,14 @@ export async function POST(req: NextRequest) {
 
     const effectiveInput = userInput?.trim() || "（请根据图片识别商品并生成内容）";
     const isVideo = imageModel === "video" || imageModel === "veo3";
-    // The OPTIMIZED PROMPT is written in the user's input language — Chinese input
-    // → 中文 prompt, otherwise English. In-image text follows the SAME detected input
-    // language (textLang = promptLang below), NOT the market-driven outputLanguage.
-    // This is what the user reads/edits, so it must match how they typed.
-    // Shared detector (src/lib/lang.ts) is the single source of truth. `inputLang`
-    // ("中文"|"English") feeds the video dialogue + pipeline; `promptLang` is its
-    // human-readable label injected into the prompt instructions.
-    const inputLang = detectLang(effectiveInput);
-    const promptLang = promptLangLabel(inputLang);
+    // Two separate language tracks:
+    // 1) The prompt/card the user reads and edits is always Chinese in the UI.
+    // 2) Text rendered inside the generated image may follow the explicit language
+    //    picker (Korean/Japanese/etc.) so export copy does not drift back to English.
+    const promptInputLang = detectLang(effectiveInput);
+    const imageTextLang = normalizeOutputLang(outputLanguage) ?? promptInputLang;
+    const promptLang = promptLangLabel("中文");
+    const imageTextLangLabel = promptLangLabel(imageTextLang);
 
     // ── Build user message (the brief) ────────────────────────────────────────
     const parts: string[] = [`Product/Creative brief: ${effectiveInput}`];
@@ -242,11 +261,7 @@ export async function POST(req: NextRequest) {
     if (style)          parts.push(`Style: ${style}`);
     if (mood)           parts.push(`Mood: ${mood}`);
     if (audience)       parts.push(`Target audience: ${audience}`);
-    // Product decision (Winston): output ALWAYS matches the user's input language.
-    // In-image text follows the detected INPUT language too (promptLang), NOT the
-    // market-driven outputLanguage. `outputLanguage` is now ignored for language.
-    const textLang = promptLang;
-    parts.push(`In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${textLang}. Write this prompt in ${promptLang}.`);
+    parts.push(`In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${imageTextLangLabel}. Write this prompt in ${promptLang}.`);
     if (imageUrl && !hasReferenceImage) parts.push("(Reference product image uploaded)");
     if (variantNote)    parts.push(`Variant direction: ${variantNote}`);
     if (ratio)          parts.push(`Aspect ratio: ${ratio}`);
@@ -340,8 +355,8 @@ export async function POST(req: NextRequest) {
           userContent,
           isVeo3: imageModel === "veo3",
           durationSecs: videoDuration ?? 8,
-          // Dialogue language = detected INPUT language, not the market outputLanguage.
-          promptLang: inputLang,
+          // Dialogue/prompt language follows what the user typed, not the market picker.
+          promptLang: promptInputLang,
         })
       ).trim();
     } else if (deepThink) {
@@ -420,6 +435,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ expandedPrompt, suggestedCta, editTargetUrl, editTargetLabel });
   } catch (err) {
+    if (charge) {
+      try { await charge.refund(); } catch (refundErr) { console.error("[expand-prompt] refund failed:", refundErr); }
+    }
     return safeErrorResponse(err);
   }
 }

@@ -11,6 +11,7 @@ import {
 } from "@/lib/credit-guard";
 import { IMAGE_COST } from "@/lib/credit-costs";
 import { getModelCost } from "@/lib/model-configs";
+import { normalizeOutputLang, promptLangLabel } from "@/lib/lang";
 import { createPending, markDone, markFailed } from "@/lib/generated-assets";
 import { applyCompliance, resolveIsFood, type Evidence } from "@/lib/compliance-guard";
 import { safeClientMessage } from "@/lib/client-error";
@@ -61,6 +62,7 @@ export async function POST(req: NextRequest) {
     // renders the actual product, not the category's iconic stand-in. Optional.
     productName,
     deliverable,
+    outputLanguage,
   } = body as {
     prompt?: string;
     imageUrl?: string;
@@ -74,6 +76,7 @@ export async function POST(req: NextRequest) {
     evidence?: Evidence;
     productName?: string;
     deliverable?: string;
+    outputLanguage?: string;
   };
 
   // Client may send back a url we earlier proxied (/api/m/…). Unseal to the REAL
@@ -182,14 +185,18 @@ export async function POST(req: NextRequest) {
         // 刺参). The web-verified appearance OVERRIDES the LLM's (often wrong) knowledge,
         // and the best real photo drives image-to-image. Non-blocking: any failure or a
         // non-triggering product just falls through to plain generation.
-        let genPrompt = safePrompt;
+        const lang = normalizeOutputLang(outputLanguage);
+        const languageGuard = lang
+          ? `CRITICAL LANGUAGE REQUIREMENT: Any visible text, headline, label, packaging copy, UI text, or caption rendered inside the image must be in ${promptLangLabel(lang)} only. Do not render English text unless the target language is English.\n\n`
+          : "";
+        let genPrompt = languageGuard + safePrompt;
         let groundRefBytes: Buffer | null = null;
         let groundRefMime = "image/jpeg";
         if (!imageUrl && productName && shouldGroundFromWeb({ hasUserPhoto: false, productName, deliverable })) {
           send({ event: "grounding", status: "searching" });
           const g = await groundProductFromWeb(productName);
           if (g) {
-            genPrompt = `【产品真实外观，以此为准（来自真实图片核对）】${g.appearance}\n\n${safePrompt}`;
+            genPrompt = `${languageGuard}【产品真实外观，以此为准（来自真实图片核对）】${g.appearance}\n\n${safePrompt}`;
             if (g.refImageBase64) {
               groundRefBytes = Buffer.from(g.refImageBase64, "base64");
               groundRefMime = g.refImageMime ?? "image/jpeg";
@@ -216,9 +223,9 @@ export async function POST(req: NextRequest) {
         const MULTI_REF_HINT =
           "[Multiple reference photos] You are given several photos of the SAME product from different angles / states (some may have text or overlays baked in). Reproduce ONLY the real product's true appearance, choosing the angle / state most relevant to the requested image; ignore any text, badges, or graphics in the references. ";
         const imageUrls: string[] = userRefs.length > 1
-          ? await editImagesMulti({ prompt: MULTI_REF_HINT + safePrompt, imageUrls: userRefs, size, quality, n: count })
+          ? await editImagesMulti({ prompt: MULTI_REF_HINT + genPrompt, imageUrls: userRefs, size, quality, n: count })
           : imageUrl
-          ? await editImages({ prompt: safePrompt, imageUrl, size, quality, n: count })
+          ? await editImages({ prompt: genPrompt, imageUrl, size, quality, n: count })
           : groundRefBytes
           ? await editImagesFromBytes({ prompt: genPrompt, imageBytes: groundRefBytes, mimeType: groundRefMime, size, quality, n: count })
           : await generateImages({ prompt: genPrompt, size, quality, n: count });

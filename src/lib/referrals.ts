@@ -8,12 +8,13 @@
 //   · 可逆：resolveInviter 直接把码解回 UUID，无需扫表（O(1) 定位 inviter）。
 //   · 友好：Crockford 字母表去掉易混字符（I L O U），统一大写。
 //
-// 发放 +100 算力复用 0005 的 refund_credits()（+amount 入账 RPC，按 ref 幂等）—— 不另造发放逻辑。
+// 注册阶段只记录邀请关系；真正奖励在好友购买个人版套餐并支付成功后结算。
 import { getPool } from "@/lib/pg";
 import { refundCredits } from "@/lib/credits";
 
-// 每位用户 / 每位被邀请人发放的算力（产品默认值，可调）。
-export const REFERRAL_REWARD = 100;
+// 新分销规则：邀请人获得好友个人版会员订单金额 20% 现金返佣；好友获得 10% 额外算力。
+export const REFERRAL_CASH_COMMISSION_RATE = 0.2;
+export const REFERRAL_FRIEND_BONUS_RATE = 0.1;
 
 // Crockford base32 字母表（去掉 I L O U，避免人眼/手输歧义）。
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -89,32 +90,52 @@ export function decodeReferralCode(code: string): string | null {
 }
 
 export interface ReferralStats {
-  invitedCount: number;   // 我成功邀请的好友数
-  creditsEarned: number;  // 我从邀请累计获得的算力
+  invitedCount: number;      // 我成功邀请的好友数
+  creditsEarned: number;     // 旧字段兼容：历史算力邀请奖励
+  cashPendingFen: number;    // 待结算现金返佣（分）
+  cashAvailableFen: number;  // 可提现现金返佣（分）
+  cashTotalFen: number;      // 累计现金返佣（分）
 }
 
 /**
- * invite 页统计：我邀请的好友数 + 我已得的邀请算力。
- * creditsEarned = 已发放(rewarded=true)的 referral 数 × REFERRAL_REWARD（邀请人侧每单 +100）。
+ * invite 页统计：邀请好友数 + 现金返佣统计。
  * fail-soft：库未配置 / 出错 → 全 0（页面显示真实 0，而非崩溃）。
  */
 export async function getReferralStats(inviterId: string): Promise<ReferralStats> {
   const pool = getPool();
-  if (!pool) return { invitedCount: 0, creditsEarned: 0 };
+  if (!pool) return { invitedCount: 0, creditsEarned: 0, cashPendingFen: 0, cashAvailableFen: 0, cashTotalFen: 0 };
   try {
-    const { rows } = await pool.query(
+    const [refRes, cashRes] = await Promise.all([
+      pool.query(
       `SELECT
          COUNT(*)::int AS invited,
          COUNT(*) FILTER (WHERE rewarded)::int AS rewarded
        FROM referrals WHERE inviter_id = $1`,
       [inviterId],
-    );
-    const invited = Number((rows[0] as { invited?: unknown })?.invited ?? 0);
-    const rewarded = Number((rows[0] as { rewarded?: unknown })?.rewarded ?? 0);
-    return { invitedCount: invited, creditsEarned: rewarded * REFERRAL_REWARD };
+      ),
+      pool.query(
+        `SELECT
+           COALESCE(SUM(commission_fen), 0)::int AS total,
+           COALESCE(SUM(commission_fen) FILTER (WHERE status = 'pending' AND available_at > now()), 0)::int AS pending,
+           COALESCE(SUM(commission_fen) FILTER (WHERE status = 'available' OR (status = 'pending' AND available_at <= now())), 0)::int AS available
+         FROM referral_commissions
+         WHERE inviter_id = $1 AND status NOT IN ('withdrawn', 'cancelled')`,
+        [inviterId],
+      ).catch(() => ({ rows: [{ total: 0, pending: 0, available: 0 }] })),
+    ]);
+    const invited = Number((refRes.rows[0] as { invited?: unknown })?.invited ?? 0);
+    const rewarded = Number((refRes.rows[0] as { rewarded?: unknown })?.rewarded ?? 0);
+    const cash = cashRes.rows[0] as { total?: unknown; pending?: unknown; available?: unknown } | undefined;
+    return {
+      invitedCount: invited,
+      creditsEarned: rewarded * 100,
+      cashPendingFen: Number(cash?.pending ?? 0),
+      cashAvailableFen: Number(cash?.available ?? 0),
+      cashTotalFen: Number(cash?.total ?? 0),
+    };
   } catch (err) {
     console.error("[referrals] getReferralStats failed:", (err as Error).message);
-    return { invitedCount: 0, creditsEarned: 0 };
+    return { invitedCount: 0, creditsEarned: 0, cashPendingFen: 0, cashAvailableFen: 0, cashTotalFen: 0 };
   }
 }
 
@@ -125,19 +146,15 @@ export interface RecordReferralResult {
 }
 
 /**
- * 记录一次邀请并发放双方各 REFERRAL_REWARD 算力（一次性，强幂等）。
+ * 记录一次邀请关系（一次性，强幂等）。
  * 仅应在「被邀请人是本次新注册」时调用（见 /api/sms/verify 接入点）。
  *
  * 幂等 / 防滥用三道闸：
  *   1. inviterId === inviteeId → 自邀，拒绝。
  *   2. referrals.UNIQUE(invitee_id)：同一被邀请人第二次 INSERT 冲突 → recorded=false，不发放。
- *   3. 发放走 refund_credits(..., ref='referral:in:<inviteeId>' / ':out:<inviteeId>')，
- *      ref 唯一 → 即便上层重试也只入账一次。
- *
- * 发放失败不回滚 referral 记录（refundCredits 自身 fail-soft 返回 null）；rewarded 仅在
- * 两侧都成功时置 true，便于人工补发对账。整体 fail-soft：任何异常都不向注册流程抛错。
+ * 新规则下注册不再发放算力，等待被邀请人购买个人版套餐后再结算。
  */
-export async function recordReferralAndReward(
+export async function recordReferral(
   inviterId: string,
   inviteeId: string,
 ): Promise<RecordReferralResult> {
@@ -166,28 +183,81 @@ export async function recordReferralAndReward(
     return { recorded: false, rewarded: false, reason: "duplicate" };
   }
 
-  // 2) 双方各 +100（复用 refund_credits 入账 RPC；ref 唯一 → 幂等）。
-  const inviteeBal = await refundCredits(
-    inviteeId,
-    REFERRAL_REWARD,
-    "referral",
-    `referral:in:${inviteeId}`,
-  );
-  const inviterBal = await refundCredits(
-    inviterId,
-    REFERRAL_REWARD,
-    "referral",
-    `referral:out:${inviteeId}`,
-  );
-  const rewarded = inviteeBal !== null && inviterBal !== null;
+  return { recorded: true, rewarded: false, reason: "ok" };
+}
 
-  // 3) 标记发放完成（仅两侧都成功时）。失败仅记日志，不抛。
-  if (rewarded) {
-    try {
-      await pool.query(`UPDATE referrals SET rewarded = TRUE WHERE invitee_id = $1`, [inviteeId]);
-    } catch (err) {
-      console.error("[referrals] mark rewarded failed:", (err as Error).message);
+export const recordReferralAndReward = recordReferral;
+
+function isReferralEligiblePlanTitle(title: string): boolean {
+  // Purchasable plan packages include personal subscriptions and enterprise tiers.
+  // Custom enterprise is contact-only today, but keep the guard in case it is ever
+  // inserted into credit_packages later.
+  return !/定制/.test(title);
+}
+
+export async function settleReferralForPaidOrder(outTradeNo: string): Promise<void> {
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    const { rows } = await pool.query(
+      `SELECT
+         o.id AS order_id, o.user_id AS invitee_id, o.amount_fen, o.credits, o.status,
+         cp.title, cp.package_type,
+         r.id AS referral_id, r.inviter_id
+       FROM orders o
+       JOIN credit_packages cp ON cp.id = o.package_id
+       LEFT JOIN referrals r ON r.invitee_id = o.user_id
+       WHERE o.out_trade_no = $1
+       LIMIT 1`,
+      [outTradeNo],
+    );
+    const row = rows[0] as
+      | {
+          order_id: string;
+          invitee_id: string;
+          amount_fen: number;
+          credits: number;
+          status: string;
+          title: string;
+          package_type: string;
+          referral_id: string | null;
+          inviter_id: string | null;
+        }
+      | undefined;
+    if (!row || row.status !== "paid" || row.package_type !== "plan" || !row.referral_id || !row.inviter_id) return;
+    if (!isReferralEligiblePlanTitle(row.title)) return;
+
+    const commissionFen = Math.max(0, Math.floor(Number(row.amount_fen) * REFERRAL_CASH_COMMISSION_RATE));
+    const friendBonusCredits = Math.max(0, Math.floor(Number(row.credits) * REFERRAL_FRIEND_BONUS_RATE));
+    if (commissionFen <= 0 && friendBonusCredits <= 0) return;
+
+    await pool.query(
+      `INSERT INTO referral_commissions
+         (referral_id, order_id, inviter_id, invitee_id, order_amount_fen, commission_fen, friend_bonus_credits, status, available_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', now() + interval '3 days')
+       ON CONFLICT (order_id) DO NOTHING`,
+      [
+        row.referral_id,
+        row.order_id,
+        row.inviter_id,
+        row.invitee_id,
+        row.amount_fen,
+        commissionFen,
+        friendBonusCredits,
+      ],
+    );
+
+    if (friendBonusCredits > 0) {
+      await refundCredits(
+        row.invitee_id,
+        friendBonusCredits,
+        "referral-friend-bonus",
+        `referral:friend-bonus:${row.order_id}`,
+      );
     }
+
+    await pool.query(`UPDATE referrals SET rewarded = TRUE WHERE id = $1`, [row.referral_id]);
+  } catch (err) {
+    console.error("[referrals] settleReferralForPaidOrder failed:", (err as Error).message);
   }
-  return { recorded: true, rewarded, reason: "ok" };
 }

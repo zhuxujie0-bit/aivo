@@ -602,6 +602,7 @@ export default function ClipStudioPage() {
                 <div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <input
+                      className="et-input-light"
                       value={linkInput}
                       onChange={(e) => setLinkInput(e.target.value)}
                       onBlur={applyLink}
@@ -630,6 +631,7 @@ export default function ClipStudioPage() {
               <div style={{ marginTop: 18 }}>
                 <Label c={c}>{t("标题（可选）", "Title (optional)")}</Label>
                 <input
+                  className="et-input-light"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   maxLength={255}
@@ -734,6 +736,7 @@ export default function ClipStudioPage() {
               {/* language */}
               <Label c={c}>{t("视频语言", "Spoken language")}</Label>
               <select
+                className="et-input-light"
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
                 style={{
@@ -760,6 +763,7 @@ export default function ClipStudioPage() {
                 <span style={{ fontSize: 11, color: c.faint }}>{editorial.length}/500</span>
               </div>
               <textarea
+                className="et-input-light"
                 value={editorial}
                 onChange={(e) => setEditorial(e.target.value.slice(0, 500))}
                 placeholder={t(

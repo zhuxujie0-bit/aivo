@@ -83,6 +83,8 @@ const PLANS = [
   },
 ];
 
+const TEST_PLAN_NAME = "测试套餐";
+
 interface PkgView {
   packageId: string;
   title: string;
@@ -510,16 +512,36 @@ export default function WalletPanel({
         {tab === "plan" && (
           <>
             <div style={{
-              display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20,
+              display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 20,
             }}
               className="wallet-plan-grid"
             >
-              {PLANS.map((plan) => {
+              {[
+                ...planPkgs.filter((pkg) => pkg.title === TEST_PLAN_NAME).map((pkg) => ({
+                  id: "test",
+                  name: TEST_PLAN_NAME,
+                  badge: "测试专用",
+                  audience: "用于本地/Dev 支付链路测试",
+                  price: Math.max(1, Math.round(pkg.amountFen / 100)),
+                  originalPrice: Math.max(1, Math.round(pkg.amountFen / 100)),
+                  credits: pkg.credits,
+                  monthlyPrice: Math.max(1, Math.round(pkg.amountFen / 100)),
+                  monthlyCredits: pkg.credits,
+                  popular: false,
+                  features: [
+                    `获得 ${pkg.credits.toLocaleString()} 算力`,
+                    "用于测试真实支付与分销返佣",
+                    "支付金额低，便于反复验证",
+                    "上线前可隐藏或下架",
+                  ],
+                })),
+                ...PLANS,
+              ].map((plan) => {
                 const isMonthly = billing === "monthly";
                 const activePrice = isMonthly ? plan.monthlyPrice : plan.price;
                 const activeCredits = isMonthly ? plan.monthlyCredits : plan.credits;
                 // 月付套餐在库里以「<名>-月」标题区分;未配置则不可购(优雅降级)。
-                const wantTitle = isMonthly ? `${plan.name}-月` : plan.name;
+                const wantTitle = plan.name === TEST_PLAN_NAME ? TEST_PLAN_NAME : isMonthly ? `${plan.name}-月` : plan.name;
                 const pkg = planPkgs.find((p) => p.title === wantTitle);
                 const buyable = !!pkg?.packageId;
                 // 「可生成约 N 张」按商品主图 12 算力/张估算,与「各功能算力消耗」表一致。

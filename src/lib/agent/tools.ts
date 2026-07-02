@@ -43,6 +43,7 @@ import {
 import { resolveAnchorUrl, buildAnchoredEditPrompt } from "@/lib/product-anchor";
 import { applyCompliance, resolveIsFood, type Evidence } from "@/lib/compliance-guard";
 import { sealVideoToken } from "@/lib/video-token";
+import { normalizeOutputLang, promptLangLabel } from "@/lib/lang";
 import { unaliasModel } from "@/lib/model-alias";
 
 fal.config({ credentials: process.env.FAL_KEY });
@@ -127,10 +128,10 @@ async function* expandPrompt(
   if (style) parts.push(`Style: ${style}`);
   if (mood) parts.push(`Mood: ${mood}`);
   if (audience) parts.push(`Target audience: ${audience}`);
-  const textLang =
-    ctx.outputLanguage === "中文" ? "Simplified Chinese (中文简体)" : ctx.outputLanguage || "Simplified Chinese (中文简体)";
+  const targetLang = normalizeOutputLang(ctx.outputLanguage) ?? "中文";
+  const textLang = promptLangLabel(targetLang);
   parts.push(
-    `In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${textLang}. Write this prompt in Simplified Chinese (中文简体).`,
+    `In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${textLang}. Write this prompt in ${textLang}.`,
   );
   if (variantNote) parts.push(`Variant direction: ${variantNote}`);
   if (ratio) parts.push(`Aspect ratio: ${ratio}`);
@@ -146,6 +147,7 @@ async function* expandPrompt(
         audience,
         ecomType: ctx.ecomType,
         duration: typeof input.duration === "number" ? input.duration : undefined,
+        promptLang: textLang,
       })
     : buildCOTSystemPrompt({
         platform,
@@ -156,6 +158,7 @@ async function* expandPrompt(
         hasReferenceImage,
         ratio,
         ecomType: ctx.ecomType,
+        promptLang: textLang,
       });
 
   const userText = parts.join("\n");
@@ -253,12 +256,13 @@ async function* generateImage(
 // fal.subscribe loop. Re-implemented as a generator so each completed section
 // surfaces as its own `asset` event in the timeline (drops a column on canvas).
 function detailPlannerText(lang: string, isChinese: boolean): string {
-  const textLang = !lang || lang === "中文" ? "Chinese" : lang;
-  const titleNote = lang === "中文" || !lang ? "3-6 Chinese characters only" : `3-6 words in ${lang}`;
+  const normalized = normalizeOutputLang(lang) ?? (isChinese ? "中文" : "English");
+  const textLang = promptLangLabel(normalized);
+  const titleNote = normalized === "中文" ? "3-6 Chinese characters only" : `3-6 short words in ${textLang}`;
   const headlineNote =
-    lang === "中文" || !lang
+    normalized === "中文"
       ? `any Chinese headline text in quotes`
-      : `any ${textLang} headline text in quotes — ALL text must be in ${lang}, NO Chinese characters`;
+      : `any ${textLang} headline text in quotes — ALL visible text must be in ${textLang}`;
   const format = isChinese ? DETAIL_PAGE_FORMAT_CHINESE : DETAIL_PAGE_FORMAT_WESTERN;
   const sectionCount = isChinese ? 8 : 6;
   return `You are a product detail page (详情图) designer and AI prompt engineer.
@@ -275,24 +279,25 @@ Output valid JSON ONLY — no markdown fences, no explanation, no preamble:
 {
   "brandColor": "#RRGGBB",
   "sections": [
-    { "title": "${titleNote}", "prompt": "90-130 word English visual prompt for GPT Image 2" }
+    { "title": "${titleNote}", "prompt": "90-130 word visual prompt for GPT Image 2 in ${textLang}" }
   ]
 }
 
 Requirements:
 - brandColor: color that matches the product's brand personality
 - title: ${titleNote}
-- prompt: English only. Describe EXACTLY what to render in a 1024x1536 portrait panel. Include: layout, ${headlineNote}, product placement, background, typography style, lighting.
+- prompt: Write the entire section prompt in ${textLang}. Describe EXACTLY what to render in a 1024x1536 portrait panel. Include: layout, ${headlineNote}, product placement, background, typography style, lighting.
 - CRITICAL: Every word of text rendered in the image must be in ${textLang}. No other language.
 - STRICT RULE: Every section prompt MUST feature the actual product as the primary visual subject. The final section must show the product itself with trust/warranty/quality messaging — NEVER introduce unrelated subjects such as craftsmen, instruments, factories, or metaphors. The product is always the hero.`;
 }
 function detailPlannerImage(lang: string, isChinese: boolean): string {
-  const textLang = !lang || lang === "中文" ? "Chinese" : lang;
-  const titleNote = lang === "中文" || !lang ? "3-6 Chinese characters" : `3-6 words in ${lang}`;
+  const normalized = normalizeOutputLang(lang) ?? (isChinese ? "中文" : "English");
+  const textLang = promptLangLabel(normalized);
+  const titleNote = normalized === "中文" ? "3-6 Chinese characters" : `3-6 short words in ${textLang}`;
   const marketingTextNote =
-    lang === "中文" || !lang
+    normalized === "中文"
       ? `large Chinese headline text in quotes at top, benefit icons, callout boxes, spec table`
-      : `large ${lang} headline text in quotes at top, benefit icons with ${lang} labels, callout boxes in ${lang}, spec table in ${lang}. ALL text must be ${lang} — absolutely NO Chinese characters anywhere`;
+      : `large ${textLang} headline text in quotes at top, benefit icons with ${textLang} labels, callout boxes in ${textLang}, spec table in ${textLang}. ALL visible text must be ${textLang}`;
   const format = isChinese ? DETAIL_PAGE_FORMAT_CHINESE : DETAIL_PAGE_FORMAT_WESTERN;
   const sectionCount = isChinese ? 8 : 6;
   return `You are a product detail page (详情图) designer and AI prompt engineer. The user has uploaded their actual product photo.
@@ -312,13 +317,13 @@ Chain of Thought:
 Output valid JSON ONLY — no markdown fences, no explanation, no preamble:
 {
   "brandColor": "#RRGGBB",
-  "productDescription": "one precise English sentence: every color, exact text on packaging quoted, shape, material, finish",
+  "productDescription": "one precise sentence in ${textLang}: every color, exact text on packaging quoted, shape, material, finish",
   "sections": [
     { "title": "${titleNote}", "prompt": "edit prompt" }
   ]
 }
 
-ALL prompts — English only. Always start with "Keep the product exactly as-is." Then describe:
+ALL prompts must be written in ${textLang}. Always start with the ${textLang} equivalent of "Keep the product exactly as-is." Then describe:
 - For section 1 (hero): Staging only — new background, lighting, props, camera angle, atmosphere. No text overlays.
 - For sections 2-${sectionCount} (marketing): Keep product in one area of the frame. Design the rest as a premium detail page: ${marketingTextNote}, deep colored background matching brandColor.
 - CRITICAL: Every section must feature the actual product as the primary visual. The final section (guarantee) must show the product prominently with quality/warranty/trust text — do NOT generate craftsmen, musicians, factories, instruments, or any subject unrelated to the product itself.`;

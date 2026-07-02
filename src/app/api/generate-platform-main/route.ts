@@ -12,6 +12,7 @@ import { getModelCost } from "@/lib/model-configs";
 import { safeClientMessage } from "@/lib/client-error";
 import { proxify, resolveInput, resolveInputs } from "@/lib/media-proxy";
 import { withDbRetry } from "@/lib/pg";
+import { normalizeOutputLang, promptLangLabel } from "@/lib/lang";
 
 // ── 通用「平台主图套图」生成路由 ────────────────────────────────────────────────
 // body.platform(淘宝/京东/拼多多/小红书/抖音/1688) → 取该平台配置(规则见
@@ -43,6 +44,8 @@ export async function POST(req: NextRequest) {
   const evidence = body.evidence as Evidence | undefined;
   const hook = typeof body.hook === "string" ? body.hook : undefined;
   const isFood = resolveIsFood(productName, category, body.isFood as boolean | undefined);
+  const textLang = normalizeOutputLang(typeof body.outputLanguage === "string" ? body.outputLanguage : undefined);
+  const textLangLabel = textLang ? promptLangLabel(textLang) : "English";
 
   const cfg = getPlatformConfig(platform);
   if (!cfg) return new Response(`data: ${JSON.stringify({ event: "error", message: `不支持的平台: ${platform || "(空)"}` })}\n\n`, { status: 400, headers: SSE_HEADERS });
@@ -55,8 +58,8 @@ export async function POST(req: NextRequest) {
   const userId = resolveUserId(req);
   let charge: ChargeHandle;
   try {
-    const perImage = await withDbRetry(() => getModelCost("image", IMAGE_COST));
-    charge = await withDbRetry(() => chargeForGeneration(userId, perImage * total, "image"));
+    const perImage = await withDbRetry(() => getModelCost("image-generate", IMAGE_COST));
+    charge = await withDbRetry(() => chargeForGeneration(userId, perImage * total, "image-generate"));
   } catch (e) {
     if (e instanceof GuardInsufficient) return insufficientCreditsSSE(e.balance, e.needed, SSE_HEADERS);
     throw e;
@@ -108,7 +111,7 @@ export async function POST(req: NextRequest) {
           refAssign = assignRefsForRoles(roles.map((r) => r.key), userRefs, refKinds);
           send({ event: "refs-analyzed", kinds: refKinds });
         }
-        const ctx: PlatformCtx = { productName, appearance, isFood, hook };
+        const ctx: PlatformCtx = { productName, appearance, isFood, hook, textLangLabel };
 
         const renderRole = async (idx: number, anchorUrl: string | null): Promise<string | undefined> => {
           const role = roles[idx];

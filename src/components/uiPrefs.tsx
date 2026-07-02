@@ -62,19 +62,39 @@ const DARK_TOKENS: ThemeTokens = {
 // Aligned with the globals.css :root light palette (neutral graphite-grey, no
 // lavender tints). These feed in-app components via useTheme().tokens.
 const LIGHT_TOKENS: ThemeTokens = {
-  bg: "#f5f6f8",
-  bgDeep: "#eceef2",
+  bg: "#eef0f4",
+  bgDeep: "#e4e7ee",
   sidebar: "#ffffff",
   card: "#ffffff",
-  cardAlt: "#f3f4f7",
-  inset: "#e9ebf0",
-  border: "#e3e5ea",
+  cardAlt: "#f4f5f8",
+  // inset = tinted well behind inputs / stepper dots / meta chips. Kept a soft
+  // tint (not pure white) so it still separates from the white panel; actual
+  // text inputs are lifted to pure-white via the .et-input-light class.
+  inset: "#f1f2f6",
+  // clearly-visible neutral hairline (≈ #D4D7DE) — was a near-invisible #e3e5ea.
+  border: "#d4d7de",
   text: "#14151a",
   accent: "var(--et-accent)",
   accentSoft: "#5A3FE0",
   danger: "#D93838",
   overlay: "rgba(20,21,26,0.45)",
-  textAlpha: (o: number) => `rgba(20,21,26,${o})`,
+  // Light-mode text-alpha remap (contrast fix — dark mode untouched).
+  // Near-black ink over white composites much lighter than white-over-dark:
+  // a raw 0.45 alpha yields only ~3:1 and 0.3 ~2:1 — secondary labels, nav
+  // items and captions were near-invisible. We lift the *mid* band (the text
+  // range 0.15–0.75) toward WCAG AA while leaving:
+  //   • very low alphas (≤0.15) untouched — those are fills/wells, not text
+  //   • high alphas (≥0.75) untouched — already strong body/primary text
+  // Result: 0.3→~0.56 (4.2:1), 0.45→~0.63 (5.3:1), 0.5→~0.65 (5.7:1). Monotonic,
+  // so hierarchy (faint < subtle < muted) is preserved, just readable.
+  textAlpha: (o: number) => {
+    let a = o;
+    if (o > 0.15 && o < 0.75) {
+      const t = (o - 0.15) / (0.75 - 0.15);
+      a = 0.5 + t * (0.75 - 0.5);
+    }
+    return `rgba(20,21,26,${a})`;
+  },
   borderAlpha: (o: number) => `rgba(20,21,26,${o})`,
 };
 

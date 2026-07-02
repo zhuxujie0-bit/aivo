@@ -16,6 +16,8 @@ export interface PlatformCtx {
   isFood?: boolean;
   /** 第1张主图可选钩子(产地/材质 | 服务 | 轻促销)。 */
   hook?: string;
+  /** Visible copy language inside international platform images/SVG text modules. */
+  textLangLabel?: string;
   /** 商家提供的真实规格(只用真实值;缺失留占位,绝不编造)。 */
   specs?: { label: string; value: string }[];
   faqs?: { q: string; a: string }[];

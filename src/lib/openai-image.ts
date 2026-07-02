@@ -21,6 +21,9 @@
 //   OPENAI_IMAGE_MODEL    — image model id (defaults to "gpt-image-2"); env-driven.
 // ================================================================================
 
+import { randomUUID } from "crypto";
+import { promises as fs } from "fs";
+import path from "path";
 import OpenAI, { toFile } from "openai";
 import { fal } from "@fal-ai/client";
 
@@ -59,12 +62,28 @@ export function toImageSize(size: { width: number; height: number }): ImageSize 
 
 // b64 image parts → fal.storage uploads → fal.media URLs (same host the old path
 // returned, so the allowlist + download/overlay routes need no changes).
+// Local dev fallback: if FAL_KEY is absent, persist files under public/ so the app
+// can still show generated images without a hosted CDN.
+const LOCAL_GENERATED_DIR = path.join(process.cwd(), "public", "generated-local");
+
 async function uploadB64ToFal(
   data: Array<{ b64_json?: string | null }> | undefined,
   format: ImageFormat,
 ): Promise<string[]> {
   const mime = format === "png" ? "image/png" : "image/jpeg";
   const parts = (data ?? []).filter((d): d is { b64_json: string } => !!d?.b64_json);
+  if (!process.env.FAL_KEY) {
+    await fs.mkdir(LOCAL_GENERATED_DIR, { recursive: true });
+    const ext = format === "png" ? "png" : "jpg";
+    const urls = await Promise.all(
+      parts.map(async (d) => {
+        const fileName = `${Date.now()}-${randomUUID()}.${ext}`;
+        await fs.writeFile(path.join(LOCAL_GENERATED_DIR, fileName), Buffer.from(d.b64_json, "base64"));
+        return `/generated-local/${fileName}`;
+      }),
+    );
+    return urls.filter(Boolean);
+  }
   const urls = await Promise.all(
     parts.map(async (d) => {
       const bytes = Buffer.from(d.b64_json, "base64");
@@ -125,6 +144,24 @@ export interface EditImagesInput {
 // fails just because the configured model doesn't take it.
 const SUPPORTS_INPUT_FIDELITY = /gpt-image-1\b/.test(OPENAI_IMAGE_MODEL);
 
+async function loadReferenceImage(url: string): Promise<{ bytes: Buffer; contentType: string }> {
+  if (url.startsWith("/generated-local/")) {
+    const fileName = path.basename(url);
+    const bytes = await fs.readFile(path.join(LOCAL_GENERATED_DIR, fileName));
+    const contentType = fileName.endsWith(".png") ? "image/png" : "image/jpeg";
+    return { bytes, contentType };
+  }
+  if (url.startsWith("/")) {
+    const filePath = path.join(process.cwd(), "public", url.replace(/^\/+/, ""));
+    const bytes = await fs.readFile(filePath);
+    const contentType = filePath.endsWith(".png") ? "image/png" : "image/jpeg";
+    return { bytes, contentType };
+  }
+  const ref = await fetch(url);
+  if (!ref.ok) throw new Error(`Failed to fetch reference image: ${ref.status}`);
+  return { bytes: Buffer.from(await ref.arrayBuffer()), contentType: ref.headers.get("content-type") || "image/png" };
+}
+
 // Shared edit core: run N parallel n=1 edits off in-memory reference bytes, then
 // re-host the results on fal.storage (same fal.media output the old path produced).
 async function runEdit(
@@ -154,10 +191,8 @@ async function runEdit(
 
 export async function editImages(input: EditImagesInput): Promise<string[]> {
   const format = input.outputFormat ?? "jpeg";
-  const ref = await fetch(input.imageUrl);
-  if (!ref.ok) throw new Error(`Failed to fetch reference image: ${ref.status}`);
-  const refBytes = Buffer.from(await ref.arrayBuffer());
-  return runEdit(refBytes, ref.headers.get("content-type") || "image/png", {
+  const ref = await loadReferenceImage(input.imageUrl);
+  return runEdit(ref.bytes, ref.contentType, {
     prompt: input.prompt, size: input.size, quality: input.quality, n: input.n, format, inputFidelity: input.inputFidelity,
   });
 }
@@ -215,13 +250,7 @@ export async function editImagesMulti(input: {
   if (urls.length === 1) {
     return editImages({ prompt: input.prompt, imageUrl: urls[0], size: input.size, quality: input.quality, n: input.n, outputFormat: format, inputFidelity: input.inputFidelity });
   }
-  const refs = await Promise.all(
-    urls.map(async (u) => {
-      const r = await fetch(u);
-      if (!r.ok) throw new Error(`Failed to fetch reference image: ${r.status}`);
-      return { bytes: Buffer.from(await r.arrayBuffer()), contentType: r.headers.get("content-type") || "image/png" };
-    }),
-  );
+  const refs = await Promise.all(urls.map((u) => loadReferenceImage(u)));
   return runEditMulti(refs, { prompt: input.prompt, size: input.size, quality: input.quality, n: input.n, format, inputFidelity: input.inputFidelity });
 }
 

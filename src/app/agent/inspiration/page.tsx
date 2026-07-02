@@ -26,7 +26,7 @@ import {
   type UploadKind,
 } from "@/components/videoRouting";
 import { useWorkflow } from "@/hooks/useWorkflow";
-import { detectTemplateLang } from "@/lib/lang";
+import { detectLang, detectTemplateLang, normalizeOutputLang } from "@/lib/lang";
 import type { TemplateLang } from "@/lib/prompt-templates-i18n";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -197,6 +197,15 @@ type Message =
 // image-edit). User turns contribute their text. URLs are short CDN links — never
 // base64. We cap how many prior turns we ship from the page (server then summarizes
 // the overflow), so even a very long session stays bounded on the wire.
+function sanitizeStoredMessages(value: unknown): Message[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((message): message is Message => {
+    if (!message || typeof message !== "object") return false;
+    const type = (message as { type?: unknown }).type;
+    return type !== "result" && type !== "detail-sections";
+  });
+}
+
 const MAX_HISTORY_TURNS_SENT = 24; // page-side cap; server summarizes older still
 function buildChatHistory(messages: Message[]): { history: HistoryTurn[]; assetManifest: string; assetList: AssetEntry[] } {
   const turns: HistoryTurn[] = [];
@@ -991,15 +1000,9 @@ export default function InspirationPage() {
   const videoType = wf.deliverable === "种草视频" ? "grass" : wf.deliverable === "品牌宣传" ? "brand" : "main";
 
 
-  const [messages, setMessages] = useState<Message[]>(() => {
-    try { return JSON.parse(localStorage.getItem("szyqai_messages") ?? "[]"); } catch { return []; }
-  });
-  const [selectedImage, setSelectedImage] = useState<string | null>(() => {
-    try { return localStorage.getItem("szyqai_selectedImage"); } catch { return null; }
-  });
-  const [selectedVideo, setSelectedVideo] = useState<string | null>(() => {
-    try { return localStorage.getItem("szyqai_selectedVideo"); } catch { return null; }
-  });
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [selectedVideo, setSelectedVideo] = useState<string | null>(null);
   // Active project (one conversation = one project). The flat szyqai_* keys hold
   // the live working copy; on every change it's also snapshotted into this project.
   const [currentProjectId, setCurrentProjectId] = useState<string>("");
@@ -1014,6 +1017,12 @@ export default function InspirationPage() {
   const [kbUploading, setKbUploading] = useState(false);
   const [kbSaving, setKbSaving] = useState(false);
   const [kbPreview, setKbPreview] = useState<string | null>(null);
+
+  useEffect(() => {
+    try { setMessages(sanitizeStoredMessages(JSON.parse(localStorage.getItem("szyqai_messages") ?? "[]"))); } catch {}
+    try { setSelectedImage(localStorage.getItem("szyqai_selectedImage")); } catch {}
+    try { setSelectedVideo(localStorage.getItem("szyqai_selectedVideo")); } catch {}
+  }, []);
   const [kbImageUrl, setKbImageUrl] = useState<string | null>(null);
   const [kbAnalysis, setKbAnalysis] = useState<string | null>(null);
   const [kbEntries, setKbEntries] = useState<Record<string, string[]>>({});
@@ -1024,12 +1033,14 @@ export default function InspirationPage() {
   // video CTA / manual override. Default 中文 (our base is Chinese sellers); NOT
   // bound to ecomType anymore.
   const [outputLang, setOutputLang] = useState("中文");
+  const [imageUnitCost, setImageUnitCost] = useState(20);
+  const [promptOptimizeCost, setPromptOptimizeCost] = useState(10);
   // Whether the user has EXPLICITLY picked these pills. The underlying value
   // Specs are pre-selected and shown highlighted from the start so users can see
   // the active defaults (语言 / 画质 / 分辨率 / 视频语言), matching 类型 / 平台 which
   // now also default to a concrete value. Each *Chosen flag starts true; deselecting
   // a pill (onChange → null) flips it back to the placeholder.
-  const [langChosen, setLangChosen] = useState(true);
+  const [langChosen, setLangChosen] = useState(false);
   const [qualityChosen, setQualityChosen] = useState(true);
   const [videoLangChosen, setVideoLangChosen] = useState(true);
   const [resolutionChosen, setResolutionChosen] = useState(true);
@@ -1043,6 +1054,29 @@ export default function InspirationPage() {
   useEffect(() => {
     try { if (localStorage.getItem("szyqai_version_seen") !== VERSION) setShowVersionModal(true); } catch {}
   }, []);
+  useEffect(() => {
+    fetch("/api/model-costs")
+      .then((r) => r.ok ? r.json() : null)
+      .then((d) => {
+        const n = Number(d?.imageGenerate);
+        if (Number.isFinite(n) && n > 0) setImageUnitCost(Math.floor(n));
+        const p = Number(d?.promptOptimize);
+        if (Number.isFinite(p) && p > 0) setPromptOptimizeCost(Math.floor(p));
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    const explicit = normalizeOutputLang(outputLang);
+    // inputLang only drives the legacy zh/en fallback template. Preserve the
+    // full language picker value in outputLang for backend prompt generation;
+    // otherwise Korean/Japanese/etc. get collapsed to English too early.
+    if (explicit === "中文") setInputLang("zh");
+    else if (explicit === "English") setInputLang("en");
+  }, [outputLang]);
+  const outputLangFor = useCallback(
+    (text?: string | null) => (langChosen ? outputLang : detectLang(text || "")),
+    [langChosen, outputLang],
+  );
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   // ── "继续编辑" edit source (Phase 0 chat-iterate) ──────────────────────────
@@ -1214,7 +1248,6 @@ export default function InspirationPage() {
   const [exportScope, setExportScope] = useState<"all" | "selected">("all");
   const [exportMode, setExportMode] = useState<"flatten" | "zip">("flatten");
   const [exportBg, setExportBg] = useState<"white" | "transparent">("white");
-  const [exportWatermark, setExportWatermark] = useState(false);
   // C8 — layer panel visibility
   const [showLayerPanel, setShowLayerPanel] = useState(false);
   const [mobileModalImage, setMobileModalImage] = useState<string | null>(null);
@@ -1869,16 +1902,20 @@ export default function InspirationPage() {
         ({ x, y, width } = placement);
       } else {
         const el = canvasRef.current;
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        const off = canvasOffsetRef.current;
-        const zoom = canvasZoomRef.current;
         const items = canvasItemsRef.current;
-        const cx = (-off.x + rect.width / 2) / zoom;
-        const cy = (-off.y + rect.height / 2) / zoom;
         const jitter = (items.length % 5) * 40 + 20;
-        x = cx - 150 + jitter;
-        y = cy - 150 + jitter;
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          const off = canvasOffsetRef.current;
+          const zoom = canvasZoomRef.current;
+          const cx = (-off.x + rect.width / 2) / zoom;
+          const cy = (-off.y + rect.height / 2) / zoom;
+          x = cx - 150 + jitter;
+          y = cy - 150 + jitter;
+        } else {
+          x = 20 + jitter;
+          y = 20 + jitter;
+        }
         width = 300;
       }
       commitHistory();
@@ -2223,7 +2260,7 @@ export default function InspirationPage() {
       clearInterval(timer);
 
       if (urls && urls.length) {
-        replaceLoading({ type: "result", images: urls, context, prompt });
+        setMessages((prev) => prev.filter((m) => m.type !== "loading"));
         setSelectedImage(urls[0]); setSelectedVideo(null);
         // Adopt any skeleton placeholders dropped at request time (resumable path);
         // falls back to a fresh drop if they're gone (e.g. after a full reload).
@@ -2727,7 +2764,7 @@ export default function InspirationPage() {
   // 视频按「分辨率费率/秒 × 秒数」计费（对应定价表）
   const VIDEO_RESOLUTION_RATE: Record<string, number> = { "480P": 9, "720P": 20, "1080P": 45, "2K": 80, "4K": 180 };
   // 图片按「画质档位/张 × 张数」计费
-  const IMAGE_QUALITY_PRICE: Record<string, number> = { low: 10, medium: 15, high: 20 };
+  const IMAGE_QUALITY_PRICE: Record<string, number> = { low: imageUnitCost, medium: imageUnitCost, high: imageUnitCost };
 
   // 实际生成张数：从平台 cfg 读取，只计 image 模块（过滤 SVG 文字模块）
   function getImgCount(deliverable: string, platform: string | null, isChinese: boolean): number {
@@ -3067,7 +3104,7 @@ export default function InspirationPage() {
           appearance: resolved?.appearance || undefined,
           platform: wf.platform || undefined,
           ecomType,
-          outputLanguage: outputLang,
+          outputLanguage: outputLangFor(resolved?.subject || sb.hook || lastUserTextRef.current),
           productImageUrl: uploadedImageUrl || undefined,
         }),
       });
@@ -3358,6 +3395,7 @@ export default function InspirationPage() {
   // generates the image directly — 1:1 with Flyelep's submit→photo flow.
   const handleGenerate = async (directOverride?: boolean) => {
     const userText = promptRef.current?.textContent?.trim() ?? "";
+    const targetOutputLang = outputLangFor(userText);
     // ── Multi-modal video path (NEW /api/generate-video). Triggered in 视频生成
     // mode whenever the inputs go beyond a single image (≥2 images, or any
     // audio/video). For lipsync (video+audio) a text prompt is optional. ──
@@ -3464,7 +3502,7 @@ export default function InspirationPage() {
       const chatRes = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userInput: userText, history, assetList, outputLanguage: outputLang }),
+        body: JSON.stringify({ userInput: userText, history, assetList, outputLanguage: targetOutputLang }),
       });
       if (chatRes.ok) {
         const chatData = await chatRes.json();
@@ -3490,7 +3528,7 @@ export default function InspirationPage() {
       style: wf.style ?? "",
       mood: wf.mood ?? "",
       audience: wf.audience ?? "",
-      outputLanguage: outputLang,
+      outputLanguage: targetOutputLang,
       imageModel: aliasModel(modelKey),
       hasReferenceImage: hasImage,
       imageUrl: editImageUrl ?? undefined,
@@ -3500,6 +3538,7 @@ export default function InspirationPage() {
       // 深入思考: image path runs a multi-step reasoning chain in expand-prompt.
       // Image-only by design (video already has its own pipeline server-side).
       deepThink: !isVideoMode && deepThink,
+      billPromptOptimize: !isVideoMode,
       videoDuration: isVideoMode ? wf.videoDuration : undefined,
       // Memory payload (image mode resolves references; video ignores it server-side)
       history,
@@ -3530,6 +3569,14 @@ export default function InspirationPage() {
         fetch("/api/expand-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(baseBody) }),
         fetch("/api/expand-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...baseBody, variantNote: style2Note }) }),
       ]);
+
+      if (res1.status === 402) {
+        const d = await res1.json().catch(() => null);
+        const needed = Number(d?.needed) || promptOptimizeCost;
+        showToast(t(`算力不足，需要 ${needed} 算力生成风格方案`, `Insufficient credits: ${needed} needed for style planning`));
+        setMessages((prev) => prev.filter((m) => m.type !== "loading"));
+        return;
+      }
 
       let p1 = fallback;
       let p2 = fallback;
@@ -3624,7 +3671,7 @@ export default function InspirationPage() {
             style: wf.style ?? "",
             mood: wf.mood ?? "",
             audience: wf.audience ?? "",
-            outputLanguage: outputLang,
+            outputLanguage: outputLangFor(userText || chosenPrompt),
             imageModel: aliasModel(isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2"),
             ...(isVideo ? { videoDuration: wf.videoDuration } : {}),
             ...(isVideo && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
@@ -3723,6 +3770,7 @@ export default function InspirationPage() {
           // the product's true appearance (anti-hallucination) when no photo was uploaded.
           productName: lastUserTextRef.current || undefined,
           deliverable: wf.deliverable,
+          outputLanguage: outputLangFor(lastUserTextRef.current || finalPrompt),
         }),
       });
       if (!res.body) throw new Error("No response body");
@@ -3760,10 +3808,7 @@ export default function InspirationPage() {
               }
             } else if (data.event === "result") {
               const imageUrls: string[] = data.imageUrls;
-              setMessages((prev) => {
-                const without = prev.filter((m) => m.type !== "loading");
-                return [...without, { type: "result", images: imageUrls, context, prompt: finalPrompt }];
-              });
+              setMessages((prev) => prev.filter((m) => m.type !== "loading"));
               if (imageUrls[0]) {
                 setSelectedImage(imageUrls[0]); setSelectedVideo(null);
                 // Swap the skeleton placeholder(s) for the finished images in place.
@@ -3860,7 +3905,7 @@ export default function InspirationPage() {
           ecomType,
           imageModel: aliasModel(wf.videoModel === "veo3" ? "veo3" : "video"),
           hasReferenceImage: true,
-          outputLanguage: outputLang,
+          outputLanguage: outputLangFor(baseText),
           imageUrl: imageToUse,
           videoDuration: wf.videoDuration,
           ...(wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
@@ -3973,8 +4018,9 @@ export default function InspirationPage() {
                 // 传全部已上传参考图(不止第一张),引擎每个角色都吃,模型灵活取角度。
                 imageUrls: readyImages.map((f) => f.url).filter((u): u is string => !!u),
                 imageQuality,
+                outputLanguage: outputLangFor(productDesc),
               }
-            : { productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLang, imageQuality, ecomType },
+            : { productDesc, imageUrl: uploadedImageUrl ?? undefined, outputLanguage: outputLangFor(productDesc), imageQuality, ecomType },
         ),
       });
 
@@ -4014,36 +4060,36 @@ export default function InspirationPage() {
             // opens only when the user clicks the chat thumbnail (detail-sections msg).
             // Auto-insert each section into the canvas as it streams in,
             // arranged in a vertical column centred on the current viewport.
-            if (data.url && canvasRef.current) {
+            if (data.url) {
               const el = canvasRef.current;
-              const rect = el.getBoundingClientRect();
-              const off = canvasOffsetRef.current;
-              const zoom = canvasZoomRef.current;
-              const cx = (-off.x + rect.width / 2) / zoom;
-              const cy = (-off.y + rect.height / 2) / zoom;
               const SLOT_W = 360;
               const SLOT_H = opts?.platformMode === "main" ? 360 : 540; // taobao 主图 1:1 square, else portrait
               const GAP = 20;
-              const numSections = ecomType === "domestic" ? 8 : 6;
-              const totalH = numSections * (SLOT_H + GAP) - GAP;
-              const startY = cy - totalH / 2;
+              let placement: { x: number; y: number; width: number };
+              if (el) {
+                const rect = el.getBoundingClientRect();
+                const off = canvasOffsetRef.current;
+                const zoom = canvasZoomRef.current;
+                const cx = (-off.x + rect.width / 2) / zoom;
+                const cy = (-off.y + rect.height / 2) / zoom;
+                const numSections = ecomType === "domestic" ? 8 : 6;
+                const totalH = numSections * (SLOT_H + GAP) - GAP;
+                const startY = cy - totalH / 2;
+                placement = { x: cx - SLOT_W / 2, y: startY + idx * (SLOT_H + GAP), width: SLOT_W };
+              } else {
+                placement = { x: 40, y: 40 + idx * (SLOT_H + GAP), width: SLOT_W };
+              }
               addImageToCanvas(
                 data.url as string,
                 data.title as string,
-                { x: cx - SLOT_W / 2, y: startY + idx * (SLOT_H + GAP), width: SLOT_W },
+                placement,
               );
             }
           }
 
           if (data.event === "done") {
             clearInterval(timer);
-            setMessages((prev) => {
-              const without = prev.filter((m) => m.type !== "loading");
-              return [
-                ...without,
-                { type: "detail-sections", sections: [...accumulated], productName: productDesc, label: opts?.platformMode === "main" ? "主图套图" : "详情图" },
-              ];
-            });
+            setMessages((prev) => prev.filter((m) => m.type !== "loading"));
           }
         }
       }
@@ -4341,7 +4387,7 @@ export default function InspirationPage() {
       await streamAgent({
         goal,
         ecomType,
-        outputLanguage: outputLang,
+        outputLanguage: outputLangFor(goal),
         referenceImageUrl: uploadedImageUrl ?? undefined,
         platformHint: selectedPlatform,
         deliverableHint: wf.deliverable ?? undefined,
@@ -4534,7 +4580,6 @@ export default function InspirationPage() {
           format: downloadFormat, quality: downloadQuality,
           mode,
           background: exportBg,
-          watermark: exportWatermark ? "ENGINTEL" : undefined,
         }),
       });
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "export failed"); }
@@ -4598,6 +4643,14 @@ export default function InspirationPage() {
   ];
 
   // ── Render ──────────────────────────────────────────────────────────────────
+  // Canvas work-area theming: in dark mode the canvas floor + controls used
+  // hardcoded dark values; in light mode we swap to a clean light workspace so
+  // the right canvas matches the light chat panel. Dark path keeps its original
+  // values exactly. `accentActiveText` = readable active-state accent text
+  // (pale lavender is invisible on a light surface → brand purple instead).
+  const isLightCanvas = mode === "light";
+  const accentActiveText = isLightCanvas ? "#5A3FE0" : "#c4b5ff";
+  const canvasCtrlShadow = isLightCanvas ? "0 6px 24px rgba(20,21,26,0.10)" : "0 6px 28px rgba(0,0,0,0.45)";
   return (
     <div
       style={{
@@ -5629,7 +5682,18 @@ export default function InspirationPage() {
                             opacity: !customIsReady ? 0.5 : 1,
                           }}
                         >
-                          {isGenerating ? t("生成中...", "Generating...") : promptTab === 2 ? t("用我的方案生成", "Generate with my style") : t(`用${tabLabels[promptTab]}生成`, `Generate with ${tabLabels[promptTab]}`)}
+                          {isGenerating
+                            ? t("生成中...", "Generating...")
+                            : (
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                <span>{promptTab === 2 ? t("用我的方案生成", "Generate with my style") : t(`用${tabLabels[promptTab]}生成`, `Generate with ${tabLabels[promptTab]}`)}</span>
+                                {!msg.isVideo && (
+                                  <span style={{ fontSize: 10, opacity: 0.85, background: "rgba(255,255,255,0.18)", padding: "1px 6px", borderRadius: 999 }}>
+                                    {displayCost}{t("算力", " cr")}
+                                  </span>
+                                )}
+                              </span>
+                            )}
                         </button>
                       </div>
                     )}
@@ -6247,9 +6311,9 @@ export default function InspirationPage() {
           <div style={{ padding: "10px 12px 10px" }} onClick={() => setOpenDropdown(null)}>
             <div
               style={{
-                background: "rgb(17,17,27)",
+                background: mode === "light" ? "var(--et-surface)" : "rgb(17,17,27)",
                 borderRadius: 14,
-                border: "1px solid rgba(var(--et-ink-rgb),0.07)",
+                border: mode === "light" ? "1px solid var(--et-border)" : "1px solid rgba(var(--et-ink-rgb),0.07)",
                 overflow: "visible",
               }}
               onClick={(e) => e.stopPropagation()}
@@ -6288,8 +6352,8 @@ export default function InspirationPage() {
                             ? "1px solid rgba(var(--et-accent-rgb),0.35)"
                             : "1px solid transparent",
                           borderRadius: 7,
-                          background: active ? "#1c1830" : "transparent",
-                          color: active ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.32)",
+                          background: active ? (mode === "light" ? "rgba(var(--et-accent-rgb),0.12)" : "#1c1830") : "transparent",
+                          color: active ? (mode === "light" ? tokens.accentSoft : "#c4b5ff") : "rgba(var(--et-ink-rgb),0.32)",
                           fontSize: isMobile ? 11 : 12,
                           fontWeight: active ? 600 : 400,
                           cursor: "pointer",
@@ -6462,7 +6526,9 @@ export default function InspirationPage() {
                     minHeight: 46,
                     maxHeight: 120,
                     outline: "none",
-                    color: "#fff",
+                    // Composer sits on a white card in light mode — white typed
+                    // text would be invisible. Use near-black ink there.
+                    color: mode === "light" ? "var(--et-text)" : "#fff",
                     fontSize: 13,
                     lineHeight: 1.55,
                     fontFamily: "'Noto Sans SC', sans-serif",
@@ -6507,7 +6573,7 @@ export default function InspirationPage() {
                     cursor: "pointer",
                     fontSize: 10,
                     fontFamily: "'Noto Sans SC', sans-serif",
-                    color: useAIOptimization ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.35)",
+                    color: useAIOptimization ? (mode === "light" ? tokens.accentSoft : "#c4b5ff") : "rgba(var(--et-ink-rgb),0.35)",
                     transition: "all 0.12s",
                   }}
                 >
@@ -6536,7 +6602,7 @@ export default function InspirationPage() {
                       cursor: "pointer",
                       fontSize: 10,
                       fontFamily: "'Noto Sans SC', sans-serif",
-                      color: deepThink ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.35)",
+                      color: deepThink ? (mode === "light" ? tokens.accentSoft : "#c4b5ff") : "rgba(var(--et-ink-rgb),0.35)",
                       transition: "all 0.12s",
                     }}
                   >
@@ -6572,7 +6638,7 @@ export default function InspirationPage() {
                             mood: wf.mood ?? "",
                             audience: wf.audience ?? "",
                             ecomType,
-                            outputLanguage: outputLang,
+                            outputLanguage: outputLangFor(text),
                             imageModel: aliasModel(orchestration.isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2"),
                             hasReferenceImage: !!uploadedImageUrl,
                             imageUrl: uploadedImageUrl,
@@ -6599,7 +6665,7 @@ export default function InspirationPage() {
                       cursor: aiRewriteLoading ? "not-allowed" : "pointer",
                       fontSize: 10,
                       fontFamily: "'Noto Sans SC', sans-serif",
-                      color: "#b8a8ff",
+                      color: mode === "light" ? tokens.accentSoft : "#b8a8ff",
                       opacity: aiRewriteLoading ? 0.5 : 1,
                       transition: "all 0.12s",
                     }}
@@ -6743,7 +6809,7 @@ export default function InspirationPage() {
                     background: showParams ? "rgba(var(--et-accent-rgb),0.14)" : "transparent",
                     border: `1px solid ${showParams ? "rgba(var(--et-accent-rgb),0.4)" : "rgba(var(--et-ink-rgb),0.08)"}`,
                     borderRadius: 999,
-                    color: showParams ? "#b49fff" : "rgba(var(--et-ink-rgb),0.3)",
+                    color: showParams ? (mode === "light" ? tokens.accentSoft : "#b49fff") : "rgba(var(--et-ink-rgb),0.3)",
                     fontSize: 11,
                     cursor: isGenerating ? "not-allowed" : "pointer",
                     opacity: isGenerating ? 0.4 : 1,
@@ -6831,7 +6897,12 @@ export default function InspirationPage() {
                     // Cost + rough ETA. In 视频生成 the multi-modal route owns the
                     // per-path cost (lipsync 45 / 口播 55 / 首尾帧 50 / 单图·文生 40);
                     // single-image / text-only video still uses the legacy estimate.
-                    const cost = orchestration.isVideoMode && videoRoute.useGenerateVideo ? videoRoute.cost : displayCost;
+                  const isPromptPlanStep = !orchestration.isVideoMode && !agentMode && useAIOptimization && hasInputText && genPhase !== "generating";
+                  const cost = isPromptPlanStep
+                    ? promptOptimizeCost
+                    : orchestration.isVideoMode && videoRoute.useGenerateVideo
+                    ? videoRoute.cost
+                    : displayCost;
                     const eta = orchestration.isVideoMode
                       ? videoRoute.etaLabel
                       : `${t("约", "~")} ${15 + (effectiveNumImages - 1) * 8}s`;
@@ -6860,7 +6931,7 @@ export default function InspirationPage() {
           flex: 1,
           position: "relative",
           overflow: "hidden",
-          background: "rgb(20,20,28)",
+          background: isLightCanvas ? "#e9ebf1" : "rgb(20,20,28)",
           backgroundImage: "radial-gradient(rgba(var(--et-ink-rgb),0.055) 1px, transparent 1px)",
           backgroundSize: `${22 * canvasZoom}px ${22 * canvasZoom}px`,
           backgroundPosition: `${canvasOffset.x}px ${canvasOffset.y}px`,
@@ -7361,7 +7432,7 @@ export default function InspirationPage() {
                 position: "absolute", left: screenMidX, top: toolbarTop, transform: "translateX(-50%)",
                 zIndex: 156, display: "flex", alignItems: "center", gap: 2, padding: 5,
                 background: "rgba(16,16,26,0.94)", border: "1px solid rgba(255,255,255,0.09)",
-                borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)",
+                borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: canvasCtrlShadow,
                 fontFamily: "'Noto Sans SC', sans-serif",
               }}
             >
@@ -7545,14 +7616,14 @@ export default function InspirationPage() {
                     cursor: "pointer", textAlign: "left",
                     transition: "transform 0.22s cubic-bezier(0.2,0.8,0.3,1), box-shadow 0.22s, border-color 0.22s, background 0.22s",
                     display: "flex", flexDirection: "column", gap: 10,
-                    boxShadow: "0 2px 10px rgba(0,0,0,0.25)",
+                    boxShadow: isLightCanvas ? "0 2px 10px rgba(20,21,26,0.08)" : "0 2px 10px rgba(0,0,0,0.25)",
                   }}
                   onMouseEnter={(e) => {
                     const el = e.currentTarget as HTMLButtonElement;
                     el.style.transform = "translateY(-3px)";
                     el.style.background = `linear-gradient(145deg, ${card.color}14 0%, rgba(var(--et-ink-rgb),0.02) 60%)`;
                     el.style.borderColor = `${card.color}55`;
-                    el.style.boxShadow = `0 12px 32px rgba(0,0,0,0.45), 0 0 24px ${card.color}26`;
+                    el.style.boxShadow = isLightCanvas ? `0 12px 30px rgba(20,21,26,0.14), 0 0 22px ${card.color}22` : `0 12px 32px rgba(0,0,0,0.45), 0 0 24px ${card.color}26`;
                     const chip = el.querySelector("[data-chip]") as HTMLElement | null;
                     if (chip) { chip.style.boxShadow = `0 0 20px ${card.color}50`; chip.style.background = `${card.color}28`; }
                     const arrow = el.querySelector("[data-arrow]") as HTMLElement | null;
@@ -7563,7 +7634,7 @@ export default function InspirationPage() {
                     el.style.transform = "translateY(0)";
                     el.style.background = "linear-gradient(145deg, rgba(var(--et-ink-rgb),0.045) 0%, rgba(var(--et-ink-rgb),0.015) 100%)";
                     el.style.borderColor = "rgba(var(--et-ink-rgb),0.07)";
-                    el.style.boxShadow = "0 2px 10px rgba(0,0,0,0.25)";
+                    el.style.boxShadow = isLightCanvas ? "0 2px 10px rgba(20,21,26,0.08)" : "0 2px 10px rgba(0,0,0,0.25)";
                     const chip = el.querySelector("[data-chip]") as HTMLElement | null;
                     if (chip) { chip.style.boxShadow = "none"; chip.style.background = `${card.color}18`; }
                     const arrow = el.querySelector("[data-arrow]") as HTMLElement | null;
@@ -7572,7 +7643,7 @@ export default function InspirationPage() {
                   <div data-chip style={{ width: 38, height: 38, borderRadius: 11, background: `${card.color}18`, border: `1px solid ${card.color}30`, display: "flex", alignItems: "center", justifyContent: "center", color: card.color, transition: "box-shadow 0.22s, background 0.22s" }}>{card.icon}</div>
                   <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, color: "#fff", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>{card.title}</div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: isLightCanvas ? "rgba(var(--et-ink-rgb),0.92)" : "#fff", fontFamily: "'Noto Sans SC', sans-serif", marginBottom: 3 }}>{card.title}</div>
                       <div style={{ fontSize: 11, color: "rgba(var(--et-ink-rgb),0.35)", fontFamily: "'Noto Sans SC', sans-serif" }}>{card.sub}</div>
                     </div>
                     <span data-arrow style={{ color: card.color, fontSize: 14, opacity: 0, transform: "translateX(-4px)", transition: "opacity 0.22s, transform 0.22s", flexShrink: 0 }}>›</span>
@@ -7629,7 +7700,7 @@ export default function InspirationPage() {
             <div style={{ position: "absolute", top: 16, right: 16, display: "flex", gap: 8, zIndex: 120 }} onClick={(e) => e.stopPropagation()}>
               <div style={{ position: "relative" }}>
                 <button onClick={() => setShowQueuePanel(!showQueuePanel)} title={t("队列任务", "Queue")}
-                  style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: showQueuePanel ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: showQueuePanel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: showQueuePanel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                  style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: showQueuePanel ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: showQueuePanel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: showQueuePanel ? accentActiveText : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                   <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
                   {t("队列任务", "Queue")}
                 </button>
@@ -7640,7 +7711,7 @@ export default function InspirationPage() {
               {(agentMode || agentSteps.length > 0 || agentStatus !== "idle") && (
                 <div style={{ position: "relative" }}>
                   <button onClick={() => setAgentOpen((v) => !v)} title={t("智能体步骤", "Agent steps")}
-                    style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: agentOpen ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: agentOpen ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: agentOpen ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                    style={{ height: 34, padding: "0 13px", display: "flex", alignItems: "center", gap: 6, background: agentOpen ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: agentOpen ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: agentOpen ? accentActiveText : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                     <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                     {t("智能体", "Agent")}
                     {(agentStatus === "planning" || agentStatus === "running") && (
@@ -7675,7 +7746,7 @@ export default function InspirationPage() {
                 </button>
               </Link>
               <button onClick={() => setShowLayerPanel((v) => !v)}
-                style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: showLayerPanel ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: showLayerPanel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: showLayerPanel ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
+                style={{ height: 34, padding: "0 14px", display: "flex", alignItems: "center", gap: 6, background: showLayerPanel ? "rgba(var(--et-accent-rgb),0.2)" : "var(--et-surface)", border: showLayerPanel ? "1px solid rgba(var(--et-accent-rgb),0.4)" : "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 10, color: showLayerPanel ? accentActiveText : "rgba(var(--et-ink-rgb),0.72)", fontSize: 12, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(8px)" }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
                 {t("图层", "Layers")}
               </button>
@@ -7694,7 +7765,7 @@ export default function InspirationPage() {
             {/* ── Layer panel (front → back) ── */}
             {showLayerPanel && (
               <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}
-                style={{ position: "absolute", top: 60, right: 16, width: 248, maxHeight: "calc(100% - 140px)", display: "flex", flexDirection: "column", zIndex: 118, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 12px 40px rgba(0,0,0,0.55)", overflow: "hidden" }}>
+                style={{ position: "absolute", top: 60, right: 16, width: 248, maxHeight: "calc(100% - 140px)", display: "flex", flexDirection: "column", zIndex: 118, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.1)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: isLightCanvas ? "0 12px 40px rgba(20,21,26,0.14)" : "0 12px 40px rgba(0,0,0,0.55)", overflow: "hidden" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", borderBottom: "1px solid rgba(var(--et-ink-rgb),0.07)" }}>
                   <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(var(--et-ink-rgb),0.82)", fontFamily: "'Noto Sans SC', sans-serif" }}>{t("图层", "Layers")} ({canvasItems.length})</span>
                   <button onClick={() => setShowLayerPanel(false)} style={{ width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "rgba(var(--et-ink-rgb),0.4)", fontSize: 13, cursor: "pointer" }}>✕</button>
@@ -7758,7 +7829,7 @@ export default function InspirationPage() {
             )}
 
             {/* center: design-tool pill — icon-based (Figma/Canva style) */}
-            <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}
+            <div style={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: canvasCtrlShadow }}
               onClick={(e) => e.stopPropagation()}>
               {[
                 { key: "select", title: t("选择 (V)", "Select (V)"), active: canvasTool === "select" && !spaceHeld, onClick: () => setCanvasTool("select"),
@@ -7773,7 +7844,7 @@ export default function InspirationPage() {
                 <button key={t.key} onClick={t.onClick} title={t.title}
                   onMouseEnter={(e) => { if (!t.active) e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                   onMouseLeave={(e) => { e.currentTarget.style.background = t.active ? "rgba(var(--et-accent-rgb),0.25)" : "transparent"; }}
-                  style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: t.active ? "rgba(var(--et-accent-rgb),0.25)" : "transparent", border: "none", borderRadius: 8, color: t.active ? "#c4b5ff" : "rgba(var(--et-ink-rgb),0.72)", cursor: "pointer", transition: "background 0.15s" }}>{t.icon}</button>
+                  style={{ width: 36, height: 32, display: "flex", alignItems: "center", justifyContent: "center", background: t.active ? "rgba(var(--et-accent-rgb),0.25)" : "transparent", border: "none", borderRadius: 8, color: t.active ? accentActiveText : "rgba(var(--et-ink-rgb),0.72)", cursor: "pointer", transition: "background 0.15s" }}>{t.icon}</button>
               ))}
               <div style={{ width: 1, height: 18, background: "rgba(var(--et-ink-rgb),0.1)", margin: "0 4px" }} />
               <button disabled={past.length === 0} onClick={undo} title={t("撤销 (⌘Z)", "Undo (⌘Z)")}
@@ -7791,7 +7862,7 @@ export default function InspirationPage() {
             </div>
 
             {/* bottom-left: unified zoom capsule */}
-            <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ position: "absolute", bottom: 16, left: 16, display: "flex", alignItems: "center", gap: 2, padding: 5, zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, backdropFilter: "blur(14px)", boxShadow: canvasCtrlShadow }} onClick={(e) => e.stopPropagation()}>
               <button onClick={() => zoomByButton(-1)} title={t("缩小", "Zoom out")}
                 onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(var(--et-ink-rgb),0.07)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
@@ -7816,7 +7887,7 @@ export default function InspirationPage() {
             <button
               disabled={canvasItems.length === 0}
               onClick={(e) => { e.stopPropagation(); const all = canvasItems.filter((it) => !it.hidden); if (all.length > 0 && canvasSelectedIds.size === all.length) setCanvasSelectedIds(new Set()); else setCanvasSelectedIds(new Set(all.map((it) => it.id))); }}
-              style={{ position: "absolute", bottom: 16, right: 70, height: 36, padding: "0 16px", zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, color: canvasItems.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(14px)", boxShadow: "0 6px 28px rgba(0,0,0,0.45)" }}>
+              style={{ position: "absolute", bottom: 16, right: 70, height: 36, padding: "0 16px", zIndex: 100, background: "var(--et-surface)", border: "1px solid rgba(var(--et-ink-rgb),0.09)", borderRadius: 12, color: canvasItems.length === 0 ? "rgba(var(--et-ink-rgb),0.25)" : "rgba(var(--et-ink-rgb),0.75)", fontSize: 12, cursor: canvasItems.length === 0 ? "not-allowed" : "pointer", fontFamily: "'Noto Sans SC', sans-serif", backdropFilter: "blur(14px)", boxShadow: canvasCtrlShadow }}>
               {canvasItems.length > 0 && canvasSelectedIds.size === canvasItems.filter((it) => !it.hidden).length ? t("取消全选", "Deselect All") : t("全选", "Select All")}
             </button>
           </>
@@ -7967,17 +8038,6 @@ export default function InspirationPage() {
                         {seg("transparent", exportBg, () => setExportBg("transparent"), "透明")}
                       </div>
                     </div>
-                  )}
-                  {exportMode === "flatten" && (
-                    <button onClick={() => setExportWatermark(!exportWatermark)} style={{
-                      display: "flex", alignItems: "center", gap: 8, width: "100%", marginBottom: 20, padding: "9px 12px",
-                      borderRadius: 8, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
-                      border: exportWatermark ? "1.5px solid var(--et-accent)" : "1px solid rgba(var(--et-ink-rgb),0.1)",
-                      background: exportWatermark ? "rgba(var(--et-accent-rgb),0.12)" : "rgba(var(--et-ink-rgb),0.04)",
-                    }}>
-                      <span style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#fff", background: exportWatermark ? "var(--et-accent)" : "transparent", border: exportWatermark ? "none" : "1px solid rgba(var(--et-ink-rgb),0.25)" }}>{exportWatermark ? "✓" : ""}</span>
-                      <span style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.7)" }}>添加 ENGINTEL 水印</span>
-                    </button>
                   )}
                 </>
               );

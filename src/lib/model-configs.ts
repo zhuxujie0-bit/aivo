@@ -2,6 +2,7 @@ import { getPool } from "@/lib/pg";
 import {
   IMAGE_COST,
   IMAGE_COST_WHITE_BG,
+  PROMPT_OPTIMIZE_COST,
   DETAIL_PAGE_PER_SECTION,
   VEO3_COST,
   SEEDANCE_COST,
@@ -27,6 +28,7 @@ const SELECT = "id, key, label, cost, enabled, sort, created_at";
 
 // key → 常量兜底成本。与 0006 迁移种子保持一致。
 const FALLBACK_COST: Record<string, number> = {
+  "expand-prompt": PROMPT_OPTIMIZE_COST,
   "image-generate": IMAGE_COST,
   "image-white-bg": IMAGE_COST_WHITE_BG,
   "detail-page": DETAIL_PAGE_PER_SECTION,

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { LogoMark } from "@/components/Logo";
 import WalletPanel from "@/components/Pay/WalletPanel";
@@ -133,19 +133,40 @@ export default function Sidebar() {
   const [avatarUrl, setAvatarUrl] = useState<string>("");
   const [avatarUser, setAvatarUser] = useState<{ phone: string; nickname: string } | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/user/me")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (cancelled || !d) return;
-        if (typeof d.credits === "number") setBalance(d.credits);
-        if (typeof d.avatarUrl === "string") setAvatarUrl(d.avatarUrl);
-        setAvatarUser({ phone: d.phone || "", nickname: d.nickname || "" });
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
+  const refreshProfile = useCallback(async () => {
+    try {
+      const r = await fetch("/api/user/me", { cache: "no-store" });
+      const d = r.ok ? await r.json() : null;
+      if (!d) {
+        setBalance(null);
+        setAvatarUrl("");
+        setAvatarUser(null);
+        return;
+      }
+      if (typeof d.credits === "number") setBalance(d.credits);
+      if (typeof d.avatarUrl === "string") setAvatarUrl(d.avatarUrl);
+      setAvatarUser({ phone: d.phone || "", nickname: d.nickname || "" });
+    } catch {
+      // 保持当前 UI，避免短暂网络抖动把侧栏清空。
+    }
   }, []);
+
+  useEffect(() => {
+    void refreshProfile();
+  }, [pathname, refreshProfile]);
+
+  useEffect(() => {
+    const onFocus = () => { void refreshProfile(); };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void refreshProfile();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [refreshProfile]);
 
   // 个人中心保存头像后会 dispatch 此事件 → 无需整页刷新即时同步侧栏头像。
   useEffect(() => {

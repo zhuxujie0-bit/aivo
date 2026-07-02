@@ -28,9 +28,10 @@ export function keepIdentityIntl(ctx: PlatformCtx): string {
 }
 
 // ── 英文合规硬规则(所有国际平台所有模块拼上)。tone 由各平台传入。 ──────────────────
-export function hardRulesIntl(tone: string): string {
+export function hardRulesIntl(tone: string, textLang = "English"): string {
   return (
     `${tone} ` +
+    `All visible text/copy rendered in the image must be in ${textLang}; do not use English unless the target language is English. ` +
     "Real product photography, native un-over-retouched texture, sharp zoomable detail, mobile-readable. " +
     "★Compliance: represent the product exactly as actually shipped (no fake accessories, props, colors, or quantities); " +
     "compare only against a generic ordinary product — never name or show a real competitor brand; " +
@@ -85,8 +86,32 @@ const TRUST_EN = [
   { t: "Damage Covered", d: "Broken-on-arrival" },
 ];
 
+const DEFAULT_SPECS_KO = [
+  { label: "제품명", value: "상품명을 확인하세요" },
+  { label: "소재", value: "상품 정보를 확인하세요" },
+  { label: "크기 / 규격", value: "상품 정보를 확인하세요" },
+  { label: "용량 / 무게", value: "상품 정보를 확인하세요" },
+  { label: "색상 / 옵션", value: "옵션을 확인하세요" },
+  { label: "구성품", value: "상세 설명을 확인하세요" },
+];
+const DEFAULT_FAQS_KO = [
+  { q: "사이즈 / 옵션은 어떻게 선택하나요?", a: "사이즈표와 옵션을 확인한 뒤 주문해 주세요." },
+  { q: "배송은 얼마나 걸리나요?", a: "주문 후 빠르게 발송되며 배송 기간은 운송사에 따라 달라집니다." },
+  { q: "맞지 않으면 반품이나 교환이 가능한가요?", a: "미사용 및 재판매 가능한 상태라면 정책에 따라 가능합니다." },
+  { q: "A/S 지원이 있나요?", a: "품질 문제나 배송 중 파손은 정책에 따라 지원됩니다." },
+];
+const TRUST_KO = [
+  { t: "빠른 발송", d: "신속하게 출고" },
+  { t: "품질 확인", d: "발송 전 검수" },
+  { t: "간편 반품", d: "정책에 따른 반품" },
+  { t: "파손 지원", d: "도착 시 파손 대응" },
+];
+
+const isKorean = (ctx: PlatformCtx) => /Korean|한국어/.test(ctx.textLangLabel || "");
+
 export function svgSpecsEN(ctx: PlatformCtx, pal: PlatformPalette): string {
-  const specs = ctx.specs?.length ? ctx.specs : DEFAULT_SPECS_EN;
+  const ko = isKorean(ctx);
+  const specs = ctx.specs?.length ? ctx.specs : ko ? DEFAULT_SPECS_KO : DEFAULT_SPECS_EN;
   const rowH = 96, top = 320;
   const rows = specs.slice(0, 8).map((s, i) => {
     const y = top + i * rowH;
@@ -96,13 +121,14 @@ export function svgSpecsEN(ctx: PlatformCtx, pal: PlatformPalette): string {
       <text x="500" y="${y + 52}" font-family="${FONT}" font-size="28" fill="${pal.ink}">${esc(s.value)}</text>`;
   }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${DETAIL_W} ${DETAIL_H}">
-    ${header("SPECIFICATIONS", "Clear facts · know before you buy", pal)}
-    <text x="120" y="248" font-family="${FONT}" font-size="24" fill="${pal.accent}">● Only real seller-provided info is shown; missing fields: see listing or ask.</text>
+    ${header(ko ? "제품 사양" : "SPECIFICATIONS", ko ? "구매 전 확인할 핵심 정보" : "Clear facts · know before you buy", pal)}
+    <text x="120" y="248" font-family="${FONT}" font-size="24" fill="${pal.accent}">${ko ? "● 실제 판매자가 제공한 정보만 표시됩니다. 누락 항목은 상품 페이지를 확인하세요." : "● Only real seller-provided info is shown; missing fields: see listing or ask."}</text>
     ${rows}</svg>`;
 }
 
 export function svgFaqEN(ctx: PlatformCtx, pal: PlatformPalette): string {
-  const faqs = ctx.faqs?.length ? ctx.faqs : DEFAULT_FAQS_EN;
+  const ko = isKorean(ctx);
+  const faqs = ctx.faqs?.length ? ctx.faqs : ko ? DEFAULT_FAQS_KO : DEFAULT_FAQS_EN;
   const blockH = 218, top = 286;
   const blocks = faqs.slice(0, 4).map((f, i) => {
     const y = top + i * blockH;
@@ -118,13 +144,15 @@ export function svgFaqEN(ctx: PlatformCtx, pal: PlatformPalette): string {
       <line x1="120" y1="${y + 178}" x2="904" y2="${y + 178}" stroke="${pal.line}"/>`;
   }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${DETAIL_W} ${DETAIL_H}">
-    ${header("FAQ", "Answered upfront · buy with confidence", pal)}
+    ${header(ko ? "자주 묻는 질문" : "FAQ", ko ? "미리 확인하고 안심 구매" : "Answered upfront · buy with confidence", pal)}
     ${blocks}</svg>`;
 }
 
 export function svgTrustEN(_ctx: PlatformCtx, pal: PlatformPalette): string {
+  const ko = isKorean(_ctx);
+  const trustItems = ko ? TRUST_KO : TRUST_EN;
   const cardH = 230, top = 300;
-  const cards = TRUST_EN.map((s, i) => {
+  const cards = trustItems.map((s, i) => {
     const col = i % 2, row = Math.floor(i / 2);
     const x = 90 + col * 430, y = top + row * (cardH + 30);
     return `
@@ -136,10 +164,10 @@ export function svgTrustEN(_ctx: PlatformCtx, pal: PlatformPalette): string {
   }).join("");
   const by = top + 2 * (cardH + 30) + 20;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${DETAIL_W} ${DETAIL_H}">
-    ${header("WHY BUY FROM US", "Shop with peace of mind", pal)}
+    ${header(ko ? "믿고 구매하는 이유" : "WHY BUY FROM US", ko ? "안심하고 주문하세요" : "Shop with peace of mind", pal)}
     ${cards}
     <rect x="90" y="${by}" width="844" height="150" rx="24" fill="${pal.main}"/>
-    <text x="${DETAIL_W / 2}" y="${by + 70}" text-anchor="middle" font-family="${FONT}" font-size="42" font-weight="800" fill="#fff">In Stock · Ships Today</text>
-    <text x="${DETAIL_W / 2}" y="${by + 116}" text-anchor="middle" font-family="${FONT}" font-size="24" fill="${pal.accent}">Quality you can see · Order with confidence</text>
+    <text x="${DETAIL_W / 2}" y="${by + 70}" text-anchor="middle" font-family="${FONT}" font-size="42" font-weight="800" fill="#fff">${ko ? "재고 보유 · 빠른 발송" : "In Stock · Ships Today"}</text>
+    <text x="${DETAIL_W / 2}" y="${by + 116}" text-anchor="middle" font-family="${FONT}" font-size="24" fill="${pal.accent}">${ko ? "눈으로 확인하는 품질 · 안심 주문" : "Quality you can see · Order with confidence"}</text>
   </svg>`;
 }

@@ -1,5 +1,5 @@
 // ── AIVO 下载水印(仅免费/仅充值档用户)──────────────────────────────────────────
-// 免费用户(从未买过订阅套餐)导出图片/视频时，在右下角打半透明 "AIVO" 水印。
+// 免费用户(从未买过订阅套餐)导出图片/视频时，在画面中央烧进更明显的 "AIVO" 水印。
 // 判定见 credits.userHasPaidPlan；这里只负责「把水印烧进 buffer」。
 //   · 图片:sharp 合成 SVG 文字(样式镜像 /api/export flatten，保持一致观感)。
 //   · 视频:ffmpeg overlay 一张生成的 PNG(不依赖字体文件，跨部署更稳)。视频水印是
@@ -17,16 +17,19 @@ export const WATERMARK_TEXT = "AIVO";
 
 function watermarkSvg(text: string, W: number, H: number): { svg: string; boxW: number; boxH: number } {
   const safe = text.slice(0, 40).replace(/[<>&]/g, "");
-  const fs = Math.max(16, Math.round(Math.min(W, H) * 0.035));
-  const padX = Math.round(fs * 0.7), padY = Math.round(fs * 0.5);
-  const boxW = Math.round(safe.length * fs * 0.62) + padX * 2;
+  const fs = Math.max(56, Math.round(Math.min(W, H) * 0.16));
+  const padX = Math.round(fs * 0.22);
+  const padY = Math.round(fs * 0.14);
+  const boxW = Math.round(safe.length * fs * 0.74) + padX * 2;
   const boxH = fs + padY * 2;
-  const svg = `<svg width="${boxW}" height="${boxH}" xmlns="http://www.w3.org/2000/svg"><text x="${padX}" y="${padY + fs * 0.82}" font-family="Arial, sans-serif" font-size="${fs}" font-weight="600" fill="rgba(255,255,255,0.55)">${safe}</text></svg>`;
+  const x = Math.round(boxW / 2);
+  const y = Math.round(boxH / 2 + fs * 0.1);
+  const svg = `<svg width="${boxW}" height="${boxH}" xmlns="http://www.w3.org/2000/svg"><text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" font-family="Arial, sans-serif" font-size="${fs}" font-weight="800" letter-spacing="${Math.max(2, Math.round(fs * 0.035))}" fill="rgba(48,48,48,0.38)" stroke="rgba(255,255,255,0.16)" stroke-width="${Math.max(2, Math.round(fs * 0.02))}">${safe}</text></svg>`;
   return { svg, boxW, boxH };
 }
 
 /**
- * 给图片右下角合成 AIVO 半透明水印，返回 PNG buffer(调用方再转成目标格式)。
+ * 给图片中央合成 AIVO 水印，返回 PNG buffer(调用方再转成目标格式)。
  * 失败会抛出——图片水印是同步生成的核心一环，调用方按需 try/catch 决定回退。
  */
 export async function watermarkImageBuffer(buf: Buffer, text = WATERMARK_TEXT): Promise<Buffer> {
@@ -35,16 +38,14 @@ export async function watermarkImageBuffer(buf: Buffer, text = WATERMARK_TEXT): 
   const W = meta.width ?? 1024;
   const H = meta.height ?? 1024;
   const { svg, boxW, boxH } = watermarkSvg(text, W, H);
-  const padX = Math.round(Math.max(16, Math.round(Math.min(W, H) * 0.035)) * 0.7);
-  const padY = Math.round(Math.max(16, Math.round(Math.min(W, H) * 0.035)) * 0.5);
   return img
-    .composite([{ input: Buffer.from(svg), left: Math.max(0, W - boxW - padX), top: Math.max(0, H - boxH - padY) }])
+    .composite([{ input: Buffer.from(svg), left: Math.max(0, Math.round((W - boxW) / 2)), top: Math.max(0, Math.round((H - boxH) / 2)) }])
     .png()
     .toBuffer();
 }
 
 /**
- * 给视频右下角烧进 AIVO 水印(ffmpeg overlay 生成的 PNG)。BEST-EFFORT:
+ * 给视频中央烧进 AIVO 水印(ffmpeg overlay 生成的 PNG)。BEST-EFFORT:
  * 任意失败(无 ffmpeg / 转码超时 / 坏字节)都抛出，调用方 catch 后回退原始视频字节。
  * 音轨直接 copy;视频重编码用 veryfast 预设，并加 90s 超时防卡死。
  */
@@ -68,7 +69,7 @@ export async function watermarkVideoBuffer(buf: Buffer, text = WATERMARK_TEXT): 
       "-y",
       "-i", inPath,
       "-i", pngPath,
-      "-filter_complex", "overlay=W-w-24:H-h-24",
+      "-filter_complex", "overlay=(W-w)/2:(H-h)/2",
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
       "-c:a", "copy",
       "-movflags", "+faststart",

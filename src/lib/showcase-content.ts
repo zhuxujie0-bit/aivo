@@ -22,6 +22,17 @@ export interface ShowcaseCard {
   video?: boolean;
   /** optional real video that plays (muted) on hover; `src` acts as the poster */
   videoSrc?: string;
+  // ── 案例卡（点击开灯箱「做同款」）─────────────────────────────────────────────
+  // 仅由 public/showcase/manifest.json 注入的真实生成案例携带；普通展示卡不带，
+  // 点击行为不变。带 longSeq 的卡点击 → 灯箱（主图+详情长图 + 提示词 + 做同款）。
+  /** 主图 + 详情段竖排长图的图片序列（含主图首张）。 */
+  longSeq?: string[];
+  /** 该案例的用户提示词（brief，做同款时预填）。 */
+  brief?: string;
+  /** 完整提示词（含扩写，灯箱里可展开查看）。 */
+  prompt?: string;
+  /** 目标平台（淘宝/拼多多/小红书/京东…），灯箱角标用。 */
+  platform?: string;
 }
 
 // ── 种子默认（直接来自 MasonryShowcase.tsx 原硬编码的 CARDS 数组）──────────────
@@ -30,23 +41,10 @@ export interface ShowcaseCard {
 
 export const DEFAULT_SHOWCASE: ShowcaseCard[] = [
   { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/posters/gallery-1.jpg', ratio: 0.75, caption: '极简美学，沉浸生活。', video: true, videoSrc: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/gallery-1.mp4' },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-detail-garment.jpg', ratio: 1.0, caption: 'Perfect for pear-shaped bodies.' },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-hero-product.jpg', ratio: 0.72, caption: 'The sound of pure joy.' },
   { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/posters/gallery-4.jpg', ratio: 1.0, caption: '一键成片，电影质感。', video: true, videoSrc: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/gallery-4.mp4' },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-tool-upscale.jpg', ratio: 0.62, caption: 'This is a butter primer.' },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-solution-shelf.jpg', ratio: 1.55 },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-tool-scene.jpg', ratio: 0.92 },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-solution-cross-border.jpg', ratio: 0.78 },
   { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/posters/gallery-2.jpg', ratio: 0.75, caption: 'Need a work buddy?', video: true, videoSrc: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/gallery-2.mp4' },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-solution-dropship.jpg', ratio: 1.0 },
   { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/posters/gallery-5.jpg', ratio: 0.5625, caption: '竖屏带货，开箱即看。', video: true, videoSrc: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/gallery-5.mp4' },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-tool-outpaint.jpg', ratio: 1.35 },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-avatar-01.jpg', ratio: 0.8 },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v3-reuse-note.jpg', ratio: 1.1 },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-showcase-studio-final.jpg', ratio: 0.95 },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v2-avatar-02.jpg', ratio: 0.78 },
   { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/posters/gallery-3.jpg', ratio: 0.75, caption: 'Cinematic in one click.', video: true, videoSrc: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/videos/gallery-3.mp4' },
-  { src: 'https://engintel-assets.oss-cn-beijing.aliyuncs.com/create-demo/gallery/g11.png', ratio: 0.88 },
 ];
 
 // 数据访问（getShowcase / saveShowcase）在 server-only 的 `@/lib/showcase-store`

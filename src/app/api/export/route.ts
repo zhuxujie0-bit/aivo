@@ -6,7 +6,7 @@ import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput } from "@/lib/media-proxy";
 import { resolveUserId } from "@/lib/credit-guard";
 import { userHasPaidPlan } from "@/lib/credits";
-import { watermarkImageBuffer, WATERMARK_TEXT } from "@/lib/watermark";
+import { watermarkImageBuffer } from "@/lib/watermark";
 
 export const maxDuration = 120;
 
@@ -17,7 +17,7 @@ const MAX_LAYERS = 40;
 const MAX_DIM = 2048;
 
 // Convert a buffer to the requested format/quality (mirrors /api/download).
-async function convert(buf: Buffer, format: Format, quality: number): Promise<{ data: Buffer; ext: string; mime: string }> {
+async function convert(buf: Buffer | Uint8Array, format: Format, quality: number): Promise<{ data: Buffer; ext: string; mime: string }> {
   const q = Math.min(100, Math.max(1, quality));
   if (format === "png") return { data: await sharp(buf).png({ compressionLevel: Math.round((100 - q) / 11) }).toBuffer(), ext: "png", mime: "image/png" };
   if (format === "webp") return { data: await sharp(buf).webp({ quality: q }).toBuffer(), ext: "webp", mime: "image/webp" };
@@ -40,11 +40,11 @@ function fileResponse(data: Buffer, mime: string, filename: string): NextRespons
 // Shares the sequential-decode compositor + 2048 cap from /api/merge.
 export async function POST(req: NextRequest) {
   try {
-    const { layers, outW, outH, format = "jpg", quality = 90, mode = "flatten", background = "white", watermark } =
+    const { layers, outW, outH, format = "jpg", quality = 90, mode = "flatten", background = "white" } =
       (await req.json()) as {
         layers: Layer[]; outW: number; outH: number;
         format?: Format; quality?: number; mode?: "flatten" | "items";
-        background?: "white" | "transparent"; watermark?: string;
+        background?: "white" | "transparent";
       };
 
     if (!Array.isArray(layers) || layers.length < 1) return NextResponse.json({ error: "need at least 1 layer" }, { status: 400 });
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
             // skipped to protect the 120s route budget (see applyMark note above).
             files.push({ name: `素材-${nn}.mp4`, data: new Uint8Array(buf) });
           } else {
-            let ibuf: Buffer = buf;
+            let ibuf: Buffer | Uint8Array = buf;
             if (applyMark) {
               try { ibuf = await watermarkImageBuffer(buf); }
               catch (e) { console.error(`[export] watermark layer ${nn} skipped:`, String(e)); }
@@ -144,25 +144,16 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Bottom-right text watermark. Free/topup-only users are FORCED to AIVO (overrides
-    // any client-supplied text); paid-plan users keep their own optional canvas watermark.
-    const effWatermark = applyMark ? WATERMARK_TEXT : (typeof watermark === "string" ? watermark : "");
-    if (effWatermark.trim()) {
-      const text = effWatermark.trim().slice(0, 40).replace(/[<>&]/g, "");
-      const fs = Math.max(16, Math.round(Math.min(W, H) * 0.035));
-      const padX = Math.round(fs * 0.7), padY = Math.round(fs * 0.5);
-      const boxW = Math.round(text.length * fs * 0.62) + padX * 2;
-      const boxH = fs + padY * 2;
-      const svg = `<svg width="${boxW}" height="${boxH}" xmlns="http://www.w3.org/2000/svg"><text x="${padX}" y="${padY + fs * 0.82}" font-family="Arial, sans-serif" font-size="${fs}" font-weight="600" fill="rgba(255,255,255,0.55)">${text}</text></svg>`;
-      comps.push({ input: Buffer.from(svg), left: Math.max(0, W - boxW - padX), top: Math.max(0, H - boxH - padY) });
-    }
-
     const transparent = background === "transparent" && format !== "jpg";
     const bg = transparent ? { r: 0, g: 0, b: 0, alpha: 0 } : { r: 255, g: 255, b: 255, alpha: 1 };
-    const flat = await sharp({ create: { width: W, height: H, channels: 4, background: bg } })
+    let flat: Buffer | Uint8Array = await sharp({ create: { width: W, height: H, channels: 4, background: bg } })
       .composite(comps)
       .png()
       .toBuffer();
+    if (applyMark) {
+      try { flat = await watermarkImageBuffer(Buffer.from(flat)); }
+      catch (e) { console.error("[export] flatten watermark skipped:", String(e)); }
+    }
 
     const { data, ext, mime } = await convert(flat, format, quality);
     return fileResponse(data, mime, `canvas.${ext}`);

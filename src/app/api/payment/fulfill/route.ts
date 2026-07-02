@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOrderByOutTradeNo, creditOrder } from "@/lib/credits";
+import { settleReferralForPaidOrder } from "@/lib/referrals";
 import { safeErrorResponse } from "@/lib/client-error";
 
 export const runtime = "nodejs";
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest) {
     }
 
     const res = await creditOrder(outTradeNo, `MANUAL-${outTradeNo}`, order.amount_fen);
+    if (res.credited) await settleReferralForPaidOrder(outTradeNo);
     return NextResponse.json({ ok: true, credited: res.credited, balance: res.balance });
   } catch (err) {
     return safeErrorResponse(err);

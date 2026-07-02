@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getOrderByOutTradeNo, creditOrder, fenToYuan } from "@/lib/credits";
 import { aliVerifyNotify } from "@/lib/pay-alipay";
+import { settleReferralForPaidOrder } from "@/lib/referrals";
 
 export const runtime = "nodejs";
 
@@ -58,7 +59,8 @@ export async function POST(req: NextRequest) {
     const amountFen = params.total_amount
       ? Math.round(parseFloat(params.total_amount) * 100)
       : order.amount_fen;
-    await creditOrder(outTradeNo, tradeNo, amountFen);
+    const credited = await creditOrder(outTradeNo, tradeNo, amountFen);
+    if (credited.credited) await settleReferralForPaidOrder(outTradeNo);
 
     return plain("success");
   } catch (err) {

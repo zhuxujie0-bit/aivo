@@ -26,5 +26,8 @@ export async function GET(req: NextRequest) {
     code,
     invitedCount: stats.invitedCount,
     creditsEarned: stats.creditsEarned,
+    cashPendingFen: stats.cashPendingFen,
+    cashAvailableFen: stats.cashAvailableFen,
+    cashTotalFen: stats.cashTotalFen,
   });
 }

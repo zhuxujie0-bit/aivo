@@ -8,6 +8,7 @@ import {
 } from "@/lib/credits";
 import { aliQuery, isPayMock } from "@/lib/pay-alipay";
 import { wxQuery } from "@/lib/pay-wechat";
+import { settleReferralForPaidOrder } from "@/lib/referrals";
 import { verifyUid } from "@/lib/session-cookie";
 import { safeErrorResponse } from "@/lib/client-error";
 
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest) {
         const ageMs = Date.now() - new Date(order.created_at).getTime();
         if (ageMs >= 2000) {
           const res = await creditOrder(order.out_trade_no, `MOCK-${order.out_trade_no}`, order.amount_fen);
+          if (res.credited) await settleReferralForPaidOrder(order.out_trade_no);
           return NextResponse.json({ status: "paid", balance: res.balance });
         }
       }
@@ -64,7 +66,8 @@ export async function GET(req: NextRequest) {
             : await aliQuery(o.out_trade_no);
           if ((q.tradeStatus === "TRADE_SUCCESS" || q.tradeStatus === "TRADE_FINISHED") && q.tradeNo) {
             // 金额核对在 credit_order RPC 内做（p_amount_fen 必须等于订单快照）。
-            await creditOrder(o.out_trade_no, q.tradeNo, o.amount_fen);
+            const res = await creditOrder(o.out_trade_no, q.tradeNo, o.amount_fen);
+            if (res.credited) await settleReferralForPaidOrder(o.out_trade_no);
             creditedAny = true;
           }
         } catch {

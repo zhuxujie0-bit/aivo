@@ -21,10 +21,15 @@ const NAV: { href: string; label: string; icon: string }[] = [
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const shellStyle: React.CSSProperties = {
+    fontFamily: FONT,
+    color: "var(--et-text)",
+    colorScheme: "dark",
+  };
 
   // 登录页不套后台外壳。
   if (pathname === "/admin/login") {
-    return <div data-theme="light" style={{ fontFamily: FONT }}>{children}</div>;
+    return <div data-theme="dark" style={shellStyle}>{children}</div>;
   }
 
   const logout = async () => {
@@ -33,7 +38,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   return (
-    <div data-theme="light" style={{ display: "flex", minHeight: "100dvh", background: BG, fontFamily: FONT, color: "var(--et-text)" }}>
+    <div
+      data-theme="dark"
+      style={{
+        ...shellStyle,
+        display: "flex",
+        minHeight: "100dvh",
+        background: BG,
+      }}
+    >
       {/* Sidebar */}
       <aside
         style={{

@@ -23,8 +23,8 @@ interface LoginModalProps {
   onLogin?: (user: LoginUser) => void;
   /**
    * Full-page variant: drops the dismiss overlay + close button, fills the
-   * viewport, and on successful login redirects to the `redirect` search param
-   * (or `/agent/inspiration`). Used by `src/app/login/page.tsx`.
+   * viewport, and on successful login ALWAYS redirects to `/agent/inspiration`
+   * (the main generation page). Used by `src/app/login/page.tsx`.
    * NOTE: when `asPage` is true the component reads `useSearchParams()`, so the
    * consumer must wrap it in a <Suspense> boundary.
    */

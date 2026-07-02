@@ -22,12 +22,14 @@ export async function GET(req: NextRequest) {
   // 邀请码由 user_id 确定性派生（无需查库）；统计 fail-soft（库异常 → 全 0）。
   const code = referralCodeFor(userId);
   const stats = await getReferralStats(userId);
+  const commissionFen = Number((stats as { commissionFen?: unknown }).commissionFen) || 0;
   return NextResponse.json({
     code,
     invitedCount: stats.invitedCount,
     creditsEarned: stats.creditsEarned,
-    cashPendingFen: stats.cashPendingFen,
-    cashAvailableFen: stats.cashAvailableFen,
-    cashTotalFen: stats.cashTotalFen,
+    commissionFen,
+    stats: {
+      commissionFen,
+    },
   });
 }

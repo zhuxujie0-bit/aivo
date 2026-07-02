@@ -49,7 +49,6 @@ export async function POST(req: NextRequest) {
 
     if (!Array.isArray(layers) || layers.length < 1) return NextResponse.json({ error: "need at least 1 layer" }, { status: 400 });
     if (layers.length > MAX_LAYERS) return NextResponse.json({ error: `too many layers (max ${MAX_LAYERS})` }, { status: 400 });
-
     // Resolve any client-supplied proxied urls back to the REAL provider urls BEFORE the
     // host allowlist checks + server-side fetch below (covers both items and flatten modes).
     for (const l of layers) l.url = resolveInput(l.url);

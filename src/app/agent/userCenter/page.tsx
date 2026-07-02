@@ -1,12 +1,18 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { logout } from "@/lib/logout";
 import { PRESET_AVATARS } from "@/lib/avatars";
 import AbstractAvatar, { avatarSeed } from "@/components/Auth/AbstractAvatar";
 
-// ── Types ─────────────────────────────────────────────────────────────────────
+interface PayoutProfile {
+  payoutMethod: "alipay" | "bank";
+  accountName: string;
+  alipayAccount: string;
+  bankName: string;
+  bankCardNo: string;
+}
 
 interface UserProfile {
   id: string;
@@ -15,34 +21,29 @@ interface UserProfile {
   avatarUrl: string;
   credits: number;
   createdAt: string;
+  cashPendingFen: number;
+  cashAvailableFen: number;
+  cashTotalFen: number;
+  payoutProfile: PayoutProfile | null;
 }
 
-// Broadcast an avatar change so the sidebar (and any other live listener) can
-// update without a full reload. Sidebar listens for this on mount.
-const AVATAR_CHANGED_EVENT = "engintel:avatar-changed";
+export const AVATAR_CHANGED_EVENT = "engintel:avatar-changed";
 
 interface LedgerEntry {
   id: string;
   kind?: "credit" | "cash";
-  delta: number;
-  balance_after: number;
+  delta?: number;
+  balance_after?: number;
   reason: string;
+  direction?: "income" | "expense";
   amount_fen?: number;
   status?: string;
-  direction?: "income" | "expense";
   payout_method?: "alipay" | "bank";
   created_at: string;
 }
 
-interface ReferralWallet {
-  cashPendingFen: number;
-  cashAvailableFen: number;
-  cashTotalFen: number;
-}
+const MIN_WITHDRAWAL_FEN = 10_000;
 
-type WithdrawMethod = "alipay" | "bank";
-
-// reason → 中文功能名（充值 / 各类生成 / AI 工具）
 const REASON_LABELS: Record<string, string> = {
   topup: "算力充值",
   "image-generate": "生成图片",
@@ -61,28 +62,19 @@ const REASON_LABELS: Record<string, string> = {
   enhance: "画质增强",
   scene: "场景替换",
   "text-removal": "文字消除",
-  "referral-cash-pending": "现金返佣（待结算）",
-  "referral-cash-available": "现金返佣入账",
-  "referral-cash-reviewing": "提现审核中",
+  "referral-cash-pending": "返佣待结算",
+  "referral-cash-available": "返佣到账",
+  "referral-cash-reviewing": "返佣提现审核中",
   "withdrawal-request": "提现申请",
 };
-
-function reasonLabel(reason: string): string {
-  if (REASON_LABELS[reason]) return REASON_LABELS[reason];
-  if (reason?.startsWith("video-")) return "生成视频";
-  if (reason?.startsWith("refund:")) return "失败退款";
-  return reason || "算力变动";
-}
-
-// ── Styles ────────────────────────────────────────────────────────────────────
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
   padding: "12px 14px",
   borderRadius: 10,
-  border: "1px solid var(--et-border)",
-  background: "var(--et-surface-3)",
-  color: "var(--et-text)",
+  border: "1px solid rgba(255,255,255,0.12)",
+  background: "rgba(255,255,255,0.05)",
+  color: "#fff",
   fontSize: 15,
   outline: "none",
   boxSizing: "border-box",
@@ -92,17 +84,41 @@ const inputStyle: React.CSSProperties = {
 
 const readOnlyStyle: React.CSSProperties = {
   ...inputStyle,
-  background: "var(--et-surface-2)",
-  color: "var(--et-text-muted)",
+  background: "rgba(255,255,255,0.03)",
+  color: "rgba(255,255,255,0.5)",
   cursor: "not-allowed",
 };
 
 const labelStyle: React.CSSProperties = {
   fontSize: 13,
-  color: "var(--et-text-muted)",
+  color: "rgba(255,255,255,0.5)",
   marginBottom: 6,
   fontWeight: 500,
 };
+
+const sectionCardStyle: React.CSSProperties = {
+  background: "#111118",
+  border: "1px solid rgba(255,255,255,0.08)",
+  borderRadius: 16,
+  padding: "24px",
+};
+
+function reasonLabel(reason: string): string {
+  if (REASON_LABELS[reason]) return REASON_LABELS[reason];
+  if (reason?.startsWith("video-")) return "生成视频";
+  if (reason?.startsWith("refund:")) return "失败退款";
+  return reason || "算力变动";
+}
+
+function emptyPayoutProfile(method: "alipay" | "bank" = "alipay"): PayoutProfile {
+  return {
+    payoutMethod: method,
+    accountName: "",
+    alipayAccount: "",
+    bankName: "",
+    bankCardNo: "",
+  };
+}
 
 function formatDate(iso: string): string {
   if (!iso) return "";
@@ -119,173 +135,177 @@ function formatDateTime(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function formatMoney(fen: number): string {
-  return `¥${(Math.max(0, fen) / 100).toFixed(2)}`;
+function formatFen(fen: number): string {
+  return `¥${(Math.max(0, fen) / 100).toLocaleString("zh-CN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
-// ── Component ─────────────────────────────────────────────────────────────────
+function parseYuanInput(value: string): number {
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  const match = trimmed.match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  if (!match) return Number.NaN;
+  const whole = Number(match[1] ?? "0");
+  const decimal = (match[2] ?? "").padEnd(2, "0");
+  return whole * 100 + Number(decimal || "0");
+}
+
+function sanitizeAmountInput(value: string): string {
+  const cleaned = value.replace(/[^\d.]/g, "");
+  if (!cleaned) return "";
+  const normalized = cleaned.startsWith(".") ? `0${cleaned}` : cleaned;
+  const match = normalized.match(/^(\d+)(?:\.(\d{0,2})?)?/);
+  if (!match) return "";
+  const intPart = (match[1] ?? "").replace(/^0+(?=\d)/, "");
+  const hasDot = normalized.includes(".");
+  if (!hasDot) return intPart;
+  return `${intPart || "0"}.${match[2] ?? ""}`;
+}
+
+function validatePayoutForm(form: PayoutProfile): string {
+  if (!form.accountName.trim()) return "请填写收款人姓名";
+  if (form.payoutMethod === "alipay") {
+    if (!form.alipayAccount.trim()) return "请填写支付宝账号";
+  } else if (!form.bankName.trim() || !form.bankCardNo.trim()) {
+    return "请填写银行卡开户行和卡号";
+  }
+  return "";
+}
+
+function ledgerMeta(entry: LedgerEntry): { amountText: string; amountColor: string; detailText: string } {
+  if (entry.kind === "cash") {
+    const amount = Math.abs(Number(entry.amount_fen ?? 0));
+    const isIncome = entry.direction !== "expense";
+    const detailText =
+      entry.reason === "withdrawal-request"
+        ? `${entry.payout_method === "bank" ? "银行卡" : "支付宝"} · ${entry.status === "pending" ? "待处理" : entry.status === "paid" ? "已打款" : entry.status === "rejected" ? "已拒绝" : "处理中"}`
+        : entry.reason === "referral-cash-pending"
+          ? "待结算"
+          : entry.reason === "referral-cash-reviewing"
+            ? "审核中"
+            : "可提现";
+    return {
+      amountText: `${isIncome ? "+" : "-"}${formatFen(amount)}`,
+      amountColor: isIncome ? "#4ade80" : "#f59e0b",
+      detailText,
+    };
+  }
+
+  const delta = Number(entry.delta ?? 0);
+  return {
+    amountText: `${delta > 0 ? "+" : ""}${delta} 算力`,
+    amountColor: delta > 0 ? "#4ade80" : "#9B6BFF",
+    detailText: `余额 ${entry.balance_after ?? 0}`,
+  };
+}
 
 export default function UserCenterPage() {
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
+  const [ledgerLoading, setLedgerLoading] = useState(true);
+
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [payoutSaving, setPayoutSaving] = useState(false);
+  const [withdrawSubmitting, setWithdrawSubmitting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
   const [nickname, setNickname] = useState("");
-
-  // 头像：selectedAvatar 是「待保存」的选择（预设路径或上传后的 fal CDN URL）。
-  // 空串表示用默认渐变头像。uploading 标记上传中（禁用交互）。
   const [selectedAvatar, setSelectedAvatar] = useState("");
-  const [uploading, setUploading] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [payoutMethod, setPayoutMethod] = useState<"alipay" | "bank">("alipay");
+  const [payoutForm, setPayoutForm] = useState<PayoutProfile>(emptyPayoutProfile());
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawModalOpen, setWithdrawModalOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmChecked, setConfirmChecked] = useState(false);
 
-  // 使用明细
-  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
-  const [ledgerLoading, setLedgerLoading] = useState(true);
-  const [referralWallet, setReferralWallet] = useState<ReferralWallet>({
-    cashPendingFen: 0,
-    cashAvailableFen: 0,
-    cashTotalFen: 0,
-  });
-  const [withdrawOpen, setWithdrawOpen] = useState(false);
-  const [withdrawMethod, setWithdrawMethod] = useState<WithdrawMethod>("alipay");
-  const [withdrawAccountName, setWithdrawAccountName] = useState("");
-  const [withdrawAlipayAccount, setWithdrawAlipayAccount] = useState("");
-  const [withdrawBankName, setWithdrawBankName] = useState("");
-  const [withdrawBankCardNo, setWithdrawBankCardNo] = useState("");
-  const [withdrawSubmitting, setWithdrawSubmitting] = useState(false);
+  const applyProfile = useCallback((data: UserProfile, syncEditableState = true) => {
+    setProfile(data);
+    if (syncEditableState) {
+      setNickname(data.nickname || "");
+      setSelectedAvatar(data.avatarUrl || "");
+      const nextPayout = data.payoutProfile ?? emptyPayoutProfile(data.payoutProfile?.payoutMethod ?? "alipay");
+      setPayoutMethod(nextPayout.payoutMethod);
+      setPayoutForm(nextPayout);
+    }
+  }, []);
 
-  // ── Fetch profile ────────────────────────────────────────────────────────
+  const loadProfile = useCallback(async (syncEditableState = true) => {
+    const res = await fetch("/api/user/me");
+    if (res.status === 401) {
+      router.push("/login?redirect=/agent/userCenter");
+      return false;
+    }
+    if (!res.ok) {
+      throw new Error("加载用户信息失败");
+    }
+    const data = await res.json();
+    applyProfile(data, syncEditableState);
+    return true;
+  }, [applyProfile, router]);
+
+  const loadLedger = useCallback(async () => {
+    const res = await fetch("/api/credits/ledger");
+    if (!res.ok) {
+      setLedger([]);
+      return;
+    }
+    const data = await res.json();
+    setLedger(Array.isArray(data.entries) ? data.entries : []);
+  }, []);
+
   useEffect(() => {
-    async function load() {
+    let active = true;
+
+    async function bootstrap() {
       try {
-        const res = await fetch("/api/user/me");
-        if (res.status === 401) {
-          router.push("/login?redirect=/agent/userCenter");
-          return;
-        }
-        if (res.ok) {
-          const data = await res.json();
-          setProfile(data);
-          setNickname(data.nickname || "");
-          setSelectedAvatar(data.avatarUrl || "");
-        }
+        await Promise.all([
+          loadProfile(true),
+          loadLedger(),
+        ]);
       } catch {
-        setError("加载用户信息失败");
+        if (active) setError("加载用户信息失败");
+      } finally {
+        if (active) {
+          setLoading(false);
+          setLedgerLoading(false);
+        }
       }
-      setLoading(false);
     }
-    load();
-  }, [router]);
 
-  // ── Fetch 使用明细 ────────────────────────────────────────────────────────
+    bootstrap();
+    return () => {
+      active = false;
+    };
+  }, [loadLedger, loadProfile]);
+
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/credits/ledger")
-      .then((r) => (r.ok ? r.json() : { entries: [] }))
-      .then((data) => {
-        if (!cancelled) setLedger(Array.isArray(data.entries) ? data.entries : []);
-      })
-      .catch(() => {})
-      .finally(() => { if (!cancelled) setLedgerLoading(false); });
-    return () => { cancelled = true; };
-  }, []);
-
-  // ── Fetch 现金返佣钱包 ─────────────────────────────────────────────────────
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/referrals/me", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !data) return;
-        setReferralWallet({
-          cashPendingFen: Number(data.cashPendingFen) || 0,
-          cashAvailableFen: Number(data.cashAvailableFen) || 0,
-          cashTotalFen: Number(data.cashTotalFen) || 0,
-        });
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, []);
-
-  const refreshReferralWallet = useCallback(async () => {
-    try {
-      const res = await fetch("/api/referrals/me", { cache: "no-store", credentials: "include" });
-      if (!res.ok) return;
-      const data = await res.json();
-      setReferralWallet({
-        cashPendingFen: Number(data.cashPendingFen) || 0,
-        cashAvailableFen: Number(data.cashAvailableFen) || 0,
-        cashTotalFen: Number(data.cashTotalFen) || 0,
-      });
-    } catch {}
-  }, []);
-
-  const handleWithdrawSubmit = useCallback(async () => {
-    setError("");
-    setSuccess("");
-    if (referralWallet.cashAvailableFen <= 0) {
-      setError("当前没有可提现余额");
-      return;
-    }
-    if (!withdrawAccountName.trim()) {
-      setError("请填写收款人姓名");
-      return;
-    }
-    if (withdrawMethod === "alipay" && !withdrawAlipayAccount.trim()) {
-      setError("请填写支付宝账号");
-      return;
-    }
-    if (withdrawMethod === "bank" && (!withdrawBankName.trim() || !withdrawBankCardNo.trim())) {
-      setError("请填写银行卡开户行和卡号");
-      return;
-    }
-
-    setWithdrawSubmitting(true);
-    try {
-      const res = await fetch("/api/referrals/withdrawals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          payoutMethod: withdrawMethod,
-          accountName: withdrawAccountName.trim(),
-          alipayAccount: withdrawAlipayAccount.trim(),
-          bankName: withdrawBankName.trim(),
-          bankCardNo: withdrawBankCardNo.trim(),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "提交提现申请失败");
-        return;
+    const refreshOpenStatus = () => {
+      if (document.visibilityState === "visible") {
+        void loadProfile(false);
+        void loadLedger();
       }
-      setWithdrawOpen(false);
-      setSuccess(`提现申请已提交：${formatMoney(Number(data.amountFen) || 0)}`);
-      await refreshReferralWallet();
-    } catch {
-      setError("网络异常，请稍后重试");
-    } finally {
-      setWithdrawSubmitting(false);
-    }
-  }, [
-    referralWallet.cashAvailableFen,
-    withdrawAccountName,
-    withdrawAlipayAccount,
-    withdrawBankCardNo,
-    withdrawBankName,
-    withdrawMethod,
-    refreshReferralWallet,
-  ]);
+    };
+    const interval = window.setInterval(refreshOpenStatus, 30_000);
+    window.addEventListener("focus", refreshOpenStatus);
+    document.addEventListener("visibilitychange", refreshOpenStatus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshOpenStatus);
+      document.removeEventListener("visibilitychange", refreshOpenStatus);
+    };
+  }, [loadLedger, loadProfile]);
 
-  // ── 上传自定义头像 ─────────────────────────────────────────────────────────
-  // 复用 /api/upload（sharp 转 JPEG → 上传 fal 存储 → 返回 CDN URL）。
-  // 拿到 URL 后只是「选中」，真正落库在「保存更改」时统一 PUT。
   const handleUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    // 允许重复选同一文件再次触发 onChange
     if (e.target) e.target.value = "";
     if (!file) return;
     if (!file.type.startsWith("image/")) {
@@ -307,12 +327,12 @@ export default function UserCenterPage() {
       }
     } catch {
       setError("上传失败，请检查网络后重试");
+    } finally {
+      setUploading(false);
     }
-    setUploading(false);
   }, []);
 
-  // ── Save（昵称 + 头像）─────────────────────────────────────────────────────
-  const handleSave = useCallback(async () => {
+  const handleSaveProfile = useCallback(async () => {
     setError("");
     setSuccess("");
     if (!profile) return;
@@ -320,7 +340,7 @@ export default function UserCenterPage() {
       setError("昵称不能超过50个字符");
       return;
     }
-    setSaving(true);
+    setProfileSaving(true);
     try {
       const res = await fetch("/api/user/me", {
         method: "PUT",
@@ -328,34 +348,159 @@ export default function UserCenterPage() {
         body: JSON.stringify({ nickname: nickname.trim(), avatarUrl: selectedAvatar }),
       });
       const data = await res.json();
-      if (res.ok) {
-        setProfile(data);
-        setNickname(data.nickname || "");
-        setSelectedAvatar(data.avatarUrl || "");
-        setSuccess("保存成功");
-        setTimeout(() => setSuccess(""), 2500);
-        // 通知侧栏（及其它监听者）头像已变，无需整页刷新即可同步。
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(
-            new CustomEvent(AVATAR_CHANGED_EVENT, { detail: { avatarUrl: data.avatarUrl || "" } }),
-          );
-        }
-      } else {
+      if (!res.ok) {
         setError(data.error || "保存失败");
+        return;
+      }
+
+      applyProfile(data, true);
+      setSuccess("资料已保存");
+      window.setTimeout(() => setSuccess(""), 2500);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent(AVATAR_CHANGED_EVENT, { detail: { avatarUrl: data.avatarUrl || "" } }),
+        );
       }
     } catch {
       setError("网络异常，请稍后重试");
+    } finally {
+      setProfileSaving(false);
     }
-    setSaving(false);
-  }, [profile, nickname, selectedAvatar]);
+  }, [applyProfile, nickname, profile, selectedAvatar]);
 
-  // ── Loading ─────────────────────────────────────────────────────────────
+  const handleSavePayout = useCallback(async () => {
+    setError("");
+    setSuccess("");
+    const payload: PayoutProfile = {
+      payoutMethod,
+      accountName: payoutForm.accountName.trim(),
+      alipayAccount: payoutForm.alipayAccount.trim(),
+      bankName: payoutForm.bankName.trim(),
+      bankCardNo: payoutForm.bankCardNo.replace(/\s+/g, ""),
+    };
+    const validationError = validatePayoutForm(payload);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    setPayoutSaving(true);
+    try {
+      const res = await fetch("/api/user/me", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ payoutProfile: payload }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "收款信息保存失败");
+        return;
+      }
+      applyProfile(data, true);
+      setSuccess("收款信息已保存");
+      window.setTimeout(() => setSuccess(""), 2500);
+    } catch {
+      setError("网络异常，请稍后重试");
+    } finally {
+      setPayoutSaving(false);
+    }
+  }, [applyProfile, payoutForm, payoutMethod]);
+
+  const availableFen = profile?.cashAvailableFen ?? 0;
+  const amountFen = useMemo(() => parseYuanInput(withdrawAmount), [withdrawAmount]);
+  const payoutValidationError = useMemo(() => validatePayoutForm({ ...payoutForm, payoutMethod }), [payoutForm, payoutMethod]);
+
+  const withdrawDisabledReason = useMemo(() => {
+    if (!profile) return "加载中";
+    if (availableFen < MIN_WITHDRAWAL_FEN) return "可提现余额满 ¥100.00 后才可申请提现";
+    if (!withdrawAmount.trim()) return "请输入提现金额";
+    if (Number.isNaN(amountFen) || amountFen <= 0) return "请输入正确的提现金额";
+    if (amountFen < MIN_WITHDRAWAL_FEN) return "单次提现金额不能低于 ¥100.00";
+    if (amountFen > availableFen) return "提现金额不能超过可提现余额";
+    if (payoutValidationError) return payoutValidationError;
+    return "";
+  }, [amountFen, availableFen, payoutValidationError, profile, withdrawAmount]);
+
+  const handleOpenWithdrawConfirm = useCallback(() => {
+    setError("");
+    setSuccess("");
+    if (withdrawDisabledReason) {
+      setError(withdrawDisabledReason);
+      return;
+    }
+    setWithdrawModalOpen(false);
+    setConfirmChecked(false);
+    setConfirmOpen(true);
+  }, [withdrawDisabledReason]);
+
+  const handleConfirmWithdrawal = useCallback(async () => {
+    if (!profile || !confirmChecked || withdrawDisabledReason) return;
+
+    setWithdrawSubmitting(true);
+    setError("");
+    setSuccess("");
+    try {
+      const payload = {
+        amountFen,
+        payoutMethod,
+        accountName: payoutForm.accountName.trim(),
+        alipayAccount: payoutForm.alipayAccount.trim(),
+        bankName: payoutForm.bankName.trim(),
+        bankCardNo: payoutForm.bankCardNo.replace(/\s+/g, ""),
+      };
+      const res = await fetch("/api/referrals/withdrawals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "提现申请提交失败");
+        return;
+      }
+
+      setProfile((current) => (
+        current
+          ? {
+              ...current,
+              cashAvailableFen: Math.max(0, current.cashAvailableFen - amountFen),
+              payoutProfile: data.payoutProfile ?? payload,
+            }
+          : current
+      ));
+      setPayoutForm((current) => ({
+        ...current,
+        ...payload,
+      }));
+      setWithdrawAmount("");
+      setWithdrawModalOpen(false);
+      setConfirmOpen(false);
+      setConfirmChecked(false);
+      setSuccess("提现申请已提交，请等待审核打款");
+      window.setTimeout(() => setSuccess(""), 3000);
+      setLedgerLoading(true);
+      try {
+        await loadLedger();
+      } finally {
+        setLedgerLoading(false);
+      }
+    } catch {
+      setError("网络异常，请稍后重试");
+    } finally {
+      setWithdrawSubmitting(false);
+    }
+  }, [amountFen, confirmChecked, loadLedger, payoutForm, payoutMethod, profile, withdrawDisabledReason]);
+
   if (loading) {
     return (
       <div style={{
-        minHeight: "100dvh", background: "var(--et-bg)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        color: "var(--et-text-muted)", fontSize: 15,
+        minHeight: "100dvh",
+        background: "#0d0d1a",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        color: "rgba(255,255,255,0.5)",
+        fontSize: 15,
         fontFamily: "'Noto Sans SC', sans-serif",
       }}>
         加载中...
@@ -363,55 +508,78 @@ export default function UserCenterPage() {
     );
   }
 
-  // ── Render ──────────────────────────────────────────────────────────────
   const seed = avatarSeed(profile?.phone, nickname);
 
   return (
     <div style={{
-      minHeight: "100dvh", background: "var(--et-bg)",
+      minHeight: "100dvh",
+      background: "#0d0d1a",
       fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif",
       padding: "20px 20px 40px",
     }}>
       <div style={{ maxWidth: 560, margin: "0 auto" }}>
-        {/* Back + Title */}
         <div style={{
-          display: "flex", alignItems: "center", gap: 12,
-          marginBottom: 24,
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          marginBottom: 18,
         }}>
           <button
             onClick={() => router.back()}
             style={{
-              width: 36, height: 36, borderRadius: 10,
-              border: "1px solid var(--et-border)",
-              background: "var(--et-surface-3)",
-              color: "var(--et-text-muted)", cursor: "pointer",
-              display: "flex", alignItems: "center", justifyContent: "center",
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              border: "1px solid rgba(255,255,255,0.1)",
+              background: "rgba(255,255,255,0.05)",
+              color: "rgba(255,255,255,0.7)",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
               fontSize: 18,
             }}
           >
             ←
           </button>
-          <h1 style={{ fontSize: 22, fontWeight: 800, color: "var(--et-text)", margin: 0, letterSpacing: 1 }}>
+          <h1 style={{ fontSize: 22, fontWeight: 800, color: "#fff", margin: 0, letterSpacing: 1 }}>
             个人中心
           </h1>
         </div>
 
-        {/* ── 算力余额卡片 ── */}
+        {(error || success) && (
+          <div style={{
+            marginBottom: 16,
+            borderRadius: 12,
+            border: `1px solid ${error ? "rgba(255,107,107,0.28)" : "rgba(74,222,128,0.28)"}`,
+            background: error ? "rgba(255,107,107,0.08)" : "rgba(74,222,128,0.08)",
+            color: error ? "#ff8585" : "#4ade80",
+            padding: "12px 14px",
+            fontSize: 13,
+            lineHeight: 1.5,
+          }}>
+            {error || success}
+          </div>
+        )}
+
         <div style={{
-          background: "var(--et-surface-2)",
-          border: "1px solid var(--et-border)",
+          background: "linear-gradient(135deg, rgba(107,78,255,0.22), rgba(107,78,255,0.06))",
+          border: "1px solid rgba(107,78,255,0.35)",
           borderRadius: 16,
           padding: "20px 24px",
           marginBottom: 16,
-          display: "flex", alignItems: "center", justifyContent: "space-between",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
         }}>
           <div>
-            <div style={{ fontSize: 12, color: "var(--et-text-muted)", marginBottom: 4 }}>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginBottom: 4 }}>
               算力余额
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-              <span style={{ fontSize: 13, color: "var(--et-accent)" }}>✦</span>
-              <span style={{ fontSize: 30, fontWeight: 800, color: "var(--et-text)", lineHeight: 1 }}>
+              <span style={{ fontSize: 13, color: "#9B6BFF" }}>✦</span>
+              <span style={{ fontSize: 30, fontWeight: 800, color: "#fff", lineHeight: 1 }}>
                 {profile?.credits ?? 0}
               </span>
             </div>
@@ -419,9 +587,14 @@ export default function UserCenterPage() {
           <button
             onClick={() => router.push("/agent/pricing")}
             style={{
-              padding: "10px 20px", borderRadius: 12, border: "none",
-              background: "var(--et-accent)",
-              color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer",
+              padding: "10px 20px",
+              borderRadius: 12,
+              border: "none",
+              background: "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+              color: "#fff",
+              fontSize: 14,
+              fontWeight: 700,
+              cursor: "pointer",
               fontFamily: "'Noto Sans SC', sans-serif",
               whiteSpace: "nowrap",
             }}
@@ -430,265 +603,157 @@ export default function UserCenterPage() {
           </button>
         </div>
 
-        {/* ── 现金返佣钱包卡片 ── */}
-        <div style={{
-          background: "linear-gradient(135deg, rgba(255,179,71,0.13), rgba(255,179,71,0.04))",
-          border: "1px solid rgba(255,179,71,0.22)",
-          borderRadius: 16,
-          padding: "20px 24px",
-          marginBottom: 16,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 18,
-          flexWrap: "wrap",
-        }}>
-          <div>
-            <div style={{ fontSize: 12, color: "var(--et-text-muted)", marginBottom: 4 }}>
-              钱包余额（现金返佣）
-            </div>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-              <span style={{ fontSize: 13, color: "#FFB347" }}>¥</span>
-              <span style={{ fontSize: 30, fontWeight: 800, color: "var(--et-text)", lineHeight: 1 }}>
-                {formatMoney(referralWallet.cashAvailableFen).replace("¥", "")}
-              </span>
-              <span style={{ fontSize: 12, color: "var(--et-text-muted)" }}>可提现</span>
-            </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
+        <div style={{ ...sectionCardStyle, marginBottom: 16 }}>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16, gap: 12 }}>
             <div>
-              <div style={{ fontSize: 11, color: "var(--et-text-muted)", marginBottom: 4 }}>待结算</div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: "#FFB347" }}>
-                {formatMoney(referralWallet.cashPendingFen)}
-              </div>
-            </div>
-            <div>
-              <div style={{ fontSize: 11, color: "var(--et-text-muted)", marginBottom: 4 }}>累计返佣</div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: "var(--et-text)" }}>
-                {formatMoney(referralWallet.cashTotalFen)}
-              </div>
-            </div>
-            <button
-              onClick={() => {
-                setError("");
-                setSuccess("");
-                setWithdrawOpen(true);
-              }}
-              style={{
-                padding: "10px 20px",
-                borderRadius: 12,
-                border: "1px solid rgba(255,179,71,0.35)",
-                background: "#FFB347",
-                color: "#111",
-                fontSize: 14,
-                fontWeight: 800,
-                cursor: "pointer",
-                fontFamily: "'Noto Sans SC', sans-serif",
-                whiteSpace: "nowrap",
-                opacity: 1,
-              }}
-            >
-              提现
-            </button>
-          </div>
-        </div>
-
-        {withdrawOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="提现申请"
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 80,
-              background: "rgba(0,0,0,0.62)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: 20,
-            }}
-            onClick={() => {
-              if (!withdrawSubmitting) setWithdrawOpen(false);
-            }}
-          >
-            <div
-              style={{
-                width: "100%",
-                maxWidth: 460,
-                borderRadius: 20,
-                border: "1px solid var(--et-border)",
-                background: "var(--et-surface)",
-                boxShadow: "0 24px 80px rgba(0,0,0,0.42)",
-                padding: 24,
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, marginBottom: 18 }}>
-                <div>
-                  <h2 style={{ margin: 0, color: "var(--et-text)", fontSize: 20, fontWeight: 900 }}>提现申请</h2>
-                  <p style={{ margin: "8px 0 0", color: "var(--et-text-muted)", fontSize: 13 }}>
-                    当前可提现：<b style={{ color: "#FFB347" }}>{formatMoney(referralWallet.cashAvailableFen)}</b>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={withdrawSubmitting}
-                  onClick={() => setWithdrawOpen(false)}
-                  style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: 10,
-                    border: "1px solid var(--et-border)",
-                    background: "var(--et-surface-2)",
-                    color: "var(--et-text-muted)",
-                    cursor: withdrawSubmitting ? "not-allowed" : "pointer",
-                    fontSize: 18,
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 18 }}>
-                {([
-                  ["alipay", "支付宝"],
-                  ["bank", "银行卡"],
-                ] as const).map(([method, label]) => {
-                  const active = withdrawMethod === method;
-                  return (
-                    <button
-                      key={method}
-                      type="button"
-                      onClick={() => setWithdrawMethod(method)}
-                      style={{
-                        padding: "11px 12px",
-                        borderRadius: 12,
-                        border: active ? "1px solid #FFB347" : "1px solid var(--et-border)",
-                        background: active ? "rgba(255,179,71,0.16)" : "var(--et-surface-2)",
-                        color: active ? "#FFB347" : "var(--et-text)",
-                        cursor: "pointer",
-                        fontWeight: 800,
-                        fontFamily: "'Noto Sans SC', sans-serif",
-                      }}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                <label>
-                  <div style={labelStyle}>收款人姓名</div>
-                  <input
-                    value={withdrawAccountName}
-                    onChange={(e) => setWithdrawAccountName(e.target.value)}
-                    placeholder="请输入真实姓名"
-                    style={inputStyle}
-                  />
-                </label>
-
-                {withdrawMethod === "alipay" ? (
-                  <label>
-                    <div style={labelStyle}>支付宝账号</div>
-                    <input
-                      value={withdrawAlipayAccount}
-                      onChange={(e) => setWithdrawAlipayAccount(e.target.value)}
-                      placeholder="手机号 / 邮箱"
-                      style={inputStyle}
-                    />
-                  </label>
-                ) : (
-                  <>
-                    <label>
-                      <div style={labelStyle}>开户行</div>
-                      <input
-                        value={withdrawBankName}
-                        onChange={(e) => setWithdrawBankName(e.target.value)}
-                        placeholder="例如：中国工商银行杭州西湖支行"
-                        style={inputStyle}
-                      />
-                    </label>
-                    <label>
-                      <div style={labelStyle}>银行卡号</div>
-                      <input
-                        value={withdrawBankCardNo}
-                        onChange={(e) => setWithdrawBankCardNo(e.target.value)}
-                        placeholder="请输入银行卡号"
-                        inputMode="numeric"
-                        style={inputStyle}
-                      />
-                    </label>
-                  </>
-                )}
-              </div>
-
-              <p style={{ margin: "14px 0 0", color: "var(--et-text-muted)", fontSize: 12, lineHeight: 1.7 }}>
-                提交后会生成一条提现申请，后台审核打款；对应返佣会进入提现处理中，避免重复提交。
+              <h2 style={{ fontSize: 16, fontWeight: 700, color: "#fff", margin: 0 }}>返佣钱包</h2>
+              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.38)", margin: "6px 0 0" }}>
+                可提现余额达到 ¥100.00 后可发起提现申请
               </p>
+            </div>
+            <div style={{
+              padding: "8px 10px",
+              borderRadius: 10,
+              background: "rgba(255,255,255,0.04)",
+              border: "1px solid rgba(255,255,255,0.06)",
+              minWidth: 116,
+            }}>
+              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.45)", marginBottom: 4 }}>可提现</div>
+              <div style={{ fontSize: 20, color: "#fff", fontWeight: 800 }}>{formatFen(profile?.cashAvailableFen ?? 0)}</div>
+            </div>
+          </div>
 
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+            gap: 10,
+            marginBottom: 20,
+          }}>
+            {[
+              { label: "待结算", value: formatFen(profile?.cashPendingFen ?? 0) },
+              { label: "可提现", value: formatFen(profile?.cashAvailableFen ?? 0) },
+              { label: "累计返佣", value: formatFen(profile?.cashTotalFen ?? 0) },
+            ].map((item) => (
+              <div
+                key={item.label}
+                style={{
+                  borderRadius: 12,
+                  border: "1px solid rgba(255,255,255,0.06)",
+                  background: "rgba(255,255,255,0.03)",
+                  padding: "14px 12px",
+                }}
+              >
+                <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", marginBottom: 8 }}>{item.label}</div>
+                <div style={{ fontSize: 18, color: "#fff", fontWeight: 700, wordBreak: "break-word" }}>{item.value}</div>
+              </div>
+            ))}
+          </div>
+
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 16,
+            flexWrap: "wrap",
+            padding: "16px 18px",
+            borderRadius: 14,
+            background: "rgba(255,255,255,0.03)",
+            border: "1px solid rgba(255,255,255,0.06)",
+          }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.45)" }}>当前收款信息</div>
+              <div style={{ fontSize: 14, color: "#fff", fontWeight: 700 }}>
+                {payoutMethod === "bank" ? "银行卡" : "支付宝"}
+              </div>
+              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.58)", wordBreak: "break-word" }}>
+                {payoutForm.accountName
+                  ? `${payoutForm.accountName} · ${payoutMethod === "bank"
+                    ? `${payoutForm.bankName || "未填写"} ${payoutForm.bankCardNo || ""}`.trim()
+                    : payoutForm.alipayAccount || "未填写"}`
+                  : "尚未保存收款信息"}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <button
                 type="button"
-                disabled={withdrawSubmitting || referralWallet.cashAvailableFen <= 0}
-                onClick={handleWithdrawSubmit}
+                onClick={() => {
+                  setWithdrawModalOpen(true);
+                  setError("");
+                  setSuccess("");
+                }}
                 style={{
-                  width: "100%",
-                  marginTop: 18,
-                  padding: "13px 18px",
-                  borderRadius: 14,
-                  border: "none",
-                  background: referralWallet.cashAvailableFen > 0 ? "#FFB347" : "rgba(255,179,71,0.18)",
-                  color: referralWallet.cashAvailableFen > 0 ? "#111" : "var(--et-text-muted)",
-                  fontSize: 15,
-                  fontWeight: 900,
-                  cursor: withdrawSubmitting || referralWallet.cashAvailableFen <= 0 ? "not-allowed" : "pointer",
+                  padding: "12px 16px",
+                  borderRadius: 10,
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  background: "rgba(255,255,255,0.04)",
+                  color: "#fff",
+                  fontSize: 14,
+                  fontWeight: 600,
+                  cursor: "pointer",
                   fontFamily: "'Noto Sans SC', sans-serif",
                 }}
               >
-                {withdrawSubmitting ? "提交中..." : referralWallet.cashAvailableFen > 0 ? "提交提现申请" : "暂无可提现余额"}
+                管理提现
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWithdrawModalOpen(true);
+                  setError("");
+                  setSuccess("");
+                }}
+                disabled={availableFen < MIN_WITHDRAWAL_FEN}
+                style={{
+                  padding: "12px 16px",
+                  borderRadius: 10,
+                  border: "none",
+                  background: availableFen < MIN_WITHDRAWAL_FEN
+                    ? "rgba(107,78,255,0.28)"
+                    : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                  color: "#fff",
+                  fontSize: 14,
+                  fontWeight: 700,
+                  cursor: availableFen < MIN_WITHDRAWAL_FEN ? "default" : "pointer",
+                  fontFamily: "'Noto Sans SC', sans-serif",
+                }}
+              >
+                申请提现
               </button>
             </div>
           </div>
-        )}
+        </div>
 
-        {/* ── 资料卡片 ── */}
-        <div style={{
-          background: "var(--et-surface)",
-          border: "1px solid var(--et-border)",
-          borderRadius: 16,
-          padding: "32px",
-          display: "flex", flexDirection: "column", gap: 24,
-        }}>
-          {/* ── Avatar 头像 ── */}
+        <div style={{ ...sectionCardStyle, padding: "32px", marginBottom: 16 }}>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
-            {/* 当前头像（大）—— 选中的头像 / 上传图，否则默认渐变 + 首字母 */}
             <div style={{
-              width: 96, height: 96, borderRadius: "50%",
+              width: 96,
+              height: 96,
+              borderRadius: "50%",
               position: "relative",
-              background: selectedAvatar
-                ? `center/cover no-repeat url(${selectedAvatar})`
-                : "var(--et-surface)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              border: "3px solid var(--et-accent)",
+              background: selectedAvatar ? `center/cover no-repeat url(${selectedAvatar})` : "#1a1a2e",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "3px solid rgba(107,78,255,0.35)",
               overflow: "hidden",
             }}>
-              {!selectedAvatar && (
-                <AbstractAvatar seed={seed} title="用户头像" />
-              )}
+              {!selectedAvatar && <AbstractAvatar seed={seed} title="用户头像" />}
               {uploading && (
                 <div style={{
-                  position: "absolute", inset: 0,
-                  background: "var(--et-bg)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: 11, color: "var(--et-text)",
+                  position: "absolute",
+                  inset: 0,
+                  background: "rgba(13,13,26,0.6)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 11,
+                  color: "#fff",
                 }}>
                   上传中...
                 </div>
               )}
             </div>
 
-            {/* 预设头像网格（点击选择） */}
             <div style={{ width: "100%" }}>
               <div style={{ ...labelStyle, textAlign: "center" }}>选择头像</div>
               <div style={{
@@ -703,7 +768,11 @@ export default function UserCenterPage() {
                     <button
                       key={url}
                       type="button"
-                      onClick={() => { setSelectedAvatar(url); setError(""); setSuccess(""); }}
+                      onClick={() => {
+                        setSelectedAvatar(url);
+                        setError("");
+                        setSuccess("");
+                      }}
                       aria-label="选择预设头像"
                       aria-pressed={isSelected}
                       style={{
@@ -715,21 +784,27 @@ export default function UserCenterPage() {
                         cursor: "pointer",
                         overflow: "hidden",
                         background: `center/cover no-repeat url(${url})`,
-                        border: isSelected
-                          ? "2px solid var(--et-accent)"
-                          : "2px solid var(--et-border)",
-                        boxShadow: isSelected ? "0 0 0 3px var(--et-accent-glow)" : "none",
+                        border: isSelected ? "2px solid #6B4EFF" : "2px solid rgba(255,255,255,0.1)",
+                        boxShadow: isSelected ? "0 0 0 3px rgba(107,78,255,0.3)" : "none",
                         transition: "border-color 0.15s, box-shadow 0.15s",
                       }}
                     >
                       {isSelected && (
                         <span style={{
-                          position: "absolute", right: 2, bottom: 2,
-                          width: 18, height: 18, borderRadius: "50%",
-                          background: "var(--et-accent)", color: "#fff",
-                          display: "flex", alignItems: "center", justifyContent: "center",
-                          fontSize: 11, fontWeight: 700,
-                          border: "2px solid var(--et-bg)",
+                          position: "absolute",
+                          right: 2,
+                          bottom: 2,
+                          width: 18,
+                          height: 18,
+                          borderRadius: "50%",
+                          background: "#6B4EFF",
+                          color: "#fff",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          fontSize: 11,
+                          fontWeight: 700,
+                          border: "2px solid #111118",
                         }}>
                           ✓
                         </span>
@@ -740,7 +815,6 @@ export default function UserCenterPage() {
               </div>
             </div>
 
-            {/* 上传自定义头像 */}
             <input
               ref={fileInputRef}
               type="file"
@@ -755,14 +829,17 @@ export default function UserCenterPage() {
               style={{
                 padding: "9px 18px",
                 borderRadius: 10,
-                border: "1px solid var(--et-accent)",
-                background: "var(--et-accent-soft)",
-                color: "var(--et-accent)",
-                fontSize: 13, fontWeight: 600,
+                border: "1px solid rgba(107,78,255,0.4)",
+                background: "rgba(107,78,255,0.1)",
+                color: "#9B6BFF",
+                fontSize: 13,
+                fontWeight: 600,
                 cursor: uploading ? "default" : "pointer",
                 opacity: uploading ? 0.6 : 1,
                 fontFamily: "'Noto Sans SC', sans-serif",
-                display: "flex", alignItems: "center", gap: 6,
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
               }}
             >
               <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
@@ -774,135 +851,107 @@ export default function UserCenterPage() {
             </button>
           </div>
 
-          {/* Nickname */}
-          <div>
-            <div style={labelStyle}>昵称</div>
-            <input
-              type="text"
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              placeholder="请输入昵称"
-              maxLength={50}
-              style={inputStyle}
-            />
-          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 24, marginTop: 24 }}>
+            <div>
+              <div style={labelStyle}>昵称</div>
+              <input
+                type="text"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                placeholder="请输入昵称"
+                maxLength={50}
+                style={inputStyle}
+              />
+            </div>
 
-          {/* Phone (readonly) */}
-          <div>
-            <div style={labelStyle}>手机号</div>
-            <input
-              type="text"
-              value={profile?.phone || ""}
-              readOnly
-              style={readOnlyStyle}
-            />
-          </div>
+            <div>
+              <div style={labelStyle}>手机号</div>
+              <input
+                type="text"
+                value={profile?.phone || ""}
+                readOnly
+                style={readOnlyStyle}
+              />
+            </div>
 
-          {/* 注册时间 (readonly) */}
-          <div>
-            <div style={labelStyle}>注册时间</div>
-            <input
-              type="text"
-              value={formatDate(profile?.createdAt || "")}
-              readOnly
-              style={readOnlyStyle}
-            />
-          </div>
+            <div>
+              <div style={labelStyle}>注册时间</div>
+              <input
+                type="text"
+                value={formatDate(profile?.createdAt || "")}
+                readOnly
+                style={readOnlyStyle}
+              />
+            </div>
 
-          {/* Submit */}
-          {error && (
-            <p style={{ fontSize: 13, color: "#ff6b6b", textAlign: "center", margin: 0 }}>{error}</p>
-          )}
-          {success && (
-            <p style={{ fontSize: 13, color: "#4ade80", textAlign: "center", margin: 0 }}>{success}</p>
-          )}
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            style={{
-              width: "100%", padding: "14px",
-              borderRadius: 10, border: "none",
-              background: saving
-                ? "var(--et-accent-soft)"
-                : "var(--et-accent)",
-              color: "#fff", fontSize: 16, fontWeight: 700,
-              cursor: saving ? "default" : "pointer",
-              fontFamily: "'Noto Sans SC', sans-serif",
-              transition: "opacity 0.2s",
-            }}
-          >
-            {saving ? "保存中..." : "保存更改"}
-          </button>
+            <button
+              onClick={handleSaveProfile}
+              disabled={profileSaving}
+              style={{
+                width: "100%",
+                padding: "14px",
+                borderRadius: 10,
+                border: "none",
+                background: profileSaving
+                  ? "rgba(107,78,255,0.3)"
+                  : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                color: "#fff",
+                fontSize: 16,
+                fontWeight: 700,
+                cursor: profileSaving ? "default" : "pointer",
+                fontFamily: "'Noto Sans SC', sans-serif",
+              }}
+            >
+              {profileSaving ? "保存中..." : "保存更改"}
+            </button>
+          </div>
         </div>
 
-        {/* ── 使用明细 ── */}
-        <div style={{
-          background: "var(--et-surface)",
-          border: "1px solid var(--et-border)",
-          borderRadius: 16,
-          padding: "24px",
-          marginTop: 16,
-        }}>
+        <div style={{ ...sectionCardStyle, marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16 }}>
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--et-text)", margin: 0 }}>使用明细</h2>
-            <span style={{ fontSize: 12, color: "var(--et-text-subtle)" }}>算力 / 钱包记录</span>
+            <h2 style={{ fontSize: 16, fontWeight: 700, color: "#fff", margin: 0 }}>使用明细</h2>
+            <span style={{ fontSize: 12, color: "rgba(255,255,255,0.35)" }}>算力 / 返佣记录</span>
           </div>
 
           {ledgerLoading ? (
-            <p style={{ fontSize: 13, color: "var(--et-text-subtle)", textAlign: "center", padding: "20px 0", margin: 0 }}>
+            <p style={{ fontSize: 13, color: "rgba(255,255,255,0.4)", textAlign: "center", padding: "20px 0", margin: 0 }}>
               加载中...
             </p>
           ) : ledger.length === 0 ? (
-            <p style={{ fontSize: 13, color: "var(--et-text-subtle)", textAlign: "center", padding: "28px 0", margin: 0 }}>
-              暂无变动记录
+            <p style={{ fontSize: 13, color: "rgba(255,255,255,0.4)", textAlign: "center", padding: "28px 0", margin: 0 }}>
+              暂无记录
             </p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column" }}>
-              {ledger.map((e, i) => {
-                const isCash = e.kind === "cash";
-                const amount = isCash ? Number(e.amount_fen ?? 0) : Number(e.delta ?? 0);
-                const isIncome = amount > 0;
-                const statusText =
-                  e.reason === "withdrawal-request"
-                    ? e.status === "pending" ? "待审核"
-                      : e.status === "processing" ? "处理中"
-                        : e.status === "paid" ? "已打款"
-                          : e.status === "rejected" ? "已拒绝"
-                            : e.status === "cancelled" ? "已取消"
-                              : e.status || ""
-                    : e.status === "pending" ? "待结算" : "";
+              {ledger.map((entry, index) => {
+                const meta = ledgerMeta(entry);
                 return (
                   <div
-                    key={e.id}
+                    key={entry.id}
                     style={{
-                      display: "flex", alignItems: "center", justifyContent: "space-between",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
                       padding: "12px 0",
-                      borderTop: i === 0 ? "none" : "1px solid var(--et-border)",
+                      borderTop: index === 0 ? "none" : "1px solid rgba(255,255,255,0.06)",
+                      gap: 12,
                     }}
                   >
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-                      <span style={{ fontSize: 14, color: "var(--et-text)", fontWeight: 500 }}>
-                        {reasonLabel(e.reason)}
+                      <span style={{ fontSize: 14, color: "#fff", fontWeight: 500 }}>
+                        {reasonLabel(entry.reason)}
                       </span>
-                      <span style={{ fontSize: 12, color: "var(--et-text-subtle)" }}>
-                        {formatDateTime(e.created_at)}
-                        {statusText ? ` · ${statusText}` : ""}
+                      <span style={{ fontSize: 12, color: "rgba(255,255,255,0.4)" }}>
+                        {formatDateTime(entry.created_at)}
                       </span>
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, flexShrink: 0 }}>
-                      <span style={{
-                        fontSize: 15, fontWeight: 700,
-                        color: isIncome ? "#4ade80" : isCash ? "#FFB347" : "var(--et-accent)",
-                      }}>
-                        {isCash
-                          ? `${isIncome ? "+" : "-"}${formatMoney(Math.abs(amount)).replace("¥", "¥")}`
-                          : `${isIncome ? "+" : ""}${amount} 算力`}
+                      <span style={{ fontSize: 15, fontWeight: 700, color: meta.amountColor }}>
+                        {meta.amountText}
                       </span>
-                      {!isCash && (
-                        <span style={{ fontSize: 11, color: "var(--et-text-subtle)" }}>
-                          余额 {e.balance_after}
-                        </span>
-                      )}
+                      <span style={{ fontSize: 11, color: "rgba(255,255,255,0.3)" }}>
+                        {meta.detailText}
+                      </span>
                     </div>
                   </div>
                 );
@@ -911,17 +960,23 @@ export default function UserCenterPage() {
           )}
         </div>
 
-        {/* Logout — shared logout() helper（与侧栏一致） */}
         <button
           onClick={() => logout(router)}
           style={{
-            width: "100%", marginTop: 20, padding: "12px",
-            borderRadius: 10, border: "1px solid rgba(255,80,80,0.15)",
+            width: "100%",
+            padding: "12px",
+            borderRadius: 10,
+            border: "1px solid rgba(255,80,80,0.15)",
             background: "rgba(255,80,80,0.06)",
-            color: "#ff6b6b", fontSize: 14, fontWeight: 600,
+            color: "#ff6b6b",
+            fontSize: 14,
+            fontWeight: 600,
             cursor: "pointer",
             fontFamily: "'Noto Sans SC', sans-serif",
-            display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
           }}
         >
           <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
@@ -932,6 +987,372 @@ export default function UserCenterPage() {
           退出登录
         </button>
       </div>
+
+      {withdrawModalOpen && (
+        <div style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(3,4,12,0.74)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 20,
+          zIndex: 45,
+        }}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            style={{
+              width: "100%",
+              maxWidth: 460,
+              borderRadius: 18,
+              border: "1px solid rgba(255,255,255,0.08)",
+              background: "#111118",
+              boxShadow: "0 24px 48px rgba(0,0,0,0.35)",
+              padding: "22px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 18 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 18, color: "#fff", fontWeight: 800 }}>提现申请</h3>
+                <p style={{ margin: "8px 0 0", fontSize: 13, color: "rgba(255,255,255,0.5)" }}>
+                  可提现 {formatFen(availableFen)}，达到 ¥100.00 后可申请
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWithdrawModalOpen(false)}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  background: "rgba(255,255,255,0.04)",
+                  color: "rgba(255,255,255,0.7)",
+                  fontSize: 18,
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ ...labelStyle, marginBottom: 10 }}>收款方式</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                {([
+                  { key: "alipay", label: "支付宝" },
+                  { key: "bank", label: "银行卡" },
+                ] as const).map((tab) => {
+                  const active = payoutMethod === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => {
+                        setPayoutMethod(tab.key);
+                        setPayoutForm((current) => ({ ...current, payoutMethod: tab.key }));
+                        setError("");
+                        setSuccess("");
+                      }}
+                      style={{
+                        padding: "12px",
+                        borderRadius: 10,
+                        border: active ? "1px solid rgba(107,78,255,0.6)" : "1px solid rgba(255,255,255,0.08)",
+                        background: active ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.03)",
+                        color: active ? "#fff" : "rgba(255,255,255,0.72)",
+                        fontSize: 14,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        fontFamily: "'Noto Sans SC', sans-serif",
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div>
+                <div style={labelStyle}>收款人姓名</div>
+                <input
+                  type="text"
+                  value={payoutForm.accountName}
+                  onChange={(e) => setPayoutForm((current) => ({ ...current, accountName: e.target.value }))}
+                  placeholder="请填写与收款账户一致的姓名"
+                  style={inputStyle}
+                />
+              </div>
+
+              {payoutMethod === "alipay" ? (
+                <div>
+                  <div style={labelStyle}>支付宝账号</div>
+                  <input
+                    type="text"
+                    value={payoutForm.alipayAccount}
+                    onChange={(e) => setPayoutForm((current) => ({ ...current, alipayAccount: e.target.value }))}
+                    placeholder="请输入支付宝账号"
+                    style={inputStyle}
+                  />
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <div style={labelStyle}>开户行</div>
+                    <input
+                      type="text"
+                      value={payoutForm.bankName}
+                      onChange={(e) => setPayoutForm((current) => ({ ...current, bankName: e.target.value }))}
+                      placeholder="请输入银行名称或开户行"
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div>
+                    <div style={labelStyle}>银行卡号</div>
+                    <input
+                      type="text"
+                      value={payoutForm.bankCardNo}
+                      onChange={(e) => setPayoutForm((current) => ({ ...current, bankCardNo: e.target.value.replace(/[^\d\s]/g, "") }))}
+                      placeholder="请输入银行卡号"
+                      style={inputStyle}
+                    />
+                  </div>
+                </>
+              )}
+
+              <div style={{
+                borderRadius: 12,
+                border: "1px solid rgba(255,255,255,0.06)",
+                background: "rgba(255,255,255,0.03)",
+                padding: "14px",
+              }}>
+                <div style={{ ...labelStyle, marginBottom: 8 }}>提现金额</div>
+                <div style={{ position: "relative" }}>
+                  <span style={{
+                    position: "absolute",
+                    left: 14,
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    color: "rgba(255,255,255,0.58)",
+                    fontSize: 15,
+                  }}>
+                    ¥
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={withdrawAmount}
+                    onChange={(e) => {
+                      setWithdrawAmount(sanitizeAmountInput(e.target.value));
+                      setError("");
+                      setSuccess("");
+                    }}
+                    placeholder={`最低 ¥100.00，最高 ${formatFen(availableFen)}`}
+                    style={{ ...inputStyle, paddingLeft: 34 }}
+                  />
+                </div>
+                <div style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  marginTop: 10,
+                  flexWrap: "wrap",
+                  fontSize: 12,
+                  color: "rgba(255,255,255,0.42)",
+                }}>
+                  <span>最低门槛：¥100.00</span>
+                  <button
+                    type="button"
+                    onClick={() => setWithdrawAmount((availableFen / 100).toFixed(2))}
+                    disabled={availableFen < MIN_WITHDRAWAL_FEN}
+                    style={{
+                      padding: 0,
+                      border: "none",
+                      background: "transparent",
+                      color: availableFen < MIN_WITHDRAWAL_FEN ? "rgba(255,255,255,0.28)" : "#9B6BFF",
+                      cursor: availableFen < MIN_WITHDRAWAL_FEN ? "default" : "pointer",
+                      fontSize: 12,
+                      fontFamily: "'Noto Sans SC', sans-serif",
+                    }}
+                  >
+                    全部提现
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={handleSavePayout}
+                  disabled={payoutSaving}
+                  style={{
+                    width: "100%",
+                    padding: "13px 14px",
+                    borderRadius: 10,
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    background: "rgba(255,255,255,0.04)",
+                    color: "#fff",
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: payoutSaving ? "default" : "pointer",
+                    fontFamily: "'Noto Sans SC', sans-serif",
+                    opacity: payoutSaving ? 0.72 : 1,
+                  }}
+                >
+                  {payoutSaving ? "保存中..." : "保存收款信息"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenWithdrawConfirm}
+                  disabled={Boolean(withdrawDisabledReason) || withdrawSubmitting}
+                  style={{
+                    width: "100%",
+                    padding: "13px 14px",
+                    borderRadius: 10,
+                    border: "none",
+                    background: Boolean(withdrawDisabledReason) || withdrawSubmitting
+                      ? "rgba(107,78,255,0.28)"
+                      : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                    color: "#fff",
+                    fontSize: 14,
+                    fontWeight: 700,
+                    cursor: Boolean(withdrawDisabledReason) || withdrawSubmitting ? "default" : "pointer",
+                    fontFamily: "'Noto Sans SC', sans-serif",
+                  }}
+                >
+                  {withdrawSubmitting ? "提交中..." : "申请提现"}
+                </button>
+              </div>
+
+              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.42)", lineHeight: 1.6, margin: 0 }}>
+                提现申请提交后将进入人工审核。请务必核对支付宝或银行卡信息，因收款信息填写错误造成的损失由用户自行承担责任。
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmOpen && (
+        <div style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(3,4,12,0.74)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 20,
+          zIndex: 50,
+        }}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            style={{
+              width: "100%",
+              maxWidth: 420,
+              borderRadius: 18,
+              border: "1px solid rgba(255,255,255,0.08)",
+              background: "#111118",
+              boxShadow: "0 24px 48px rgba(0,0,0,0.35)",
+              padding: "22px",
+            }}
+          >
+            <h3 style={{ margin: 0, fontSize: 18, color: "#fff", fontWeight: 800 }}>确认提现申请</h3>
+            <p style={{ margin: "10px 0 16px", fontSize: 13, color: "rgba(255,255,255,0.56)", lineHeight: 1.6 }}>
+              请再次 double-check / 核对收款账户信息。若因支付宝账号、银行卡号或开户姓名填写错误导致打款失败或资金损失，责任由用户本人承担。
+            </p>
+
+            <div style={{
+              borderRadius: 12,
+              border: "1px solid rgba(255,255,255,0.06)",
+              background: "rgba(255,255,255,0.03)",
+              padding: "14px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              marginBottom: 16,
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13 }}>
+                <span style={{ color: "rgba(255,255,255,0.45)" }}>提现金额</span>
+                <strong style={{ color: "#fff" }}>{formatFen(amountFen)}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13 }}>
+                <span style={{ color: "rgba(255,255,255,0.45)" }}>收款方式</span>
+                <strong style={{ color: "#fff" }}>{payoutMethod === "bank" ? "银行卡" : "支付宝"}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13 }}>
+                <span style={{ color: "rgba(255,255,255,0.45)" }}>收款人</span>
+                <strong style={{ color: "#fff", textAlign: "right", wordBreak: "break-word" }}>{payoutForm.accountName || "-"}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13 }}>
+                <span style={{ color: "rgba(255,255,255,0.45)" }}>{payoutMethod === "bank" ? "银行卡信息" : "支付宝账号"}</span>
+                <strong style={{ color: "#fff", textAlign: "right", wordBreak: "break-word" }}>
+                  {payoutMethod === "bank"
+                    ? `${payoutForm.bankName} ${payoutForm.bankCardNo}`.trim() || "-"
+                    : payoutForm.alipayAccount || "-"}
+                </strong>
+              </div>
+            </div>
+
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 18, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={confirmChecked}
+                onChange={(e) => setConfirmChecked(e.target.checked)}
+                style={{ marginTop: 2 }}
+              />
+              <span style={{ fontSize: 12, color: "rgba(255,255,255,0.64)", lineHeight: 1.6 }}>
+                我已再次核对以上收款信息，明白因信息错误造成的损失由我自行承担责任。
+              </span>
+            </label>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmOpen(false);
+                  setConfirmChecked(false);
+                  setWithdrawModalOpen(true);
+                }}
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: 10,
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  background: "rgba(255,255,255,0.04)",
+                  color: "#fff",
+                  fontSize: 14,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontFamily: "'Noto Sans SC', sans-serif",
+                }}
+              >
+                返回修改
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmWithdrawal}
+                disabled={!confirmChecked || withdrawSubmitting}
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: 10,
+                  border: "none",
+                  background: !confirmChecked || withdrawSubmitting
+                    ? "rgba(107,78,255,0.28)"
+                    : "linear-gradient(135deg, #6B4EFF, #9B6BFF)",
+                  color: "#fff",
+                  fontSize: 14,
+                  fontWeight: 700,
+                  cursor: !confirmChecked || withdrawSubmitting ? "default" : "pointer",
+                  fontFamily: "'Noto Sans SC', sans-serif",
+                }}
+              >
+                {withdrawSubmitting ? "提交中..." : "确认提交"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listCreditLedger } from "@/lib/credits";
-import { getPool } from "@/lib/pg";
 import { verifyUid } from "@/lib/session-cookie";
+import { getPool } from "@/lib/pg";
 
 export const runtime = "nodejs";
 
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   let cashEntries: Array<Record<string, unknown>> = [];
   if (pool) {
     try {
-      const [commissionRows, withdrawalRows] = await Promise.all([
+      const [commissions, withdrawals] = await Promise.all([
         pool.query(
           `SELECT id, commission_fen, status, available_at, created_at
              FROM referral_commissions
@@ -48,28 +48,30 @@ export async function GET(req: NextRequest) {
       ]);
 
       cashEntries = [
-        ...commissionRows.rows.map((row) => ({
-          id: `cash-commission:${row.id}`,
+        ...commissions.rows.map((row) => ({
+          id: `cash-commission:${String((row as { id?: unknown }).id ?? "")}`,
           kind: "cash",
           direction: "income",
-          reason: row.status === "withdrawn"
-            ? "referral-cash-reviewing"
-            : row.status === "pending" && new Date(row.available_at).getTime() > Date.now()
-              ? "referral-cash-pending"
-              : "referral-cash-available",
-          amount_fen: Number(row.commission_fen) || 0,
-          status: row.status,
-          created_at: row.created_at,
+          reason:
+            (row as { status?: string; available_at?: string | null }).status === "withdrawn"
+              ? "referral-cash-reviewing"
+              : (row as { status?: string; available_at?: string | null }).status === "pending" &&
+                  new Date(String((row as { available_at?: string | null }).available_at ?? "")).getTime() > Date.now()
+                ? "referral-cash-pending"
+                : "referral-cash-available",
+          amount_fen: Number((row as { commission_fen?: unknown }).commission_fen ?? 0),
+          status: (row as { status?: string }).status ?? "available",
+          created_at: String((row as { created_at?: unknown }).created_at ?? ""),
         })),
-        ...withdrawalRows.rows.map((row) => ({
-          id: `cash-withdrawal:${row.id}`,
+        ...withdrawals.rows.map((row) => ({
+          id: `cash-withdrawal:${String((row as { id?: unknown }).id ?? "")}`,
           kind: "cash",
           direction: "expense",
           reason: "withdrawal-request",
-          amount_fen: -(Number(row.amount_fen) || 0),
-          status: row.status,
-          payout_method: row.payout_method,
-          created_at: row.created_at,
+          amount_fen: -(Number((row as { amount_fen?: unknown }).amount_fen ?? 0)),
+          status: (row as { status?: string }).status ?? "pending",
+          payout_method: (row as { payout_method?: string }).payout_method ?? "alipay",
+          created_at: String((row as { created_at?: unknown }).created_at ?? ""),
         })),
       ];
     } catch (err) {

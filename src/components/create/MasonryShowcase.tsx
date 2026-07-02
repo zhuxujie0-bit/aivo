@@ -311,7 +311,7 @@ export default function MasonryShowcase() {
   const visible =
     filter === 'video'
       ? cards.filter((c) => c.video)
-      : [...caseCards, ...cards.filter((c) => !c.video)];
+      : caseCards.length ? caseCards : cards.filter((c) => !c.video);
 
   return (
     <section style={{ width: '100%', fontFamily: FONT }}>

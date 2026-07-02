@@ -1248,7 +1248,6 @@ export default function InspirationPage() {
   const [exportScope, setExportScope] = useState<"all" | "selected">("all");
   const [exportMode, setExportMode] = useState<"flatten" | "zip">("flatten");
   const [exportBg, setExportBg] = useState<"white" | "transparent">("white");
-  const [exportWatermark, setExportWatermark] = useState(false);
   // C8 — layer panel visibility
   const [showLayerPanel, setShowLayerPanel] = useState(false);
   const [mobileModalImage, setMobileModalImage] = useState<string | null>(null);
@@ -4581,7 +4580,6 @@ export default function InspirationPage() {
           format: downloadFormat, quality: downloadQuality,
           mode,
           background: exportBg,
-          watermark: exportWatermark ? "ENGINTEL" : undefined,
         }),
       });
       if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "export failed"); }
@@ -8040,17 +8038,6 @@ export default function InspirationPage() {
                         {seg("transparent", exportBg, () => setExportBg("transparent"), "透明")}
                       </div>
                     </div>
-                  )}
-                  {exportMode === "flatten" && (
-                    <button onClick={() => setExportWatermark(!exportWatermark)} style={{
-                      display: "flex", alignItems: "center", gap: 8, width: "100%", marginBottom: 20, padding: "9px 12px",
-                      borderRadius: 8, cursor: "pointer", fontFamily: "'Noto Sans SC', sans-serif",
-                      border: exportWatermark ? "1.5px solid var(--et-accent)" : "1px solid rgba(var(--et-ink-rgb),0.1)",
-                      background: exportWatermark ? "rgba(var(--et-accent-rgb),0.12)" : "rgba(var(--et-ink-rgb),0.04)",
-                    }}>
-                      <span style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#fff", background: exportWatermark ? "var(--et-accent)" : "transparent", border: exportWatermark ? "none" : "1px solid rgba(var(--et-ink-rgb),0.25)" }}>{exportWatermark ? "✓" : ""}</span>
-                      <span style={{ fontSize: 12, color: "rgba(var(--et-ink-rgb),0.7)" }}>添加 ENGINTEL 水印</span>
-                    </button>
                   )}
                 </>
               );

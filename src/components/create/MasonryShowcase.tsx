@@ -22,6 +22,7 @@ type ShowcaseManifestItem = {
   ratio?: string;
   brief?: string;
   main?: string;
+  preview?: string;
   longSeq?: string[];
   prompt?: string;
 };
@@ -30,7 +31,7 @@ const INITIAL_CASE_CARDS: ShowcaseCard[] = (Array.isArray(showcaseManifest) ? sh
   .filter((g: ShowcaseManifestItem) => g.platform !== '拼多多')
   .filter((g: ShowcaseManifestItem) => g.main && Array.isArray(g.longSeq) && g.longSeq.length)
   .map((g: ShowcaseManifestItem) => ({
-    src: g.main as string,
+    src: (g.preview || g.main) as string,
     ratio: g.ratio === '1:1' ? 1.0 : g.ratio === '9:16' ? 0.5625 : 0.75,
     caption: g.title,
     longSeq: g.longSeq,
@@ -68,6 +69,7 @@ function PlayBadge() {
 
 function Card({ card, onOpen, prioritized = false }: { card: ShowcaseCard; onOpen?: (c: ShowcaseCard) => void; prioritized?: boolean }) {
   const [hover, setHover] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const isCase = Array.isArray(card.longSeq) && card.longSeq.length > 0;
 
@@ -102,19 +104,33 @@ function Card({ card, onOpen, prioritized = false }: { card: ShowcaseCard; onOpe
       }}
     >
       {isCase ? (
-        // 案例卡:画廊里直接竖排整条长图(主图+详情段),像 Flyelep 的长图瀑布流
+        // 案例卡: 首屏只渲染一张静态长预览图，避免 5~7 张图逐段加载
         <div style={{ position: 'relative', display: 'block', width: '100%', maxHeight: CASE_PREVIEW_MAX_HEIGHT, overflow: 'hidden' }}>
-          {(card.longSeq ?? []).map((s, i) => (
-            <img
-              key={i}
-              src={s}
-              alt=""
-              loading={prioritized && i < 2 ? 'eager' : 'lazy'}
-              fetchPriority={prioritized && i === 0 ? 'high' : 'auto'}
-              draggable={false}
-              style={{ display: 'block', width: '100%' }}
-            />
-          ))}
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,.02) 100%)',
+              opacity: loaded ? 0 : 1,
+              transition: 'opacity .35s ease',
+            }}
+          />
+          <img
+            src={card.src}
+            alt={card.caption || ''}
+            loading={prioritized ? 'eager' : 'lazy'}
+            fetchPriority={prioritized ? 'high' : 'auto'}
+            draggable={false}
+            onLoad={() => setLoaded(true)}
+            style={{
+              display: 'block',
+              width: '100%',
+              opacity: loaded ? 1 : 0,
+              transform: loaded ? 'scale(1)' : 'scale(1.012)',
+              filter: loaded ? 'blur(0px)' : 'blur(8px)',
+              transition: 'opacity .35s ease, transform .45s ease, filter .45s ease',
+            }}
+          />
           <div
             style={{
               position: 'absolute',
@@ -171,12 +187,17 @@ function Card({ card, onOpen, prioritized = false }: { card: ShowcaseCard; onOpe
           alt={card.caption || ''}
           loading={prioritized ? 'eager' : 'lazy'}
           fetchPriority={prioritized ? 'high' : 'auto'}
+          onLoad={() => setLoaded(true)}
           draggable={false}
           style={{
             display: 'block',
             width: '100%',
             aspectRatio: card.ratio,
             objectFit: 'cover',
+            opacity: loaded ? 1 : 0,
+            transform: loaded ? 'scale(1)' : 'scale(1.012)',
+            filter: loaded ? 'blur(0px)' : 'blur(8px)',
+            transition: 'opacity .35s ease, transform .45s ease, filter .45s ease',
             // fallback for browsers without aspect-ratio: img keeps natural size
           }}
         />

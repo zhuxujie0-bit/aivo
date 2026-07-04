@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { listProjectsLocal, fetchProjects, removeProjectRemote, newProjectId, pushFavorite, fetchProject, type ProjectMeta } from "@/lib/projects";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import type { Generation } from "@/lib/generations";
 
 type TimeFilter = "all" | "today" | "7d" | "30d";
 
@@ -25,7 +26,7 @@ export default function AssetPage() {
   const { t } = useI18n();
   const { tokens, mode } = useTheme();
   const isMobile = useIsMobile();
-  const [tab, setTab] = useState<"projects" | "favorites">("projects");
+  const [tab, setTab] = useState<"projects" | "favorites" | "generations">("projects");
   const [favTab, setFavTab] = useState<"project" | "case">("project");
   const [search, setSearch] = useState("");
 
@@ -34,11 +35,16 @@ export default function AssetPage() {
   const [menuId, setMenuId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [generations, setGenerations] = useState<Generation[]>([]);
   // Layered load: paint the cached (per-browser) list instantly, then sync the
   // authoritative per-account list down from the server and overwrite.
   const refresh = useCallback(() => {
     setProjects(listProjectsLocal());
     fetchProjects().then(setProjects).catch(() => {});
+    fetch("/api/generations")
+      .then((res) => (res.ok ? res.json() : { generations: [] }))
+      .then((data) => setGenerations(Array.isArray(data.generations) ? data.generations : []))
+      .catch(() => {});
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
   const showToast = useCallback((msg: string) => {
@@ -152,6 +158,14 @@ export default function AssetPage() {
   );
   // 我的收藏 → 项目 = 被收藏的项目（favorite 字段,来自 API;同样吃搜索/时间筛选）。
   const favoriteProjects = filteredProjects.filter((p) => p.favorite);
+  const filteredGenerations = generations.filter((g) => {
+    const q = search.trim().toLowerCase();
+    const created = Date.parse(g.created_at);
+    return (
+      (!q || g.prompt_preview.toLowerCase().includes(q)) &&
+      (timeCutoff === null || (Number.isFinite(created) && created >= timeCutoff))
+    );
+  });
 
   const filterActive = timeFilter !== "all";
   const activeOption = timeOptions.find((o) => o.value === timeFilter)!;
@@ -224,6 +238,64 @@ export default function AssetPage() {
     );
   };
 
+  const renderGenerationCard = (g: Generation) => {
+    const isVideo = g.media_type === "video";
+    const mediaUrl = isVideo ? g.video_url : g.images[0];
+    const created = Date.parse(g.created_at);
+    return (
+      <div
+        key={g.id}
+        style={{
+          minHeight: 260,
+          borderRadius: 14,
+          overflow: "hidden",
+          background: "var(--et-surface)",
+          border: "1px solid var(--et-border)",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        <div style={{ height: 178, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+          {isVideo && mediaUrl ? (
+            <video src={mediaUrl} muted playsInline controls style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          ) : mediaUrl ? (
+            <img src={mediaUrl} alt={g.prompt_preview} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          ) : (
+            <span style={{ color: "var(--et-text-subtle)", fontSize: 12 }}>{t("暂无预览", "No preview")}</span>
+          )}
+        </div>
+        <div style={{ padding: 12, display: "flex", gap: 10, alignItems: "center" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, color: "var(--et-text)", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {g.prompt_preview || (isVideo ? t("生成视频", "Generated video") : t("生成图片", "Generated image"))}
+            </div>
+            <div style={{ fontSize: 10, color: "var(--et-text-subtle)", marginTop: 4 }}>
+              {Number.isFinite(created) ? relativeTime(created) : ""}
+            </div>
+          </div>
+          {mediaUrl && (
+            <a
+              href={mediaUrl}
+              download
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                flexShrink: 0,
+                padding: "7px 10px",
+                borderRadius: 8,
+                border: "1px solid var(--et-border)",
+                color: "var(--et-text-muted)",
+                textDecoration: "none",
+                fontSize: 12,
+              }}
+            >
+              {t("下载", "Download")}
+            </a>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   const emptyState = (msg: string) => (
     <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 80, gap: 12 }}>
       <span style={{ fontSize: 64, fontWeight: "900", color: "var(--et-text-subtle)", fontStyle: "italic", letterSpacing: -2 }}>AIVO</span>
@@ -258,10 +330,14 @@ export default function AssetPage() {
 
       {/* Tabs */}
       <div style={{ display: "flex", gap: 4, marginBottom: 24, background: tokens.card, borderRadius: 999, padding: 4, width: "fit-content" }}>
-        {[{ key: "projects", label: t("我的项目", "My Projects") }, { key: "favorites", label: t("我的收藏", "My Favorites") }].map((tb) => (
+        {[
+          { key: "projects", label: t("我的项目", "My Projects") },
+          { key: "generations", label: t("生成资产", "Generated") },
+          { key: "favorites", label: t("我的收藏", "My Favorites") },
+        ].map((tb) => (
           <button
             key={tb.key}
-            onClick={() => setTab(tb.key as "projects" | "favorites")}
+            onClick={() => setTab(tb.key as "projects" | "favorites" | "generations")}
             style={{
               padding: isMobile ? "12px 20px" : "7px 20px",
               borderRadius: 999,
@@ -381,6 +457,8 @@ export default function AssetPage() {
         <span style={{ marginLeft: "auto", fontSize: 12, color: tokens.textAlpha(0.3) }}>
           {tab === "projects"
             ? `${filteredProjects.length} ${t("条", "items")}`
+            : tab === "generations"
+            ? `${filteredGenerations.length} ${t("条", "items")}`
             : favTab === "project"
             ? `${favoriteProjects.length} ${t("条", "items")}`
             : `0 ${t("条", "items")}`}
@@ -421,6 +499,12 @@ export default function AssetPage() {
 
           {projects.length === 0 && emptyState("暂无项目，点击「新建项目」开始创作~")}
         </div>
+      ) : tab === "generations" ? (
+        filteredGenerations.length === 0 ? (
+          emptyState(t("暂无生成资产，完成一次图片或视频生成后会出现在这里。", "No generated assets yet. Finished images and videos will appear here."))
+        ) : (
+          <div style={gridStyle}>{filteredGenerations.map(renderGenerationCard)}</div>
+        )
       ) : (
         <div>
           {/* Sub-tabs */}

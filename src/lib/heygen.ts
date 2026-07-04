@@ -267,6 +267,7 @@ export interface AiClippingStatus {
   status: AiClippingJobStatus;
   progress: number; // 0-100
   clips: ClipResult[];
+  failureMessage?: string;
 }
 
 const JOB_STATUSES: AiClippingJobStatus[] = [
@@ -298,6 +299,13 @@ export async function getAiClippingStatus(id: string): Promise<AiClippingStatus>
     : "running";
 
   const rawClips = Array.isArray(d.clips) ? d.clips : [];
+  const failureMessage = [
+    d.failure_message,
+    d.failure_reason,
+    d.error_message,
+    d.error,
+    d.message,
+  ].find((value) => typeof value === "string" && value.trim().length > 0);
   const clips: ClipResult[] = rawClips.map((c: Record<string, unknown>) => {
     const cs = String(c?.status || "").toLowerCase();
     const clipStatus: ClipItemStatus = (CLIP_STATUSES as string[]).includes(cs)
@@ -315,7 +323,12 @@ export async function getAiClippingStatus(id: string): Promise<AiClippingStatus>
     };
   });
 
-  return { status, progress: clampPercent(d.progress), clips };
+  return {
+    status,
+    progress: clampPercent(d.progress),
+    clips,
+    failureMessage: typeof failureMessage === "string" ? failureMessage : undefined,
+  };
 }
 
 // ── Voice clone + TTS (口播 stages 2 & 4 move from fal/MiniMax to HeyGen) ───────

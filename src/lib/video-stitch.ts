@@ -82,13 +82,27 @@ async function hasAudio(p: string): Promise<boolean> {
   return /Stream #\d+:\d+.*: Audio:/.test(stderr);
 }
 
+async function probeDurationSec(p: string): Promise<number | null> {
+  const { stderr } = await runFfmpeg(["-i", p]);
+  const match = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = Number(match[3]);
+  if (![hours, minutes, seconds].every(Number.isFinite)) return null;
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
 /**
  * 顺序拼接多段视频,返回成片的 fal.media URL。
  * 策略:逐段【归一化】到统一规格(缩放补边到 wxh、sar=1、fps;有音轨保留其口播声,无音轨补静音)
  *       → concat demuxer `-c copy` 快速拼接(参数一致才安全;copy 失败再退化重编码)。
  *       这样既保留每段的口播声,又不会被个别静音段搞崩。
  */
-export async function stitchVideos(urls: string[], opts?: { width?: number; height?: number; fps?: number; bgm?: string }): Promise<string> {
+export async function stitchVideos(
+  urls: string[],
+  opts?: { width?: number; height?: number; fps?: number; bgm?: string; minDurationSec?: number },
+): Promise<string> {
   const clean = urls.filter((u) => typeof u === "string" && u.startsWith("http"));
   if (clean.length === 0) throw new Error("没有可拼接的有效片段");
   const W = opts?.width ?? 1080;
@@ -102,6 +116,9 @@ export async function stitchVideos(urls: string[], opts?: { width?: number; heig
   const listFile = path.join(os.tmpdir(), `sblist-${randomUUID()}.txt`);
   const out = path.join(os.tmpdir(), `sbfilm-${randomUUID()}.mp4`);
   const out2 = path.join(os.tmpdir(), `sbbgm-${randomUUID()}.mp4`);
+  const black = path.join(os.tmpdir(), `sbblack-${randomUUID()}.mp4`);
+  const padded = path.join(os.tmpdir(), `sbpad-${randomUUID()}.mp4`);
+  const padListFile = path.join(os.tmpdir(), `sbpadlist-${randomUUID()}.txt`);
   try {
     // ① 下载
     for (let i = 0; i < clean.length; i++) temps.push(await downloadToTemp(clean[i], i));
@@ -145,10 +162,53 @@ export async function stitchVideos(urls: string[], opts?: { width?: number; heig
       else console.warn(`[video-stitch] 背景音乐合成失败,改用无垫乐成片:`, r.stderr.slice(-300));
     }
 
+    const minDurationSec = Math.max(0, Number(opts?.minDurationSec ?? 0) || 0);
+    if (minDurationSec > 0) {
+      const durationSec = await probeDurationSec(result);
+      if (durationSec !== null && durationSec < minDurationSec) {
+        const padSec = Math.max(0.1, minDurationSec - durationSec + 0.25);
+        const blackResult = await runFfmpeg([
+          "-y", "-loglevel", "error",
+          "-f", "lavfi", "-i", `color=c=black:s=${W}x${H}:r=${fps}:d=${padSec}`,
+          "-f", "lavfi", "-i", `anullsrc=r=44100:cl=stereo:d=${padSec}`,
+          "-c:v", "libx264", "-pix_fmt", "yuv420p",
+          "-c:a", "aac", "-b:a", "192k",
+          "-shortest", "-movflags", "+faststart",
+          black,
+        ]);
+
+        if (blackResult.code === 0 && existsSync(black)) {
+          await fs.writeFile(
+            padListFile,
+            [result, black].map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"),
+          );
+          let padResult = await runFfmpeg([
+            "-y", "-loglevel", "error",
+            "-f", "concat", "-safe", "0", "-i", padListFile,
+            "-c", "copy", "-movflags", "+faststart",
+            padded,
+          ]);
+          if (padResult.code !== 0 || !existsSync(padded)) {
+            padResult = await runFfmpeg([
+              "-y", "-loglevel", "error",
+              "-f", "concat", "-safe", "0", "-i", padListFile,
+              "-c:v", "libx264", "-pix_fmt", "yuv420p",
+              "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+              padded,
+            ]);
+          }
+          if (padResult.code === 0 && existsSync(padded)) result = padded;
+          else console.warn(`[video-stitch] 补足 30 秒失败,改用原拼接成片:`, padResult.stderr.slice(-300));
+        } else {
+          console.warn(`[video-stitch] 黑场生成失败,改用原拼接成片:`, blackResult.stderr.slice(-300));
+        }
+      }
+    }
+
     const bytes = await fs.readFile(result);
     const blob = new Blob([new Uint8Array(bytes)], { type: "video/mp4" });
     return await fal.storage.upload(blob);
   } finally {
-    for (const tp of [...temps, ...normed, listFile, out, out2]) { try { await fs.unlink(tp); } catch { /* ignore */ } }
+    for (const tp of [...temps, ...normed, listFile, out, out2, black, padded, padListFile]) { try { await fs.unlink(tp); } catch { /* ignore */ } }
   }
 }

@@ -287,7 +287,7 @@ export async function listForUser(userId: string | null, limit = 50): Promise<Ge
     return rows
       .map((r: Record<string, unknown>) => normalize(r))
       .filter((a: GeneratedAsset | null): a is GeneratedAsset => !!a)
-      .map(toGeneration);
+      .flatMap(toGenerations);
   } catch (err) {
     console.error("[generated_assets] listForUser failed:", String(err));
     return [];
@@ -343,15 +343,25 @@ export async function listJobsForUser(userId: string | null, limit = 15): Promis
  *  Urls are proxied here so the gallery never exposes a provider CDN domain — the
  *  raw provider/bucket urls stay in the DB (server-side), only the client view is
  *  rewritten to same-origin /api/m/… links. */
-function toGeneration(a: GeneratedAsset): Generation {
+function toGenerations(a: GeneratedAsset): Generation[] {
+  if (a.kind === "video" && a.urls.length > 1) {
+    return a.urls.map((url, index) => toGeneration(a, index, url));
+  }
+  return [toGeneration(a)];
+}
+
+function toGeneration(a: GeneratedAsset, urlIndex = 0, forcedVideoUrl?: string): Generation {
   const isVideo = a.kind === "video";
+  const videoUrl = forcedVideoUrl ?? a.urls[urlIndex] ?? a.urls[0] ?? null;
   return {
-    id: a.id,
-    thumbnail_url: proxify(a.thumbnail_url ?? a.urls[0] ?? ""),
+    id: isVideo && a.urls.length > 1 ? `${a.id}:${urlIndex}` : a.id,
+    thumbnail_url: proxify(urlIndex === 0 ? a.thumbnail_url ?? videoUrl ?? "" : videoUrl ?? ""),
     media_type: isVideo ? "video" : "image",
-    prompt_preview: a.prompt_preview ?? "",
+    prompt_preview: isVideo && a.urls.length > 1
+      ? `${a.prompt_preview ?? "AI 视频剪辑"} · ${urlIndex + 1}/${a.urls.length}`
+      : a.prompt_preview ?? "",
     images: isVideo ? [] : proxifyAll(a.urls),
-    video_url: isVideo ? proxify(a.urls[0] ?? null) || null : null,
+    video_url: isVideo ? proxify(videoUrl) || null : null,
     context: a.context ?? "",
     created_at: a.created_at,
   };

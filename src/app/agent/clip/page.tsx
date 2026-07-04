@@ -60,7 +60,15 @@ type DurationType = "30" | "60" | "180" | "long";
 type AspectRatio = "portrait" | "landscape" | "square";
 type CaptionStyle = "classic" | "bold";
 type SourceMethod = "upload" | "link";
+type ClipMode = "single" | "multi";
 type JobStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
+
+interface MultiSource {
+  id: string;
+  name: string;
+  url: string;
+  kind: SourceMethod;
+}
 
 interface ClipResult {
   id: string;
@@ -76,6 +84,7 @@ interface ClipResult {
 interface ClipStatusResponse {
   status: JobStatus;
   progress: number;
+  failureMessage?: string;
   clips: ClipResult[];
 }
 
@@ -101,9 +110,11 @@ export default function ClipStudioPage() {
   const [maxStep, setMaxStep] = useState(1);
 
   // ── ① 来源 ───────────────────────────────────────────────────────────────
+  const [clipMode, setClipMode] = useState<ClipMode>("single");
   const [method, setMethod] = useState<SourceMethod>("upload");
   const [sourceUrl, setSourceUrl] = useState("");
   const [linkInput, setLinkInput] = useState("");
+  const [multiSources, setMultiSources] = useState<MultiSource[]>([]);
   const [title, setTitle] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
@@ -114,6 +125,7 @@ export default function ClipStudioPage() {
   // ── ② 设置 ───────────────────────────────────────────────────────────────
   // 片段时长：单选（HeyGen duration_types 接受 1-4 个，这里固定送单档）。
   const [duration, setDuration] = useState<DurationType>("30");
+  const [clipCount, setClipCount] = useState(5);
   // 发布平台：单选；每个平台硬编码到对应画面比例（HeyGen 仅 portrait/landscape/square）。
   const [platform, setPlatform] = useState<string>("douyin");
   const aspect: AspectRatio =
@@ -156,6 +168,16 @@ export default function ClipStudioPage() {
     setError("");
     setStep(n);
     setMaxStep((m) => Math.max(m, n));
+  }
+
+  const sourceReady = clipMode === "multi" ? multiSources.length >= 2 : !!sourceUrl;
+
+  function switchClipMode(next: ClipMode) {
+    setClipMode(next);
+    setError("");
+    setFallbackNote("");
+    setMaxStep(1);
+    setStep(1);
   }
 
   // ── ① 上传（→ /api/upload → fal.storage 公开直链）+ 失败回退「粘贴链接」 ──────
@@ -203,6 +225,63 @@ export default function ClipStudioPage() {
     [t, title],
   );
 
+  const handleMultiFiles = useCallback(
+    async (files: FileList | File[] | undefined | null) => {
+      const list = Array.from(files || []).filter((file) => file.type.startsWith("video/"));
+      if (list.length === 0) {
+        setError(t("请选择视频文件", "Please choose video files"));
+        return;
+      }
+      const tooLarge = list.find((file) => file.size > MAX_VIDEO_BYTES);
+      if (tooLarge) {
+        setError(
+          t(
+            `「${tooLarge.name}」超过 100MB 上限，请压缩后再传或改用「粘贴链接」。`,
+            `"${tooLarge.name}" exceeds the 100MB limit — compress it or use “Paste link”.`,
+          ),
+        );
+        return;
+      }
+
+      setError("");
+      setFallbackNote("");
+      setUploading(true);
+      setUploadPct(0);
+      try {
+        const uploaded: MultiSource[] = [];
+        for (let i = 0; i < list.length; i += 1) {
+          const file = list[i];
+          setUploadedName(file.name);
+          const url = await uploadVideo(file, (pct) => {
+            const totalPct = Math.round(((i + pct / 100) / list.length) * 100);
+            setUploadPct(totalPct);
+          });
+          uploaded.push({
+            id: `upload-${Date.now()}-${i}-${file.name}`,
+            name: file.name,
+            url,
+            kind: "upload",
+          });
+        }
+        setMultiSources((prev) => [...prev, ...uploaded]);
+        if (!title.trim() && uploaded[0]?.name) setTitle(uploaded[0].name);
+      } catch {
+        setMethod("link");
+        setFallbackNote(
+          t(
+            "部分素材上传失败，请改用「粘贴链接」提供公开视频直链。",
+            "Some uploads failed — paste public direct video links instead.",
+          ),
+        );
+      } finally {
+        setUploading(false);
+        setUploadPct(null);
+        setUploadedName("");
+      }
+    },
+    [t, title],
+  );
+
   function applyLink() {
     const url = linkInput.trim();
     if (!/^https:\/\//i.test(url)) {
@@ -213,9 +292,39 @@ export default function ClipStudioPage() {
     setSourceUrl(url);
   }
 
+  function applyMultiLinks() {
+    const urls = linkInput
+      .split(/[\n,，\s]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const validUrls = urls.filter((url) => /^https:\/\//i.test(url));
+    if (validUrls.length === 0) {
+      setError(t("请输入至少一个以 https:// 开头的视频直链", "Enter at least one public https:// direct video URL"));
+      return;
+    }
+    setError("");
+    setMultiSources((prev) => {
+      const known = new Set(prev.map((item) => item.url));
+      const added = validUrls
+        .filter((url) => !known.has(url))
+        .map((url, index) => ({
+          id: `link-${Date.now()}-${index}`,
+          name: url.split("/").pop() || t("视频链接", "Video link"),
+          url,
+          kind: "link" as const,
+        }));
+      return [...prev, ...added];
+    });
+    setLinkInput("");
+  }
+
+  function removeMultiSource(id: string) {
+    setMultiSources((prev) => prev.filter((item) => item.id !== id));
+  }
+
   // ── ③ 提交剪辑任务 + 轮询 ────────────────────────────────────────────────
   async function startJob() {
-    if (!sourceUrl) {
+    if (!sourceReady) {
       setError(t("请先提供视频来源", "Provide a video source first"));
       return;
     }
@@ -227,16 +336,21 @@ export default function ClipStudioPage() {
     setInsufficient(null);
     setBusy(true);
     try {
+      const countHint = `Generate up to ${clipCount} distinct viral clips. Prioritize separate hooks, non-overlapping moments, product highlights, and direct calls to action.`;
+      const promptText = [editorial.trim(), countHint].filter(Boolean).join("\n");
       const body: Record<string, unknown> = {
-        videoUrl: sourceUrl,
-        durationTypes: [duration],
+        ...(clipMode === "multi"
+          ? { videoUrls: multiSources.map((source) => source.url) }
+          : { videoUrl: sourceUrl }),
+        clipCount,
+        durationTypes: durationTypesForClipCount(duration, clipCount),
         aspectRatio: aspect,
         captions,
       };
       if (title.trim()) body.title = title.trim().slice(0, 255);
       if (language) body.inputLanguage = language;
       if (captions) body.captionStyle = captionStyle;
-      if (editorial.trim()) body.prompt = editorial.trim().slice(0, 500);
+      if (promptText) body.prompt = promptText.slice(0, 500);
 
       const res = await fetch("/api/clip", {
         method: "POST",
@@ -299,10 +413,13 @@ export default function ClipStudioPage() {
           if (data.status === "completed") {
             goStep(4);
           } else {
+            const providerMessage = data.failureMessage?.trim();
             setError(
               data.status === "cancelled"
-                ? t("任务已取消。", "The job was cancelled.")
-                : t("生成失败，请重试。", "Generation failed — please try again."),
+                ? providerMessage || t("任务已取消。", "The job was cancelled.")
+                : providerMessage
+                  ? t(`生成失败：${providerMessage}`, `Generation failed: ${providerMessage}`)
+                  : t("生成失败，请重试。", "Generation failed — please try again."),
             );
           }
         }
@@ -330,13 +447,16 @@ export default function ClipStudioPage() {
     jobIdRef.current = "";
     setStep(1);
     setMaxStep(1);
+    setClipMode("single");
     setMethod("upload");
     setSourceUrl("");
     setLinkInput("");
+    setMultiSources([]);
     setTitle("");
     setUploadedName("");
     setFallbackNote("");
     setDuration("30");
+    setClipCount(5);
     setPlatform("douyin");
     setCaptions(true);
     setCaptionStyle("classic");
@@ -376,8 +496,8 @@ export default function ClipStudioPage() {
           </h1>
           <p style={{ color: c.sub, fontSize: 13, marginTop: 6, lineHeight: 1.6 }}>
             {t(
-              "上传一条长视频，AI 自动剪出多条带字幕的爆款短片，并按爆款指数排序。",
-              "Drop one long video — AI auto-cuts multiple caption-burned short clips, ranked by virality.",
+              "上传一条长视频剪出短片，或准备多个短视频素材做混剪入口。",
+              "Upload one long video for clips, or prepare multiple short-video sources for remixing.",
             )}
           </p>
         </div>
@@ -469,6 +589,24 @@ export default function ClipStudioPage() {
             <div>
               <SectionTitle n={1} title={t("选择视频", "Source video")} c={c} />
 
+              <Label c={c}>{t("剪辑模式", "Clip mode")}</Label>
+              <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+                <SegBtn
+                  active={clipMode === "single"}
+                  onClick={() => switchClipMode("single")}
+                  c={c}
+                >
+                  {t("长视频剪短视频", "Long video to clips")}
+                </SegBtn>
+                <SegBtn
+                  active={clipMode === "multi"}
+                  onClick={() => switchClipMode("multi")}
+                  c={c}
+                >
+                  {t("多短视频混剪", "Multi-short remix")}
+                </SegBtn>
+              </div>
+
               {/* method toggle */}
               <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
                 <SegBtn
@@ -487,6 +625,26 @@ export default function ClipStudioPage() {
                 </SegBtn>
               </div>
 
+              {clipMode === "multi" && (
+                <div
+                  style={{
+                    marginBottom: 14,
+                    padding: "12px 14px",
+                    background: ACCENT_TINT_SOFT,
+                    border: `1px solid ${ACCENT_BORDER}`,
+                    borderRadius: 10,
+                    color: c.sub,
+                    fontSize: 12.5,
+                    lineHeight: 1.7,
+                  }}
+                >
+                  {t(
+                    "添加 2 个以上短视频素材，AI 将帮你组合高光片段，生成更适合发布的混剪短片。",
+                    "Add at least 2 short-video sources. AI will combine highlight moments into remix clips ready to publish.",
+                  )}
+                </div>
+              )}
+
               {fallbackNote && (
                 <div
                   style={{
@@ -504,7 +662,7 @@ export default function ClipStudioPage() {
                 </div>
               )}
 
-              {method === "upload" && (
+              {method === "upload" && clipMode === "single" && (
                 <div>
                   <input
                     id="clip-file-input"
@@ -598,7 +756,91 @@ export default function ClipStudioPage() {
                 </div>
               )}
 
-              {method === "link" && (
+              {method === "upload" && clipMode === "multi" && (
+                <div>
+                  <input
+                    id="clip-multi-file-input"
+                    type="file"
+                    accept="video/*"
+                    multiple
+                    style={{ display: "none" }}
+                    onChange={(e) => handleMultiFiles(e.target.files)}
+                  />
+                  <label
+                    htmlFor="clip-multi-file-input"
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOver(true);
+                    }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOver(false);
+                      handleMultiFiles(e.dataTransfer.files);
+                    }}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 10,
+                      padding: isMobile ? "32px 16px" : "44px 20px",
+                      borderRadius: 14,
+                      border: `1.5px dashed ${dragOver || multiSources.length > 0 ? ACCENT_BORDER : c.border}`,
+                      background: dragOver ? ACCENT_TINT : multiSources.length > 0 ? ACCENT_TINT_SOFT : c.card,
+                      cursor: "pointer",
+                      textAlign: "center",
+                      transition: "background 0.15s, border-color 0.15s",
+                    }}
+                  >
+                    <svg width="38" height="38" fill="none" stroke={c.accent} strokeWidth="1.6" viewBox="0 0 24 24">
+                      <path d="M15 10l4.55-2.28A1 1 0 0121 8.62v6.76a1 1 0 01-1.45.9L15 14M4 6h9a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2z" />
+                      <path d="M8.5 9v6M5.5 12h6" strokeLinecap="round" />
+                    </svg>
+                    {uploading ? (
+                      <div style={{ width: "100%", maxWidth: 320 }}>
+                        <div style={{ fontSize: 13, color: c.text, fontWeight: 600 }}>
+                          {t("上传素材中…", "Uploading sources…")} {uploadPct !== null ? `${uploadPct}%` : ""}
+                        </div>
+                        <div style={{ fontSize: 11, color: c.faint, marginTop: 4 }}>{uploadedName}</div>
+                        <div
+                          style={{
+                            marginTop: 10,
+                            height: 6,
+                            borderRadius: 999,
+                            background: c.card,
+                            overflow: "hidden",
+                            border: `1px solid ${c.border}`,
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: `${uploadPct ?? 0}%`,
+                              height: "100%",
+                              background: c.accent,
+                              transition: "width 0.2s ease",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ fontSize: 14, color: c.text, fontWeight: 600 }}>
+                          {t("拖放多个短视频到此处，或点击选择", "Drag multiple short videos here, or click to choose")}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: c.faint, lineHeight: 1.5 }}>
+                          {t(
+                            "支持一次选择多个 MP4 / MOV · 至少添加 2 个素材后继续",
+                            "Select multiple MP4 / MOV files · add at least 2 sources to continue",
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </label>
+                </div>
+              )}
+
+              {method === "link" && clipMode === "single" && (
                 <div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <input
@@ -627,6 +869,36 @@ export default function ClipStudioPage() {
                 </div>
               )}
 
+              {method === "link" && clipMode === "multi" && (
+                <div>
+                  <textarea
+                    className="et-input-light"
+                    value={linkInput}
+                    onChange={(e) => setLinkInput(e.target.value)}
+                    placeholder={t(
+                      "每行粘贴一个公开视频直链，例如：\nhttps://cdn.example.com/clip-1.mp4\nhttps://cdn.example.com/clip-3.mp4",
+                      "Paste one public direct video URL per line, for example:\nhttps://cdn.example.com/clip-1.mp4\nhttps://cdn.example.com/clip-3.mp4",
+                    )}
+                    style={{ ...inputStyle(c), minHeight: 112, resize: "vertical", lineHeight: 1.6 }}
+                  />
+                  <div style={{ marginTop: 10, display: "flex", justifyContent: "flex-end" }}>
+                    <button onClick={applyMultiLinks} style={ghostBtnStyle(c, false)}>
+                      {t("添加链接素材", "Add link sources")}
+                    </button>
+                  </div>
+                  <p style={{ color: c.faint, fontSize: 11.5, marginTop: 8, lineHeight: 1.6 }}>
+                    {t(
+                      "必须是公开、可直接访问的视频直链（如 .mp4）。可一次粘贴多条，换行或逗号分隔。",
+                      "Use public, direct video links (e.g. .mp4). Paste multiple links separated by lines or commas.",
+                    )}
+                  </p>
+                </div>
+              )}
+
+              {clipMode === "multi" && (
+                <SourceList sources={multiSources} onRemove={removeMultiSource} c={c} t={t} />
+              )}
+
               {/* optional title */}
               <div style={{ marginTop: 18 }}>
                 <Label c={c}>{t("标题（可选）", "Title (optional)")}</Label>
@@ -645,7 +917,7 @@ export default function ClipStudioPage() {
                 right={{
                   label: t("下一步：设置 →", "Next: Settings →"),
                   onClick: () => goStep(2),
-                  disabled: !sourceUrl,
+                  disabled: !sourceReady,
                 }}
               />
             </div>
@@ -655,6 +927,26 @@ export default function ClipStudioPage() {
           {step === 2 && (
             <div>
               <SectionTitle n={2} title={t("剪辑设置", "Clip settings")} c={c} />
+
+              {clipMode === "multi" && (
+                <div
+                  style={{
+                    marginBottom: 18,
+                    padding: "12px 16px",
+                    borderRadius: 12,
+                    background: ACCENT_TINT_SOFT,
+                    border: `1px solid ${ACCENT_BORDER}`,
+                    color: c.sub,
+                    fontSize: 12.5,
+                    lineHeight: 1.7,
+                  }}
+                >
+                  {t(
+                    `已准备 ${multiSources.length} 个短视频素材。继续设置发布平台、时长和字幕，AI 会据此生成混剪短片。`,
+                    `${multiSources.length} short-video sources are ready. Choose the platform, length, and captions to guide your remix clips.`,
+                  )}
+                </div>
+              )}
 
               {/* clip length — single select */}
               <Label c={c}>{t("片段时长", "Clip length")}</Label>
@@ -673,6 +965,28 @@ export default function ClipStudioPage() {
                   );
                 })}
               </div>
+
+              <div style={{ height: 22 }} />
+
+              <Label c={c}>{t("最多生成几个爆款短视频", "Maximum viral clips")}</Label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {CLIP_COUNT_OPTIONS.map((count) => (
+                  <Chip
+                    key={count}
+                    active={clipCount === count}
+                    c={c}
+                    onClick={() => setClipCount(count)}
+                  >
+                    {t(`${count} 个`, `${count}`)}
+                  </Chip>
+                ))}
+              </div>
+              <p style={{ margin: "8px 0 0", color: c.faint, fontSize: 11.5, lineHeight: 1.6 }}>
+                {t(
+                  "AI 会尽量按所选数量生成，最终数量取决于视频里可识别的高光片段。",
+                  "AI will aim for this amount; the final count depends on usable highlights in the video.",
+                )}
+              </p>
 
               <div style={{ height: 22 }} />
 
@@ -745,11 +1059,11 @@ export default function ClipStudioPage() {
                   maxWidth: 240,
                 }}
               >
-                <option value="" style={{ background: c.card }}>
+                <option value="" style={{ background: "#FFFFFF", color: "#111827" }}>
                   {t("自动检测", "Auto-detect")}
                 </option>
                 {LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code} style={{ background: c.card }}>
+                  <option key={l.code} value={l.code} style={{ background: "#FFFFFF", color: "#111827" }}>
                     {t(l.zh, l.en)}
                   </option>
                 ))}
@@ -798,7 +1112,7 @@ export default function ClipStudioPage() {
                 right={{
                   label: t("开始生成 →", "Generate →"),
                   onClick: startJob,
-                  disabled: !duration || !sourceUrl,
+                  disabled: !duration || !sourceReady,
                 }}
               />
 
@@ -977,6 +1291,14 @@ const DURATION_OPTIONS: { id: DurationType; zh: string; en: string }[] = [
   { id: "180", zh: "180 秒", en: "180s" },
   { id: "long", zh: "长视频", en: "Long" },
 ];
+
+const CLIP_COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 8, 10] as const;
+
+function durationTypesForClipCount(duration: DurationType, clipCount: number): DurationType[] {
+  if (clipCount >= 6) return Array.from(new Set<DurationType>(["30", duration]));
+  if (clipCount >= 3) return Array.from(new Set<DurationType>([duration, "30", "60"])).slice(0, 4);
+  return Array.from(new Set<DurationType>([duration, "60", "180"])).slice(0, 4);
+}
 
 // Short ratio label shown on each platform pill.
 const RATIO_LABEL: Record<AspectRatio, string> = {
@@ -1171,14 +1493,110 @@ function Label({ children, c, noMargin }: { children: React.ReactNode; c: Colors
   );
 }
 
+function SourceList({
+  sources,
+  onRemove,
+  c,
+  t,
+}: {
+  sources: MultiSource[];
+  onRemove: (id: string) => void;
+  c: Colors;
+  t: (zh: string, en: string) => string;
+}) {
+  if (sources.length === 0) {
+    return (
+      <div style={{ marginTop: 14, fontSize: 12.5, color: c.faint, lineHeight: 1.6 }}>
+        {t("还没有添加素材。多短视频混剪至少需要 2 个短视频。", "No sources yet. Multi-short remix needs at least 2 videos.")}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginTop: 16 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 8 }}>
+        <Label c={c} noMargin>
+          {t(`已添加素材（${sources.length}）`, `Sources added (${sources.length})`)}
+        </Label>
+        <span style={{ fontSize: 11.5, color: sources.length >= 2 ? c.accent : c.faint }}>
+          {sources.length >= 2
+            ? t("可以进入下一步", "Ready for next step")
+            : t("至少还需 1 个素材", "Add at least 1 more source")}
+        </span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {sources.map((source, index) => (
+          <div
+            key={source.id}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: c.card,
+              border: `1px solid ${c.border}`,
+            }}
+          >
+            <span style={{ color: c.accent, fontSize: 12, fontWeight: 800, width: 22 }}>
+              {index + 1}
+            </span>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                style={{
+                  color: c.text,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {source.name}
+              </div>
+              <div
+                style={{
+                  color: c.faint,
+                  fontSize: 11,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  marginTop: 2,
+                }}
+              >
+                {source.kind === "upload" ? t("上传素材", "Uploaded source") : t("链接素材", "Link source")} · {source.url}
+              </div>
+            </div>
+            <button
+              onClick={() => onRemove(source.id)}
+              style={{
+                border: `1px solid ${c.border}`,
+                background: "transparent",
+                color: c.sub,
+                borderRadius: 8,
+                padding: "6px 10px",
+                fontSize: 12,
+                fontFamily: FONT,
+                cursor: "pointer",
+              }}
+            >
+              {t("移除", "Remove")}
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function inputStyle(c: Colors): React.CSSProperties {
   return {
     width: "100%",
     padding: "11px 14px",
-    background: c.card,
+    background: "#FFFFFF",
     border: `1px solid ${c.border}`,
     borderRadius: 10,
-    color: c.text,
+    color: "#111827",
     fontSize: 14,
     fontFamily: FONT,
     outline: "none",

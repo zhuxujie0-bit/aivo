@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { logout } from "@/lib/logout";
 import { PRESET_AVATARS } from "@/lib/avatars";
 import AbstractAvatar, { avatarSeed } from "@/components/Auth/AbstractAvatar";
+import { useTheme } from "@/components/uiPrefs";
 
 interface PayoutProfile {
   payoutMethod: "alipay" | "bank";
@@ -204,6 +205,8 @@ function ledgerMeta(entry: LedgerEntry): { amountText: string; amountColor: stri
 export default function UserCenterPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { tokens, mode } = useTheme();
+  const isLight = mode === "light";
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -232,7 +235,9 @@ export default function UserCenterPage() {
     if (syncEditableState) {
       setNickname(data.nickname || "");
       setSelectedAvatar(data.avatarUrl || "");
-      const nextPayout = data.payoutProfile ?? emptyPayoutProfile(data.payoutProfile?.payoutMethod ?? "alipay");
+      const nextPayout = data.payoutProfile
+        ? data.payoutProfile
+        : emptyPayoutProfile("alipay");
       setPayoutMethod(nextPayout.payoutMethod);
       setPayoutForm(nextPayout);
     }
@@ -495,11 +500,11 @@ export default function UserCenterPage() {
     return (
       <div style={{
         minHeight: "100dvh",
-        background: "#0d0d1a",
+        background: tokens.bg,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        color: "rgba(255,255,255,0.5)",
+        color: isLight ? "rgba(20,21,26,0.55)" : "rgba(255,255,255,0.5)",
         fontSize: 15,
         fontFamily: "'Noto Sans SC', sans-serif",
       }}>
@@ -509,15 +514,55 @@ export default function UserCenterPage() {
   }
 
   const seed = avatarSeed(profile?.phone, nickname);
+  const pageBg = tokens.bg;
+  const panelBg = isLight ? "#ffffff" : "#0d0d1a";
+  const cardBg = isLight ? "#ffffff" : "#111118";
+  const cardBorder = isLight ? "1px solid rgba(20,21,26,0.10)" : "1px solid rgba(255,255,255,0.08)";
+  const cardShadow = isLight ? "0 10px 30px rgba(20,21,26,0.06)" : "none";
+  const titleColor = isLight ? "#14151a" : "#fff";
+  const subTextColor = isLight ? "rgba(20,21,26,0.58)" : "rgba(255,255,255,0.5)";
+  const softTextColor = isLight ? "rgba(20,21,26,0.42)" : "rgba(255,255,255,0.42)";
+  const mutedTextColor = isLight ? "rgba(20,21,26,0.35)" : "rgba(255,255,255,0.35)";
+  const surfaceSoft = isLight ? "#f6f7fb" : "rgba(255,255,255,0.03)";
+  const surfaceBorder = isLight ? "1px solid rgba(20,21,26,0.08)" : "1px solid rgba(255,255,255,0.06)";
+  const fieldStyle: CSSProperties = {
+    ...inputStyle,
+    border: isLight ? "1px solid rgba(20,21,26,0.12)" : inputStyle.border,
+    background: isLight ? "#ffffff" : inputStyle.background,
+    color: isLight ? "#14151a" : inputStyle.color,
+    boxShadow: isLight ? "0 1px 2px rgba(20,21,26,0.03)" : "none",
+  };
+  const disabledFieldStyle: CSSProperties = {
+    ...readOnlyStyle,
+    border: isLight ? "1px solid rgba(20,21,26,0.10)" : readOnlyStyle.border,
+    background: isLight ? "#f5f6fa" : readOnlyStyle.background,
+    color: isLight ? "rgba(20,21,26,0.48)" : readOnlyStyle.color,
+  };
+  const fieldLabelStyle: CSSProperties = {
+    ...labelStyle,
+    color: isLight ? "rgba(20,21,26,0.56)" : labelStyle.color,
+  };
+  const cardStyle: CSSProperties = {
+    ...sectionCardStyle,
+    background: cardBg,
+    border: cardBorder,
+    boxShadow: cardShadow,
+  };
 
   return (
     <div style={{
       minHeight: "100dvh",
-      background: "#0d0d1a",
+      background: pageBg,
       fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif",
       padding: "20px 20px 40px",
     }}>
-      <div style={{ maxWidth: 560, margin: "0 auto" }}>
+      <div style={{
+        maxWidth: 560,
+        margin: "0 auto",
+        background: panelBg,
+        borderRadius: isLight ? 28 : 0,
+        padding: isLight ? "4px 0 0" : 0,
+      }}>
         <div style={{
           display: "flex",
           alignItems: "center",
@@ -530,9 +575,9 @@ export default function UserCenterPage() {
               width: 36,
               height: 36,
               borderRadius: 10,
-              border: "1px solid rgba(255,255,255,0.1)",
-              background: "rgba(255,255,255,0.05)",
-              color: "rgba(255,255,255,0.7)",
+              border: isLight ? "1px solid rgba(20,21,26,0.12)" : "1px solid rgba(255,255,255,0.1)",
+              background: isLight ? "#ffffff" : "rgba(255,255,255,0.05)",
+              color: isLight ? "rgba(20,21,26,0.76)" : "rgba(255,255,255,0.7)",
               cursor: "pointer",
               display: "flex",
               alignItems: "center",
@@ -542,7 +587,7 @@ export default function UserCenterPage() {
           >
             ←
           </button>
-          <h1 style={{ fontSize: 22, fontWeight: 800, color: "#fff", margin: 0, letterSpacing: 1 }}>
+          <h1 style={{ fontSize: 22, fontWeight: 800, color: titleColor, margin: 0, letterSpacing: 1 }}>
             个人中心
           </h1>
         </div>
@@ -574,7 +619,7 @@ export default function UserCenterPage() {
           gap: 16,
         }}>
           <div>
-            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginBottom: 4 }}>
+            <div style={{ fontSize: 12, color: isLight ? "rgba(255,255,255,0.82)" : "rgba(255,255,255,0.55)", marginBottom: 4 }}>
               算力余额
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
@@ -603,23 +648,23 @@ export default function UserCenterPage() {
           </button>
         </div>
 
-        <div style={{ ...sectionCardStyle, marginBottom: 16 }}>
+        <div style={{ ...cardStyle, marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16, gap: 12 }}>
             <div>
-              <h2 style={{ fontSize: 16, fontWeight: 700, color: "#fff", margin: 0 }}>返佣钱包</h2>
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.38)", margin: "6px 0 0" }}>
+              <h2 style={{ fontSize: 16, fontWeight: 700, color: titleColor, margin: 0 }}>返佣钱包</h2>
+              <p style={{ fontSize: 12, color: isLight ? "rgba(20,21,26,0.46)" : "rgba(255,255,255,0.38)", margin: "6px 0 0" }}>
                 可提现余额达到 ¥100.00 后可发起提现申请
               </p>
             </div>
             <div style={{
               padding: "8px 10px",
               borderRadius: 10,
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.06)",
+              background: isLight ? "#f6f7fb" : "rgba(255,255,255,0.04)",
+              border: surfaceBorder,
               minWidth: 116,
             }}>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.45)", marginBottom: 4 }}>可提现</div>
-              <div style={{ fontSize: 20, color: "#fff", fontWeight: 800 }}>{formatFen(profile?.cashAvailableFen ?? 0)}</div>
+              <div style={{ fontSize: 11, color: isLight ? "rgba(20,21,26,0.45)" : "rgba(255,255,255,0.45)", marginBottom: 4 }}>可提现</div>
+              <div style={{ fontSize: 20, color: titleColor, fontWeight: 800 }}>{formatFen(profile?.cashAvailableFen ?? 0)}</div>
             </div>
           </div>
 
@@ -638,13 +683,13 @@ export default function UserCenterPage() {
                 key={item.label}
                 style={{
                   borderRadius: 12,
-                  border: "1px solid rgba(255,255,255,0.06)",
-                  background: "rgba(255,255,255,0.03)",
+                  border: surfaceBorder,
+                  background: surfaceSoft,
                   padding: "14px 12px",
                 }}
               >
-                <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", marginBottom: 8 }}>{item.label}</div>
-                <div style={{ fontSize: 18, color: "#fff", fontWeight: 700, wordBreak: "break-word" }}>{item.value}</div>
+                <div style={{ fontSize: 11, color: softTextColor, marginBottom: 8 }}>{item.label}</div>
+                <div style={{ fontSize: 18, color: titleColor, fontWeight: 700, wordBreak: "break-word" }}>{item.value}</div>
               </div>
             ))}
           </div>
@@ -657,15 +702,15 @@ export default function UserCenterPage() {
             flexWrap: "wrap",
             padding: "16px 18px",
             borderRadius: 14,
-            background: "rgba(255,255,255,0.03)",
-            border: "1px solid rgba(255,255,255,0.06)",
+            background: surfaceSoft,
+            border: surfaceBorder,
           }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
-              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.45)" }}>当前收款信息</div>
-              <div style={{ fontSize: 14, color: "#fff", fontWeight: 700 }}>
+              <div style={{ fontSize: 12, color: isLight ? "rgba(20,21,26,0.45)" : "rgba(255,255,255,0.45)" }}>当前收款信息</div>
+              <div style={{ fontSize: 14, color: titleColor, fontWeight: 700 }}>
                 {payoutMethod === "bank" ? "银行卡" : "支付宝"}
               </div>
-              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.58)", wordBreak: "break-word" }}>
+              <div style={{ fontSize: 12, color: subTextColor, wordBreak: "break-word" }}>
                 {payoutForm.accountName
                   ? `${payoutForm.accountName} · ${payoutMethod === "bank"
                     ? `${payoutForm.bankName || "未填写"} ${payoutForm.bankCardNo || ""}`.trim()
@@ -684,9 +729,9 @@ export default function UserCenterPage() {
                 style={{
                   padding: "12px 16px",
                   borderRadius: 10,
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  background: "rgba(255,255,255,0.04)",
-                  color: "#fff",
+                  border: isLight ? "1px solid rgba(20,21,26,0.12)" : "1px solid rgba(255,255,255,0.08)",
+                  background: isLight ? "#ffffff" : "rgba(255,255,255,0.04)",
+                  color: titleColor,
                   fontSize: 14,
                   fontWeight: 600,
                   cursor: "pointer",
@@ -723,7 +768,7 @@ export default function UserCenterPage() {
           </div>
         </div>
 
-        <div style={{ ...sectionCardStyle, padding: "32px", marginBottom: 16 }}>
+        <div style={{ ...cardStyle, padding: "32px", marginBottom: 16 }}>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
             <div style={{
               width: 96,
@@ -755,7 +800,7 @@ export default function UserCenterPage() {
             </div>
 
             <div style={{ width: "100%" }}>
-              <div style={{ ...labelStyle, textAlign: "center" }}>选择头像</div>
+              <div style={{ ...fieldLabelStyle, textAlign: "center" }}>选择头像</div>
               <div style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(4, 1fr)",
@@ -784,7 +829,7 @@ export default function UserCenterPage() {
                         cursor: "pointer",
                         overflow: "hidden",
                         background: `center/cover no-repeat url(${url})`,
-                        border: isSelected ? "2px solid #6B4EFF" : "2px solid rgba(255,255,255,0.1)",
+                        border: isSelected ? "2px solid #6B4EFF" : isLight ? "2px solid rgba(20,21,26,0.10)" : "2px solid rgba(255,255,255,0.1)",
                         boxShadow: isSelected ? "0 0 0 3px rgba(107,78,255,0.3)" : "none",
                         transition: "border-color 0.15s, box-shadow 0.15s",
                       }}
@@ -804,7 +849,7 @@ export default function UserCenterPage() {
                           justifyContent: "center",
                           fontSize: 11,
                           fontWeight: 700,
-                          border: "2px solid #111118",
+                          border: `2px solid ${cardBg}`,
                         }}>
                           ✓
                         </span>
@@ -853,34 +898,34 @@ export default function UserCenterPage() {
 
           <div style={{ display: "flex", flexDirection: "column", gap: 24, marginTop: 24 }}>
             <div>
-              <div style={labelStyle}>昵称</div>
+              <div style={fieldLabelStyle}>昵称</div>
               <input
                 type="text"
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
                 placeholder="请输入昵称"
                 maxLength={50}
-                style={inputStyle}
+                style={fieldStyle}
               />
             </div>
 
             <div>
-              <div style={labelStyle}>手机号</div>
+              <div style={fieldLabelStyle}>手机号</div>
               <input
                 type="text"
                 value={profile?.phone || ""}
                 readOnly
-                style={readOnlyStyle}
+                style={disabledFieldStyle}
               />
             </div>
 
             <div>
-              <div style={labelStyle}>注册时间</div>
+              <div style={fieldLabelStyle}>注册时间</div>
               <input
                 type="text"
                 value={formatDate(profile?.createdAt || "")}
                 readOnly
-                style={readOnlyStyle}
+                style={disabledFieldStyle}
               />
             </div>
 
@@ -907,18 +952,18 @@ export default function UserCenterPage() {
           </div>
         </div>
 
-        <div style={{ ...sectionCardStyle, marginBottom: 16 }}>
+        <div style={{ ...cardStyle, marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16 }}>
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: "#fff", margin: 0 }}>使用明细</h2>
-            <span style={{ fontSize: 12, color: "rgba(255,255,255,0.35)" }}>算力 / 返佣记录</span>
+            <h2 style={{ fontSize: 16, fontWeight: 700, color: titleColor, margin: 0 }}>使用明细</h2>
+            <span style={{ fontSize: 12, color: mutedTextColor }}>算力 / 返佣记录</span>
           </div>
 
           {ledgerLoading ? (
-            <p style={{ fontSize: 13, color: "rgba(255,255,255,0.4)", textAlign: "center", padding: "20px 0", margin: 0 }}>
+            <p style={{ fontSize: 13, color: isLight ? "rgba(20,21,26,0.4)" : "rgba(255,255,255,0.4)", textAlign: "center", padding: "20px 0", margin: 0 }}>
               加载中...
             </p>
           ) : ledger.length === 0 ? (
-            <p style={{ fontSize: 13, color: "rgba(255,255,255,0.4)", textAlign: "center", padding: "28px 0", margin: 0 }}>
+            <p style={{ fontSize: 13, color: isLight ? "rgba(20,21,26,0.4)" : "rgba(255,255,255,0.4)", textAlign: "center", padding: "28px 0", margin: 0 }}>
               暂无记录
             </p>
           ) : (
@@ -933,15 +978,15 @@ export default function UserCenterPage() {
                       alignItems: "center",
                       justifyContent: "space-between",
                       padding: "12px 0",
-                      borderTop: index === 0 ? "none" : "1px solid rgba(255,255,255,0.06)",
+                      borderTop: index === 0 ? "none" : surfaceBorder,
                       gap: 12,
                     }}
                   >
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-                      <span style={{ fontSize: 14, color: "#fff", fontWeight: 500 }}>
+                      <span style={{ fontSize: 14, color: titleColor, fontWeight: 500 }}>
                         {reasonLabel(entry.reason)}
                       </span>
-                      <span style={{ fontSize: 12, color: "rgba(255,255,255,0.4)" }}>
+                      <span style={{ fontSize: 12, color: isLight ? "rgba(20,21,26,0.4)" : "rgba(255,255,255,0.4)" }}>
                         {formatDateTime(entry.created_at)}
                       </span>
                     </div>
@@ -949,7 +994,7 @@ export default function UserCenterPage() {
                       <span style={{ fontSize: 15, fontWeight: 700, color: meta.amountColor }}>
                         {meta.amountText}
                       </span>
-                      <span style={{ fontSize: 11, color: "rgba(255,255,255,0.3)" }}>
+                      <span style={{ fontSize: 11, color: isLight ? "rgba(20,21,26,0.32)" : "rgba(255,255,255,0.3)" }}>
                         {meta.detailText}
                       </span>
                     </div>
@@ -1006,16 +1051,16 @@ export default function UserCenterPage() {
               width: "100%",
               maxWidth: 460,
               borderRadius: 18,
-              border: "1px solid rgba(255,255,255,0.08)",
-              background: "#111118",
-              boxShadow: "0 24px 48px rgba(0,0,0,0.35)",
+              border: cardBorder,
+              background: cardBg,
+              boxShadow: isLight ? "0 24px 48px rgba(20,21,26,0.16)" : "0 24px 48px rgba(0,0,0,0.35)",
               padding: "22px",
             }}
           >
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 18 }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: 18, color: "#fff", fontWeight: 800 }}>提现申请</h3>
-                <p style={{ margin: "8px 0 0", fontSize: 13, color: "rgba(255,255,255,0.5)" }}>
+                <h3 style={{ margin: 0, fontSize: 18, color: titleColor, fontWeight: 800 }}>提现申请</h3>
+                <p style={{ margin: "8px 0 0", fontSize: 13, color: subTextColor }}>
                   可提现 {formatFen(availableFen)}，达到 ¥100.00 后可申请
                 </p>
               </div>
@@ -1026,9 +1071,9 @@ export default function UserCenterPage() {
                   width: 34,
                   height: 34,
                   borderRadius: 10,
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  background: "rgba(255,255,255,0.04)",
-                  color: "rgba(255,255,255,0.7)",
+                  border: isLight ? "1px solid rgba(20,21,26,0.10)" : "1px solid rgba(255,255,255,0.08)",
+                  background: isLight ? "#ffffff" : "rgba(255,255,255,0.04)",
+                  color: isLight ? "rgba(20,21,26,0.7)" : "rgba(255,255,255,0.7)",
                   fontSize: 18,
                   cursor: "pointer",
                 }}
@@ -1038,7 +1083,7 @@ export default function UserCenterPage() {
             </div>
 
             <div style={{ marginBottom: 14 }}>
-              <div style={{ ...labelStyle, marginBottom: 10 }}>收款方式</div>
+              <div style={{ ...fieldLabelStyle, marginBottom: 10 }}>收款方式</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
                 {([
                   { key: "alipay", label: "支付宝" },
@@ -1058,9 +1103,9 @@ export default function UserCenterPage() {
                       style={{
                         padding: "12px",
                         borderRadius: 10,
-                        border: active ? "1px solid rgba(107,78,255,0.6)" : "1px solid rgba(255,255,255,0.08)",
-                        background: active ? "rgba(107,78,255,0.18)" : "rgba(255,255,255,0.03)",
-                        color: active ? "#fff" : "rgba(255,255,255,0.72)",
+                        border: active ? "1px solid rgba(107,78,255,0.6)" : isLight ? "1px solid rgba(20,21,26,0.10)" : "1px solid rgba(255,255,255,0.08)",
+                        background: active ? "rgba(107,78,255,0.18)" : surfaceSoft,
+                        color: active ? (isLight ? "#5b3bf0" : "#fff") : (isLight ? "rgba(20,21,26,0.72)" : "rgba(255,255,255,0.72)"),
                         fontSize: 14,
                         fontWeight: 700,
                         cursor: "pointer",
@@ -1076,47 +1121,47 @@ export default function UserCenterPage() {
 
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div>
-                <div style={labelStyle}>收款人姓名</div>
+                <div style={fieldLabelStyle}>收款人姓名</div>
                 <input
                   type="text"
                   value={payoutForm.accountName}
                   onChange={(e) => setPayoutForm((current) => ({ ...current, accountName: e.target.value }))}
                   placeholder="请填写与收款账户一致的姓名"
-                  style={inputStyle}
+                  style={fieldStyle}
                 />
               </div>
 
               {payoutMethod === "alipay" ? (
                 <div>
-                  <div style={labelStyle}>支付宝账号</div>
+                  <div style={fieldLabelStyle}>支付宝账号</div>
                   <input
                     type="text"
                     value={payoutForm.alipayAccount}
                     onChange={(e) => setPayoutForm((current) => ({ ...current, alipayAccount: e.target.value }))}
                     placeholder="请输入支付宝账号"
-                    style={inputStyle}
+                    style={fieldStyle}
                   />
                 </div>
               ) : (
                 <>
                   <div>
-                    <div style={labelStyle}>开户行</div>
+                    <div style={fieldLabelStyle}>开户行</div>
                     <input
                       type="text"
                       value={payoutForm.bankName}
                       onChange={(e) => setPayoutForm((current) => ({ ...current, bankName: e.target.value }))}
                       placeholder="请输入银行名称或开户行"
-                      style={inputStyle}
+                      style={fieldStyle}
                     />
                   </div>
                   <div>
-                    <div style={labelStyle}>银行卡号</div>
+                    <div style={fieldLabelStyle}>银行卡号</div>
                     <input
                       type="text"
                       value={payoutForm.bankCardNo}
                       onChange={(e) => setPayoutForm((current) => ({ ...current, bankCardNo: e.target.value.replace(/[^\d\s]/g, "") }))}
                       placeholder="请输入银行卡号"
-                      style={inputStyle}
+                      style={fieldStyle}
                     />
                   </div>
                 </>
@@ -1124,18 +1169,18 @@ export default function UserCenterPage() {
 
               <div style={{
                 borderRadius: 12,
-                border: "1px solid rgba(255,255,255,0.06)",
-                background: "rgba(255,255,255,0.03)",
+                border: surfaceBorder,
+                background: surfaceSoft,
                 padding: "14px",
               }}>
-                <div style={{ ...labelStyle, marginBottom: 8 }}>提现金额</div>
+                <div style={{ ...fieldLabelStyle, marginBottom: 8 }}>提现金额</div>
                 <div style={{ position: "relative" }}>
                   <span style={{
                     position: "absolute",
                     left: 14,
                     top: "50%",
                     transform: "translateY(-50%)",
-                    color: "rgba(255,255,255,0.58)",
+                    color: subTextColor,
                     fontSize: 15,
                   }}>
                     ¥
@@ -1150,7 +1195,7 @@ export default function UserCenterPage() {
                       setSuccess("");
                     }}
                     placeholder={`最低 ¥100.00，最高 ${formatFen(availableFen)}`}
-                    style={{ ...inputStyle, paddingLeft: 34 }}
+                    style={{ ...fieldStyle, paddingLeft: 34 }}
                   />
                 </div>
                 <div style={{
@@ -1160,7 +1205,7 @@ export default function UserCenterPage() {
                   marginTop: 10,
                   flexWrap: "wrap",
                   fontSize: 12,
-                  color: "rgba(255,255,255,0.42)",
+                  color: softTextColor,
                 }}>
                   <span>最低门槛：¥100.00</span>
                   <button
@@ -1171,7 +1216,7 @@ export default function UserCenterPage() {
                       padding: 0,
                       border: "none",
                       background: "transparent",
-                      color: availableFen < MIN_WITHDRAWAL_FEN ? "rgba(255,255,255,0.28)" : "#9B6BFF",
+                      color: availableFen < MIN_WITHDRAWAL_FEN ? (isLight ? "rgba(20,21,26,0.28)" : "rgba(255,255,255,0.28)") : "#9B6BFF",
                       cursor: availableFen < MIN_WITHDRAWAL_FEN ? "default" : "pointer",
                       fontSize: 12,
                       fontFamily: "'Noto Sans SC', sans-serif",
@@ -1191,9 +1236,9 @@ export default function UserCenterPage() {
                     width: "100%",
                     padding: "13px 14px",
                     borderRadius: 10,
-                    border: "1px solid rgba(255,255,255,0.08)",
-                    background: "rgba(255,255,255,0.04)",
-                    color: "#fff",
+                    border: isLight ? "1px solid rgba(20,21,26,0.12)" : "1px solid rgba(255,255,255,0.08)",
+                    background: isLight ? "#ffffff" : "rgba(255,255,255,0.04)",
+                    color: titleColor,
                     fontSize: 14,
                     fontWeight: 600,
                     cursor: payoutSaving ? "default" : "pointer",
@@ -1226,7 +1271,7 @@ export default function UserCenterPage() {
                 </button>
               </div>
 
-              <p style={{ fontSize: 12, color: "rgba(255,255,255,0.42)", lineHeight: 1.6, margin: 0 }}>
+              <p style={{ fontSize: 12, color: softTextColor, lineHeight: 1.6, margin: 0 }}>
                 提现申请提交后将进入人工审核。请务必核对支付宝或银行卡信息，因收款信息填写错误造成的损失由用户自行承担责任。
               </p>
             </div>
@@ -1252,21 +1297,21 @@ export default function UserCenterPage() {
               width: "100%",
               maxWidth: 420,
               borderRadius: 18,
-              border: "1px solid rgba(255,255,255,0.08)",
-              background: "#111118",
-              boxShadow: "0 24px 48px rgba(0,0,0,0.35)",
+              border: cardBorder,
+              background: cardBg,
+              boxShadow: isLight ? "0 24px 48px rgba(20,21,26,0.16)" : "0 24px 48px rgba(0,0,0,0.35)",
               padding: "22px",
             }}
           >
-            <h3 style={{ margin: 0, fontSize: 18, color: "#fff", fontWeight: 800 }}>确认提现申请</h3>
-            <p style={{ margin: "10px 0 16px", fontSize: 13, color: "rgba(255,255,255,0.56)", lineHeight: 1.6 }}>
+            <h3 style={{ margin: 0, fontSize: 18, color: titleColor, fontWeight: 800 }}>确认提现申请</h3>
+            <p style={{ margin: "10px 0 16px", fontSize: 13, color: subTextColor, lineHeight: 1.6 }}>
               请再次 double-check / 核对收款账户信息。若因支付宝账号、银行卡号或开户姓名填写错误导致打款失败或资金损失，责任由用户本人承担。
             </p>
 
             <div style={{
               borderRadius: 12,
-              border: "1px solid rgba(255,255,255,0.06)",
-              background: "rgba(255,255,255,0.03)",
+              border: surfaceBorder,
+              background: surfaceSoft,
               padding: "14px",
               display: "flex",
               flexDirection: "column",
@@ -1274,20 +1319,20 @@ export default function UserCenterPage() {
               marginBottom: 16,
             }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13 }}>
-                <span style={{ color: "rgba(255,255,255,0.45)" }}>提现金额</span>
-                <strong style={{ color: "#fff" }}>{formatFen(amountFen)}</strong>
+                <span style={{ color: isLight ? "rgba(20,21,26,0.45)" : "rgba(255,255,255,0.45)" }}>提现金额</span>
+                <strong style={{ color: titleColor }}>{formatFen(amountFen)}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13 }}>
-                <span style={{ color: "rgba(255,255,255,0.45)" }}>收款方式</span>
-                <strong style={{ color: "#fff" }}>{payoutMethod === "bank" ? "银行卡" : "支付宝"}</strong>
+                <span style={{ color: isLight ? "rgba(20,21,26,0.45)" : "rgba(255,255,255,0.45)" }}>收款方式</span>
+                <strong style={{ color: titleColor }}>{payoutMethod === "bank" ? "银行卡" : "支付宝"}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13 }}>
-                <span style={{ color: "rgba(255,255,255,0.45)" }}>收款人</span>
-                <strong style={{ color: "#fff", textAlign: "right", wordBreak: "break-word" }}>{payoutForm.accountName || "-"}</strong>
+                <span style={{ color: isLight ? "rgba(20,21,26,0.45)" : "rgba(255,255,255,0.45)" }}>收款人</span>
+                <strong style={{ color: titleColor, textAlign: "right", wordBreak: "break-word" }}>{payoutForm.accountName || "-"}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13 }}>
-                <span style={{ color: "rgba(255,255,255,0.45)" }}>{payoutMethod === "bank" ? "银行卡信息" : "支付宝账号"}</span>
-                <strong style={{ color: "#fff", textAlign: "right", wordBreak: "break-word" }}>
+                <span style={{ color: isLight ? "rgba(20,21,26,0.45)" : "rgba(255,255,255,0.45)" }}>{payoutMethod === "bank" ? "银行卡信息" : "支付宝账号"}</span>
+                <strong style={{ color: titleColor, textAlign: "right", wordBreak: "break-word" }}>
                   {payoutMethod === "bank"
                     ? `${payoutForm.bankName} ${payoutForm.bankCardNo}`.trim() || "-"
                     : payoutForm.alipayAccount || "-"}
@@ -1302,7 +1347,7 @@ export default function UserCenterPage() {
                 onChange={(e) => setConfirmChecked(e.target.checked)}
                 style={{ marginTop: 2 }}
               />
-              <span style={{ fontSize: 12, color: "rgba(255,255,255,0.64)", lineHeight: 1.6 }}>
+              <span style={{ fontSize: 12, color: isLight ? "rgba(20,21,26,0.64)" : "rgba(255,255,255,0.64)", lineHeight: 1.6 }}>
                 我已再次核对以上收款信息，明白因信息错误造成的损失由我自行承担责任。
               </span>
             </label>
@@ -1318,9 +1363,9 @@ export default function UserCenterPage() {
                 style={{
                   padding: "12px 14px",
                   borderRadius: 10,
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  background: "rgba(255,255,255,0.04)",
-                  color: "#fff",
+                  border: isLight ? "1px solid rgba(20,21,26,0.12)" : "1px solid rgba(255,255,255,0.08)",
+                  background: isLight ? "#ffffff" : "rgba(255,255,255,0.04)",
+                  color: titleColor,
                   fontSize: 14,
                   fontWeight: 600,
                   cursor: "pointer",

@@ -94,6 +94,9 @@ async function processFile(file: File): Promise<UploadedFile> {
 
 export async function POST(req: NextRequest) {
   try {
+    const returnRawUrls = ["1", "true", "yes"].includes(
+      (new URL(req.url).searchParams.get("raw") || "").toLowerCase(),
+    );
     const formData = await req.formData();
 
     // New multi-file path: formData.getAll("files")
@@ -113,9 +116,13 @@ export async function POST(req: NextRequest) {
 
     console.log("[upload] done:", results.length, "file(s)");
 
-    // Proxify every outgoing CDN url so the browser only sees same-origin /api/m/…
-    // (raw fal urls stay only in `results`/server logs). Map once to avoid double work.
-    const files = results.map((f) => ({ ...f, url: proxify(f.url) }));
+    // Most surfaces should keep provider media hidden behind /api/m/… . The clip
+    // studio is a special case: it immediately POSTs the uploaded video back to
+    // the server/HeyGen, so it can request raw public https urls to avoid proxy
+    // token mismatches breaking clip creation after upload.
+    const files = returnRawUrls
+      ? results
+      : results.map((f) => ({ ...f, url: proxify(f.url) }));
 
     // Backward-compatible: when a single legacy `file` was used (and no multi
     // files), ALSO return top-level { url } so existing callers don't break.

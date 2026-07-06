@@ -101,7 +101,14 @@ async function probeDurationSec(p: string): Promise<number | null> {
  */
 export async function stitchVideos(
   urls: string[],
-  opts?: { width?: number; height?: number; fps?: number; bgm?: string; minDurationSec?: number },
+  opts?: {
+    width?: number;
+    height?: number;
+    fps?: number;
+    bgm?: string;
+    minDurationSec?: number;
+    remixChunkSec?: number;
+  },
 ): Promise<string> {
   const clean = urls.filter((u) => typeof u === "string" && u.startsWith("http"));
   if (clean.length === 0) throw new Error("没有可拼接的有效片段");
@@ -109,10 +116,12 @@ export async function stitchVideos(
   const H = opts?.height ?? 1920;
   const fps = opts?.fps ?? 30;
   const bgm = typeof opts?.bgm === "string" ? opts.bgm.trim() : "";
+  const remixChunkSec = Math.max(0, Number(opts?.remixChunkSec ?? 0) || 0);
   const vf = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`;
 
   const temps: string[] = [];
   const normed: string[] = [];
+  const remixPieces: string[] = [];
   const listFile = path.join(os.tmpdir(), `sblist-${randomUUID()}.txt`);
   const out = path.join(os.tmpdir(), `sbfilm-${randomUUID()}.mp4`);
   const out2 = path.join(os.tmpdir(), `sbbgm-${randomUUID()}.mp4`);
@@ -136,10 +145,75 @@ export async function stitchVideos(
     }
     if (normed.length === 0) throw new Error("所有片段归一化失败");
 
-    // ③ 拼接:单段直接用,多段 concat demuxer copy(参数一致),失败退化重编码
-    let result = normed[0];
-    if (normed.length > 1) {
-      await fs.writeFile(listFile, normed.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"));
+    let playlist = normed;
+
+    // ③ 如果是多素材混剪模式,先把每个素材切成 2-4 秒的小段,再轮播式交替拼接。
+    // 这样生成的“源视频”本身就带混剪节奏,而不是简单顺序拼长片。
+    if (remixChunkSec > 0 && normed.length > 1) {
+      const minDurationSec = Math.max(0, Number(opts?.minDurationSec ?? 0) || 0);
+      const sourceDurations = await Promise.all(normed.map((p) => probeDurationSec(p)));
+      const maxRounds = minDurationSec > 0
+        ? Math.max(2, Math.ceil(minDurationSec / remixChunkSec) + 2)
+        : normed.length * 2;
+
+      let builtDuration = 0;
+      for (let round = 0; round < maxRounds; round += 1) {
+        let addedThisRound = false;
+        for (let index = 0; index < normed.length; index += 1) {
+          const duration = sourceDurations[index] ?? 0;
+          if (duration <= 0) continue;
+
+          const safeChunk = Math.min(remixChunkSec, Math.max(1, duration));
+          const latestStart = Math.max(0, duration - safeChunk);
+          const start = latestStart <= 0
+            ? 0
+            : Math.min(latestStart, round * safeChunk);
+          const piece = path.join(os.tmpdir(), `sbremix-${randomUUID()}-${index}-${round}.mp4`);
+          const clipArgs = [
+            "-y", "-loglevel", "error",
+            "-ss", String(start),
+            "-i", normed[index],
+            "-t", String(safeChunk),
+            "-map", "0:v:0",
+          ];
+          const audio = await hasAudio(normed[index]);
+          if (audio) {
+            clipArgs.push(
+              "-map", "0:a:0",
+              "-c:v", "libx264",
+              "-pix_fmt", "yuv420p",
+              "-c:a", "aac",
+              "-ar", "44100",
+              "-ac", "2",
+            );
+          } else {
+            clipArgs.push(
+              "-c:v", "libx264",
+              "-pix_fmt", "yuv420p",
+              "-an",
+            );
+          }
+          clipArgs.push("-movflags", "+faststart", piece);
+          const clipResult = await runFfmpeg(clipArgs);
+          if (clipResult.code === 0 && existsSync(piece)) {
+            remixPieces.push(piece);
+            builtDuration += safeChunk;
+            addedThisRound = true;
+          }
+          if (minDurationSec > 0 && builtDuration >= minDurationSec) break;
+        }
+        if (!addedThisRound || (minDurationSec > 0 && builtDuration >= minDurationSec)) break;
+      }
+
+      if (remixPieces.length > 1) {
+        playlist = remixPieces;
+      }
+    }
+
+    // ④ 拼接:单段直接用,多段 concat demuxer copy(参数一致),失败退化重编码
+    let result = playlist[0];
+    if (playlist.length > 1) {
+      await fs.writeFile(listFile, playlist.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"));
       let r = await runFfmpeg(["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", out]);
       if (r.code !== 0 || !existsSync(out)) {
         r = await runFfmpeg(["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]);
@@ -148,7 +222,7 @@ export async function stitchVideos(
       result = out;
     }
 
-    // ④ 背景音乐(可选):循环垫乐并压低音量,叠在成片自带音轨(口播声)之下。
+    // ⑤ 背景音乐(可选):循环垫乐并压低音量,叠在成片自带音轨(口播声)之下。
     //    传入的 bgm 必须是本地文件路径(由调用方 allowlist,不接受网络地址)。无 bgm 则跳过。
     if (bgm && existsSync(bgm)) {
       const r = await runFfmpeg([
@@ -209,6 +283,6 @@ export async function stitchVideos(
     const blob = new Blob([new Uint8Array(bytes)], { type: "video/mp4" });
     return await fal.storage.upload(blob);
   } finally {
-    for (const tp of [...temps, ...normed, listFile, out, out2, black, padded, padListFile]) { try { await fs.unlink(tp); } catch { /* ignore */ } }
+    for (const tp of [...temps, ...normed, ...remixPieces, listFile, out, out2, black, padded, padListFile]) { try { await fs.unlink(tp); } catch { /* ignore */ } }
   }
 }

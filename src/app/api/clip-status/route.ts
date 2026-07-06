@@ -247,10 +247,13 @@ async function generateDeferredMultiRemix(
     throw new Error("多短视频混剪缺少素材");
   }
 
+  const targetSeconds = targetDurationSeconds(ctx.durationType);
+  const remixChunkSec = targetSeconds >= 180 ? 6 : targetSeconds >= 60 ? 4 : 3;
   const stitchedUrl = await stitchVideos(urls, {
     width: ctx.aspectRatio === "landscape" ? 1920 : 1080,
     height: ctx.aspectRatio === "landscape" ? 1080 : ctx.aspectRatio === "square" ? 1080 : 1920,
-    minDurationSec: 30,
+    minDurationSec: Math.max(30, targetSeconds * Math.max(1, requestedClipCount)),
+    remixChunkSec,
   });
 
   return generateLocalClipPack({

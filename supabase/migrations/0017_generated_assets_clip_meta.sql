@@ -1,0 +1,2 @@
+ALTER TABLE generated_assets
+  ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb;

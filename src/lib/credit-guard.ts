@@ -84,6 +84,14 @@ export async function chargeForGeneration(
   try {
     balance = await chargeCredits(userId, amount, reason, chargeRef);
   } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    // Local dev often runs without the embedded Postgres process. In that case we
+    // prefer "tools still work, just skip credits" over every AI route failing
+    // with E500 before the real provider call even starts.
+    if (process.env.NODE_ENV === "development" && /ECONNREFUSED|connect ECONNREFUSED|Connection terminated/i.test(message)) {
+      console.warn(`[credit-guard] DB unavailable in dev, skipping credit charge for ${reason}: ${message}`);
+      return noop;
+    }
     if (err instanceof InsufficientCreditsError) {
       throw new GuardInsufficient(err.balance, err.needed);
     }

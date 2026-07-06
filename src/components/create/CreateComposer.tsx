@@ -254,10 +254,17 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   // selections
   const [ecom, setEcom] = useState<string>('电商内容');
   const [ecomType, setEcomType] = useState<string>(mode === 'image' ? '跨境设计' : '国际电商');
+  const ecomTypeRef = useRef<string>(mode === 'image' ? '跨境设计' : '国际电商');
   // keep the 电商类型 selection valid when the user toggles image↔video mode
-  useEffect(() => { setEcomType(mode === 'image' ? '跨境设计' : '国际电商'); }, [mode]);
+  useEffect(() => {
+    const next = mode === 'image' ? '跨境设计' : '国际电商';
+    ecomTypeRef.current = next;
+    setEcomType(next);
+  }, [mode]);
   const [platform, setPlatform] = useState<string>('Amazon');
+  const platformRef = useRef<string>('Amazon');
   const [language, setLanguage] = useState<string>('English');
+  const languageRef = useRef<string>('English');
   const [imgCount, setImgCount] = useState<number>(1);
   const [imgText, setImgText] = useState<string>('有文本');
   const [imgQuality, setImgQuality] = useState<'low' | 'medium' | 'high'>('high');
@@ -293,7 +300,6 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const removeUpload = (preview: string) =>
     setUploads((u) => u.filter((x) => x.preview !== preview));
   const uploadedUrls = uploads.map((u) => u.url).filter((u): u is string => !!u);
-  const hasPendingUpload = uploads.some((u) => u.uploading);
 
   // deliverable type + model (the clickable 产品主图/主图视频 selector)
   const [deliverable, setDeliverable] = useState<string>(mode === 'image' ? '产品主图' : '主图视频');
@@ -308,6 +314,21 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   // generate enabled only when the editor has text (Flyelep parity)
   const [hasText, setHasText] = useState(false);
 
+  const setEcomTypeImmediate = useCallback((next: string) => {
+    ecomTypeRef.current = next;
+    setEcomType(next);
+  }, []);
+
+  const setPlatformImmediate = useCallback((next: string) => {
+    platformRef.current = next;
+    setPlatform(next);
+  }, []);
+
+  const setLanguageImmediate = useCallback((next: string) => {
+    languageRef.current = next;
+    setLanguage(next);
+  }, []);
+
   // Keep the landing-page label aligned with /agent/inspiration and the backend
   // image-generate model cost (20 credits per generated image).
   const cost = mode === 'video' ? 255 : 20 * imgCount;
@@ -321,17 +342,17 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const platformList = isIntl ? INTL_PLATFORMS : DOMESTIC_PLATFORMS;
   // keep the selected platform valid when the market (or mode) flips its list
   useEffect(() => {
-    if (!platformList.some((p) => p.name === platform)) setPlatform(platformList[0].name);
-  }, [platformList, platform]);
+    if (!platformList.some((p) => p.name === platform)) setPlatformImmediate(platformList[0].name);
+  }, [platformList, platform, setPlatformImmediate]);
   // reset the output language to the market default ONLY when the market flips
   // (跨境 → English, 中文电商 → 中文); the user can then pick any language freely.
   const marketRef = useRef(isIntl);
   useEffect(() => {
     if (marketRef.current !== isIntl) {
       marketRef.current = isIntl;
-      setLanguage(isIntl ? 'English' : '中文');
+      setLanguageImmediate(isIntl ? 'English' : '中文');
     }
-  }, [isIntl]);
+  }, [isIntl, setLanguageImmediate]);
 
   // close panel on outside click / Esc
   useEffect(() => {
@@ -364,10 +385,10 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
       mode,
       deliverable,
       ratio,
-      platform,
+      platform: platformRef.current,
       ecomContent: ecom,
-      ecomType,
-      language,
+      ecomType: ecomTypeRef.current,
+      language: languageRef.current,
       model,
       aiOptimize,
       uploadedImageUrl: uploadedUrls[0] ?? null,
@@ -377,7 +398,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
         : { videoDuration: vidDuration, generateMethod: vidMethod, resolution }),
       referenceStyle: refStyle,
     });
-  }, [mode, deliverable, model, ratio, platform, ecom, ecomType, language, aiOptimize, imgCount,
+  }, [mode, deliverable, model, ratio, ecom, aiOptimize, imgCount,
     imgText, imgQuality, vidDuration, vidMethod, resolution, refStyle, uploadedUrls, onGenerate]);
 
   /* ---- pill primitive ---*/
@@ -623,13 +644,13 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
               <Dropdown mobile={isMobile} onClose={() => setOpenPanel(null)}>
                 <Section>
                   <PanelLabel>{mode === 'image' ? t('海报类型', 'Poster Type') : t('电商类型', 'Market Type')}</PanelLabel>
-                  <Segment options={crossTypeOptions} value={ecomType} onChange={setEcomType} />
+                  <Segment options={crossTypeOptions} value={ecomType} onChange={setEcomTypeImmediate} />
                 </Section>
                 <Section>
                   <PanelLabel>{t('语言', 'Language')}</PanelLabel>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {LANGUAGES.map((l) => (
-                      <Chip key={l} label={l} active={language === l} onClick={() => setLanguage(l)} />
+                      <Chip key={l} label={l} active={language === l} onClick={() => setLanguageImmediate(l)} />
                     ))}
                   </div>
                 </Section>
@@ -639,7 +660,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
                     {platformList.map((p) => {
                       const on = platform === p.name;
                       return (
-                        <button key={p.name} type="button" onClick={() => setPlatform(p.name)}
+                        <button key={p.name} type="button" onClick={() => setPlatformImmediate(p.name)}
                           style={{
                             display: 'inline-flex', alignItems: 'center', gap: 6,
                             padding: '0 11px', height: 32, borderRadius: 8, cursor: 'pointer', fontFamily: FONT,
@@ -783,23 +804,21 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           </button>
 
           {/* generate button — disabled until the editor has text (Flyelep parity) */}
-          <button type="button" onClick={handleGenerate} disabled={!hasText || hasPendingUpload}
+          <button type="button" onClick={handleGenerate} disabled={!hasText}
             style={{
               marginLeft: 'auto', minWidth: 119, height: 34, padding: '0 16px',
-              borderRadius: 999, border: 'none', cursor: hasText && !hasPendingUpload ? 'pointer' : 'not-allowed',
-              background: hasText && !hasPendingUpload ? GRADIENT : 'rgba(var(--et-ink-rgb),.08)',
-              color: hasText && !hasPendingUpload ? '#fff' : 'rgba(var(--et-ink-rgb),.35)', fontFamily: FONT,
+              borderRadius: 999, border: 'none', cursor: hasText ? 'pointer' : 'not-allowed',
+              background: hasText ? GRADIENT : 'rgba(var(--et-ink-rgb),.08)',
+              color: hasText ? '#fff' : 'rgba(var(--et-ink-rgb),.35)', fontFamily: FONT,
               display: 'inline-flex', alignItems: 'center', gap: 7,
-              boxShadow: hasText && !hasPendingUpload ? '0 4px 16px rgba(var(--et-accent-rgb),.35)' : 'none',
+              boxShadow: hasText ? '0 4px 16px rgba(var(--et-accent-rgb),.35)' : 'none',
               transition: 'filter .16s ease, background .16s ease, color .16s ease',
             }}
-            onMouseEnter={(e) => { if (hasText && !hasPendingUpload) e.currentTarget.style.filter = 'brightness(1.08)'; }}
+            onMouseEnter={(e) => { if (hasText) e.currentTarget.style.filter = 'brightness(1.08)'; }}
             onMouseLeave={(e) => (e.currentTarget.style.filter = 'none')}
           >
             <span style={{ display: 'inline-flex' }}>{IconSparkle}</span>
-            <span style={{ fontSize: 13, fontWeight: 400 }}>
-              {hasPendingUpload ? t('上传中...', 'Uploading...') : t('生成', 'Generate')}
-            </span>
+            <span style={{ fontSize: 13, fontWeight: 400 }}>{t('生成', 'Generate')}</span>
             <span style={{ fontSize: 11, fontWeight: 300, opacity: .85 }}>{cost}{t('算力', ' Credits')}</span>
           </button>
         </div>

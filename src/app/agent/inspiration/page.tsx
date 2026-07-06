@@ -1392,13 +1392,8 @@ export default function InspirationPage() {
   }, [loadProjectIntoState]);
 
   // Consume the handoff from the 创意 landing (/agent/create): pre-fill the
-  // workspace with the carried prompt/materials so the brief continues
-  // seamlessly. IMPORTANT: do not auto-submit on arrival. The landing route was
-  // racing the workspace hydration / background status polling and could end up
-  // surfacing the "still generating in the background" fallback even though the
-  // exact same request works when submitted manually from a fresh workspace.
-  // Keeping the handoff as a pure prefill path makes homepage → 工作台 behave
-  // the same as 「我的资产 → 新建项目」, which is the stable image-generation path.
+  // composer with the carried prompt + engine so the brief continues seamlessly
+  // (the landing's 生成 navigates here with ?from=create + a sessionStorage blob).
   const handoffConsumed = useRef(false);
   const handleGenerateRef = useRef<(direct?: boolean) => void>(() => {});
   useEffect(() => {
@@ -1416,9 +1411,21 @@ export default function InspirationPage() {
     } catch {}
     if (typeof payload.prompt === "string" && payload.prompt) prompt = payload.prompt;
     if (typeof payload.mode === "string") m = payload.mode;
-    // 创意首页「AI优化」选择:开(默认)→ 进工作台走「扩写提示词 → 选风格变体」;关 → 直接生成。
-    const aiOpt = payload.aiOptimize !== false;
+    // 首页跳转只做素材 / 文案预填，不再自动走「扩写提示词 → 选风格」流程。
+    const aiOpt = false;
     setUseAIOptimization(aiOpt);
+
+    // 清空旧会话里的风格卡片 / 旧平台上下文，保证首页跳转永远是干净工作台。
+    setMessages([]);
+    setSelectedImage(null);
+    setSelectedVideo(null);
+    setEditSourceUrl(null);
+    setDetailSections([]);
+    setExpandedPromptCards(new Set());
+    setEditedStyle0("");
+    setEditedStyle1("");
+    setPromptDraft("");
+    promptsSeeded.current = false;
 
     // ── apply the carried 创意 parameters into the workspace ──────────────────
     // 智能体模式 handoff (?mode=agent, no prompt): open the agent layer instead of
@@ -1437,12 +1444,18 @@ export default function InspirationPage() {
       setImageQuality(payload.imageQuality);
       setQualityChosen(true);
     }
-    if (typeof payload.platform === "string" && ALL_PLATFORMS.includes(payload.platform as Platform)) {
-      wf.setPlatform(payload.platform as Platform);
-    }
+    const carriedPlatform =
+      typeof payload.platform === "string" && ALL_PLATFORMS.includes(payload.platform as Platform)
+        ? (payload.platform as Platform)
+        : null;
     if (typeof payload.ecomType === "string") {
       const intl = payload.ecomType === "跨境设计" || payload.ecomType === "国际电商";
       setEcomType(intl ? "international" : "domestic");
+      if (carriedPlatform) {
+        const market = intl ? "international" : "domestic";
+        lastPlatformRef.current[market] = carriedPlatform;
+        selectPlatform(carriedPlatform);
+      }
       // language: restore ONLY an explicit composer 语言 selection. There is no
       // market-derived fallback anymore — output language follows the user's INPUT
       // (Winston's decision), so a restore without an explicit choice leaves the
@@ -1451,6 +1464,8 @@ export default function InspirationPage() {
         setOutputLang(payload.language);
         setLangChosen(true);
       }
+    } else if (carriedPlatform) {
+      selectPlatform(carriedPlatform);
     }
     // carried reference material (uploaded product image(s) → image-to-image).
     // Seed the multi-modal tray (the new source of truth); the anchor effect
@@ -1482,9 +1497,7 @@ export default function InspirationPage() {
       setHasInputText(true);
       promptRef.current.focus();
       showToast(
-        aiOpt
-          ? t("首页内容已带入工作台，请继续选择风格并生成图片", "Your homepage brief is ready here — choose a style and generate.")
-          : t("首页内容已带入工作台，请直接点击生成图片", "Your homepage brief is ready here — click Generate to continue."),
+        t("首页内容已带入工作台，请直接点击生成图片", "Your homepage brief is ready here — click Generate to continue."),
       );
     }
     try { window.history.replaceState({}, "", "/agent/inspiration"); } catch {}
@@ -6905,14 +6918,14 @@ export default function InspirationPage() {
                     // per-path cost (lipsync 45 / 口播 55 / 首尾帧 50 / 单图·文生 40);
                     // single-image / text-only video still uses the legacy estimate.
                   const isPromptPlanStep = !orchestration.isVideoMode && !agentMode && useAIOptimization && hasInputText && genPhase !== "generating";
-                  const cost = isPromptPlanStep
+                    const cost = isPromptPlanStep
                     ? promptOptimizeCost
                     : orchestration.isVideoMode && videoRoute.useGenerateVideo
                     ? videoRoute.cost
                     : displayCost;
                     const eta = orchestration.isVideoMode
                       ? videoRoute.etaLabel
-                      : `${t("约", "~")} ${15 + (effectiveNumImages - 1) * 8}s`;
+                      : `${t("约", "~")} ${imageQuality === "high" ? 60 : imageQuality === "medium" ? 30 : 15}s`;
                     return (
                       <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
                         <span style={{ fontSize: 10, opacity: 0.85, background: "rgba(var(--et-ink-rgb),0.12)", padding: "1px 5px", borderRadius: 999 }}>

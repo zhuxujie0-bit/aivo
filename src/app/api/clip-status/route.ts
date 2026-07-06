@@ -25,6 +25,7 @@ import { safeErrorResponse } from "@/lib/client-error";
 import { proxify } from "@/lib/media-proxy";
 import { generateLocalClipPack } from "@/lib/local-clip-pack";
 import { stitchVideos } from "@/lib/video-stitch";
+import { cleanup, downloadToTemp, probeLocalDurationSec, runFfmpeg, tempPath, uploadFileToFal } from "@/lib/ffmpeg-core";
 
 export const maxDuration = 300;
 
@@ -106,7 +107,7 @@ function heygenQualityIssue(clips: ClipResult[], requestedClipCount: number, dur
   if (unknownDuration) {
     return `HeyGen returned a clip without a reliable duration instead of ${target}s`;
   }
-  const shortClip = completed.find((clip) => clip.durationSeconds < target * 0.75);
+  const shortClip = completed.find((clip) => clip.durationSeconds < target - 1);
   if (shortClip) {
     return `HeyGen returned a short clip (${Math.round(shortClip.durationSeconds)}s instead of ${target}s)`;
   }
@@ -161,6 +162,78 @@ async function generateLocalFallback(
     clips,
     failureMessage: `${reason}; used local smart highlight fallback with scene/audio scoring and exact ${targetDurationSeconds(ctx.durationType)}s duration.`,
   };
+}
+
+async function hasAudio(file: string): Promise<boolean> {
+  const { stderr } = await runFfmpeg(["-hide_banner", "-i", file]);
+  return /Stream #\d+:\d+.*: Audio:/.test(stderr);
+}
+
+async function padClipToTarget(clip: ClipResult, targetSeconds: number): Promise<ClipResult> {
+  if (!clip.videoUrl || clip.durationSeconds >= targetSeconds - 1) return clip;
+  const src = await downloadToTemp(clip.videoUrl, "mp4");
+  const out = tempPath("mp4");
+  try {
+    const actualDuration = (await probeLocalDurationSec(src)) ?? clip.durationSeconds;
+    const audio = await hasAudio(src);
+    const padSeconds = Math.max(0, targetSeconds - actualDuration + 0.2);
+    const videoFilter = `tpad=stop_mode=clone:stop_duration=${padSeconds},trim=duration=${targetSeconds},setpts=PTS-STARTPTS,setsar=1,fps=30`;
+    const args = audio
+      ? [
+        "-y", "-loglevel", "error",
+        "-i", src,
+        "-vf", videoFilter,
+        "-af", `apad,atrim=duration=${targetSeconds},asetpts=PTS-STARTPTS`,
+        "-c:v", "libx264",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-ar", "44100",
+        "-ac", "2",
+        "-movflags", "+faststart",
+        out,
+      ]
+      : [
+        "-y", "-loglevel", "error",
+        "-i", src,
+        "-vf", videoFilter,
+        "-c:v", "libx264",
+        "-pix_fmt", "yuv420p",
+        "-an",
+        "-movflags", "+faststart",
+        out,
+      ];
+    const result = await runFfmpeg(args);
+    if (result.code !== 0) {
+      throw new Error(`pad clip failed: ${result.stderr.slice(-400)}`);
+    }
+    const videoUrl = await uploadFileToFal(out, "video/mp4");
+    return {
+      ...clip,
+      durationSeconds: targetSeconds,
+      videoUrl,
+      thumbnailUrl: clip.thumbnailUrl || videoUrl,
+    };
+  } finally {
+    cleanup(src, out);
+  }
+}
+
+async function enforceTargetClipDurations(
+  clips: ClipResult[],
+  durationType?: string,
+): Promise<{ clips: ClipResult[]; adjusted: boolean }> {
+  const target = targetDurationSeconds(durationType);
+  let adjusted = false;
+  const normalized: ClipResult[] = [];
+  for (const clip of clips) {
+    if (clip.status === "completed" && clip.videoUrl && clip.durationSeconds < target - 1) {
+      normalized.push(await padClipToTarget(clip, target));
+      adjusted = true;
+    } else {
+      normalized.push(clip);
+    }
+  }
+  return { clips: normalized, adjusted };
 }
 
 async function generateDeferredMultiRemix(
@@ -351,7 +424,8 @@ export async function GET(req: NextRequest) {
       }
 
       try {
-        const clips = await generateDeferredMultiRemix(ctx, requestedClipCount);
+        const generated = await generateDeferredMultiRemix(ctx, requestedClipCount);
+        const { clips, adjusted } = await enforceTargetClipDurations(generated, ctx.durationType);
         if (jobRow.status === "pending") {
           await markDone(jobRow.id, clips.map((clip) => clip.videoUrl), {
             thumbnailUrl: clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
@@ -360,6 +434,7 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({
           status: "completed",
           progress: 100,
+          failureMessage: adjusted ? `已自动补足到 ${targetDurationSeconds(ctx.durationType)}s` : undefined,
           clips: proxifyClips(clips),
         });
       } catch (err) {
@@ -392,16 +467,19 @@ export async function GET(req: NextRequest) {
         try {
           const fallback = await generateLocalFallback(ctx, requestedClipCount, `HeyGen status query failed: ${message}`);
           if (fallback) {
+            const normalized = await enforceTargetClipDurations(fallback.clips, ctx.durationType);
             if (jobRow && jobRow.status === "pending") {
-              await markDone(jobRow.id, fallback.clips.map((clip) => clip.videoUrl), {
-                thumbnailUrl: fallback.clips[0]?.thumbnailUrl || fallback.clips[0]?.videoUrl,
+              await markDone(jobRow.id, normalized.clips.map((clip) => clip.videoUrl), {
+                thumbnailUrl: normalized.clips[0]?.thumbnailUrl || normalized.clips[0]?.videoUrl,
               });
             }
             return NextResponse.json({
               status: "completed",
               progress: 100,
-              failureMessage: fallback.failureMessage,
-              clips: proxifyClips(fallback.clips),
+              failureMessage: normalized.adjusted
+                ? `${fallback.failureMessage}; auto-padded clips to ${targetDurationSeconds(ctx.durationType)}s`
+                : fallback.failureMessage,
+              clips: proxifyClips(normalized.clips),
             });
           }
         } catch (fallbackErr) {
@@ -440,6 +518,14 @@ export async function GET(req: NextRequest) {
         failureMessage = qualityIssue;
       }
 
+      const normalized = await enforceTargetClipDurations(completed, ctx.durationType);
+      completed = normalized.clips;
+      if (normalized.adjusted) {
+        failureMessage = failureMessage
+          ? `${failureMessage}; auto-padded clips to ${targetDurationSeconds(ctx.durationType)}s`
+          : `auto-padded clips to ${targetDurationSeconds(ctx.durationType)}s`;
+      }
+
       try {
         if (jobRow && jobRow.status === "pending") {
           const urls = completed.map((c) => c.videoUrl);
@@ -468,16 +554,19 @@ export async function GET(req: NextRequest) {
             result.failureMessage || `HeyGen clipping ${result.status}`,
           );
           if (fallback) {
+            const normalized = await enforceTargetClipDurations(fallback.clips, ctx.durationType);
             if (jobRow && jobRow.status === "pending") {
-              await markDone(jobRow.id, fallback.clips.map((clip) => clip.videoUrl), {
-                thumbnailUrl: fallback.clips[0]?.thumbnailUrl || fallback.clips[0]?.videoUrl,
+              await markDone(jobRow.id, normalized.clips.map((clip) => clip.videoUrl), {
+                thumbnailUrl: normalized.clips[0]?.thumbnailUrl || normalized.clips[0]?.videoUrl,
               });
             }
             return NextResponse.json({
               status: "completed",
               progress: 100,
-              failureMessage: fallback.failureMessage,
-              clips: proxifyClips(fallback.clips),
+              failureMessage: normalized.adjusted
+                ? `${fallback.failureMessage}; auto-padded clips to ${targetDurationSeconds(ctx.durationType)}s`
+                : fallback.failureMessage,
+              clips: proxifyClips(normalized.clips),
             });
           }
         } catch (err) {

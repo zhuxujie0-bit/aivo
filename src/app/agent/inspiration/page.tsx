@@ -3598,6 +3598,15 @@ export default function InspirationPage() {
         return;
       }
 
+      // AI优化依赖的 LLM 配置失效时（比如本地 DeepSeek key 401），不要把用户卡死在
+      // 黑色工作台里。直接降级为原始提示词生成：能出图比必须先拿到优化提示词更重要。
+      if (!res1.ok && !res2.ok) {
+        setMessages((prev) => prev.filter((m) => m.type !== "loading"));
+        showToast(t("AI优化暂时不可用，已自动切换为直接生成", "AI prompt enhancement is unavailable — switched to direct generation"));
+        handleGenerateWithPrompt(fallback, isVideoMode, context, effectiveRatio, false);
+        return;
+      }
+
       let p1 = fallback;
       let p2 = fallback;
       // Track whether each style used the English fallback template. Starts true
@@ -4004,6 +4013,10 @@ export default function InspirationPage() {
     setGenPhase("thinking");
 
     const accumulated: Array<{ title: string; url: string }> = [];
+    let streamedTotalSections =
+      opts?.platformMode === "main" ? 5
+      : opts?.platformMode === "detail" ? 8
+      : (ecomType === "domestic" ? 8 : 6);
 
     setMessages((prev) => [
       ...prev,
@@ -4065,10 +4078,16 @@ export default function InspirationPage() {
           if (data.event === "error") throw new Error(data.message as string);
 
           if (data.event === "planning") {
+            if (typeof data.totalSections === "number" && data.totalSections > 0) {
+              streamedTotalSections = data.totalSections;
+            }
             setGenPhase("thinking");
           }
 
           if (data.event === "plan") {
+            if (typeof data.totalSections === "number" && data.totalSections > 0) {
+              streamedTotalSections = data.totalSections;
+            }
             setGenPhase("generating");
           }
 
@@ -4092,7 +4111,7 @@ export default function InspirationPage() {
                 const zoom = canvasZoomRef.current;
                 const cx = (-off.x + rect.width / 2) / zoom;
                 const cy = (-off.y + rect.height / 2) / zoom;
-                const numSections = ecomType === "domestic" ? 8 : 6;
+                const numSections = Math.max(streamedTotalSections, accumulated.filter(Boolean).length || 1);
                 const totalH = numSections * (SLOT_H + GAP) - GAP;
                 const startY = cy - totalH / 2;
                 placement = { x: cx - SLOT_W / 2, y: startY + idx * (SLOT_H + GAP), width: SLOT_W };
@@ -4109,7 +4128,20 @@ export default function InspirationPage() {
 
           if (data.event === "done") {
             clearInterval(timer);
-            setMessages((prev) => prev.filter((m) => m.type !== "loading"));
+            const sections = accumulated.filter(Boolean);
+            setMessages((prev) => {
+              const without = prev.filter((m) => m.type !== "loading");
+              if (!sections.length) return without;
+              return [
+                ...without,
+                {
+                  type: "detail-sections",
+                  sections,
+                  productName: productDesc,
+                  label: opts?.platformMode === "main" ? "主图套图" : "详情图",
+                },
+              ];
+            });
           }
         }
       }

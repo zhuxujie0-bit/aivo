@@ -267,7 +267,10 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const languageRef = useRef<string>('English');
   const [imgCount, setImgCount] = useState<number>(1);
   const [imgText, setImgText] = useState<string>('有文本');
-  const [imgQuality, setImgQuality] = useState<'low' | 'medium' | 'high'>('high');
+  // Keep the landing-page default aligned with /agent/inspiration: "low" is the
+  // fast default there (~60s). When this stayed "high", the handoff silently
+  // upgraded homepage generations to the slow path (~180-200s perceived).
+  const [imgQuality, setImgQuality] = useState<'low' | 'medium' | 'high'>('low');
   const [imgRatio, setImgRatio] = useState<string>('智能比例');
   const [vidDuration, setVidDuration] = useState<number>(15);
   const [vidMethod, setVidMethod] = useState<string>('全能参考');

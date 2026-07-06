@@ -76,6 +76,11 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (d: object) => { try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(d)}\n\n`)); } catch { /* closed */ } };
+      // 详情图同样可能静默几十秒以上；没有流量时本地 dev / 代理层会把 SSE 断开，
+      // 前端就会看到 "TypeError: Load failed"。定时发注释心跳保活。
+      const heartbeat = setInterval(() => {
+        try { controller.enqueue(encoder.encode(`: hb\n\n`)); } catch { /* closed */ }
+      }, 10000);
       let successCount = 0;
       const failedSections: { index: number; title: string; reason: string }[] = [];
       const issuesByKey = new Map<string, ComplianceIssue>();
@@ -159,6 +164,7 @@ export async function POST(req: NextRequest) {
         await charge.refund();
         send({ event: "error", message: safeClientMessage(err) });
       } finally {
+        clearInterval(heartbeat);
         // 客户端中途断开 → 流已被 cancel,close() 会抛 TypeError;吞掉,绝不让它崩进程。
         try { controller.close(); } catch { /* stream already closed (client disconnected) */ }
       }

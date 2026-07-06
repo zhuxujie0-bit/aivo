@@ -3124,7 +3124,7 @@ export default function InspirationPage() {
           appearance: resolved?.appearance || undefined,
           platform: wf.platform || undefined,
           ecomType,
-          outputLanguage: outputLangFor(resolved?.subject || sb.hook || lastUserTextRef.current),
+          outputLanguage: outputLang,
           productImageUrl: uploadedImageUrl || undefined,
         }),
       });

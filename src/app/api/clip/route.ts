@@ -26,9 +26,6 @@ import { createPending, findById } from "@/lib/generated-assets";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput } from "@/lib/media-proxy";
 import { isSafePublicHttpsUrl } from "@/lib/url-guard";
-import { stitchVideos } from "@/lib/video-stitch";
-import { prepareClipSourceWindows } from "@/lib/clip-source-windows";
-import { planSmartClipWindows, type SmartClipWindow } from "@/lib/local-clip-pack";
 
 export const maxDuration = 300;
 
@@ -118,13 +115,6 @@ export async function POST(req: NextRequest) {
         : undefined;
 
     let submitVideoUrl = hasUrl ? (videoUrl as string).trim() : undefined;
-    if (hasMultiUrls) {
-      submitVideoUrl = await stitchVideos(videoUrls, {
-        width: normalizedAspectRatio === "landscape" ? 1920 : 1080,
-        height: normalizedAspectRatio === "landscape" ? 1080 : normalizedAspectRatio === "square" ? 1080 : 1920,
-        minDurationSec: 30,
-      });
-    }
     if (hasAsset) {
       const sourceAsset = await findById((assetId as string).trim());
       const assetSourceUrl = sourceAsset?.kind === "video" ? sourceAsset.urls[0] : "";
@@ -145,10 +135,40 @@ export async function POST(req: NextRequest) {
       throw e;
     }
 
+    if (hasMultiUrls) {
+      const localJobId = `deferred-clip-${randomUUID()}`;
+      let asset: { id: string } | null = null;
+      try {
+        const titleStr = typeof title === "string" ? title : "";
+        asset = await createPending({
+          userId,
+          kind: "video",
+          provider: "heygen",
+          requestId: localJobId,
+          model: HEYGEN_CLIP_MODEL,
+          cost: charge.charged ? HEYGEN_CLIP_COST : 0,
+          chargeRef: charge.charged ? chargeRef : null,
+          chargeReason: REASON,
+          promptPreview: (titleStr || "多短视频混剪").slice(0, 280),
+          context: JSON.stringify({
+            type: "local-multi-remix",
+            sourceUrls: videoUrls,
+            requestedClipCount: requestedClipCount || 1,
+            durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
+            aspectRatio: normalizedAspectRatio || "portrait",
+            title: typeof title === "string" ? title : "",
+          }),
+        });
+      } catch (e) {
+        await charge.refund();
+        throw e;
+      }
+      return NextResponse.json({ clipJobId: localJobId, chargeRef, assetId: asset?.id });
+    }
+
     let clipJobId: string;
     let childJobIds: string[] = [];
     let clipApiVersion = "v3-clips";
-    let smartWindows: SmartClipWindow[] = [];
     try {
       const promptBase = typeof prompt === "string" ? prompt.trim() : "";
       const primaryDurationType = Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30";
@@ -160,24 +180,12 @@ export async function POST(req: NextRequest) {
         .join("\n")
         .slice(0, 2000);
 
-      if (submitVideoUrl) {
-        smartWindows = await planSmartClipWindows({
-          videoUrl: submitVideoUrl,
-          clipCount: requestedClipCount || 1,
-          durationType: primaryDurationType,
-        }).catch((err) => {
-          console.error("[heygen-clip] smart window planning failed (non-fatal):", String(err));
-          return [];
-        });
-      }
-
       try {
         clipJobId = await submitClipJob({
           videoUrl: hasAsset ? undefined : submitVideoUrl,
           assetId: hasAsset ? (assetId as string).trim() : undefined,
           title: typeof title === "string" ? title : undefined,
           maxClips: requestedClipCount || 1,
-          windows: smartWindows.length > 0 ? smartWindows : undefined,
           aspectRatio: normalizedAspectRatio,
           captions: typeof captions === "boolean" ? captions : undefined,
           instruction: promptText || undefined,
@@ -189,16 +197,11 @@ export async function POST(req: NextRequest) {
 
         // Some HeyGen workspaces still do not expose the documented /v3/clips
         // endpoint. Fall back to multiple legacy AI-clipping jobs, then aggregate
-        // only real HeyGen results in /api/clip-status. No ffmpeg "fake viral" fill.
+        // only real HeyGen results in /api/clip-status. Keep this submit path
+        // lightweight on dev/prod: do not download or pre-cut windows here, because
+        // the CDN may return 524 before the client receives a job id.
         clipApiVersion = "v3-ai-clipping-pack";
         const jobCount = Math.max(1, requestedClipCount || 1);
-        const sourceWindows = submitVideoUrl
-          ? await prepareClipSourceWindows({
-            videoUrl: submitVideoUrl,
-            windowCount: jobCount,
-            minWindowSeconds: primaryDurationType === "60" ? 60 : primaryDurationType === "180" ? 180 : 30,
-          })
-          : Array.from({ length: jobCount }, () => "");
         const submissions = await Promise.allSettled(
           Array.from({ length: jobCount }, (_, index) => {
             const perJobPrompt = [
@@ -206,7 +209,7 @@ export async function POST(req: NextRequest) {
               `Batch ${index + 1}/${jobCount}: this source window is already a different part of the video. Return one distinct highlight only, around ${primaryDurationType} seconds if possible.`,
             ].filter(Boolean).join("\n").slice(0, 500);
             return submitAiClipping({
-              videoUrl: hasAsset ? undefined : (sourceWindows[index] || submitVideoUrl),
+              videoUrl: hasAsset ? undefined : submitVideoUrl,
               assetId: hasAsset ? (assetId as string).trim() : undefined,
               title: typeof title === "string" ? `${title.slice(0, 240)} #${index + 1}` : undefined,
               durationTypes: Array.isArray(durationTypes) ? [primaryDurationType] : undefined,
@@ -255,7 +258,6 @@ export async function POST(req: NextRequest) {
           requestedClipCount: requestedClipCount || 1,
           durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
           aspectRatio: normalizedAspectRatio || "portrait",
-          smartWindows,
         }),
       });
     } catch (e) {

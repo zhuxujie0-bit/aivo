@@ -24,6 +24,7 @@ import { refundForAsset } from "@/lib/generation-capture";
 import { safeErrorResponse } from "@/lib/client-error";
 import { proxify } from "@/lib/media-proxy";
 import { generateLocalClipPack } from "@/lib/local-clip-pack";
+import { stitchVideos } from "@/lib/video-stitch";
 
 export const maxDuration = 300;
 
@@ -32,10 +33,12 @@ const CLIP_PACK_PREFIX = "heygen-clip-pack-";
 interface ClipJobContext {
   type?: string;
   sourceUrl?: string;
+  sourceUrls?: string[];
   childJobIds?: string[];
   requestedClipCount?: number;
   durationType?: string;
   aspectRatio?: "portrait" | "landscape" | "square";
+  title?: string;
 }
 
 function parseClipContext(context: string | null | undefined): ClipJobContext {
@@ -158,6 +161,32 @@ async function generateLocalFallback(
     clips,
     failureMessage: `${reason}; used local smart highlight fallback with scene/audio scoring and exact ${targetDurationSeconds(ctx.durationType)}s duration.`,
   };
+}
+
+async function generateDeferredMultiRemix(
+  ctx: ClipJobContext,
+  requestedClipCount: number,
+): Promise<ClipResult[]> {
+  const urls = Array.isArray(ctx.sourceUrls)
+    ? ctx.sourceUrls.filter((url): url is string => typeof url === "string" && url.startsWith("https://"))
+    : [];
+  if (urls.length < 2) {
+    throw new Error("多短视频混剪缺少素材");
+  }
+
+  const stitchedUrl = await stitchVideos(urls, {
+    width: ctx.aspectRatio === "landscape" ? 1920 : 1080,
+    height: ctx.aspectRatio === "landscape" ? 1080 : ctx.aspectRatio === "square" ? 1080 : 1920,
+    minDurationSec: 30,
+  });
+
+  return generateLocalClipPack({
+    videoUrl: stitchedUrl,
+    clipCount: requestedClipCount,
+    durationType: ctx.durationType || "30",
+    aspectRatio: ctx.aspectRatio || "portrait",
+    title: ctx.title?.trim() || "多短视频混剪",
+  });
 }
 
 function decodeClipPackId(jobId: string): string[] {
@@ -306,6 +335,50 @@ export async function GET(req: NextRequest) {
 
     if (jobRow?.status === "done" && jobRow.urls.length > 0) {
       return storedClipResponse(jobRow, ctx);
+    }
+
+    if (ctx.type === "local-multi-remix") {
+      if (!jobRow) {
+        return NextResponse.json({ error: "Clip job not found" }, { status: 404 });
+      }
+      if (jobRow.status === "failed") {
+        return NextResponse.json({
+          status: "failed",
+          progress: 100,
+          failureMessage: jobRow.error || "多短视频混剪失败",
+          clips: [],
+        });
+      }
+
+      try {
+        const clips = await generateDeferredMultiRemix(ctx, requestedClipCount);
+        if (jobRow.status === "pending") {
+          await markDone(jobRow.id, clips.map((clip) => clip.videoUrl), {
+            thumbnailUrl: clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
+          });
+        }
+        return NextResponse.json({
+          status: "completed",
+          progress: 100,
+          clips: proxifyClips(clips),
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        try {
+          if (jobRow.status === "pending") {
+            const failed = await markFailed(jobRow.id, message);
+            if (failed) await refundForAsset(failed);
+          }
+        } catch (markErr) {
+          console.error("[heygen-clip-status] deferred multi mark failed:", String(markErr));
+        }
+        return NextResponse.json({
+          status: "failed",
+          progress: 100,
+          failureMessage: message,
+          clips: [],
+        });
+      }
     }
 
     let result: AiClippingStatus;

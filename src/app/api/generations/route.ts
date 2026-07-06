@@ -45,8 +45,6 @@ export async function POST(req: NextRequest) {
     promptPreview?: unknown;
     images?: unknown;
     videoUrl?: unknown;
-    videoUrls?: unknown;
-    meta?: unknown;
     context?: unknown;
   };
 
@@ -63,13 +61,7 @@ export async function POST(req: NextRequest) {
     ? raw.images.filter((u): u is string => typeof u === "string")
     : [];
   const videoUrl = typeof raw.videoUrl === "string" ? raw.videoUrl : undefined;
-  const videoUrls = Array.isArray(raw.videoUrls)
-    ? raw.videoUrls.filter((u): u is string => typeof u === "string" && !!u)
-    : [];
-  const meta = raw.meta && typeof raw.meta === "object" && !Array.isArray(raw.meta)
-    ? raw.meta as Record<string, unknown>
-    : undefined;
-  const urls = raw.mediaType === "video" ? (videoUrls.length ? videoUrls : videoUrl ? [videoUrl] : []) : images;
+  const urls = raw.mediaType === "video" ? (videoUrl ? [videoUrl] : []) : images;
 
   try {
     // user 作用域落一条 done 行（cost 0 / 无 charge_ref —— 此路径不参与扣费对账）。
@@ -78,9 +70,8 @@ export async function POST(req: NextRequest) {
       kind: raw.mediaType,
       promptPreview: promptPreview.slice(0, 280),
       context,
-      meta,
     });
-    if (pending) await markDone(pending.id, urls, { thumbnailUrl: raw.thumbnailUrl, meta });
+    if (pending) await markDone(pending.id, urls, { thumbnailUrl: raw.thumbnailUrl });
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[generations] POST failed:", String(err));

@@ -12,8 +12,6 @@ export type Generation = {
   prompt_preview: string;
   images: string[];
   video_url: string | null;
-  video_urls: string[];
-  meta: Record<string, unknown> | null;
   context: string;
   created_at: string;
 };
@@ -25,7 +23,5 @@ export type SaveGenerationInput = {
   promptPreview: string;
   images?: string[];
   videoUrl?: string;
-  videoUrls?: string[];
-  meta?: Record<string, unknown> | null;
   context: string;
 };

@@ -2,11 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 
 // NOTE: /api/sms/send and /api/sms/verify are intentionally PUBLIC (a user
 // logging in is not yet authenticated). /api/account is PROTECTED.
-// NOTE: /api/credits/claim is registered (one-time welcome-credit claim — needs a
-// session). /api/credits/ledger and /api/referrals/me are deliberately NOT here:
+// NOTE: /api/credits/ledger and /api/referrals/me are deliberately NOT here:
 // they self-guard via the signed engintel_uid cookie and return a clean 401 (not a
 // redirect) so the frontend can react in-place instead of bouncing to /login.
-const PROTECTED_PREFIXES = ['/agent', '/api/agent', '/api/generate', '/api/expand-prompt', '/api/video-storyboard', '/api/storyboard-frames', '/api/storyboard-video', '/api/chat', '/api/upload', '/api/add-overlay', '/api/generate-detail-page', '/api/payment/create', '/api/payment/status', '/api/video-status', '/api/ai-tool', '/api/download', '/api/download-video', '/api/export', '/api/merge', '/api/api-key', '/api/feedback', '/api/generations', '/api/account', '/api/voice-clone', '/api/extract-script', '/api/extract-video', '/api/rewrite-script', '/api/tts', '/api/spokesperson', '/api/projects', '/api/credits/claim', '/api/hotel-promo', '/api/clip', '/api/clip-status', '/api/clip-reframe', '/api/queue']
+const PROTECTED_PREFIXES = ['/agent', '/api/agent', '/api/generate', '/api/expand-prompt', '/api/video-storyboard', '/api/storyboard-frames', '/api/storyboard-video', '/api/chat', '/api/upload', '/api/add-overlay', '/api/generate-detail-page', '/api/payment/create', '/api/payment/status', '/api/video-status', '/api/ai-tool', '/api/download', '/api/download-video', '/api/export', '/api/merge', '/api/api-key', '/api/feedback', '/api/generations', '/api/account', '/api/voice-clone', '/api/extract-script', '/api/extract-video', '/api/rewrite-script', '/api/tts', '/api/spokesperson', '/api/projects', '/api/hotel-promo', '/api/clip', '/api/clip-status', '/api/clip-reframe', '/api/queue']
 
 // ── Admin gate (fully independent of the user szyqai_auth cookie) ────────────
 // Everything under /admin and /api/admin requires the engintel_admin cookie,

@@ -587,19 +587,6 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
             </button>
           )}
 
-          {/* Incentive pill */}
-          <div style={{
-            display: "inline-flex", alignItems: "center", gap: 8, alignSelf: "flex-start",
-            padding: "7px 14px", borderRadius: 999,
-            background: "rgba(var(--et-accent-rgb),0.12)", border: "1px solid rgba(var(--et-accent-rgb),0.28)",
-            marginBottom: 22,
-          }}>
-            <span style={{ color: PURPLE, fontSize: 13 }}>✦</span>
-            <span style={{ fontSize: 12.5, color: "rgba(var(--et-ink-rgb),0.82)" }}>
-              新用户登录即领 <span style={{ color: PURPLE, fontWeight: 700 }}>100 算力</span>
-            </span>
-          </div>
-
           {/* Welcome title */}
           <div style={{ marginBottom: 28 }}>
             <h2 style={{ fontSize: 26, fontWeight: 800, color: "var(--et-text)", margin: 0, letterSpacing: "0.5px" }}>

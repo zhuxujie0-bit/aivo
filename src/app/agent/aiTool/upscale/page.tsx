@@ -62,7 +62,8 @@ function UpscaleContent() {
     setError(null);
     setResult(null);
     try {
-      const res = await fetch("/api/ai-tool/upscale", {
+      const endpoint = isEnhance ? "/api/ai-tool/enhance" : "/api/ai-tool/upscale";
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageUrl }),

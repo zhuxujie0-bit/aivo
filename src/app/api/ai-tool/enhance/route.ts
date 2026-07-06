@@ -38,18 +38,37 @@ export async function POST(req: NextRequest) {
         console.warn("[ai-tool/enhance] deblur skipped:", error);
       }
 
-      // Step 2: restore edge detail and upscale a bit so the visual difference
-      // is more obvious than a light sharpen-only pass.
-      const result = await fal.subscribe("fal-ai/clarity-upscaler", {
-        input: {
-          image_url: workingUrl,
-          creativity: 0.18,
-          resemblance: 1,
-          num_inference_steps: 22,
-        },
-      });
-      const url = pickUrl(result.data);
-      if (!url) throw new Error("No result from clarity-upscaler");
+      let url: string | null = null;
+
+      // Step 2: make the enhancement visually obvious. AuraSR is fal's 4x
+      // specialist upscaler, so it gives a clearer perceived lift than a mild
+      // sharpen-only pass. Keep clarity-upscaler as a graceful fallback.
+      try {
+        const upscale = await fal.subscribe("fal-ai/aura-sr", {
+          input: {
+            image_url: workingUrl,
+            upscale_factor: 4,
+            overlapping_tiles: true,
+          },
+        });
+        url = pickUrl(upscale.data);
+      } catch (error) {
+        console.warn("[ai-tool/enhance] aura-sr fallback to clarity:", error);
+      }
+
+      if (!url) {
+        const result = await fal.subscribe("fal-ai/clarity-upscaler", {
+          input: {
+            image_url: workingUrl,
+            creativity: 0.18,
+            resemblance: 1,
+            num_inference_steps: 22,
+          },
+        });
+        url = pickUrl(result.data);
+      }
+
+      if (!url) throw new Error("No result from enhance pipeline");
       return NextResponse.json({ url: proxify(url) });
     });
   } catch (err) {

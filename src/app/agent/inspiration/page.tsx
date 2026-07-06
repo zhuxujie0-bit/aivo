@@ -1392,8 +1392,13 @@ export default function InspirationPage() {
   }, [loadProjectIntoState]);
 
   // Consume the handoff from the 创意 landing (/agent/create): pre-fill the
-  // composer with the carried prompt + engine so the brief continues seamlessly
-  // (the landing's 生成 navigates here with ?from=create + a sessionStorage blob).
+  // workspace with the carried prompt/materials so the brief continues
+  // seamlessly. IMPORTANT: do not auto-submit on arrival. The landing route was
+  // racing the workspace hydration / background status polling and could end up
+  // surfacing the "still generating in the background" fallback even though the
+  // exact same request works when submitted manually from a fresh workspace.
+  // Keeping the handoff as a pure prefill path makes homepage → 工作台 behave
+  // the same as 「我的资产 → 新建项目」, which is the stable image-generation path.
   const handoffConsumed = useRef(false);
   const handleGenerateRef = useRef<(direct?: boolean) => void>(() => {});
   useEffect(() => {
@@ -1476,9 +1481,11 @@ export default function InspirationPage() {
       lastUserTextRef.current = prompt;
       setHasInputText(true);
       promptRef.current.focus();
-      // AI优化开(默认)→ 走「扩写提示词 → 选风格变体」;关 → 直接生成跳过变体选择。
-      // delay 让 engine/deliverable/image 状态先就位,生成时才用得上。
-      setTimeout(() => handleGenerateRef.current(!aiOpt), 400);
+      showToast(
+        aiOpt
+          ? t("首页内容已带入工作台，请继续选择风格并生成图片", "Your homepage brief is ready here — choose a style and generate.")
+          : t("首页内容已带入工作台，请直接点击生成图片", "Your homepage brief is ready here — click Generate to continue."),
+      );
     }
     try { window.history.replaceState({}, "", "/agent/inspiration"); } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps

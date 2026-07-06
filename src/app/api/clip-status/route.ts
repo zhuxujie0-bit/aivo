@@ -18,7 +18,7 @@
 // Auth: /api/heygen is registered in src/proxy.ts PROTECTED_PREFIXES.
 
 import { NextRequest, NextResponse } from "next/server";
-import { getAiClippingStatus, type ClipResult } from "@/lib/heygen";
+import { getAiClippingStatus, getClipJobStatus, type AiClippingStatus, type ClipResult } from "@/lib/heygen";
 import { markDone, markFailed, findByRequestId } from "@/lib/generated-assets";
 import { refundForAsset } from "@/lib/generation-capture";
 import { safeErrorResponse } from "@/lib/client-error";
@@ -27,9 +27,12 @@ import { generateLocalClipPack } from "@/lib/local-clip-pack";
 
 export const maxDuration = 300;
 
+const CLIP_PACK_PREFIX = "heygen-clip-pack-";
+
 interface ClipJobContext {
   type?: string;
   sourceUrl?: string;
+  childJobIds?: string[];
   requestedClipCount?: number;
   durationType?: string;
   aspectRatio?: "portrait" | "landscape" | "square";
@@ -70,6 +73,172 @@ function clipsFromAssetUrls(urls: string[], ctx: ClipJobContext): ClipResult[] {
     thumbnailUrl: "",
     videoUrl: url,
   }));
+}
+
+function targetDurationSeconds(durationType?: string): number {
+  if (durationType === "60") return 60;
+  if (durationType === "180") return 180;
+  if (durationType === "long") return 240;
+  return 30;
+}
+
+function heygenQualityIssue(clips: ClipResult[], requestedClipCount: number, durationType?: string): string | null {
+  const completed = clips.filter((c) => c.status === "completed" && c.videoUrl);
+  if (completed.length < requestedClipCount) {
+    return `HeyGen only returned ${completed.length}/${requestedClipCount} usable clips`;
+  }
+
+  const seen = new Set<string>();
+  const duplicate = completed.some((clip) => {
+    const key = clipFingerprint(clip);
+    if (!key) return false;
+    if (seen.has(key)) return true;
+    seen.add(key);
+    return false;
+  });
+  if (duplicate) return "HeyGen returned duplicate clips";
+
+  const target = targetDurationSeconds(durationType);
+  const unknownDuration = completed.find((clip) => !Number.isFinite(clip.durationSeconds) || clip.durationSeconds <= 0);
+  if (unknownDuration) {
+    return `HeyGen returned a clip without a reliable duration instead of ${target}s`;
+  }
+  const shortClip = completed.find((clip) => clip.durationSeconds < target * 0.75);
+  if (shortClip) {
+    return `HeyGen returned a short clip (${Math.round(shortClip.durationSeconds)}s instead of ${target}s)`;
+  }
+  const longClip = completed.find((clip) => clip.durationSeconds > target * 1.35);
+  if (longClip) {
+    return `HeyGen returned an overlong clip (${Math.round(longClip.durationSeconds)}s instead of ${target}s)`;
+  }
+
+  return null;
+}
+
+function clipFingerprint(clip: ClipResult): string {
+  const url = (clip.videoUrl || "").trim();
+  if (url) {
+    try {
+      const parsed = new URL(url);
+      const pathname = parsed.pathname.replace(/\/+/g, "/");
+      return `${parsed.hostname}${pathname}`;
+    } catch {
+      return url.split("?")[0];
+    }
+  }
+  return (clip.id || clip.title || "").trim();
+}
+
+async function storedClipResponse(
+  jobRow: NonNullable<Awaited<ReturnType<typeof findByRequestId>>>,
+  ctx: ClipJobContext,
+) {
+  const storedClips = clipsFromAssetUrls(jobRow.urls, ctx);
+  return NextResponse.json({
+    status: "completed",
+    progress: 100,
+    clips: proxifyClips(storedClips),
+  });
+}
+
+async function generateLocalFallback(
+  ctx: ClipJobContext,
+  requestedClipCount: number,
+  reason: string,
+): Promise<{ clips: ClipResult[]; failureMessage: string } | null> {
+  if (!ctx.sourceUrl) return null;
+  const clips = await generateLocalClipPack({
+    videoUrl: ctx.sourceUrl,
+    clipCount: requestedClipCount,
+    durationType: ctx.durationType || "30",
+    aspectRatio: ctx.aspectRatio || "portrait",
+    title: "本地智能高光",
+  });
+  return {
+    clips,
+    failureMessage: `${reason}; used local smart highlight fallback with scene/audio scoring and exact ${targetDurationSeconds(ctx.durationType)}s duration.`,
+  };
+}
+
+function decodeClipPackId(jobId: string): string[] {
+  if (!jobId.startsWith(CLIP_PACK_PREFIX)) return [];
+  try {
+    const raw = Buffer.from(jobId.slice(CLIP_PACK_PREFIX.length), "base64url").toString("utf8");
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((childId): childId is string => typeof childId === "string" && childId.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+async function getPackedAiClippingStatus(jobIds: string[], requestedClipCount: number): Promise<AiClippingStatus> {
+  const settled = await Promise.allSettled(jobIds.map((jobId) => getAiClippingStatus(jobId)));
+  const results = settled
+    .filter((r): r is PromiseFulfilledResult<AiClippingStatus> => r.status === "fulfilled")
+    .map((r) => r.value);
+  const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  const clips = results
+    .flatMap((result, jobIndex) =>
+      result.clips.map((clip, clipIndex) => ({
+        ...clip,
+        id: clip.id || `heygen-${jobIndex + 1}-${clipIndex + 1}`,
+      })),
+    )
+    .filter((clip) => clip.status === "completed" && clip.videoUrl)
+    .sort((a, b) => b.viralityScore - a.viralityScore)
+    .slice(0, requestedClipCount);
+  const progress = Math.round(
+    settled.reduce((sum, item) => {
+      if (item.status === "rejected") return sum + 100;
+      return sum + item.value.progress;
+    }, 0) / Math.max(1, settled.length),
+  );
+  const terminalCount = results.filter((r) => r.status === "completed" || r.status === "failed" || r.status === "cancelled").length
+    + rejected.length;
+
+  if (clips.length >= requestedClipCount) {
+    return { status: "completed", progress: 100, clips };
+  }
+  if (terminalCount === settled.length) {
+    const failures = [
+      ...results.map((r) => r.failureMessage).filter((msg): msg is string => !!msg),
+      ...rejected.map((r) => r.reason instanceof Error ? r.reason.message : String(r.reason)),
+    ];
+    return clips.length > 0
+      ? {
+        status: "completed",
+        progress: 100,
+        clips,
+        failureMessage: failures[0] || `HeyGen only returned ${clips.length} clips`,
+      }
+      : {
+        status: "failed",
+        progress: 100,
+        clips: [],
+        failureMessage: failures[0] || "HeyGen clipping failed",
+      };
+  }
+
+  const hasRunning = results.some((r) => r.status === "running");
+  return {
+    status: hasRunning ? "running" : "pending",
+    progress,
+    clips,
+  };
+}
+
+async function getSingleClipStatus(jobId: string, ctx: ClipJobContext): Promise<AiClippingStatus> {
+  if (ctx.type === "v3-clips") {
+    return getClipJobStatus(jobId);
+  }
+  try {
+    return await getClipJobStatus(jobId);
+  } catch (err) {
+    if (ctx.type === "v3-clips") throw err;
+    return getAiClippingStatus(jobId);
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -123,37 +292,79 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const result = await getAiClippingStatus(jobId);
     const jobRow = await findByRequestId(jobId);
     const ctx = parseClipContext(jobRow?.context);
-    const requestedClipCount = clipCountFromContext(ctx);
+    const contextChildJobIds = Array.isArray(ctx.childJobIds)
+      ? ctx.childJobIds.filter((childId) => typeof childId === "string" && childId.trim().length > 0)
+      : [];
+    const childJobIds = contextChildJobIds.length > 0 ? contextChildJobIds : decodeClipPackId(jobId);
+    const requestedClipCount = ctx.requestedClipCount ? clipCountFromContext(ctx) : Math.max(1, childJobIds.length || 1);
 
-    if (result.status === "completed" && jobRow?.status === "done" && jobRow.urls.length > 0) {
-      const storedClips = clipsFromAssetUrls(jobRow.urls, ctx);
-      return NextResponse.json({
-        status: "completed",
-        progress: 100,
-        clips: proxifyClips(storedClips),
-      });
+    if (jobId.startsWith(CLIP_PACK_PREFIX) && childJobIds.length === 0) {
+      return NextResponse.json({ error: "Packed clip job is missing child jobs" }, { status: 404 });
+    }
+
+    if (jobRow?.status === "done" && jobRow.urls.length > 0) {
+      return storedClipResponse(jobRow, ctx);
+    }
+
+    let result: AiClippingStatus;
+    try {
+      result = childJobIds.length > 1
+        ? await getPackedAiClippingStatus(childJobIds, requestedClipCount)
+        : await getSingleClipStatus(childJobIds[0] || jobId, ctx);
+    } catch (err) {
+      if (ctx.sourceUrl && requestedClipCount > 0) {
+        const message = err instanceof Error ? err.message : String(err);
+        try {
+          const fallback = await generateLocalFallback(ctx, requestedClipCount, `HeyGen status query failed: ${message}`);
+          if (fallback) {
+            if (jobRow && jobRow.status === "pending") {
+              await markDone(jobRow.id, fallback.clips.map((clip) => clip.videoUrl), {
+                thumbnailUrl: fallback.clips[0]?.thumbnailUrl || fallback.clips[0]?.videoUrl,
+              });
+            }
+            return NextResponse.json({
+              status: "completed",
+              progress: 100,
+              failureMessage: fallback.failureMessage,
+              clips: proxifyClips(fallback.clips),
+            });
+          }
+        } catch (fallbackErr) {
+          return NextResponse.json({
+            status: "failed",
+            progress: 100,
+            failureMessage: `HeyGen status query failed and local fallback failed: ${fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)}`,
+            clips: [],
+          });
+        }
+      }
+      throw err;
     }
 
     if (result.status === "completed") {
       // Persist one "clip pack" row: all completed clip urls + the highest-virality
       // clip's thumbnail. Best-effort — never fail the status response on a DB error.
-      let completed = result.clips.filter((c) => c.status === "completed" && c.videoUrl);
-      if (completed.length < requestedClipCount && ctx.sourceUrl) {
+      let completed = result.clips
+        .filter((c) => c.status === "completed" && c.videoUrl)
+        .slice(0, requestedClipCount);
+      let failureMessage = result.failureMessage;
+      const qualityIssue = heygenQualityIssue(completed, requestedClipCount, ctx.durationType);
+
+      if (qualityIssue && ctx.sourceUrl) {
         try {
-          const fallbackClips = await generateLocalClipPack({
-            videoUrl: ctx.sourceUrl,
-            clipCount: requestedClipCount - completed.length,
-            durationType: ctx.durationType || "30",
-            aspectRatio: ctx.aspectRatio || "portrait",
-            title: "补齐短视频",
-          });
-          completed = [...completed, ...fallbackClips];
+          const fallback = await generateLocalFallback(ctx, requestedClipCount, qualityIssue);
+          if (fallback) {
+            completed = fallback.clips;
+            failureMessage = fallback.failureMessage;
+          }
         } catch (err) {
-          console.error("[heygen-clip-status] local fallback failed:", String(err));
+          console.error("[heygen-clip-status] local smart fallback failed:", String(err));
+          failureMessage = `${qualityIssue}; local smart fallback failed: ${err instanceof Error ? err.message : String(err)}`;
         }
+      } else if (qualityIssue) {
+        failureMessage = qualityIssue;
       }
 
       try {
@@ -172,36 +383,32 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         status: "completed",
         progress: 100,
-        failureMessage: completed.length < requestedClipCount
-          ? result.failureMessage || `HeyGen only returned ${completed.length} clips`
-          : result.failureMessage,
+        failureMessage,
         clips: proxifyClips(completed),
       });
     } else if (result.status === "failed" || result.status === "cancelled") {
       if (ctx.sourceUrl && requestedClipCount > 0) {
         try {
-          const fallbackClips = await generateLocalClipPack({
-            videoUrl: ctx.sourceUrl,
-            clipCount: requestedClipCount,
-            durationType: ctx.durationType || "30",
-            aspectRatio: ctx.aspectRatio || "portrait",
-            title: "备用短视频",
-          });
-          if (jobRow && jobRow.status === "pending") {
-            await markDone(jobRow.id, fallbackClips.map((clip) => clip.videoUrl), {
-              thumbnailUrl: fallbackClips[0]?.thumbnailUrl || fallbackClips[0]?.videoUrl,
+          const fallback = await generateLocalFallback(
+            ctx,
+            requestedClipCount,
+            result.failureMessage || `HeyGen clipping ${result.status}`,
+          );
+          if (fallback) {
+            if (jobRow && jobRow.status === "pending") {
+              await markDone(jobRow.id, fallback.clips.map((clip) => clip.videoUrl), {
+                thumbnailUrl: fallback.clips[0]?.thumbnailUrl || fallback.clips[0]?.videoUrl,
+              });
+            }
+            return NextResponse.json({
+              status: "completed",
+              progress: 100,
+              failureMessage: fallback.failureMessage,
+              clips: proxifyClips(fallback.clips),
             });
           }
-          return NextResponse.json({
-            status: "completed",
-            progress: 100,
-            failureMessage: result.failureMessage
-              ? `HeyGen 智能剪辑失败，已使用本地剪辑兜底：${result.failureMessage}`
-              : "HeyGen 智能剪辑失败，已使用本地剪辑兜底",
-            clips: proxifyClips(fallbackClips),
-          });
         } catch (err) {
-          console.error("[heygen-clip-status] failed-job local fallback failed:", String(err));
+          console.error("[heygen-clip-status] failed-job local smart fallback failed:", String(err));
         }
       }
 

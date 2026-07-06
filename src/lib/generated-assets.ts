@@ -267,6 +267,22 @@ export async function findByIdForUser(id: string, userId: string): Promise<Gener
   }
 }
 
+/** Server-side lookup by primary id. Only use from already-authenticated routes. */
+export async function findById(id: string): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id) return null;
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${COLUMNS} FROM generated_assets WHERE id = $1 LIMIT 1`,
+      [id],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (err) {
+    console.error("[generated_assets] findById failed:", String(err));
+    return null;
+  }
+}
+
 /**
  * A user's own assets (history / 我的资产). User-scoped — this replaces the old
  * anon-key loadGenerations that returned the 50 newest with NO user filter (a

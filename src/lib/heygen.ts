@@ -244,6 +244,70 @@ export async function submitAiClipping(args: SubmitAiClippingArgs): Promise<stri
   return String(id);
 }
 
+export interface SubmitClipJobArgs {
+  videoUrl?: string;
+  assetId?: string;
+  title?: string;
+  maxClips?: number;
+  windows?: Array<{ start: number; end: number; label?: string }>;
+  aspectRatio?: "portrait" | "landscape" | "square";
+  captions?: boolean;
+  instruction?: string;
+}
+
+function clipJobAspect(aspectRatio?: SubmitClipJobArgs["aspectRatio"]): "9:16" | "1:1" | "16:9" {
+  if (aspectRatio === "landscape") return "16:9";
+  if (aspectRatio === "square") return "1:1";
+  return "9:16";
+}
+
+// POST /v3/clips -> data.clip_job_id. This is HeyGen's newer AI Clipping API:
+// unlike /v3/ai-clipping, it has a structured max_clips field instead of relying
+// on prompt text to suggest how many highlights the model should return.
+export async function submitClipJob(args: SubmitClipJobArgs): Promise<string> {
+  const hasUrl = !!args.videoUrl;
+  const hasAsset = !!args.assetId;
+  if (hasUrl === hasAsset) {
+    throw new Error("submitClipJob: provide exactly one of videoUrl or assetId");
+  }
+
+  const video = hasUrl
+    ? { type: "url", url: args.videoUrl }
+    : { type: "asset_id", asset_id: args.assetId };
+  const maxClips = Math.max(1, Math.min(10, Math.round(args.maxClips || 1)));
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const body: Record<string, any> = {
+    video,
+    max_clips: maxClips,
+    aspect_ratio: clipJobAspect(args.aspectRatio),
+    enable_caption: args.captions !== false,
+  };
+  if (Array.isArray(args.windows) && args.windows.length > 0) {
+    body.windows = args.windows
+      .slice(0, 10)
+      .map((window, index) => ({
+        start: Math.max(0, Number(window.start) || 0),
+        end: Math.max(0, Number(window.end) || 0),
+        label: (window.label || `Smart highlight ${index + 1}`).slice(0, 120),
+      }))
+      .filter((window) => window.end > window.start);
+    body.max_clips = body.windows.length || maxClips;
+  }
+  if (args.title) body.title = args.title.slice(0, 255);
+  if (args.instruction) body.instruction = args.instruction.slice(0, 2000);
+
+  const json = await heygenFetch("/v3/clips", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  const id = json?.data?.clip_job_id ?? json?.clip_job_id;
+  if (!id) {
+    throw new Error(`HeyGen /v3/clips: no clip_job_id in response: ${JSON.stringify(json)}`);
+  }
+  return String(id);
+}
+
 export type ClipItemStatus = "pending" | "completed" | "failed";
 export interface ClipResult {
   id: string;
@@ -326,6 +390,48 @@ export async function getAiClippingStatus(id: string): Promise<AiClippingStatus>
   return {
     status,
     progress: clampPercent(d.progress),
+    clips,
+    failureMessage: typeof failureMessage === "string" ? failureMessage : undefined,
+  };
+}
+
+// GET /v3/clips/{clip_job_id} -> normalized AiClippingStatus.
+export async function getClipJobStatus(id: string): Promise<AiClippingStatus> {
+  const json = await heygenFetch(`/v3/clips/${id}`, { method: "GET" });
+  const d = json?.data ?? json ?? {};
+
+  const rawStatus = String(d.status || "").toLowerCase();
+  const status: AiClippingJobStatus = (JOB_STATUSES as string[]).includes(rawStatus)
+    ? (rawStatus as AiClippingJobStatus)
+    : "running";
+  const rawClips = Array.isArray(d.clips) ? d.clips : [];
+  const failureMessage = [
+    d.failure_message,
+    d.failure_reason,
+    d.error_message,
+    d.error,
+    d.message,
+  ].find((value) => typeof value === "string" && value.trim().length > 0);
+
+  const clips: ClipResult[] = rawClips.map((c: Record<string, unknown>) => {
+    const url = String(c?.url ?? c?.video_url ?? "");
+    return {
+      id: String(c?.id ?? ""),
+      status: url ? "completed" : "pending",
+      durationSeconds: Number(c?.duration ?? c?.duration_seconds ?? 0) || 0,
+      aspectRatio: String(c?.aspect_ratio ?? ""),
+      title: String(c?.label ?? c?.title ?? ""),
+      viralityScore: clampPercent(
+        typeof c?.score === "number" ? Number(c.score) * 100 : c?.virality_score,
+      ),
+      thumbnailUrl: String(c?.thumbnail_url ?? ""),
+      videoUrl: url,
+    };
+  });
+
+  return {
+    status,
+    progress: status === "completed" || status === "failed" || status === "cancelled" ? 100 : 0,
     clips,
     failureMessage: typeof failureMessage === "string" ? failureMessage : undefined,
   };

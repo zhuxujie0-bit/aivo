@@ -456,14 +456,21 @@ export interface HeyGenCloneResult {
   previewUrl?: string; // HeyGen-hosted 试听; the wizard just plays it client-side
 }
 
-// POST /v3/voices/clone (audio url) → voice_clone_id, then poll until ready.
+export interface HeyGenCloneStatusResult {
+  status: "processing" | "completed" | "failed";
+  voiceId?: string;
+  previewUrl?: string;
+  error?: string;
+}
+
+// POST /v3/voices/clone (audio url) → voice_clone_id.
 // `audioUrl` is the public fal-CDN url the wizard already uploaded; HeyGen
 // fetches it directly (server is in Singapore, HeyGen reachable).
-export async function cloneVoiceHeyGen(
+export async function submitVoiceCloneHeyGen(
   audioUrl: string,
   voiceName: string,
   language?: string,
-): Promise<HeyGenCloneResult> {
+): Promise<string> {
   const submit = await heygenFetch("/v3/voices/clone", {
     method: "POST",
     body: JSON.stringify({
@@ -477,34 +484,57 @@ export async function cloneVoiceHeyGen(
   if (!cloneId) {
     throw new Error(`HeyGen /v3/voices/clone: no voice_clone_id: ${JSON.stringify(submit)}`);
   }
+  return cloneId as string;
+}
 
-  // Poll GET /v3/voices/{id} until status === "complete" (or "failed"). Instant
-  // clone usually finishes in seconds; cap at ~80s with 3s intervals. A single
-  // transient poll error (network blip / 5xx) must NOT discard a clone that is
-  // genuinely in progress, so per-poll failures are swallowed until the deadline.
+export async function getVoiceCloneStatusHeyGen(
+  cloneId: string,
+): Promise<HeyGenCloneStatusResult> {
+  const json = await heygenFetch(`/v3/voices/${cloneId}`, { method: "GET" });
+  const d = json?.data || {};
+  const status = String(d.status || "").toLowerCase();
+
+  if (status === "complete" || status === "completed") {
+    if (!d.voice_id) {
+      console.warn("[heygen] clone complete but no voice_id; using clone id", cloneId);
+    }
+    return {
+      status: "completed",
+      voiceId: (d.voice_id as string) || cloneId,
+      previewUrl: d.preview_audio_url,
+    };
+  }
+  if (status === "failed" || status === "error") {
+    return {
+      status: "failed",
+      error: d.failure_message || d.error || "HeyGen voice clone failed",
+    };
+  }
+  return { status: "processing" };
+}
+
+// Backward-compatible synchronous helper for any callers that still want the
+// old "submit + wait" behavior.
+export async function cloneVoiceHeyGen(
+  audioUrl: string,
+  voiceName: string,
+  language?: string,
+): Promise<HeyGenCloneResult> {
+  const cloneId = await submitVoiceCloneHeyGen(audioUrl, voiceName, language);
   const DEADLINE = 80_000;
   const INTERVAL = 3_000;
   const start = Date.now();
   let lastPollError = "";
   for (;;) {
     try {
-      const json = await heygenFetch(`/v3/voices/${cloneId}`, { method: "GET" });
-      const d = json?.data || {};
-      const status = String(d.status || "").toLowerCase();
-      if (status === "complete" || status === "completed") {
-        // The completed clone's reusable id is data.voice_id; fall back to the
-        // submit id only if HeyGen omits it (they are typically the same).
-        if (!d.voice_id) {
-          console.warn("[heygen] clone complete but no voice_id; using clone id", cloneId);
-        }
-        return { voiceId: (d.voice_id as string) || cloneId, previewUrl: d.preview_audio_url };
+      const polled = await getVoiceCloneStatusHeyGen(cloneId);
+      if (polled.status === "completed") {
+        return { voiceId: polled.voiceId || cloneId, previewUrl: polled.previewUrl };
       }
-      if (status === "failed" || status === "error") {
-        throw new Error(d.failure_message || d.error || "HeyGen voice clone failed");
+      if (polled.status === "failed") {
+        throw new Error(polled.error || "HeyGen voice clone failed");
       }
     } catch (e) {
-      // A genuine "failed" status throws above and must propagate; transient
-      // fetch/5xx errors are retried until the deadline.
       const m = String(e);
       if (/voice clone failed/i.test(m)) throw e;
       lastPollError = m;

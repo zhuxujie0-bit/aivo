@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAllowedImageHost } from "@/lib/fal-media";
 import {
-  cloneVoice,
+  getVoiceCloneStatus,
+  submitVoiceClone,
   extractAudioFromVideo,
   FfmpegUnavailableError,
   VOICE_CLONE_MIN_SECONDS,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/credit-guard";
 import { VOICE_CLONE_SURCHARGE } from "@/lib/credit-costs";
 import { safeErrorResponse } from "@/lib/client-error";
+import { getJob, patchJob } from "@/lib/spokesperson-jobs";
 
 // HeyGen instant clone submits fast but we poll until ready (~seconds, up to
 // ~80s). The prod server is long-lived Node (pm2, Singapore) with no serverless
@@ -34,7 +36,12 @@ export const maxDuration = 120;
 interface VoiceCloneBody {
   audioUrl?: string;
   videoUrl?: string;
+  jobId?: string;
   previewText?: string; // optional — MiniMax returns a preview clip if present
+}
+
+function isShortSampleError(msg: string): boolean {
+  return /too short|too_short|duration|no speech|no_speech|too quiet/i.test(msg);
 }
 
 export async function POST(req: NextRequest) {
@@ -68,7 +75,7 @@ export async function POST(req: NextRequest) {
             {
               error: "audio_extraction_unavailable",
               message:
-                "暂不支持从视频中提取音频用于声音克隆。请直接上传一段音频(mp3/m4a)，或选择一个预置音色。",
+                "当前环境暂时无法处理这段视频里的声音，请换一段素材后再试，或先改用预置音色。",
             },
             { status: 422 },
           );
@@ -80,24 +87,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "no audio to clone" }, { status: 400 });
     }
 
-    // Charge (refund on failure). Voice clone is the +15 surcharge tier.
-    const userId = resolveUserId(req);
-    let charge;
     try {
-      charge = await chargeForGeneration(userId, VOICE_CLONE_SURCHARGE, "voice-clone");
-    } catch (e) {
-      if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
-      throw e;
-    }
-
-    try {
-      const { voiceId, previewUrl } = await cloneVoice(cloneAudioUrl, body.previewText);
-      return NextResponse.json({ voiceId, previewUrl, cost: VOICE_CLONE_SURCHARGE });
+      const { cloneId } = await submitVoiceClone(cloneAudioUrl);
+      const userId = resolveUserId(req);
+      if (userId && body.jobId) {
+        await patchJob(body.jobId, userId, {
+          status: "rewriting",
+          stage: "voice-cloning",
+          error: null,
+          outputs: { voiceCloneId: cloneId, voiceId: "", voicePreviewUrl: "" },
+        });
+      }
+      return NextResponse.json({ cloneId, status: "processing" }, { status: 202 });
     } catch (err) {
-      await charge.refund();
       const msg = String(err);
-      // Surface a "sample too short / too quiet" validation as a clean 422.
-      if (/too short|too_short|duration|no speech|no_speech|too quiet/i.test(msg)) {
+      if (isShortSampleError(msg)) {
         return NextResponse.json(
           {
             error: "audio_too_short",
@@ -110,6 +114,95 @@ export async function POST(req: NextRequest) {
     }
   } catch (err) {
     console.error("[voice-clone] error:", err);
+    return safeErrorResponse(err);
+  }
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const cloneId = (req.nextUrl.searchParams.get("cloneId") || "").trim();
+    const jobId = (req.nextUrl.searchParams.get("jobId") || "").trim();
+    if (!cloneId) {
+      return NextResponse.json({ error: "cloneId is required" }, { status: 400 });
+    }
+
+    const status = await getVoiceCloneStatus(cloneId);
+    if (status.status === "processing") {
+      return NextResponse.json({ status: "processing", cloneId });
+    }
+
+    const userId = resolveUserId(req);
+    const job = userId && jobId ? await getJob(jobId, userId) : null;
+
+    if (status.status === "failed") {
+      if (userId && jobId) {
+        await patchJob(jobId, userId, {
+          status: "failed",
+          stage: "voice-clone-failed",
+          error: status.error || "voice clone failed",
+        });
+      }
+      const msg = String(status.error || "voice clone failed");
+      if (isShortSampleError(msg)) {
+        return NextResponse.json(
+          {
+            error: "audio_too_short",
+            message: `克隆音色需要至少 ${VOICE_CLONE_MIN_SECONDS} 秒清晰人声，请上传更长的样本。`,
+          },
+          { status: 422 },
+        );
+      }
+      return safeErrorResponse(status.error || "voice clone failed");
+    }
+
+    if (!status.voiceId) {
+      throw new Error("voice clone completed without voice id");
+    }
+
+    if (job?.outputs?.voiceId && job?.outputs?.voiceCloneId === cloneId) {
+      return NextResponse.json({
+        status: "completed",
+        voiceId: String(job.outputs.voiceId),
+        previewUrl: status.previewUrl || (typeof job.outputs.voicePreviewUrl === "string" ? job.outputs.voicePreviewUrl : undefined),
+        cost: 0,
+      });
+    }
+
+    let charged = false;
+    if (userId) {
+      try {
+        await chargeForGeneration(userId, VOICE_CLONE_SURCHARGE, "voice-clone");
+        charged = true;
+      } catch (e) {
+        if (e instanceof GuardInsufficient) {
+          return insufficientCreditsResponse(e.balance, e.needed);
+        }
+        throw e;
+      }
+    }
+
+    if (userId && jobId) {
+      await patchJob(jobId, userId, {
+        status: "rewriting",
+        stage: "voice-cloned",
+        error: null,
+        outputs: {
+          voiceCloneId: cloneId,
+          voiceId: status.voiceId,
+          voicePreviewUrl: status.previewUrl,
+        },
+        creditsDelta: charged ? VOICE_CLONE_SURCHARGE : 0,
+      });
+    }
+
+    return NextResponse.json({
+      status: "completed",
+      voiceId: status.voiceId,
+      previewUrl: status.previewUrl,
+      cost: charged ? VOICE_CLONE_SURCHARGE : 0,
+    });
+  } catch (err) {
+    console.error("[voice-clone GET] error:", err);
     return safeErrorResponse(err);
   }
 }

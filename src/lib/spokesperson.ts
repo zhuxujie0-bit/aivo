@@ -14,11 +14,20 @@
 import { fal } from "@fal-ai/client";
 import { spawn } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cloneVoiceHeyGen, synthesizeSpeechHeyGen } from "@/lib/heygen";
+import path from "node:path";
+import {
+  cloneVoiceHeyGen,
+  getVoiceCloneStatusHeyGen,
+  submitVoiceCloneHeyGen,
+  synthesizeSpeechHeyGen,
+  type HeyGenCloneStatusResult,
+} from "@/lib/heygen";
 import { isPresetVoice } from "@/lib/tts-voices";
 import { chatCompletionWithFallback } from "@/lib/llm";
+import ffmpegPath from "ffmpeg-static";
 
 // Configure once on import (every route that imports this gets a configured fal).
 fal.config({ credentials: process.env.FAL_KEY });
@@ -53,6 +62,10 @@ export interface VoiceCloneResult {
   previewUrl?: string; // HeyGen 试听 url (played client-side; not re-hosted)
 }
 
+export interface VoiceCloneSubmitted {
+  cloneId: string;
+}
+
 /**
  * Clone a voice timbre from an AUDIO sample (fal CDN url) via HeyGen. Returns a
  * reusable HeyGen voice id for TTS, plus HeyGen's preview clip when available.
@@ -71,6 +84,16 @@ export async function cloneVoice(
   const voiceName = `engintel-clone-${Date.now().toString(36)}`;
   const { voiceId, previewUrl } = await cloneVoiceHeyGen(audioUrl, voiceName);
   return { voiceId, previewUrl };
+}
+
+export async function submitVoiceClone(audioUrl: string): Promise<VoiceCloneSubmitted> {
+  const voiceName = `engintel-clone-${Date.now().toString(36)}`;
+  const cloneId = await submitVoiceCloneHeyGen(audioUrl, voiceName);
+  return { cloneId };
+}
+
+export async function getVoiceCloneStatus(cloneId: string): Promise<HeyGenCloneStatusResult> {
+  return getVoiceCloneStatusHeyGen(cloneId);
 }
 
 // ── Voiceover language / translation ──────────────────────────────────────────
@@ -289,9 +312,24 @@ export async function transcribe(
 //      server-side. Implemented below behind a feature flag so prod is NOT
 //      affected until ffmpeg is installed on the box.
 //
-// To enable path 2 once ffmpeg is on the ECS host: set SPOKESPERSON_FFMPEG=1.
+// Local/dev can use the bundled ffmpeg-static binary; production can still gate
+// the path with SPOKESPERSON_FFMPEG when the host shouldn't allow extraction.
+export const FFMPEG_ENABLED = process.env.SPOKESPERSON_FFMPEG !== "0";
 
-export const FFMPEG_ENABLED = process.env.SPOKESPERSON_FFMPEG === "1";
+function resolveFfmpegBinary(): string {
+  const candidates = [
+    ffmpegPath as unknown as string,
+    path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
+    "/usr/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg",
+  ].filter((p): p is string => typeof p === "string" && p.length > 0);
+  for (const c of candidates) {
+    try { if (existsSync(c)) return c; } catch { /* keep trying */ }
+  }
+  return "ffmpeg";
+}
+
+const FFMPEG_BIN = resolveFfmpegBinary();
 
 export class FfmpegUnavailableError extends Error {
   constructor() {
@@ -341,7 +379,7 @@ async function ffmpegExtractAudio(input: Buffer): Promise<Buffer> {
     await writeFile(inPath, input);
     await new Promise<void>((resolve, reject) => {
       const ff = spawn(
-        "ffmpeg",
+        FFMPEG_BIN,
         ["-y", "-i", inPath, "-vn", "-ac", "1", "-ar", "16000", "-f", "mp3", outPath],
         { stdio: ["ignore", "ignore", "pipe"] },
       );

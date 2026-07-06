@@ -104,6 +104,14 @@ interface Uploaded {
   name: string;
 }
 
+interface VoiceCloneResponse {
+  status: "processing" | "completed";
+  cloneId?: string;
+  voiceId?: string;
+  previewUrl?: string;
+  cost?: number;
+}
+
 // upload one or more files → fal CDN urls (reuses /api/upload).
 async function uploadFiles(files: File[]): Promise<Uploaded[]> {
   const fd = new FormData();
@@ -240,6 +248,7 @@ export default function SpokespersonPage() {
   const [ttsDurationMs, setTtsDurationMs] = useState<number | undefined>(undefined);
   const [ttsTranslatedText, setTtsTranslatedText] = useState(""); // spoken text when translated
   const [voicePreviewUrl, setVoicePreviewUrl] = useState("");
+  const [voiceClonePending, setVoiceClonePending] = useState(false);
 
   // ④ avatar — MVP primary path uses the user's own clip (lipsync). preset grid
   //   is empty until fal-hosted licensed portraits exist (see avatar-library.ts).
@@ -306,6 +315,25 @@ export default function SpokespersonPage() {
     } else {
       setError(msg);
     }
+  }
+
+  async function pollVoiceClone(jobId: string, cloneId: string) {
+    const deadline = Date.now() + 90_000;
+    while (Date.now() < deadline) {
+      const res = await fetch(`/api/voice-clone?cloneId=${encodeURIComponent(cloneId)}&jobId=${encodeURIComponent(jobId)}`);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = (j as { message?: string; error?: string })?.message ||
+          (j as { error?: string })?.error || `请求失败 (${res.status})`;
+        throw new Error(msg);
+      }
+      const data = j as VoiceCloneResponse;
+      if (data.status === "completed" && data.voiceId) {
+        return data;
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+    throw new Error(t("音色克隆超时，请稍后重试。", "Voice cloning timed out. Please try again shortly."));
   }
 
   // ── ① extract / resolve the original script ──────────────────────────────
@@ -443,20 +471,30 @@ export default function SpokespersonPage() {
     }
     setError("");
     setBusy(true);
+    setVoiceClonePending(true);
+    setClonedVoiceId("");
+    setVoicePreviewUrl("");
     setBusyMsg(t("正在克隆音色…", "Cloning voice…"));
     try {
       const body =
         src.kind === "audio"
-          ? { audioUrl: src.url, previewText: "这是用克隆音色生成的试听。" }
-          : { videoUrl: src.url, previewText: "这是用克隆音色生成的试听。" };
-      const j = await postJSON<{ voiceId: string; previewUrl?: string }>("/api/voice-clone", body);
-      setClonedVoiceId(j.voiceId);
-      setVoiceId(j.voiceId);
+          ? { audioUrl: src.url, previewText: "这是用克隆音色生成的试听。", jobId: jobIdRef.current }
+          : { videoUrl: src.url, previewText: "这是用克隆音色生成的试听。", jobId: jobIdRef.current };
+      const submitted = await postJSON<VoiceCloneResponse>("/api/voice-clone", body);
+      const cloneId = submitted.cloneId;
+      if (!cloneId) throw new Error(t("音色克隆任务创建失败", "Failed to start voice clone"));
+      setBusyMsg(t("音色克隆中，通常需要 10–60 秒…", "Voice clone in progress, usually 10–60 seconds…"));
+      const j = await pollVoiceClone(jobIdRef.current, cloneId);
+      const nextVoiceId = j.voiceId;
+      if (!nextVoiceId) throw new Error(t("音色克隆完成但未返回 voiceId", "Voice clone completed without a voice id"));
+      setClonedVoiceId(nextVoiceId);
+      setVoiceId(nextVoiceId);
       if (j.previewUrl) setVoicePreviewUrl(j.previewUrl);
-      persist({ outputs: { voiceId: j.voiceId, voicePreviewUrl: j.previewUrl } });
+      persist({ outputs: { voiceId: nextVoiceId, voicePreviewUrl: j.previewUrl } });
     } catch (e) {
       fail(e);
     } finally {
+      setVoiceClonePending(false);
       setBusy(false);
       setBusyMsg("");
     }
@@ -942,7 +980,10 @@ export default function SpokespersonPage() {
                   { id: "clone", label: t("克隆我的声音 (+15)", "Clone my voice (+15)") },
                 ]}
                 active={voiceMode}
-                onChange={(id) => setVoiceMode(id as typeof voiceMode)}
+                onChange={(id) => {
+                  setVoiceMode(id as typeof voiceMode);
+                  setError("");
+                }}
               />
 
               {voiceMode === "preset" && (
@@ -966,12 +1007,16 @@ export default function SpokespersonPage() {
                 <div style={{ marginTop: 12 }}>
                   <p style={{ color: C.sub, fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
                     {t(
-                      "用你上传的片段 / 音频克隆音色（需 ≥10 秒清晰人声）。请确保你已获授权使用该声音。",
-                      "Clone a voice from your uploaded clip / audio (≥10 s of clear speech required). Make sure you have the rights to use this voice."
+                      "可用你上传的样本来克隆音色，建议准备一段 10 秒以上、说话清楚的人声素材。请确保你已获授权使用该声音。",
+                      "Clone a voice from your uploaded sample. A clear speech clip longer than 10 seconds works best. Make sure you have the rights to use this voice."
                     )}
                   </p>
-                  <GhostBtn onClick={handleCloneVoice}>
-                    {clonedVoiceId ? t("重新克隆", "Re-clone") : t("开始克隆", "Start cloning")}
+                  <GhostBtn onClick={handleCloneVoice} disabled={voiceClonePending}>
+                    {voiceClonePending
+                      ? t("克隆中…", "Cloning…")
+                      : clonedVoiceId
+                      ? t("重新克隆", "Re-clone")
+                      : t("开始克隆", "Start cloning")}
                   </GhostBtn>
                   {clonedVoiceId && (
                     <span style={{ marginLeft: 12, color: C.ok, fontSize: 12 }}>

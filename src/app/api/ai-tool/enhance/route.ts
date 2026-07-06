@@ -1,11 +1,59 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
+import sharp from "sharp";
 import { runAiToolCharge } from "@/lib/credit-guard";
 import { safeErrorResponse } from "@/lib/client-error";
 import { proxify, resolveInput } from "@/lib/media-proxy";
 
 fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 180;
+
+async function enhanceImageSafely(imageUrl: string): Promise<string> {
+  const ref = await fetch(imageUrl);
+  if (!ref.ok) throw new Error(`Failed to fetch source image: ${ref.status}`);
+
+  const sourceType = (ref.headers.get("content-type") || "").toLowerCase();
+  const sourceBytes = Buffer.from(await ref.arrayBuffer());
+  const input = sharp(sourceBytes, { limitInputPixels: false }).rotate();
+  const metadata = await input.metadata();
+
+  const width = metadata.width || 0;
+  const height = metadata.height || 0;
+  const hasAlpha = !!metadata.hasAlpha;
+  const isPngLike = hasAlpha || sourceType.includes("png") || sourceType.includes("webp");
+
+  const maxSide = Math.max(width, height);
+  const upscaleRatio = maxSide > 0 && maxSide < 1400 ? 2 : 1;
+  const targetWidth = width > 0 ? Math.min(Math.round(width * upscaleRatio), 2400) : undefined;
+  const targetHeight = height > 0 ? Math.min(Math.round(height * upscaleRatio), 2400) : undefined;
+
+  // Product shots, especially transparent / reflective items, break when a
+  // generative model "enhances" by repainting them. Keep this path fully
+  // deterministic: mild upscale for small inputs, then denoise + local contrast
+  // + sharpen. This makes AI超清 meaningfully different from 4x 无损放大 while
+  // preserving the exact product structure.
+  let pipeline = input
+    .resize(targetWidth, targetHeight, {
+      fit: "inside",
+      withoutEnlargement: false,
+      kernel: sharp.kernel.lanczos3,
+    })
+    .median(1)
+    .linear(1.02, -(hasAlpha ? 0 : 2))
+    .gamma(1.03)
+    .sharpen({ sigma: 1.05, m1: 0.25, m2: 1.4, x1: 2, y2: 8, y3: 12 });
+
+  if (isPngLike) {
+    pipeline = pipeline.png({ compressionLevel: 9 });
+  } else {
+    pipeline = pipeline.jpeg({ quality: 96, mozjpeg: true });
+  }
+
+  const outputBuffer = await pipeline.toBuffer();
+  const mime = isPngLike ? "image/png" : "image/jpeg";
+  const blob = new Blob([new Uint8Array(outputBuffer)], { type: mime });
+  return fal.storage.upload(blob);
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,61 +63,20 @@ export async function POST(req: NextRequest) {
       const imageUrl = resolveInput(rawImageUrl);
       if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
 
-      const pickUrl = (data: unknown): string | null => {
-        const payload = data as {
-          image?: { url?: string };
-          images?: Array<{ url?: string }>;
-          output?: { url?: string };
-        };
-        return payload?.image?.url ?? payload?.images?.[0]?.url ?? payload?.output?.url ?? null;
-      };
-
-      let workingUrl = imageUrl;
-
-      // Step 1: visibly recover blur/softness. If the model refuses or has a
-      // transient issue, we gracefully fall back to the original image instead
-      // of hard-failing the whole tool.
       try {
-        const deblur = await fal.subscribe("fal-ai/nafnet/deblur", {
-          input: { image_url: imageUrl },
-        });
-        workingUrl = pickUrl(deblur.data) ?? imageUrl;
-      } catch (error) {
-        console.warn("[ai-tool/enhance] deblur skipped:", error);
+        const safeEnhancedUrl = await enhanceImageSafely(imageUrl);
+        return NextResponse.json({ url: proxify(safeEnhancedUrl) });
+      } catch (err) {
+        console.warn("[ai-tool/enhance] local enhance failed, falling back to aura-sr:", String(err));
       }
 
-      let url: string | null = null;
-
-      // Step 2: make the enhancement visually obvious. AuraSR is fal's 4x
-      // specialist upscaler, so it gives a clearer perceived lift than a mild
-      // sharpen-only pass. Keep clarity-upscaler as a graceful fallback.
-      try {
-        const upscale = await fal.subscribe("fal-ai/aura-sr", {
-          input: {
-            image_url: workingUrl,
-            upscale_factor: 4,
-            overlapping_tiles: true,
-          },
-        });
-        url = pickUrl(upscale.data);
-      } catch (error) {
-        console.warn("[ai-tool/enhance] aura-sr fallback to clarity:", error);
-      }
-
-      if (!url) {
-        const result = await fal.subscribe("fal-ai/clarity-upscaler", {
-          input: {
-            image_url: workingUrl,
-            creativity: 0.18,
-            resemblance: 1,
-            num_inference_steps: 22,
-          },
-        });
-        url = pickUrl(result.data);
-      }
-
-      if (!url) throw new Error("No result from enhance pipeline");
-      return NextResponse.json({ url: proxify(url) });
+      const fallback = await fal.subscribe("fal-ai/aura-sr", {
+        input: { image_url: imageUrl, upscale_factor: 2, overlapping_tiles: true },
+      });
+      const fallbackData = fallback.data as { image?: { url: string }; images?: Array<{ url: string }> };
+      const fallbackUrl = fallbackData?.image?.url ?? fallbackData?.images?.[0]?.url;
+      if (!fallbackUrl) throw new Error("No result from enhance fallback");
+      return NextResponse.json({ url: proxify(fallbackUrl) });
     });
   } catch (err) {
     return safeErrorResponse(err);

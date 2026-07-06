@@ -15,9 +15,14 @@ export async function POST(req: NextRequest) {
     if (!imageUrl || !prompt) return NextResponse.json({ error: "imageUrl and prompt are required" }, { status: 400 });
 
     const url = await editImageOnce({
-      prompt: `Change the color of this product: ${prompt}. Keep the exact same product shape, material texture, composition, and lighting. Only change the color.`,
+      prompt:
+        `Recolor only the main product to ${prompt}. ` +
+        `Preserve the exact product count, silhouette, proportions, camera angle, composition, background, shadows, reflections, logos, seams, sole structure, laces, and material finish. ` +
+        `Do not add or remove any objects. Do not restyle the scene. Only change the product color while keeping the original texture and sheen realistic.`,
       imageUrl,
+      quality: "high",
       outputFormat: "jpeg",
+      inputFidelity: "high",
     });
     if (!url) throw new Error("No result image");
     return NextResponse.json({ url: proxify(url) });

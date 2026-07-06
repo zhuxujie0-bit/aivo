@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAllowedImageHost } from "@/lib/fal-media";
+import { resolveInput } from "@/lib/media-proxy";
 import {
   getVoiceCloneStatus,
   submitVoiceClone,
@@ -47,8 +48,8 @@ function isShortSampleError(msg: string): boolean {
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as VoiceCloneBody;
-    const audioUrl = body.audioUrl?.trim();
-    const videoUrl = body.videoUrl?.trim();
+    const audioUrl = resolveInput(body.audioUrl?.trim());
+    const videoUrl = resolveInput(body.videoUrl?.trim());
 
     if (!audioUrl && !videoUrl) {
       return NextResponse.json(
@@ -56,7 +57,8 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    // SSRF — both must be fal CDN urls (they come from /api/upload).
+    // SSRF — uploads may come back as same-origin /api/m/... proxy urls; resolve
+    // those back to the real provider url BEFORE checking the host allowlist.
     for (const u of [audioUrl, videoUrl].filter(Boolean) as string[]) {
       if (!isAllowedImageHost(u)) {
         return NextResponse.json({ error: `url host not allowed: ${u}` }, { status: 400 });

@@ -6,6 +6,7 @@ import {
   type VideoGenre, type ScreenwriterCtx,
   CAMERA_METHODOLOGY, REALISM_RULE, COMPLIANCE_RULE, CHARS_PER_SECOND, pacingNote, presenterDirective,
 } from "./_shared";
+import { normalizeOutputLang, promptLangLabel } from "@/lib/lang";
 // 酒店/空间宣传片的「专业商业导演」知识:客旅动线 + 每类空间的卖点与画面风格。
 import { HOSPITALITY_SCENE_ORDER, SCENE_TYPE_DEFINITIONS } from "@/lib/hospitality/hospitality-playbook";
 // 视频知识库蒸馏:爆款 few-shot 范例 + 开场钩子库(注进编剧 prompt,类比图片侧 PLATFORM_EXAMPLES)。
@@ -19,6 +20,16 @@ function subjectBlock(ctx: ScreenwriterCtx): string {
   if (ctx.assetLabels?.length) parts.push(`可用真实素材空间(每个尽量配一镜):${ctx.assetLabels.join("、")}`);
   if (ctx.platform) parts.push(`平台:${ctx.platform}`);
   return parts.join("\n");
+}
+
+function storyboardLanguageRule(ctx: ScreenwriterCtx): string {
+  const normalized = normalizeOutputLang(ctx.language) ?? "中文";
+  const label = promptLangLabel(normalized);
+  return (
+    `【输出语言铁律】本次分镜的输出语言固定为 ${label}。` +
+    `hook、tone、scene、camera、dialogue、caption、firstFramePrompt、anchorHint 等所有 JSON 字段值都必须严格使用 ${label}。` +
+    `除非所选语言本身就是 English，否则严禁输出英文句子、英文标题、英文运镜词、英文旁白，也不要中英混写。`
+  );
 }
 
 // ── 电商种草 ────────────────────────────────────────────────────────────────────
@@ -41,6 +52,7 @@ const ecomSeeding: VideoGenre = {
     return (
       `你是资深电商短视频【导演+编剧】,为产品做种草短视频【分镜脚本】,对标即梦/可灵的多镜头导演流程。\n${ang}` +
       `${subjectBlock(ctx)}\n` +
+      `${storyboardLanguageRule(ctx)}\n` +
       `${presenterDirective(ctx.presenter ?? "product", ctx)}` +
       `【结构】总时长${ctx.durationS}秒,拆约${ctx.targetShots ?? `${this.shotRange[0]}-${this.shotRange[1]}`}镜(每镜2-6秒,镜头数×每镜时长≈总时长,镜数越多每镜越短)。第1镜=强钩子(2秒内),末镜=CTA/品牌收口,中间起承转合。\n` +
       `${CAMERA_METHODOLOGY} ${pacingNote(ctx.durationS, ctx.language)} caption简短;${REALISM_RULE} ${COMPLIANCE_RULE}\n` +
@@ -75,6 +87,7 @@ const brandFilm: VideoGenre = {
     return (
       `你是资深品牌宣传片【导演+编剧】,为「${ctx.subject}」创作高端【${this.label}】(品牌形象片,非带货、不喊"下单/购买",用电影级镜头语言传达品质、格调与情感)。\n${ang}` +
       `${subjectBlock(ctx)}\n${assetNote}` +
+      `${storyboardLanguageRule(ctx)}\n` +
       `${presenterDirective(ctx.presenter ?? "product", ctx)}` +
       `【结构】总时长${ctx.durationS}秒,拆约${ctx.targetShots ?? `${this.shotRange[0]}-${this.shotRange[1]}`}镜(每镜3-6秒,镜头数×每镜时长≈总时长)。大气开场(地标/环境空镜)→空间与品质展示→服务与人文温度→情感升华→品牌收口(名/slogan/定格)。\n` +
       `${CAMERA_METHODOLOGY} ${pacingNote(ctx.durationS, ctx.language)} 旁白为品牌文案调性(凝练有格调、可少可无、主动留白);caption一句品牌短句或空;${REALISM_RULE} ${COMPLIANCE_RULE}\n` +
@@ -118,6 +131,7 @@ const digitalHostFilm: VideoGenre = {
     return (
       `你是资深【商业宣传片导演 + 编剧 + 营销策略师】,为「${ctx.subject}」创作一支由数字人主播串讲的高端【${this.label}】(品牌形象口播片,非带货、不喊"下单/购买")。\n${ang}` +
       `${subjectBlock(ctx)}\n${assetNote}` +
+      `${storyboardLanguageRule(ctx)}\n` +
       `${presenterDirective(ctx.presenter ?? "digital-host", ctx)}` +
       `【核心原则·讲价值,不要看图说话】每一镜都要回答「观众看到什么 + 为什么重要 + 证明什么卖点」。口播解释价值,不要罗列物件。\n` +
       `  反例:"这是大堂。"  正例:"开阔的大堂,是宾客抵达的第一印象——从踏入那一刻就被尊贵感包裹。"\n` +

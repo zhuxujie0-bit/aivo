@@ -293,6 +293,7 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
   const removeUpload = (preview: string) =>
     setUploads((u) => u.filter((x) => x.preview !== preview));
   const uploadedUrls = uploads.map((u) => u.url).filter((u): u is string => !!u);
+  const hasPendingUpload = uploads.some((u) => u.uploading);
 
   // deliverable type + model (the clickable 产品主图/主图视频 selector)
   const [deliverable, setDeliverable] = useState<string>(mode === 'image' ? '产品主图' : '主图视频');
@@ -782,21 +783,23 @@ export default function CreateComposer({ mode, onGenerate }: CreateComposerProps
           </button>
 
           {/* generate button — disabled until the editor has text (Flyelep parity) */}
-          <button type="button" onClick={handleGenerate} disabled={!hasText}
+          <button type="button" onClick={handleGenerate} disabled={!hasText || hasPendingUpload}
             style={{
               marginLeft: 'auto', minWidth: 119, height: 34, padding: '0 16px',
-              borderRadius: 999, border: 'none', cursor: hasText ? 'pointer' : 'not-allowed',
-              background: hasText ? GRADIENT : 'rgba(var(--et-ink-rgb),.08)',
-              color: hasText ? '#fff' : 'rgba(var(--et-ink-rgb),.35)', fontFamily: FONT,
+              borderRadius: 999, border: 'none', cursor: hasText && !hasPendingUpload ? 'pointer' : 'not-allowed',
+              background: hasText && !hasPendingUpload ? GRADIENT : 'rgba(var(--et-ink-rgb),.08)',
+              color: hasText && !hasPendingUpload ? '#fff' : 'rgba(var(--et-ink-rgb),.35)', fontFamily: FONT,
               display: 'inline-flex', alignItems: 'center', gap: 7,
-              boxShadow: hasText ? '0 4px 16px rgba(var(--et-accent-rgb),.35)' : 'none',
+              boxShadow: hasText && !hasPendingUpload ? '0 4px 16px rgba(var(--et-accent-rgb),.35)' : 'none',
               transition: 'filter .16s ease, background .16s ease, color .16s ease',
             }}
-            onMouseEnter={(e) => { if (hasText) e.currentTarget.style.filter = 'brightness(1.08)'; }}
+            onMouseEnter={(e) => { if (hasText && !hasPendingUpload) e.currentTarget.style.filter = 'brightness(1.08)'; }}
             onMouseLeave={(e) => (e.currentTarget.style.filter = 'none')}
           >
             <span style={{ display: 'inline-flex' }}>{IconSparkle}</span>
-            <span style={{ fontSize: 13, fontWeight: 400 }}>{t('生成', 'Generate')}</span>
+            <span style={{ fontSize: 13, fontWeight: 400 }}>
+              {hasPendingUpload ? t('上传中...', 'Uploading...') : t('生成', 'Generate')}
+            </span>
             <span style={{ fontSize: 11, fontWeight: 300, opacity: .85 }}>{cost}{t('算力', ' Credits')}</span>
           </button>
         </div>

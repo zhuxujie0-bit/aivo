@@ -18,6 +18,20 @@ export interface AdminUserRow {
   disabled: boolean;
 }
 
+export interface OfficialLeadRow {
+  id: string;
+  name: string;
+  phone: string;
+  company: string;
+  title: string;
+  industry: string;
+  email: string | null;
+  need: string;
+  user_agent: string | null;
+  referer: string | null;
+  created_at: string;
+}
+
 export interface Paged<T> {
   rows: T[];
   total: number;
@@ -117,6 +131,76 @@ export async function setUserDisabled(id: string, disabled: boolean): Promise<Ad
   } catch (err) {
     console.error("[admin-data] setUserDisabled failed:", (err as Error).message);
     return null;
+  }
+}
+
+function mapOfficialLead(r: Record<string, unknown>): OfficialLeadRow {
+  return {
+    id: r.id as string,
+    name: r.name as string,
+    phone: r.phone as string,
+    company: r.company as string,
+    title: r.title as string,
+    industry: r.industry as string,
+    email: (r.email as string | null) ?? null,
+    need: r.need as string,
+    user_agent: (r.user_agent as string | null) ?? null,
+    referer: (r.referer as string | null) ?? null,
+    created_at: r.created_at as string,
+  };
+}
+
+/** 官网「了解产品」线索列表（姓名 / 手机 / 公司 / 邮箱 / 需求 模糊搜索）。 */
+export async function listOfficialLeads(opts: {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+}): Promise<Paged<OfficialLeadRow>> {
+  const page = Math.max(1, opts.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, opts.pageSize ?? 20));
+  const pool = getPool();
+  if (!pool) return { rows: [], total: 0, page, pageSize };
+
+  try {
+    const params: unknown[] = [];
+    let where = "";
+    const search = (opts.search ?? "").trim();
+    if (search) {
+      params.push(`%${search}%`);
+      where = `
+        WHERE (
+          name ILIKE $1 OR
+          phone ILIKE $1 OR
+          company ILIKE $1 OR
+          title ILIKE $1 OR
+          industry ILIKE $1 OR
+          COALESCE(email, '') ILIKE $1 OR
+          need ILIKE $1
+        )`;
+    }
+
+    const offset = (page - 1) * pageSize;
+    const limParam = params.length + 1;
+    const offParam = params.length + 2;
+    const sql = `
+      SELECT
+        id, name, phone, company, title, industry, email, need, user_agent, referer, created_at,
+        count(*) OVER() AS total_count
+      FROM official_leads
+      ${where}
+      ORDER BY created_at DESC
+      LIMIT $${limParam} OFFSET $${offParam}`;
+    const { rows } = await pool.query(sql, [...params, pageSize, offset]);
+    const total = rows.length > 0 ? Number((rows[0] as { total_count: unknown }).total_count) : 0;
+    return {
+      rows: (rows as Record<string, unknown>[]).map(mapOfficialLead),
+      total,
+      page,
+      pageSize,
+    };
+  } catch (err) {
+    console.error("[admin-data] listOfficialLeads failed:", (err as Error).message);
+    return { rows: [], total: 0, page, pageSize };
   }
 }
 

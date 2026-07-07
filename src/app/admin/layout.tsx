@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BG, PANEL, PURPLE, PURPLE_LITE, FONT, MUTED, BORDER } from "@/components/Admin/ui";
+import { BG, PURPLE, PURPLE_LITE, FONT, MUTED } from "@/components/Admin/ui";
 
 const NAV: { href: string; label: string; icon: string }[] = [
   { href: "/admin", label: "仪表盘", icon: "▦" },
@@ -25,7 +25,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   // 登录页不套后台外壳。
   if (pathname === "/admin/login") {
-    return <div style={{ fontFamily: FONT }}>{children}</div>;
+    return <div data-theme="dark" style={{ fontFamily: FONT, minHeight: "100dvh", background: BG }}>{children}</div>;
   }
 
   const logout = async () => {
@@ -34,14 +34,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   return (
-    <div style={{ display: "flex", minHeight: "100dvh", background: BG, fontFamily: FONT, color: "#fff" }}>
+    <div
+      data-theme="dark"
+      style={{
+        display: "flex",
+        minHeight: "100dvh",
+        background: BG,
+        fontFamily: FONT,
+        color: "#fff",
+      }}
+    >
       {/* Sidebar */}
       <aside
         style={{
           width: 230,
           flexShrink: 0,
-          background: PANEL,
-          borderRight: BORDER,
+          background: "linear-gradient(180deg, #0a0c12 0%, #10131b 100%)",
+          borderRight: "1px solid rgba(255,255,255,0.08)",
           padding: "24px 16px",
           display: "flex",
           flexDirection: "column",
@@ -88,12 +97,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   fontSize: 14,
                   fontWeight: 600,
                   textDecoration: "none",
-                  color: active ? "#fff" : MUTED,
-                  background: active ? "rgba(107,78,255,0.16)" : "transparent",
-                  border: active ? "1px solid rgba(107,78,255,0.3)" : "1px solid transparent",
+                  color: active ? "#fff" : "rgba(245,247,252,0.72)",
+                  background: active ? "linear-gradient(135deg, rgba(109,124,255,0.26), rgba(176,164,255,0.18))" : "transparent",
+                  border: active ? "1px solid rgba(139,139,255,0.4)" : "1px solid transparent",
                 }}
               >
-                <span style={{ color: active ? PURPLE_LITE : MUTED, fontSize: 13, width: 16, textAlign: "center" }}>
+                <span
+                  style={{
+                    color: active ? PURPLE_LITE : "rgba(245,247,252,0.52)",
+                    fontSize: 13,
+                    width: 16,
+                    textAlign: "center",
+                  }}
+                >
                   {item.icon}
                 </span>
                 {item.label}
@@ -110,9 +126,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             borderRadius: 10,
             fontSize: 13,
             fontWeight: 600,
-            color: MUTED,
-            background: "transparent",
-            border: BORDER,
+            color: "rgba(245,247,252,0.72)",
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.1)",
             cursor: "pointer",
             fontFamily: FONT,
             textAlign: "left",

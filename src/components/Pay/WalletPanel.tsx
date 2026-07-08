@@ -797,15 +797,10 @@ export default function WalletPanel({
         {/* ── 企业版 tab ── */}
         {tab === "enterprise" && (
           <>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20 }}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 420px))", justifyContent: "center", gap: 20 }}
               className="wallet-plan-grid"
             >
               {[
-                {
-                  name: "团队版", badge: "团队专属", price: 2980, monthlyPrice: 299, period: "/年",
-                  audience: "适合 5–20 人团队", popular: false, contact: false, credits: 20000, monthlyCredits: 20000,
-                  features: ["20,000 算力/月", "API 接入", "专属客服"],
-                },
                 {
                   name: "旗舰团队", badge: "推荐", price: 12800, monthlyPrice: 1299, period: "/年",
                   audience: "适合 20–100 人团队", popular: true, contact: false, credits: 80000, monthlyCredits: 80000,

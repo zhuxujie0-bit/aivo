@@ -6,7 +6,8 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import type { Generation } from "@/lib/generations";
 
 type TimeFilter = "all" | "today" | "7d" | "30d";
-type AssetTab = "photo" | "aiTool" | "digitalHuman" | "clip";
+type AssetTab = "creative" | "aiTool" | "digitalHuman" | "clip";
+type CreativeFilter = "image" | "video";
 type AiToolFilter = "all" | "cutout" | "upscale" | "enhance" | "scene" | "recolor" | "poster" | "logo";
 
 const LOCAL_CLIP_GENERATIONS_KEY = "engintel:local-clip-generations:v1";
@@ -122,17 +123,17 @@ function generationBucket(item: Generation): AssetTab {
   if (isAiToolGeneration(item)) return "aiTool";
   if (isClipGeneration(item)) return "clip";
   if (isDigitalHumanGeneration(item)) return "digitalHuman";
-  return "photo";
+  return "creative";
 }
 
 export default function AssetPage() {
   const { t } = useI18n();
   const { tokens, mode } = useTheme();
   const isMobile = useIsMobile();
-  const [tab, setTab] = useState<AssetTab>("photo");
+  const [tab, setTab] = useState<AssetTab>("creative");
+  const [creativeFilter, setCreativeFilter] = useState<CreativeFilter>("image");
   const [aiToolFilter, setAiToolFilter] = useState<AiToolFilter>("all");
   const [search, setSearch] = useState("");
-  const [toast, setToast] = useState<string | null>(null);
   const [generations, setGenerations] = useState<Generation[]>([]);
   // Layered load: paint the cached (per-browser) list instantly, then sync the
   // authoritative per-account list down from the server and overwrite.
@@ -147,10 +148,6 @@ export default function AssetPage() {
       .catch(() => setGenerations(loadLocalClipGenerations()));
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2600);
-  }, []);
 
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [filterOpen, setFilterOpen] = useState(false);
@@ -191,12 +188,16 @@ export default function AssetPage() {
     );
   }), [generations, search, timeCutoff]);
 
-  const photoGenerations = filteredGenerations.filter((g) => generationBucket(g) === "photo");
+  const creativeGenerations = filteredGenerations.filter((g) => generationBucket(g) === "creative");
+  const creativeImageGenerations = creativeGenerations.filter((g) => g.media_type === "image");
+  const creativeVideoGenerations = creativeGenerations.filter((g) => g.media_type === "video");
   const digitalHumanGenerations = filteredGenerations.filter((g) => generationBucket(g) === "digitalHuman");
   const clipGenerations = filteredGenerations.filter((g) => generationBucket(g) === "clip");
   const aiToolGenerations = filteredGenerations.filter((g) => generationBucket(g) === "aiTool");
   const visibleGenerations = (
-    tab === "photo" ? photoGenerations :
+    tab === "creative"
+      ? (creativeFilter === "image" ? creativeImageGenerations : creativeVideoGenerations)
+      :
     tab === "digitalHuman" ? digitalHumanGenerations :
     tab === "clip" ? clipGenerations :
     aiToolFilter === "all"
@@ -280,18 +281,6 @@ export default function AssetPage() {
   return (
     <div style={{ minHeight: "100vh", background: mode === "light" ? "transparent" : tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}
     >
-
-      {/* Toast */}
-      {toast && (
-        <div style={{
-          position: "fixed", top: 20, left: "50%", transform: "translateX(-50%)",
-          background: "var(--et-surface-2)", border: "1px solid var(--et-border)",
-          color: "var(--et-text-muted)", padding: "8px 18px", borderRadius: 999,
-          fontSize: 12, zIndex: 500, fontFamily: "'Noto Sans SC', sans-serif",
-          pointerEvents: "none", whiteSpace: "nowrap", boxShadow: "0 8px 30px rgba(0,0,0,0.45)",
-        }}>{toast}</div>
-      )}
-
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 28 }}>
         <h1 style={{ fontSize: 24, fontWeight: "700", color: tokens.text }}>{t("我的资产", "My Assets")}</h1>
@@ -300,7 +289,7 @@ export default function AssetPage() {
       {/* Tabs */}
       <div style={{ display: "flex", gap: 4, marginBottom: 24, background: tokens.card, borderRadius: 999, padding: 4, width: "fit-content" }}>
         {[
-          { key: "photo", label: t("照片生成", "Photo Generation") },
+          { key: "creative", label: t("创意", "Creative") },
           { key: "aiTool", label: t("AI工具", "AI Tools") },
           { key: "digitalHuman", label: t("数字人", "Digital Human") },
           { key: "clip", label: t("视频剪辑", "Video Editing") },
@@ -323,6 +312,32 @@ export default function AssetPage() {
           </button>
         ))}
       </div>
+
+      {tab === "creative" ? (
+        <div style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "wrap" }}>
+          {[
+            { key: "image", label: t("图片创作", "Image Creation") },
+            { key: "video", label: t("视频创作", "Video Creation") },
+          ].map((item) => (
+            <button
+              key={item.key}
+              onClick={() => setCreativeFilter(item.key as CreativeFilter)}
+              style={{
+                padding: "8px 14px",
+                borderRadius: 999,
+                border: `1px solid ${creativeFilter === item.key ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`,
+                background: creativeFilter === item.key ? "var(--et-accent-soft)" : tokens.card,
+                color: creativeFilter === item.key ? tokens.accentSoft : tokens.textAlpha(0.58),
+                fontSize: 12,
+                fontWeight: creativeFilter === item.key ? "700" : "500",
+                cursor: "pointer",
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {tab === "aiTool" ? (
         <div style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "wrap" }}>
@@ -464,8 +479,10 @@ export default function AssetPage() {
       {/* Content */}
       {visibleGenerations.length === 0 ? (
         emptyState(
-          tab === "photo"
-            ? t("暂无照片生成内容。", "No photo generations yet.")
+          tab === "creative"
+            ? creativeFilter === "image"
+              ? t("暂无图片创作内容。", "No image creations yet.")
+              : t("暂无视频创作内容。", "No video creations yet.")
             : tab === "aiTool"
             ? t("暂无 AI 工具生成内容。", "No AI tool outputs yet.")
             : tab === "digitalHuman"

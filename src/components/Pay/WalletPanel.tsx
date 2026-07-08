@@ -797,7 +797,14 @@ export default function WalletPanel({
         {/* ── 企业版 tab ── */}
         {tab === "enterprise" && (
           <>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 420px))", justifyContent: "center", gap: 20 }}
+            <div style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(2, minmax(0, 240px))",
+              justifyContent: "center",
+              gap: 16,
+              maxWidth: 720,
+              margin: "0 auto",
+            }}
               className="wallet-plan-grid"
             >
               {[

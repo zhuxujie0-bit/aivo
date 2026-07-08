@@ -12,6 +12,7 @@ const TOOLS = [
   { label: "AI超清", labelEn: "AI Enhance", sub: "智能提升画质，让模糊变清晰", subEn: "Smart quality boost that turns blur into clarity", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance", cardClass: "tool-card-enhance", effectOverlayClass: "enhance-blur-overlay" },
   { label: "场景替换", labelEn: "Scene Swap", sub: "AI智能替换产品背景场景", subEn: "AI replaces the product background scene", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene", cardClass: "tool-card-scene", effectOverlayClass: "scene-before-overlay" },
   { label: "商品换色", labelEn: "Product Recolor", sub: "智能改变产品颜色，保持材质光泽", subEn: "Change product colors while keeping material sheen", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor", cardClass: "tool-card-recolor", effectOverlayClass: null },
+  { label: "产品图翻译", labelEn: "Product Image Translate", sub: "翻译商品图文字，保留原版式", subEn: "Translate product-image text while preserving layout", badge: "New", image: "https://images.unsplash.com/photo-1607083206869-4c7672e72a8a?auto=format&fit=crop&w=1200&q=80", grad: "linear-gradient(135deg, #12312f, #2563eb)", href: "/agent/aiTool/translate", cardClass: "tool-card-translate", effectOverlayClass: "translate-text-overlay" },
   { label: "海报生成", labelEn: "Poster Design", sub: "输入卖点与风格，快速生成电商宣传海报", subEn: "Turn selling points into polished promo posters", badge: "New", image: "https://images.unsplash.com/photo-1517048676732-d65bc937f952?auto=format&fit=crop&w=1200&q=80", grad: "linear-gradient(135deg, #4b1d1d, #b45309)", href: "/agent/aiTool/poster", cardClass: "tool-card-poster", effectOverlayClass: "poster-grid-overlay" },
   { label: "Logo制作", labelEn: "Logo Maker", sub: "品牌名、行业、风格一键生成多款 Logo", subEn: "Create logo directions from brand, industry and style", badge: "New", image: "https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=1200&q=80", grad: "linear-gradient(135deg, #172554, #4f46e5)", href: "/agent/aiTool/logo", cardClass: "tool-card-logo", effectOverlayClass: "logo-mark-overlay" },
 ];
@@ -55,6 +56,7 @@ export default function AIToolPage() {
         .tool-card-enhance,
         .tool-card-scene,
         .tool-card-recolor,
+        .tool-card-translate,
         .tool-card-poster,
         .tool-card-logo {
           transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
@@ -66,6 +68,7 @@ export default function AIToolPage() {
         .tool-card-enhance:hover .scan-bar,
         .tool-card-scene:hover .scan-bar,
         .tool-card-recolor:hover .scan-bar,
+        .tool-card-translate:hover .scan-bar,
         .tool-card-poster:hover .scan-bar,
         .tool-card-logo:hover .scan-bar {
           animation: scanSweep 1.2s linear infinite;
@@ -85,6 +88,7 @@ export default function AIToolPage() {
         .tool-card-enhance:hover .card-overlay,
         .tool-card-scene:hover .card-overlay,
         .tool-card-recolor:hover .card-overlay,
+        .tool-card-translate:hover .card-overlay,
         .tool-card-poster:hover .card-overlay,
         .tool-card-logo:hover .card-overlay {
           background: rgba(13, 13, 26, 0.22);
@@ -173,6 +177,46 @@ export default function AIToolPage() {
           border-radius: 6px;
         }
 
+        .translate-text-overlay {
+          position: absolute;
+          top: 12px;
+          right: 12px;
+          width: 118px;
+          height: 52px;
+          border-radius: 14px;
+          border: 1px solid rgba(255,255,255,0.22);
+          background: rgba(15, 23, 42, 0.52);
+          backdrop-filter: blur(7px);
+          box-shadow: 0 14px 34px rgba(20, 184, 166, 0.18);
+          pointer-events: none;
+          z-index: 2;
+          opacity: 0.88;
+          transform: translateY(4px);
+          transition: transform 0.18s ease, opacity 0.18s ease;
+        }
+        .translate-text-overlay::before {
+          content: "CN → EN";
+          position: absolute;
+          left: 12px;
+          top: 8px;
+          color: rgba(255,255,255,0.88);
+          font-size: 12px;
+          font-weight: 800;
+          letter-spacing: 0.04em;
+        }
+        .translate-text-overlay::after {
+          content: "泡沫丰富 → Rich foam";
+          position: absolute;
+          left: 12px;
+          right: 12px;
+          bottom: 8px;
+          color: rgba(255,255,255,0.62);
+          font-size: 9px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
         /* ─── Per-card border + glow on hover ─── */
 
         /* AI抠图 — sharp clean white flash */
@@ -220,6 +264,16 @@ export default function AIToolPage() {
           box-shadow: 0 4px 20px rgba(var(--et-accent-rgb), 0.2);
         }
 
+        .tool-card-translate:hover {
+          transform: translateY(-2px);
+          border-color: rgba(20, 184, 166, 0.55) !important;
+          box-shadow: 0 8px 26px rgba(20, 184, 166, 0.20);
+        }
+        .tool-card-translate:hover .translate-text-overlay {
+          opacity: 1;
+          transform: translateY(0);
+        }
+
         .tool-card-poster:hover {
           transform: translateY(-2px);
           border-color: rgba(249, 115, 22, 0.48) !important;
@@ -239,7 +293,8 @@ export default function AIToolPage() {
           .tool-card-upscale:hover .scan-bar,
           .tool-card-enhance:hover .scan-bar,
           .tool-card-scene:hover .scan-bar,
-          .tool-card-recolor:hover .scan-bar {
+          .tool-card-recolor:hover .scan-bar,
+          .tool-card-translate:hover .scan-bar {
             animation: none;
             opacity: 0;
           }
@@ -256,6 +311,7 @@ export default function AIToolPage() {
           .tool-card-enhance,
           .tool-card-scene,
           .tool-card-recolor,
+          .tool-card-translate,
           .tool-card-poster,
           .tool-card-logo {
             transition: none;
@@ -299,7 +355,7 @@ export default function AIToolPage() {
       {/* Section Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
         <span style={{ fontSize: 15, fontWeight: "600", color: mode === "light" ? "var(--et-text)" : tokens.text }}>{t("全部工具", "All Tools")}</span>
-        <span style={{ fontSize: 12, color: mode === "light" ? "var(--et-text-subtle)" : tokens.textAlpha(0.35) }}>{t("已上线7个工具", "7 tools live")}</span>
+        <span style={{ fontSize: 12, color: mode === "light" ? "var(--et-text-subtle)" : tokens.textAlpha(0.35) }}>{t("已上线8个工具", "8 tools live")}</span>
       </div>
 
       {/* Tool Grid */}

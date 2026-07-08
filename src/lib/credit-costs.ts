@@ -86,7 +86,7 @@ export function hotelPromoCost(nHost: number, nSpace: number): number {
 export const AI_TOOL_COST: Record<string, number> = {
   cutout: 5,
   enhance: 5,
-  translate: 5,
+  translate: 10,
   upscale: 10,
   inpaint: 10,
   outpaint: 10,

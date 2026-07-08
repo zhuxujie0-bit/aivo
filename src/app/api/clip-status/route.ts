@@ -18,18 +18,24 @@
 // Auth: /api/heygen is registered in src/proxy.ts PROTECTED_PREFIXES.
 
 import { NextRequest, NextResponse } from "next/server";
+import { promises as fs } from "fs";
+import path from "path";
+import os from "os";
 import { getAiClippingStatus, getClipJobStatus, type AiClippingStatus, type ClipResult } from "@/lib/heygen";
 import { markDone, markFailed, findByRequestId } from "@/lib/generated-assets";
 import { refundForAsset } from "@/lib/generation-capture";
 import { safeErrorResponse } from "@/lib/client-error";
 import { proxify } from "@/lib/media-proxy";
 import { generateLocalClipPack } from "@/lib/local-clip-pack";
+import { generateOpenAIHighlightClips, generateOpenAIMultiRemixClips } from "@/lib/local-openai-clip";
 import { stitchVideos } from "@/lib/video-stitch";
 import { cleanup, downloadToTemp, probeLocalDurationSec, runFfmpeg, tempPath, uploadFileToFal } from "@/lib/ffmpeg-core";
+import { getLocalClipJob, markLocalClipJobDone, markLocalClipJobFailed, updateLocalClipJobProgress } from "@/lib/local-clip-jobs";
 
 export const maxDuration = 300;
 
 const CLIP_PACK_PREFIX = "heygen-clip-pack-";
+const LOCAL_CLIP_LOCK_DIR = path.join(os.tmpdir(), "engintel-local-clip-locks");
 
 interface ClipJobContext {
   type?: string;
@@ -39,7 +45,43 @@ interface ClipJobContext {
   requestedClipCount?: number;
   durationType?: string;
   aspectRatio?: "portrait" | "landscape" | "square";
+  transitionStyle?: "classic" | "slide" | "camera";
+  language?: string;
   title?: string;
+  prompt?: string;
+}
+
+async function ensureLocalClipLockDir() {
+  await fs.mkdir(LOCAL_CLIP_LOCK_DIR, { recursive: true });
+}
+
+function lockPathForJob(jobId: string): string {
+  return path.join(LOCAL_CLIP_LOCK_DIR, `${encodeURIComponent(jobId)}.lock`);
+}
+
+async function tryAcquireLocalClipLock(jobId: string): Promise<(() => Promise<void>) | null> {
+  await ensureLocalClipLockDir();
+  const file = lockPathForJob(jobId);
+  try {
+    const handle = await fs.open(file, "wx");
+    await handle.writeFile(String(Date.now()), "utf8");
+    await handle.close();
+    return async () => {
+      await fs.unlink(file).catch(() => {});
+    };
+  } catch (err: unknown) {
+    const code = typeof err === "object" && err && "code" in err ? String((err as { code?: string }).code) : "";
+    if (code !== "EEXIST") throw err;
+    try {
+      const stat = await fs.stat(file);
+      const ageMs = Date.now() - stat.mtimeMs;
+      if (ageMs > 30 * 60 * 1000) {
+        await fs.unlink(file).catch(() => {});
+        return tryAcquireLocalClipLock(jobId);
+      }
+    } catch {}
+    return null;
+  }
 }
 
 function parseClipContext(context: string | null | undefined): ClipJobContext {
@@ -50,6 +92,17 @@ function parseClipContext(context: string | null | undefined): ClipJobContext {
   } catch {
     return {};
   }
+}
+
+function inferLocalClipContext(jobId: string, ctx: ClipJobContext): ClipJobContext {
+  if (!jobId.startsWith("local-openai-clip-")) return ctx;
+  if (ctx.type === "local-openai-highlights" || ctx.type === "local-openai-multi-remix") {
+    return ctx;
+  }
+  if (Array.isArray(ctx.sourceUrls) && ctx.sourceUrls.length > 1) {
+    return { ...ctx, type: "local-openai-multi-remix" };
+  }
+  return { ...ctx, type: "local-openai-highlights" };
 }
 
 function clipCountFromContext(ctx: ClipJobContext): number {
@@ -134,7 +187,9 @@ function clipFingerprint(clip: ClipResult): string {
 }
 
 async function storedClipResponse(
-  jobRow: NonNullable<Awaited<ReturnType<typeof findByRequestId>>>,
+  jobRow: {
+    urls: string[];
+  },
   ctx: ClipJobContext,
 ) {
   const storedClips = clipsFromAssetUrls(jobRow.urls, ctx);
@@ -262,6 +317,73 @@ async function generateDeferredMultiRemix(
     durationType: ctx.durationType || "30",
     aspectRatio: ctx.aspectRatio || "portrait",
     title: ctx.title?.trim() || "多短视频混剪",
+  });
+}
+
+async function generateOpenAIHighlights(
+  ctx: ClipJobContext,
+  requestedClipCount: number,
+  jobId?: string,
+): Promise<ClipResult[]> {
+  if (!ctx.sourceUrl) {
+    throw new Error("长视频高光缺少素材");
+  }
+  return generateOpenAIHighlightClips({
+    sourceUrl: ctx.sourceUrl,
+    clipCount: requestedClipCount,
+    durationType: ctx.durationType || "30",
+    aspectRatio: ctx.aspectRatio || "portrait",
+    transitionStyle: ctx.transitionStyle || "classic",
+    title: ctx.title?.trim() || "AI 高光片段",
+    prompt: ctx.prompt?.trim() || "",
+    language: ctx.language?.trim() || "",
+    onProgress: jobId
+      ? async (event) => {
+        await updateLocalClipJobProgress(jobId, {
+          progress: event.progress,
+          phase: event.phase,
+          message: event.message,
+          meta: {
+            ...((event.storyboard && typeof event.storyboard === "object") ? { storyboard: event.storyboard as Record<string, unknown> } : {}),
+          },
+        });
+      }
+      : undefined,
+  });
+}
+
+async function generateOpenAIMultiRemix(
+  ctx: ClipJobContext,
+  requestedClipCount: number,
+  jobId?: string,
+): Promise<ClipResult[]> {
+  const urls = Array.isArray(ctx.sourceUrls)
+    ? ctx.sourceUrls.filter((url): url is string => typeof url === "string" && url.startsWith("https://"))
+    : [];
+  if (urls.length < 2) {
+    throw new Error("多短视频混剪缺少素材");
+  }
+  return generateOpenAIMultiRemixClips({
+    sourceUrls: urls,
+    clipCount: requestedClipCount,
+    durationType: ctx.durationType || "30",
+    aspectRatio: ctx.aspectRatio || "portrait",
+    transitionStyle: ctx.transitionStyle || "classic",
+    title: ctx.title?.trim() || "多短视频混剪",
+    prompt: ctx.prompt?.trim() || "",
+    language: ctx.language?.trim() || "",
+    onProgress: jobId
+      ? async (event) => {
+        await updateLocalClipJobProgress(jobId, {
+          progress: event.progress,
+          phase: event.phase,
+          message: event.message,
+          meta: {
+            ...((event.storyboard && typeof event.storyboard === "object") ? { storyboard: event.storyboard as Record<string, unknown> } : {}),
+          },
+        });
+      }
+      : undefined,
   });
 }
 
@@ -398,7 +520,8 @@ export async function GET(req: NextRequest) {
     }
 
     const jobRow = await findByRequestId(jobId);
-    const ctx = parseClipContext(jobRow?.context);
+    const localJob = await getLocalClipJob(jobId);
+    const ctx = inferLocalClipContext(jobId, parseClipContext(jobRow?.context || localJob?.context));
     const contextChildJobIds = Array.isArray(ctx.childJobIds)
       ? ctx.childJobIds.filter((childId) => typeof childId === "string" && childId.trim().length > 0)
       : [];
@@ -410,14 +533,173 @@ export async function GET(req: NextRequest) {
     }
 
     if (jobRow?.status === "done" && jobRow.urls.length > 0) {
+      if (localJob && localJob.status !== "done") {
+        await markLocalClipJobDone(jobId, jobRow.urls, jobRow.urls[0] || null);
+      }
       return storedClipResponse(jobRow, ctx);
+    }
+    if (localJob?.status === "done" && localJob.urls.length > 0) {
+      const response = await storedClipResponse(localJob, ctx);
+      return response;
+    }
+    if (localJob?.status === "failed") {
+      return NextResponse.json({
+        status: "failed",
+        progress: localJob.progress || 100,
+        phase: localJob.phase,
+        message: localJob.message || localJob.error || "Clip job failed",
+        failureMessage: localJob.error || "Clip job failed",
+        clips: [],
+      });
+    }
+
+    if (ctx.type === "local-openai-highlights") {
+      if (!jobRow && !localJob) {
+        return NextResponse.json({ error: "Clip job not found" }, { status: 404 });
+      }
+      if (jobRow?.status === "failed") {
+        if (localJob) {
+          await markLocalClipJobFailed(jobId, jobRow.error || "AI 高光剪辑失败");
+        }
+        return NextResponse.json({
+          status: "failed",
+          progress: 100,
+          phase: "failed",
+          message: jobRow.error || "AI 高光剪辑失败",
+          failureMessage: jobRow.error || "AI 高光剪辑失败",
+          clips: [],
+        });
+      }
+      const release = await tryAcquireLocalClipLock(jobId);
+      if (!release) {
+        return NextResponse.json({
+          status: "running",
+          progress: localJob?.progress || 15,
+          phase: localJob?.phase || "queued",
+          message: localJob?.message || "AI 正在准备剪辑",
+          meta: localJob?.meta || null,
+          clips: [],
+        });
+      }
+      try {
+        const clips = await generateOpenAIHighlights(ctx, requestedClipCount, localJob ? jobId : undefined);
+        if (jobRow?.status === "pending") {
+          await markDone(jobRow.id, clips.map((clip) => clip.videoUrl), {
+            thumbnailUrl: clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
+          });
+        }
+        if (localJob?.status !== "done") {
+          await markLocalClipJobDone(
+            jobId,
+            clips.map((clip) => clip.videoUrl),
+            clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
+          );
+        }
+        return NextResponse.json({
+          status: "completed",
+          progress: 100,
+          clips: proxifyClips(clips),
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        try {
+          if (jobRow?.status === "pending") {
+            const failed = await markFailed(jobRow.id, message);
+            if (failed) await refundForAsset(failed);
+          }
+          if (localJob) {
+            await markLocalClipJobFailed(jobId, message);
+          }
+        } catch (markErr) {
+          console.error("[local-openai-clip-status] long-video mark failed:", String(markErr));
+        }
+        return NextResponse.json({
+          status: "failed",
+          progress: 100,
+          failureMessage: message,
+          clips: [],
+        });
+      } finally {
+        await release();
+      }
+    }
+
+    if (ctx.type === "local-openai-multi-remix") {
+      if (!jobRow && !localJob) {
+        return NextResponse.json({ error: "Clip job not found" }, { status: 404 });
+      }
+      if (jobRow?.status === "failed") {
+        if (localJob) {
+          await markLocalClipJobFailed(jobId, jobRow.error || "多短视频混剪失败");
+        }
+        return NextResponse.json({
+          status: "failed",
+          progress: 100,
+          phase: "failed",
+          message: jobRow.error || "多短视频混剪失败",
+          failureMessage: jobRow.error || "多短视频混剪失败",
+          clips: [],
+        });
+      }
+      const release = await tryAcquireLocalClipLock(jobId);
+      if (!release) {
+        return NextResponse.json({
+          status: "running",
+          progress: localJob?.progress || 15,
+          phase: localJob?.phase || "queued",
+          message: localJob?.message || "AI 正在准备混剪",
+          meta: localJob?.meta || null,
+          clips: [],
+        });
+      }
+      try {
+        const clips = await generateOpenAIMultiRemix(ctx, requestedClipCount, localJob ? jobId : undefined);
+        if (jobRow?.status === "pending") {
+          await markDone(jobRow.id, clips.map((clip) => clip.videoUrl), {
+            thumbnailUrl: clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
+          });
+        }
+        if (localJob?.status !== "done") {
+          await markLocalClipJobDone(
+            jobId,
+            clips.map((clip) => clip.videoUrl),
+            clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
+          );
+        }
+        return NextResponse.json({
+          status: "completed",
+          progress: 100,
+          clips: proxifyClips(clips),
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        try {
+          if (jobRow?.status === "pending") {
+            const failed = await markFailed(jobRow.id, message);
+            if (failed) await refundForAsset(failed);
+          }
+          if (localJob) {
+            await markLocalClipJobFailed(jobId, message);
+          }
+        } catch (markErr) {
+          console.error("[local-openai-clip-status] multi-video mark failed:", String(markErr));
+        }
+        return NextResponse.json({
+          status: "failed",
+          progress: 100,
+          failureMessage: message,
+          clips: [],
+        });
+      } finally {
+        await release();
+      }
     }
 
     if (ctx.type === "local-multi-remix") {
-      if (!jobRow) {
+      if (!jobRow && !localJob) {
         return NextResponse.json({ error: "Clip job not found" }, { status: 404 });
       }
-      if (jobRow.status === "failed") {
+      if (jobRow?.status === "failed") {
         return NextResponse.json({
           status: "failed",
           progress: 100,
@@ -429,10 +711,16 @@ export async function GET(req: NextRequest) {
       try {
         const generated = await generateDeferredMultiRemix(ctx, requestedClipCount);
         const { clips, adjusted } = await enforceTargetClipDurations(generated, ctx.durationType);
-        if (jobRow.status === "pending") {
+        if (jobRow?.status === "pending") {
           await markDone(jobRow.id, clips.map((clip) => clip.videoUrl), {
             thumbnailUrl: clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
           });
+        } else if (localJob?.status !== "done") {
+          await markLocalClipJobDone(
+            jobId,
+            clips.map((clip) => clip.videoUrl),
+            clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
+          );
         }
         return NextResponse.json({
           status: "completed",
@@ -443,9 +731,11 @@ export async function GET(req: NextRequest) {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         try {
-          if (jobRow.status === "pending") {
+          if (jobRow?.status === "pending") {
             const failed = await markFailed(jobRow.id, message);
             if (failed) await refundForAsset(failed);
+          } else if (localJob) {
+            await markLocalClipJobFailed(jobId, message);
           }
         } catch (markErr) {
           console.error("[heygen-clip-status] deferred multi mark failed:", String(markErr));
@@ -459,42 +749,32 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    if (jobId.startsWith("local-openai-clip-")) {
+      return NextResponse.json({
+        status: localJob?.status === "done" ? "completed" : "running",
+        progress: localJob?.progress || 15,
+        phase: localJob?.phase || "queued",
+        message: localJob?.message || "AI 正在处理中",
+        failureMessage: localJob?.error || undefined,
+        clips: localJob?.urls?.length
+          ? proxifyClips(clipsFromAssetUrls(localJob.urls, ctx))
+          : [],
+      });
+    }
+
     let result: AiClippingStatus;
     try {
       result = childJobIds.length > 1
         ? await getPackedAiClippingStatus(childJobIds, requestedClipCount)
         : await getSingleClipStatus(childJobIds[0] || jobId, ctx);
     } catch (err) {
-      if (ctx.sourceUrl && requestedClipCount > 0) {
-        const message = err instanceof Error ? err.message : String(err);
-        try {
-          const fallback = await generateLocalFallback(ctx, requestedClipCount, `HeyGen status query failed: ${message}`);
-          if (fallback) {
-            const normalized = await enforceTargetClipDurations(fallback.clips, ctx.durationType);
-            if (jobRow && jobRow.status === "pending") {
-              await markDone(jobRow.id, normalized.clips.map((clip) => clip.videoUrl), {
-                thumbnailUrl: normalized.clips[0]?.thumbnailUrl || normalized.clips[0]?.videoUrl,
-              });
-            }
-            return NextResponse.json({
-              status: "completed",
-              progress: 100,
-              failureMessage: normalized.adjusted
-                ? `${fallback.failureMessage}; auto-padded clips to ${targetDurationSeconds(ctx.durationType)}s`
-                : fallback.failureMessage,
-              clips: proxifyClips(normalized.clips),
-            });
-          }
-        } catch (fallbackErr) {
-          return NextResponse.json({
-            status: "failed",
-            progress: 100,
-            failureMessage: `HeyGen status query failed and local fallback failed: ${fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)}`,
-            clips: [],
-          });
-        }
-      }
-      throw err;
+      const message = err instanceof Error ? err.message : String(err);
+      return NextResponse.json({
+        status: "failed",
+        progress: 100,
+        failureMessage: `HeyGen status query failed: ${message}`,
+        clips: [],
+      });
     }
 
     if (result.status === "completed") {
@@ -506,27 +786,20 @@ export async function GET(req: NextRequest) {
       let failureMessage = result.failureMessage;
       const qualityIssue = heygenQualityIssue(completed, requestedClipCount, ctx.durationType);
 
-      if (qualityIssue && ctx.sourceUrl) {
+      if (qualityIssue) {
+        failureMessage = qualityIssue;
+      }
+
+      if (qualityIssue && ctx.type !== "v3-clips") {
         try {
           const fallback = await generateLocalFallback(ctx, requestedClipCount, qualityIssue);
           if (fallback) {
             completed = fallback.clips;
             failureMessage = fallback.failureMessage;
           }
-        } catch (err) {
-          console.error("[heygen-clip-status] local smart fallback failed:", String(err));
-          failureMessage = `${qualityIssue}; local smart fallback failed: ${err instanceof Error ? err.message : String(err)}`;
+        } catch (fallbackErr) {
+          console.error("[heygen-clip-status] local fallback failed:", String(fallbackErr));
         }
-      } else if (qualityIssue) {
-        failureMessage = qualityIssue;
-      }
-
-      const normalized = await enforceTargetClipDurations(completed, ctx.durationType);
-      completed = normalized.clips;
-      if (normalized.adjusted) {
-        failureMessage = failureMessage
-          ? `${failureMessage}; auto-padded clips to ${targetDurationSeconds(ctx.durationType)}s`
-          : `auto-padded clips to ${targetDurationSeconds(ctx.durationType)}s`;
       }
 
       try {
@@ -537,6 +810,13 @@ export async function GET(req: NextRequest) {
             null,
           );
           await markDone(jobRow.id, urls, { thumbnailUrl: best?.thumbnailUrl || undefined });
+        } else if (localJob?.status !== "done") {
+          const urls = completed.map((c) => c.videoUrl);
+          const best = completed.reduce<ClipResult | null>(
+            (top, c) => (!top || c.viralityScore > top.viralityScore ? c : top),
+            null,
+          );
+          await markLocalClipJobDone(jobId, urls, best?.thumbnailUrl || undefined);
         }
       } catch (err) {
         console.error("[heygen-clip-status] persist completed failed:", String(err));
@@ -549,34 +829,6 @@ export async function GET(req: NextRequest) {
         clips: proxifyClips(completed),
       });
     } else if (result.status === "failed" || result.status === "cancelled") {
-      if (ctx.sourceUrl && requestedClipCount > 0) {
-        try {
-          const fallback = await generateLocalFallback(
-            ctx,
-            requestedClipCount,
-            result.failureMessage || `HeyGen clipping ${result.status}`,
-          );
-          if (fallback) {
-            const normalized = await enforceTargetClipDurations(fallback.clips, ctx.durationType);
-            if (jobRow && jobRow.status === "pending") {
-              await markDone(jobRow.id, normalized.clips.map((clip) => clip.videoUrl), {
-                thumbnailUrl: normalized.clips[0]?.thumbnailUrl || normalized.clips[0]?.videoUrl,
-              });
-            }
-            return NextResponse.json({
-              status: "completed",
-              progress: 100,
-              failureMessage: normalized.adjusted
-                ? `${fallback.failureMessage}; auto-padded clips to ${targetDurationSeconds(ctx.durationType)}s`
-                : fallback.failureMessage,
-              clips: proxifyClips(normalized.clips),
-            });
-          }
-        } catch (err) {
-          console.error("[heygen-clip-status] failed-job local smart fallback failed:", String(err));
-        }
-      }
-
       // Fail the job row. The refundForAsset call below is now a NO-OP for clips:
       // it returns early on the "heygen-" model prefix (mirror-the-provider policy
       // — HeyGen doesn't refund us, so a failed clip isn't refunded). The call is
@@ -588,6 +840,8 @@ export async function GET(req: NextRequest) {
             result.failureMessage || `HeyGen clipping ${result.status}`,
           );
           if (failed) await refundForAsset(failed);
+        } else if (localJob) {
+          await markLocalClipJobFailed(jobId, result.failureMessage || `HeyGen clipping ${result.status}`);
         }
       } catch (err) {
         console.error("[heygen-clip-status] refund-on-fail failed:", String(err));

@@ -15,6 +15,7 @@ import { fal } from "@fal-ai/client";
 import { getArkTask, type NormalizedStatus } from "@/lib/ark-video";
 import { markDone, markFailed, type GeneratedAsset } from "@/lib/generated-assets";
 import { getHeyGenStatus, heygenKindFromModel, HEYGEN_CLIP_MODEL } from "@/lib/heygen";
+import { LOCAL_OPENAI_CLIP_MODEL } from "@/lib/local-openai-clip";
 import { refundCredits } from "@/lib/credits";
 
 export interface CaptureOutcome {
@@ -97,7 +98,7 @@ export async function captureVideoAsset(asset: GeneratedAsset): Promise<CaptureO
   // AI-clipping job rows are captured by /api/heygen/clip-status, NOT this sweeper:
   // the clip job lives at a different HeyGen endpoint (getAiClippingStatus), so
   // routing it through getHeyGenStatus here would mis-handle it. Stay pending.
-  if (asset.model === HEYGEN_CLIP_MODEL) {
+  if (asset.model === HEYGEN_CLIP_MODEL || asset.model === LOCAL_OPENAI_CLIP_MODEL) {
     return { status: "IN_PROGRESS" };
   }
   if (!asset.request_id) return { status: "IN_PROGRESS" };

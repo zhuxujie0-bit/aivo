@@ -23,5 +23,6 @@ export type SaveGenerationInput = {
   promptPreview: string;
   images?: string[];
   videoUrl?: string;
+  videoUrls?: string[];
   context: string;
 };

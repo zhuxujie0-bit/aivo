@@ -12,6 +12,8 @@ const TOOLS = [
   { label: "AI超清", labelEn: "AI Enhance", sub: "智能提升画质，让模糊变清晰", subEn: "Smart quality boost that turns blur into clarity", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance", cardClass: "tool-card-enhance", effectOverlayClass: "enhance-blur-overlay" },
   { label: "场景替换", labelEn: "Scene Swap", sub: "AI智能替换产品背景场景", subEn: "AI replaces the product background scene", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-scene.jpg", grad: "linear-gradient(135deg, #2a1a00, #5a3a00)", href: "/agent/aiTool/scene", cardClass: "tool-card-scene", effectOverlayClass: "scene-before-overlay" },
   { label: "商品换色", labelEn: "Product Recolor", sub: "智能改变产品颜色，保持材质光泽", subEn: "Change product colors while keeping material sheen", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-recolor.jpg", grad: "linear-gradient(135deg, #2a0a2a, #5a1a5a)", href: "/agent/aiTool/recolor", cardClass: "tool-card-recolor", effectOverlayClass: null },
+  { label: "海报生成", labelEn: "Poster Design", sub: "输入卖点与风格，快速生成电商宣传海报", subEn: "Turn selling points into polished promo posters", badge: "New", image: "https://images.unsplash.com/photo-1517048676732-d65bc937f952?auto=format&fit=crop&w=1200&q=80", grad: "linear-gradient(135deg, #4b1d1d, #b45309)", href: "/agent/aiTool/poster", cardClass: "tool-card-poster", effectOverlayClass: "poster-grid-overlay" },
+  { label: "Logo制作", labelEn: "Logo Maker", sub: "品牌名、行业、风格一键生成多款 Logo", subEn: "Create logo directions from brand, industry and style", badge: "New", image: "https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=1200&q=80", grad: "linear-gradient(135deg, #172554, #4f46e5)", href: "/agent/aiTool/logo", cardClass: "tool-card-logo", effectOverlayClass: "logo-mark-overlay" },
 ];
 
 export default function AIToolPage() {
@@ -52,7 +54,9 @@ export default function AIToolPage() {
         .tool-card-upscale,
         .tool-card-enhance,
         .tool-card-scene,
-        .tool-card-recolor {
+        .tool-card-recolor,
+        .tool-card-poster,
+        .tool-card-logo {
           transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
         }
 
@@ -61,7 +65,9 @@ export default function AIToolPage() {
         .tool-card-upscale:hover .scan-bar,
         .tool-card-enhance:hover .scan-bar,
         .tool-card-scene:hover .scan-bar,
-        .tool-card-recolor:hover .scan-bar {
+        .tool-card-recolor:hover .scan-bar,
+        .tool-card-poster:hover .scan-bar,
+        .tool-card-logo:hover .scan-bar {
           animation: scanSweep 1.2s linear infinite;
         }
 
@@ -78,7 +84,9 @@ export default function AIToolPage() {
         .tool-card-upscale:hover .card-overlay,
         .tool-card-enhance:hover .card-overlay,
         .tool-card-scene:hover .card-overlay,
-        .tool-card-recolor:hover .card-overlay {
+        .tool-card-recolor:hover .card-overlay,
+        .tool-card-poster:hover .card-overlay,
+        .tool-card-logo:hover .card-overlay {
           background: rgba(13, 13, 26, 0.22);
         }
 
@@ -119,6 +127,50 @@ export default function AIToolPage() {
         }
         .tool-card-scene:hover .scene-before-overlay {
           animation: blurPeel 1.2s linear infinite;
+        }
+
+        .poster-grid-overlay {
+          position: absolute;
+          inset: 0;
+          background:
+            linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px);
+          background-size: 24px 24px;
+          opacity: 0;
+          pointer-events: none;
+          z-index: 2;
+          transition: opacity 0.2s ease;
+        }
+        .tool-card-poster:hover .poster-grid-overlay {
+          opacity: 1;
+        }
+
+        .logo-mark-overlay {
+          position: absolute;
+          inset: auto 14px 14px auto;
+          width: 46px;
+          height: 46px;
+          border-radius: 14px;
+          border: 1px solid rgba(255,255,255,0.26);
+          background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.4), rgba(255,255,255,0.06));
+          backdrop-filter: blur(5px);
+          box-shadow: 0 10px 30px rgba(79, 70, 229, 0.22);
+          pointer-events: none;
+          z-index: 2;
+          opacity: 0.8;
+        }
+        .logo-mark-overlay::before,
+        .logo-mark-overlay::after {
+          content: "";
+          position: absolute;
+          inset: 10px;
+          border-radius: 10px;
+          border: 2px solid rgba(255,255,255,0.65);
+        }
+        .logo-mark-overlay::after {
+          inset: 16px;
+          transform: rotate(45deg);
+          border-radius: 6px;
         }
 
         /* ─── Per-card border + glow on hover ─── */
@@ -168,6 +220,18 @@ export default function AIToolPage() {
           box-shadow: 0 4px 20px rgba(var(--et-accent-rgb), 0.2);
         }
 
+        .tool-card-poster:hover {
+          transform: translateY(-2px);
+          border-color: rgba(249, 115, 22, 0.48) !important;
+          box-shadow: 0 8px 26px rgba(249, 115, 22, 0.18);
+        }
+
+        .tool-card-logo:hover {
+          transform: translateY(-2px);
+          border-color: rgba(99, 102, 241, 0.55) !important;
+          box-shadow: 0 8px 26px rgba(99, 102, 241, 0.22);
+        }
+
         /* Accessibility: disable animations for users who prefer reduced motion */
         @media (prefers-reduced-motion: reduce) {
           .scan-bar,
@@ -191,7 +255,9 @@ export default function AIToolPage() {
           .tool-card-upscale,
           .tool-card-enhance,
           .tool-card-scene,
-          .tool-card-recolor {
+          .tool-card-recolor,
+          .tool-card-poster,
+          .tool-card-logo {
             transition: none;
           }
         }
@@ -233,14 +299,14 @@ export default function AIToolPage() {
       {/* Section Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
         <span style={{ fontSize: 15, fontWeight: "600", color: mode === "light" ? "var(--et-text)" : tokens.text }}>{t("全部工具", "All Tools")}</span>
-        <span style={{ fontSize: 12, color: mode === "light" ? "var(--et-text-subtle)" : tokens.textAlpha(0.35) }}>{t("已上线5个工具", "5 tools live")}</span>
+        <span style={{ fontSize: 12, color: mode === "light" ? "var(--et-text-subtle)" : tokens.textAlpha(0.35) }}>{t("已上线7个工具", "7 tools live")}</span>
       </div>
 
       {/* Tool Grid */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: isMobile ? "repeat(2, 1fr)" : "repeat(5, 1fr)",
+          gridTemplateColumns: isMobile ? "repeat(2, 1fr)" : "repeat(5, minmax(0, 1fr))",
           gap: isMobile ? 12 : 16,
         }}
       >

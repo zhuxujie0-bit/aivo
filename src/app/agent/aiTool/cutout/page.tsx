@@ -4,6 +4,7 @@ import { useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { saveAiToolGeneration } from "@/lib/ai-tool-save";
 
 const FONT = { fontFamily: "'Noto Sans SC', sans-serif" };
 
@@ -62,8 +63,19 @@ export default function CutoutPage() {
         body: JSON.stringify({ imageUrl }),
       });
       const data = await res.json();
-      if (data.url) setResult(data.url);
-      else setError(data.error || t("生成失败", "Generation failed"));
+      if (data.url) {
+        setResult(data.url);
+        await saveAiToolGeneration({
+          thumbnailUrl: data.url,
+          mediaType: "image",
+          promptPreview: "AI抠图",
+          images: [data.url],
+          context: JSON.stringify({
+            surface: "agent-aiTool-cutout",
+            sourceImageUrl: imageUrl,
+          }),
+        });
+      } else setError(data.error || t("生成失败", "Generation failed"));
     } catch (e) { setError(String(e)); }
     setLoading(false);
   };

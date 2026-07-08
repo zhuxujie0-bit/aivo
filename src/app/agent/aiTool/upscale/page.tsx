@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { saveAiToolGeneration } from "@/lib/ai-tool-save";
 
 const FONT = { fontFamily: "'Noto Sans SC', sans-serif" };
 
@@ -69,8 +70,20 @@ function UpscaleContent() {
         body: JSON.stringify({ imageUrl }),
       });
       const data = await res.json();
-      if (data.url) setResult(data.url);
-      else setError(data.error || t("处理失败", "Processing failed"));
+      if (data.url) {
+        setResult(data.url);
+        await saveAiToolGeneration({
+          thumbnailUrl: data.url,
+          mediaType: "image",
+          promptPreview: isEnhance ? "AI超清" : "无损放大",
+          images: [data.url],
+          context: JSON.stringify({
+            surface: isEnhance ? "agent-aiTool-enhance" : "agent-aiTool-upscale",
+            sourceImageUrl: imageUrl,
+            mode: isEnhance ? "enhance" : "upscale",
+          }),
+        });
+      } else setError(data.error || t("处理失败", "Processing failed"));
     } catch (e) { setError(String(e)); }
     setLoading(false);
   };

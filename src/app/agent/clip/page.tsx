@@ -15,6 +15,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useI18n, useTheme, type ThemeTokens } from "@/components/uiPrefs";
+import type { SaveGenerationInput } from "@/lib/generations";
 
 const FONT = "'Noto Sans SC', sans-serif";
 
@@ -59,6 +60,7 @@ const ACCENT_BORDER = "rgba(107,78,255,0.45)";
 type DurationType = "30" | "60" | "180" | "long";
 type AspectRatio = "portrait" | "landscape" | "square";
 type CaptionStyle = "classic" | "bold";
+type TransitionStyle = "classic" | "slide" | "camera";
 type SourceMethod = "upload" | "link";
 type ClipMode = "single" | "multi";
 type JobStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
@@ -84,8 +86,67 @@ interface ClipResult {
 interface ClipStatusResponse {
   status: JobStatus;
   progress: number;
+  phase?: string;
+  message?: string;
+  meta?: Record<string, unknown> | null;
   failureMessage?: string;
   clips: ClipResult[];
+}
+
+const LOCAL_CLIP_GENERATIONS_KEY = "engintel:local-clip-generations:v1";
+
+async function saveGeneration(p: SaveGenerationInput): Promise<void> {
+  await fetch("/api/generations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(p),
+  });
+}
+
+async function markGenerationComplete(assetId: string, urls: string[], thumbnailUrl?: string): Promise<void> {
+  await fetch("/api/generations", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ assetId, urls, thumbnailUrl }),
+  });
+}
+
+function saveLocalClipGenerations(
+  jobId: string,
+  clips: ClipResult[],
+  promptPreview: string,
+  context: string,
+): void {
+  if (typeof window === "undefined") return;
+  const now = new Date().toISOString();
+  const next = clips
+    .filter((clip) => clip.status === "completed" && !!clip.videoUrl)
+    .map((clip, index) => ({
+      id: `local-clip-${jobId}:${index}`,
+      thumbnail_url: clip.thumbnailUrl || clip.videoUrl,
+      media_type: "video" as const,
+      prompt_preview: clips.length > 1 ? `${promptPreview} · ${index + 1}/${clips.length}` : promptPreview,
+      images: [],
+      video_url: clip.videoUrl,
+      context,
+      created_at: now,
+    }));
+  if (next.length === 0) return;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_CLIP_GENERATIONS_KEY);
+    const existing = raw ? JSON.parse(raw) : [];
+    const oldItems = Array.isArray(existing) ? existing : [];
+    const seen = new Set<string>();
+    const merged = [...next, ...oldItems].filter((item) => {
+      const key = typeof item?.video_url === "string" && item.video_url ? item.video_url : item?.id;
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    window.localStorage.setItem(LOCAL_CLIP_GENERATIONS_KEY, JSON.stringify(merged.slice(0, 80)));
+  } catch (err) {
+    console.error("[clip-local-generation-save]", err);
+  }
 }
 
 // 顶部工作室分区：仅 AI 剪辑可用，其余为「即将上线」占位。
@@ -130,6 +191,7 @@ export default function ClipStudioPage() {
   const [platform, setPlatform] = useState<string>("douyin");
   const aspect: AspectRatio =
     PLATFORM_OPTIONS.find((p) => p.id === platform)?.ratio ?? "portrait";
+  const [transitionStyle, setTransitionStyle] = useState<TransitionStyle>("classic");
   const [captions, setCaptions] = useState(true);
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle>("classic");
   const [language, setLanguage] = useState(""); // "" = 自动检测 (omit field)
@@ -138,16 +200,21 @@ export default function ClipStudioPage() {
   // ── ③ 生成 / 轮询 ───────────────────────────────────────────────────────
   const [jobStatus, setJobStatus] = useState<JobStatus>("pending");
   const [progress, setProgress] = useState(0);
+  const [jobPhase, setJobPhase] = useState<string>("queued");
+  const [jobMessage, setJobMessage] = useState<string>("");
   const [clips, setClips] = useState<ClipResult[]>([]);
 
   // ── 共享 ─────────────────────────────────────────────────────────────────
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [downloadingUrl, setDownloadingUrl] = useState<string | null>(null);
   const [insufficient, setInsufficient] = useState<{ balance: number; needed: number } | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const jobIdRef = useRef<string>("");
+  const assetIdRef = useRef<string>("");
+  const persistedJobIdsRef = useRef<Set<string>>(new Set());
 
   const stopPolling = useCallback(() => {
     if (pollRef.current) {
@@ -163,6 +230,42 @@ export default function ClipStudioPage() {
   useEffect(() => {
     if (step !== 3) stopPolling();
   }, [step, stopPolling]);
+
+  const downloadVideo = useCallback(
+    async (videoUrl: string, filename?: string) => {
+      setError("");
+      setDownloadingUrl(videoUrl);
+      try {
+        const res = await fetch("/api/download-video", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ videoUrl }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = objectUrl;
+        a.download = filename || `aivo-clip-${Date.now()}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 2000);
+      } catch (e) {
+        console.error("[clip-download]", e);
+        setError(
+          t(
+            "下载失败，已尝试打开源视频链接，请稍后重试。",
+            "Download failed. Opened the source video link instead — please try again.",
+          ),
+        );
+        window.open(videoUrl, "_blank", "noopener,noreferrer");
+      } finally {
+        setDownloadingUrl((current) => (current === videoUrl ? null : current));
+      }
+    },
+    [t],
+  );
 
   function goStep(n: number) {
     setError("");
@@ -345,6 +448,7 @@ export default function ClipStudioPage() {
         clipCount,
         durationTypes: durationTypesForClipCount(duration, clipCount),
         aspectRatio: aspect,
+        transitionStyle,
         captions,
       };
       if (title.trim()) body.title = title.trim().slice(0, 255);
@@ -374,10 +478,14 @@ export default function ClipStudioPage() {
       const clipJobId: string = data.clipJobId;
       if (!clipJobId) throw new Error(t("未返回任务 ID", "No job id returned"));
       jobIdRef.current = clipJobId;
+      assetIdRef.current = typeof data.assetId === "string" ? data.assetId : "";
+      persistedJobIdsRef.current.delete(clipJobId);
 
       // 进入生成步骤并开始轮询。
       setJobStatus("pending");
-      setProgress(0);
+      setProgress(2);
+      setJobPhase("queued");
+      setJobMessage(t("任务已提交，准备开始分析视频", "Job submitted — preparing analysis"));
       setClips([]);
       goStep(3);
       startPolling(clipJobId);
@@ -396,6 +504,8 @@ export default function ClipStudioPage() {
         const data = (await res.json()) as ClipStatusResponse;
         setJobStatus(data.status);
         setProgress(typeof data.progress === "number" ? data.progress : 0);
+        setJobPhase(typeof data.phase === "string" ? data.phase : "queued");
+        setJobMessage(typeof data.message === "string" ? data.message : "");
         if (Array.isArray(data.clips)) {
           // HeyGen sometimes returns an empty aspect_ratio on a clip; fall back to
           // the ratio the user selected so the card labels + frames it correctly.
@@ -411,6 +521,43 @@ export default function ClipStudioPage() {
         if (data.status === "completed" || data.status === "failed" || data.status === "cancelled") {
           stopPolling();
           if (data.status === "completed") {
+            const completed = (data.clips || []).filter((clip) => clip.status === "completed" && !!clip.videoUrl);
+            if (completed.length > 0 && !persistedJobIdsRef.current.has(id)) {
+              persistedJobIdsRef.current.add(id);
+              const urls = completed.map((clip) => clip.videoUrl).filter(Boolean);
+              const thumbnailUrl = completed[0]?.thumbnailUrl || completed[0]?.videoUrl || "";
+              const promptPreview = (
+                title.trim()
+                || (clipMode === "multi"
+                  ? t("多短视频混剪", "Multi-video remix")
+                  : t("AI 视频剪辑", "AI video clipping"))
+              ).slice(0, 280);
+              const context = JSON.stringify({
+                surface: "agent-clip",
+                mode: clipMode,
+                duration,
+                clipCount,
+                platform,
+                aspect,
+                transitionStyle,
+              });
+              saveLocalClipGenerations(id, completed, promptPreview, context);
+              try {
+                if (assetIdRef.current) {
+                  await markGenerationComplete(assetIdRef.current, urls, thumbnailUrl);
+                } else {
+                  await saveGeneration({
+                    thumbnailUrl,
+                    mediaType: "video",
+                    promptPreview,
+                    videoUrls: urls,
+                    context,
+                  });
+                }
+              } catch (persistErr) {
+                console.error("[clip-save-generation]", persistErr);
+              }
+            }
             goStep(4);
           } else {
             const providerMessage = data.failureMessage?.trim();
@@ -427,7 +574,7 @@ export default function ClipStudioPage() {
         // 网络抖动 — 保持轮询
       }
     },
-    [stopPolling, t, aspect],
+    [stopPolling, t, aspect, title, clipMode, duration, clipCount, platform, transitionStyle],
   );
 
   function startPolling(id: string) {
@@ -445,6 +592,8 @@ export default function ClipStudioPage() {
   function resetAll() {
     stopPolling();
     jobIdRef.current = "";
+    assetIdRef.current = "";
+    persistedJobIdsRef.current.clear();
     setStep(1);
     setMaxStep(1);
     setClipMode("single");
@@ -478,6 +627,31 @@ export default function ClipStudioPage() {
     () => [...completedClips].sort((a, b) => b.viralityScore - a.viralityScore),
     [completedClips],
   );
+
+  useEffect(() => {
+    if (step !== 4 || completedClips.length === 0) return;
+    const promptPreview = (
+      title.trim()
+      || (clipMode === "multi"
+        ? t("多短视频混剪", "Multi-video remix")
+        : t("AI 视频剪辑", "AI video clipping"))
+    ).slice(0, 280);
+    const context = JSON.stringify({
+      surface: "agent-clip",
+      mode: clipMode,
+      duration,
+      clipCount,
+      platform,
+      aspect,
+      transitionStyle,
+    });
+    saveLocalClipGenerations(
+      jobIdRef.current || `visible-${completedClips[0]?.videoUrl || Date.now()}`,
+      completedClips,
+      promptPreview,
+      context,
+    );
+  }, [step, completedClips, title, clipMode, duration, clipCount, platform, aspect, transitionStyle, t]);
 
   // ── render ────────────────────────────────────────────────────────────────
   return (
@@ -1025,6 +1199,29 @@ export default function ClipStudioPage() {
 
               <div style={{ height: 22 }} />
 
+              <Label c={c}>{t("片段转场", "Clip transitions")}</Label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {TRANSITION_STYLES.map((opt) => (
+                  <Chip
+                    key={opt.id}
+                    active={transitionStyle === opt.id}
+                    c={c}
+                    onClick={() => setTransitionStyle(opt.id)}
+                  >
+                    {t(opt.zh, opt.en)}
+                  </Chip>
+                ))}
+              </div>
+              <p style={{ margin: "8px 0 0", color: c.faint, fontSize: 11.5, lineHeight: 1.6 }}>
+                {transitionStyle === "classic"
+                  ? t("默认推荐：经典叠化与轻黑场，观感更稳，不容易突兀。", "Recommended: classic dissolves with soft fade-to-black for smoother cuts.")
+                  : transitionStyle === "slide"
+                    ? t("更偏短视频常见的平滑滑动切换，适合节奏更强的混剪。", "Uses smooth slide transitions for a punchier short-video rhythm.")
+                    : t("模拟轻微运镜感的顺滑切换，适合讲解和镜头变化更明显的内容。", "Adds gentle camera-style motion transitions for presenter-led edits.")}
+              </p>
+
+              <div style={{ height: 22 }} />
+
               {/* captions */}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                 <Label c={c} noMargin>{t("烧录字幕", "Burn-in captions")}</Label>
@@ -1149,12 +1346,14 @@ export default function ClipStudioPage() {
 
               <div style={{ maxWidth: 480, margin: "0 auto" }}>
                 <div style={{ fontSize: 14, color: c.text, fontWeight: 600, marginBottom: 4 }}>
-                  {jobStatus === "pending"
-                    ? t("排队中…", "Queued…")
-                    : t("AI 正在剪辑你的视频…", "AI is cutting your clips…")}
+                  {jobMessage
+                    || (jobStatus === "pending"
+                      ? t("排队中…", "Queued…")
+                      : t("AI 正在剪辑你的视频…", "AI is cutting your clips…"))}
                 </div>
                 <div style={{ fontSize: 12.5, color: c.sub, marginBottom: 16 }}>
-                  {t("通常需要几分钟，请勿关闭页面。", "Usually a few minutes — keep this page open.")}
+                  {phaseHint(jobPhase, t)
+                    || t("通常需要几分钟，请勿关闭页面。", "Usually a few minutes — keep this page open.")}
                 </div>
 
                 {/* progress bar */}
@@ -1179,7 +1378,7 @@ export default function ClipStudioPage() {
                   />
                 </div>
                 <div style={{ fontSize: 12, color: c.faint, marginTop: 8 }}>
-                  {Math.round(progress)}% · {statusLabel(jobStatus, t)}
+                  {Math.round(progress)}% · {phaseLabel(jobPhase, jobStatus, t)}
                 </div>
               </div>
 
@@ -1266,6 +1465,8 @@ export default function ClipStudioPage() {
                       t={t}
                       playing={playingId === cl.id}
                       onPlay={() => setPlayingId(cl.id)}
+                      onDownload={downloadVideo}
+                      downloading={downloadingUrl === cl.videoUrl}
                     />
                   ))}
                 </div>
@@ -1328,6 +1529,12 @@ const CAPTION_STYLES: { id: CaptionStyle; zh: string; en: string }[] = [
   { id: "bold", zh: "加粗", en: "Bold" },
 ];
 
+const TRANSITION_STYLES: { id: TransitionStyle; zh: string; en: string }[] = [
+  { id: "classic", zh: "经典叠化", en: "Classic dissolve" },
+  { id: "slide", zh: "幻灯片", en: "Slide" },
+  { id: "camera", zh: "运镜", en: "Camera motion" },
+];
+
 const LANGUAGES: { code: string; zh: string; en: string }[] = [
   { code: "en", zh: "英语", en: "English" },
   { code: "zh", zh: "中文", en: "Chinese" },
@@ -1353,6 +1560,50 @@ function statusLabel(s: JobStatus, t: (zh: string, en: string) => string): strin
       return t("已取消", "Cancelled");
     default:
       return s;
+  }
+}
+
+function phaseLabel(phase: string, status: JobStatus, t: (zh: string, en: string) => string): string {
+  switch (phase) {
+    case "queued":
+      return t("排队中", "Queued");
+    case "analyzing":
+      return t("解析视频", "Analyzing");
+    case "screenwriting":
+      return t("AI 编剧策划", "AI screenwriting");
+    case "selecting":
+      return t("筛选高光", "Selecting highlights");
+    case "reviewing":
+      return t("审片排镜", "Reviewing cut order");
+    case "rendering":
+      return t("渲染视频", "Rendering");
+    case "uploading":
+      return t("上传结果", "Uploading");
+    case "completed":
+      return t("已完成", "Completed");
+    case "failed":
+      return t("失败", "Failed");
+    default:
+      return statusLabel(status, t);
+  }
+}
+
+function phaseHint(phase: string, t: (zh: string, en: string) => string): string {
+  switch (phase) {
+    case "analyzing":
+      return t("正在识别语音、镜头变化和产品讲解内容。", "Detecting speech, scene changes, and product moments.");
+    case "screenwriting":
+      return t("AI 编剧正在按钩子、卖点、证明和 CTA 规划脚本。", "The AI screenwriter is planning hook, selling points, proof, and CTA.");
+    case "selecting":
+      return t("正在按脚本挑选更完整的高光片段，避免句子被切断。", "Selecting complete highlight moments and avoiding mid-sentence cuts.");
+    case "reviewing":
+      return t("AI 正在复核片段顺序和转场衔接。", "AI is reviewing clip order and transitions.");
+    case "rendering":
+      return t("正在渲染成片并拼接转场。", "Rendering the final clips and transitions.");
+    case "uploading":
+      return t("正在上传生成结果，马上就好。", "Uploading the results — almost done.");
+    default:
+      return "";
   }
 }
 
@@ -1798,12 +2049,16 @@ function ClipCard({
   t,
   playing,
   onPlay,
+  onDownload,
+  downloading,
 }: {
   clip: ClipResult;
   c: Colors;
   t: (zh: string, en: string) => string;
   playing: boolean;
   onPlay: () => void;
+  onDownload: (videoUrl: string, filename?: string) => Promise<void>;
+  downloading: boolean;
 }) {
   const aspectZh =
     clip.aspectRatio === "portrait" ? "竖屏" : clip.aspectRatio === "landscape" ? "横屏" : "方形";
@@ -1951,14 +2206,12 @@ function ClipCard({
           <MetaChip c={c}>{clip.durationSeconds}s</MetaChip>
           <MetaChip c={c}>{t(aspectZh, aspectEn)}</MetaChip>
         </div>
-        <a
-          href={clip.videoUrl}
-          download
-          target="_blank"
-          rel="noreferrer"
+        <button
+          type="button"
+          onClick={() => onDownload(clip.videoUrl, `${clip.title || "clip"}-${nativeRatio}.mp4`)}
+          disabled={downloading}
           style={{
             marginTop: "auto",
-            textDecoration: "none",
             textAlign: "center",
             padding: "9px 0",
             borderRadius: 9,
@@ -1968,10 +2221,14 @@ function ClipCard({
             fontSize: 13,
             fontWeight: 700,
             fontFamily: FONT,
+            cursor: downloading ? "default" : "pointer",
+            opacity: downloading ? 0.7 : 1,
           }}
         >
-          {t(`下载 ${nativeRatio}（原始）`, `Download ${nativeRatio} (native)`)}
-        </a>
+          {downloading
+            ? t("下载中…", "Downloading…")
+            : t(`下载 ${nativeRatio}（原始）`, `Download ${nativeRatio} (native)`)}
+        </button>
 
         {/* 多平台尺寸：一次生成其余比例，供不同社媒平台使用 */}
         {!reframed ? (
@@ -1999,18 +2256,16 @@ function ClipCard({
             {otherRatios.map((m) => {
               const url = sizes[m.ratio];
               return url ? (
-                <a
+                <button
+                  type="button"
                   key={m.ratio}
-                  href={url}
-                  download
-                  target="_blank"
-                  rel="noreferrer"
+                  onClick={() => onDownload(url, `${clip.title || "clip"}-${m.ratio}.mp4`)}
+                  disabled={downloading}
                   style={{
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: 8,
-                    textDecoration: "none",
                     padding: "7px 10px",
                     borderRadius: 8,
                     border: `1px solid ${c.border}`,
@@ -2019,13 +2274,15 @@ function ClipCard({
                     fontSize: 12,
                     fontWeight: 600,
                     fontFamily: FONT,
+                    cursor: downloading ? "default" : "pointer",
+                    opacity: downloading ? 0.7 : 1,
                   }}
                 >
                   <span>
                     {m.ratio} · {t(m.zh, m.en)}
                   </span>
                   <span style={{ fontSize: 10, opacity: 0.5, fontWeight: 500 }}>beta</span>
-                </a>
+                </button>
               ) : (
                 <div
                   key={m.ratio}

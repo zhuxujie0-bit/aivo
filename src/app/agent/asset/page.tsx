@@ -1,13 +1,52 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
-import { listProjectsLocal, fetchProjects, removeProjectRemote, newProjectId, pushFavorite, fetchProject, type ProjectMeta } from "@/lib/projects";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import type { Generation } from "@/lib/generations";
 
 type TimeFilter = "all" | "today" | "7d" | "30d";
+type AssetTab = "photo" | "aiTool" | "digitalHuman" | "clip";
+type AiToolFilter = "all" | "cutout" | "upscale" | "enhance" | "scene" | "recolor" | "poster" | "logo";
+
+const LOCAL_CLIP_GENERATIONS_KEY = "engintel:local-clip-generations:v1";
+
+function isGeneration(value: unknown): value is Generation {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<Generation>;
+  return (
+    typeof item.id === "string" &&
+    (item.media_type === "image" || item.media_type === "video") &&
+    typeof item.prompt_preview === "string" &&
+    typeof item.created_at === "string" &&
+    Array.isArray(item.images)
+  );
+}
+
+function loadLocalClipGenerations(): Generation[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_CLIP_GENERATIONS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter(isGeneration) : [];
+  } catch {
+    return [];
+  }
+}
+
+function generationKey(item: Generation): string {
+  return item.video_url || item.images[0] || item.id;
+}
+
+function mergeGenerations(serverItems: Generation[], localItems: Generation[]): Generation[] {
+  const seen = new Set<string>();
+  return [...localItems, ...serverItems].filter((item) => {
+    const key = generationKey(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 function relativeTime(ts: number): string {
   const diff = Date.now() - ts;
@@ -21,30 +60,91 @@ function relativeTime(ts: number): string {
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
+function parseContext(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+function generationSurface(item: Generation): string {
+  const ctx = parseContext(item.context);
+  const surface = ctx?.surface;
+  return typeof surface === "string" ? surface : "";
+}
+
+function isAiToolGeneration(item: Generation): boolean {
+  return generationSurface(item).startsWith("agent-aiTool-");
+}
+
+function isClipGeneration(item: Generation): boolean {
+  const surface = generationSurface(item);
+  if (surface === "agent-clip") return true;
+  const ctx = parseContext(item.context);
+  const type = ctx?.type;
+  return (
+    item.media_type === "video" &&
+    (typeof type === "string" && type.startsWith("local-openai-")) ||
+    item.id.startsWith("local-openai-clip-")
+  );
+}
+
+function isDigitalHumanGeneration(item: Generation): boolean {
+  if (item.media_type !== "video") return false;
+  if (isClipGeneration(item)) return false;
+  const preview = item.prompt_preview || "";
+  const ctx = parseContext(item.context);
+  return (
+    /口播对口型|图片数字人|数字人/i.test(preview) ||
+    generationSurface(item) === "agent-spokesperson" ||
+    ctx?.workflow === "spokesperson" ||
+    ctx?.type === "hotel-promo"
+  );
+}
+
+function aiToolFilterOf(item: Generation): AiToolFilter | null {
+  const surface = generationSurface(item);
+  switch (surface) {
+    case "agent-aiTool-cutout": return "cutout";
+    case "agent-aiTool-upscale": return "upscale";
+    case "agent-aiTool-enhance": return "enhance";
+    case "agent-aiTool-scene": return "scene";
+    case "agent-aiTool-recolor": return "recolor";
+    case "agent-aiTool-poster": return "poster";
+    case "agent-aiTool-logo": return "logo";
+    default: return null;
+  }
+}
+
+function generationBucket(item: Generation): AssetTab {
+  if (isAiToolGeneration(item)) return "aiTool";
+  if (isClipGeneration(item)) return "clip";
+  if (isDigitalHumanGeneration(item)) return "digitalHuman";
+  return "photo";
+}
+
 export default function AssetPage() {
-  const router = useRouter();
   const { t } = useI18n();
   const { tokens, mode } = useTheme();
   const isMobile = useIsMobile();
-  const [tab, setTab] = useState<"projects" | "favorites" | "generations">("projects");
-  const [favTab, setFavTab] = useState<"project" | "case">("project");
+  const [tab, setTab] = useState<AssetTab>("photo");
+  const [aiToolFilter, setAiToolFilter] = useState<AiToolFilter>("all");
   const [search, setSearch] = useState("");
-
-  // 我的项目 — real projects (localStorage)
-  const [projects, setProjects] = useState<ProjectMeta[]>([]);
-  const [menuId, setMenuId] = useState<string | null>(null);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [generations, setGenerations] = useState<Generation[]>([]);
   // Layered load: paint the cached (per-browser) list instantly, then sync the
   // authoritative per-account list down from the server and overwrite.
   const refresh = useCallback(() => {
-    setProjects(listProjectsLocal());
-    fetchProjects().then(setProjects).catch(() => {});
+    setGenerations(loadLocalClipGenerations());
     fetch("/api/generations")
       .then((res) => (res.ok ? res.json() : { generations: [] }))
-      .then((data) => setGenerations(Array.isArray(data.generations) ? data.generations : []))
-      .catch(() => {});
+      .then((data) => {
+        const serverItems = Array.isArray(data.generations) ? data.generations : [];
+        setGenerations(mergeGenerations(serverItems, loadLocalClipGenerations()));
+      })
+      .catch(() => setGenerations(loadLocalClipGenerations()));
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
   const showToast = useCallback((msg: string) => {
@@ -52,76 +152,8 @@ export default function AssetPage() {
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2600);
   }, []);
 
-  // 下载全部 — gather every asset url in the project's chat (generated images,
-  // videos, 详情图 sections) and POST them to /api/export (mode:"items"), which
-  // returns a zip. Images convert to jpg@90; videos pass through untouched.
-  const downloadAllAssets = useCallback(async (p: ProjectMeta) => {
-    setMenuId(null);
-    if (downloadingId) return; // one at a time
-    const data = await fetchProject(p.id); // server source of truth, falls back to local
-
-    const msgs = (data?.messages ?? []) as Array<Record<string, unknown>>;
-    const layers: { url: string; kind: "image" | "video" }[] = [];
-    const seen = new Set<string>();
-    const add = (url: unknown, kind: "image" | "video") => {
-      if (typeof url === "string" && url && !seen.has(url)) { seen.add(url); layers.push({ url, kind }); }
-    };
-    for (const m of msgs) {
-      if (m?.type === "result" && Array.isArray(m.images)) m.images.forEach((u) => add(u, "image"));
-      else if (m?.type === "video") add(m.videoUrl, "video");
-      else if (m?.type === "detail-sections" && Array.isArray(m.sections)) {
-        (m.sections as Array<{ url?: string }>).forEach((s) => add(s?.url, "image"));
-      }
-    }
-    if (layers.length === 0) { showToast(t("该项目暂无可下载素材", "No downloadable assets in this project")); return; }
-    if (layers.length > 40) { showToast(t("素材过多（最多 40 个），请在画布中分批导出", "Too many assets (max 40) — export in batches from the canvas")); return; }
-
-    setDownloadingId(p.id);
-    showToast(t("正在打包下载...", "Packaging download..."));
-    try {
-      const res = await fetch("/api/export", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "items", layers, format: "jpg", quality: 90 }),
-      });
-      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || "export failed"); }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${(p.title || "项目").replace(/[\\/:*?"<>|]/g, "_")}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      showToast(t("下载失败: ", "Download failed: ") + String(err).slice(0, 40));
-    } finally {
-      setDownloadingId(null);
-    }
-  }, [downloadingId, showToast, t]);
-
-  // 收藏 — 现在以项目的 `favorite` 字段为准（来自 API，跨设备同步）。乐观本地翻转
-  // 后 pushFavorite 同步到服务端;失败 best-effort 回退本地标记。
-  const toggleFav = useCallback((id: string) => {
-    // 必须在 setProjects 之外算出 next：React 不保证同步执行 updater，
-    // 若在 updater 里赋值再于下一行读取，next 仍是旧值 → pushFavorite 写错（之前 bug：
-    // 永远以 false 持久化，刷新后收藏全没）。
-    const next = !projects.find((p) => p.id === id)?.favorite;
-    setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, favorite: next } : p)));
-    pushFavorite(id, next).catch(() => {});
-  }, [projects]);
-
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [filterOpen, setFilterOpen] = useState(false);
-
-  const openProject = (id: string) => router.push(`/agent/inspiration?project=${id}`);
-  const createProject = () => router.push(`/agent/inspiration?project=${newProjectId()}`);
-  const removeProject = (id: string) => {
-    if (!window.confirm("删除该项目？此操作不可撤销。")) return;
-    setProjects((prev) => prev.filter((p) => p.id !== id)); // optimistic remove
-    removeProjectRemote(id).catch(() => {});
-    setMenuId(null);
-  };
 
   // Close the time-filter dropdown on any outside click
   useEffect(() => {
@@ -150,93 +182,30 @@ export default function AssetPage() {
     return null;
   })();
 
-  // 搜索 + 时间筛选都作用在「我的项目」上（修复：旧版时间筛选只筛收藏 generations，不筛项目）。
-  const filteredProjects = projects.filter(
-    (p) =>
-      p.title.toLowerCase().includes(search.trim().toLowerCase()) &&
-      (timeCutoff === null || p.updatedAt >= timeCutoff)
-  );
-  // 我的收藏 → 项目 = 被收藏的项目（favorite 字段,来自 API;同样吃搜索/时间筛选）。
-  const favoriteProjects = filteredProjects.filter((p) => p.favorite);
-  const filteredGenerations = generations.filter((g) => {
+  const filteredGenerations = useMemo(() => generations.filter((g) => {
     const q = search.trim().toLowerCase();
     const created = Date.parse(g.created_at);
     return (
       (!q || g.prompt_preview.toLowerCase().includes(q)) &&
       (timeCutoff === null || (Number.isFinite(created) && created >= timeCutoff))
     );
-  });
+  }), [generations, search, timeCutoff]);
+
+  const photoGenerations = filteredGenerations.filter((g) => generationBucket(g) === "photo");
+  const digitalHumanGenerations = filteredGenerations.filter((g) => generationBucket(g) === "digitalHuman");
+  const clipGenerations = filteredGenerations.filter((g) => generationBucket(g) === "clip");
+  const aiToolGenerations = filteredGenerations.filter((g) => generationBucket(g) === "aiTool");
+  const visibleGenerations = (
+    tab === "photo" ? photoGenerations :
+    tab === "digitalHuman" ? digitalHumanGenerations :
+    tab === "clip" ? clipGenerations :
+    aiToolFilter === "all"
+      ? aiToolGenerations
+      : aiToolGenerations.filter((g) => aiToolFilterOf(g) === aiToolFilter)
+  );
 
   const filterActive = timeFilter !== "all";
   const activeOption = timeOptions.find((o) => o.value === timeFilter)!;
-
-  // 共用的项目卡片（我的项目 + 我的收藏 都用它）。
-  const renderProjectCard = (p: ProjectMeta) => {
-    const faved = p.favorite;
-    return (
-      <div
-        key={p.id}
-        onClick={() => openProject(p.id)}
-        style={{
-          position: "relative",
-          height: 220,
-          borderRadius: 14,
-          overflow: "hidden",
-          background: "var(--et-surface)",
-          border: "1px solid var(--et-border)",
-          cursor: "pointer",
-          display: "flex",
-          flexDirection: "column",
-          transition: "transform 0.18s, box-shadow 0.18s, border-color 0.18s",
-        }}
-        onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(-3px)"; (e.currentTarget as HTMLDivElement).style.borderColor = "var(--et-accent)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 14px 36px rgba(0,0,0,0.5)"; }}
-        onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)"; (e.currentTarget as HTMLDivElement).style.borderColor = "var(--et-border)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "none"; }}
-      >
-        {/* Cover */}
-        <div style={{ flex: 1, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-          {p.thumbnail ? (
-            <img src={p.thumbnail} alt={p.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-          ) : (
-            <svg width="38" height="38" fill="none" stroke="rgba(244,244,245,0.42)" strokeWidth="1.4" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
-          )}
-        </div>
-        {/* Meta */}
-        <div style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: 4 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, color: "var(--et-text)", fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</div>
-            <div style={{ fontSize: 10, color: "var(--et-text-subtle)", marginTop: 3 }}>{relativeTime(p.updatedAt)}</div>
-          </div>
-          {/* ★ 收藏 — 放在三个点旁边 */}
-          <button
-            onClick={(e) => { e.stopPropagation(); toggleFav(p.id); }}
-            title={faved ? t("取消收藏", "Unfavorite") : t("收藏", "Favorite")}
-            style={{ width: 26, height: 26, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, cursor: "pointer" }}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill={faved ? "var(--et-accent)" : "none"} stroke={faved ? "var(--et-accent)" : "var(--et-text-muted)"} strokeWidth="1.6" strokeLinejoin="round">
-              <path d="M12 2.6l2.7 5.6 6.1.5-4.6 4 1.4 6L12 15.6 6 18.7l1.4-6-4.6-4 6.1-.5z" />
-            </svg>
-          </button>
-          {/* ⋮ menu */}
-          <div style={{ position: "relative", flexShrink: 0 }}>
-            <button
-              onClick={(e) => { e.stopPropagation(); setMenuId(menuId === p.id ? null : p.id); }}
-              style={{ width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", borderRadius: 6, color: "var(--et-text-muted)", cursor: "pointer" }}
-            >
-              <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
-            </button>
-            {menuId === p.id && (
-              <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", bottom: 30, right: 0, width: 120, zIndex: 10, background: "var(--et-surface-2)", border: "1px solid var(--et-border)", borderRadius: 9, boxShadow: "0 10px 30px rgba(0,0,0,0.55)", padding: 4 }}>
-                <button onClick={() => openProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "var(--et-text-muted)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>打开</button>
-                <button onClick={() => { toggleFav(p.id); setMenuId(null); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "var(--et-text-muted)", fontSize: 12, cursor: "pointer", textAlign: "left" }}>{faved ? "取消收藏" : "收藏"}</button>
-                <button onClick={() => downloadAllAssets(p)} disabled={downloadingId === p.id} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: downloadingId === p.id ? "var(--et-text-subtle)" : "var(--et-text-muted)", fontSize: 12, cursor: downloadingId === p.id ? "default" : "pointer", textAlign: "left" }}>{downloadingId === p.id ? t("下载中…", "Downloading…") : t("下载全部", "Download all")}</button>
-                <button onClick={() => removeProject(p.id)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", background: "transparent", border: "none", borderRadius: 6, color: "#ff6b6b", fontSize: 12, cursor: "pointer", textAlign: "left" }}>删除</button>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  };
 
   const renderGenerationCard = (g: Generation) => {
     const isVideo = g.media_type === "video";
@@ -310,7 +279,7 @@ export default function AssetPage() {
   // keeps its opaque themed base untouched.
   return (
     <div style={{ minHeight: "100vh", background: mode === "light" ? "transparent" : tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}
-      onClick={() => setMenuId(null)}>
+    >
 
       {/* Toast */}
       {toast && (
@@ -331,13 +300,14 @@ export default function AssetPage() {
       {/* Tabs */}
       <div style={{ display: "flex", gap: 4, marginBottom: 24, background: tokens.card, borderRadius: 999, padding: 4, width: "fit-content" }}>
         {[
-          { key: "projects", label: t("我的项目", "My Projects") },
-          { key: "generations", label: t("生成资产", "Generated") },
-          { key: "favorites", label: t("我的收藏", "My Favorites") },
+          { key: "photo", label: t("照片生成", "Photo Generation") },
+          { key: "aiTool", label: t("AI工具", "AI Tools") },
+          { key: "digitalHuman", label: t("数字人", "Digital Human") },
+          { key: "clip", label: t("视频剪辑", "Video Editing") },
         ].map((tb) => (
           <button
             key={tb.key}
-            onClick={() => setTab(tb.key as "projects" | "favorites" | "generations")}
+            onClick={() => setTab(tb.key as AssetTab)}
             style={{
               padding: isMobile ? "12px 20px" : "7px 20px",
               borderRadius: 999,
@@ -353,6 +323,38 @@ export default function AssetPage() {
           </button>
         ))}
       </div>
+
+      {tab === "aiTool" ? (
+        <div style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "wrap" }}>
+          {[
+            { key: "all", label: t("全部", "All") },
+            { key: "poster", label: t("海报生成", "Poster") },
+            { key: "logo", label: t("Logo制作", "Logo") },
+            { key: "cutout", label: t("AI抠图", "Cutout") },
+            { key: "upscale", label: t("无损放大", "Upscale") },
+            { key: "enhance", label: t("AI超清", "Enhance") },
+            { key: "scene", label: t("场景替换", "Scene") },
+            { key: "recolor", label: t("商品换色", "Recolor") },
+          ].map((item) => (
+            <button
+              key={item.key}
+              onClick={() => setAiToolFilter(item.key as AiToolFilter)}
+              style={{
+                padding: "8px 14px",
+                borderRadius: 999,
+                border: `1px solid ${aiToolFilter === item.key ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`,
+                background: aiToolFilter === item.key ? "var(--et-accent-soft)" : tokens.card,
+                color: aiToolFilter === item.key ? tokens.accentSoft : tokens.textAlpha(0.58),
+                fontSize: 12,
+                fontWeight: aiToolFilter === item.key ? "700" : "500",
+                cursor: "pointer",
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {/* Filters */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 24, flexWrap: "wrap" }}>
@@ -455,90 +457,23 @@ export default function AssetPage() {
           )}
         </div>
         <span style={{ marginLeft: "auto", fontSize: 12, color: tokens.textAlpha(0.3) }}>
-          {tab === "projects"
-            ? `${filteredProjects.length} ${t("条", "items")}`
-            : tab === "generations"
-            ? `${filteredGenerations.length} ${t("条", "items")}`
-            : favTab === "project"
-            ? `${favoriteProjects.length} ${t("条", "items")}`
-            : `0 ${t("条", "items")}`}
+          {`${visibleGenerations.length} ${t("条", "items")}`}
         </span>
       </div>
 
       {/* Content */}
-      {tab === "projects" ? (
-        <div style={gridStyle}>
-          {/* New Project Card */}
-          <div
-            onClick={createProject}
-            style={{
-              height: 220,
-              borderRadius: 14,
-              background: "var(--et-surface)",
-              border: "1px dashed var(--et-border-strong)",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              gap: 10,
-              transition: "border-color 0.2s, background 0.2s",
-            }}
-            onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = "var(--et-accent)"; (e.currentTarget as HTMLDivElement).style.background = "var(--et-accent-soft)"; }}
-            onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = "var(--et-border-strong)"; (e.currentTarget as HTMLDivElement).style.background = "var(--et-surface)"; }}
-          >
-            <div style={{ width: 46, height: 46, borderRadius: "50%", background: "var(--et-accent-soft)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <svg width="20" height="20" fill="none" stroke="#6366f1" strokeWidth="2.5" viewBox="0 0 24 24">
-                <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-            </div>
-            <span style={{ fontSize: 14, color: "var(--et-text-muted)" }}>新建项目</span>
-          </div>
-
-          {filteredProjects.map(renderProjectCard)}
-
-          {projects.length === 0 && emptyState("暂无项目，点击「新建项目」开始创作~")}
-        </div>
-      ) : tab === "generations" ? (
-        filteredGenerations.length === 0 ? (
-          emptyState(t("暂无生成资产，完成一次图片或视频生成后会出现在这里。", "No generated assets yet. Finished images and videos will appear here."))
-        ) : (
-          <div style={gridStyle}>{filteredGenerations.map(renderGenerationCard)}</div>
+      {visibleGenerations.length === 0 ? (
+        emptyState(
+          tab === "photo"
+            ? t("暂无照片生成内容。", "No photo generations yet.")
+            : tab === "aiTool"
+            ? t("暂无 AI 工具生成内容。", "No AI tool outputs yet.")
+            : tab === "digitalHuman"
+            ? t("暂无数字人内容。", "No digital human outputs yet.")
+            : t("暂无视频剪辑内容。", "No video editing outputs yet.")
         )
       ) : (
-        <div>
-          {/* Sub-tabs */}
-          <div style={{ display: "flex", gap: 16, marginBottom: 24, borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, paddingBottom: 12 }}>
-            {[{ key: "project", label: t("项目", "Projects") }, { key: "case", label: t("案例", "Cases") }].map((tb) => (
-              <button
-                key={tb.key}
-                onClick={() => setFavTab(tb.key as "project" | "case")}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: favTab === tb.key ? tokens.text : tokens.textAlpha(0.4),
-                  fontWeight: favTab === tb.key ? "700" : "400",
-                  fontSize: 14,
-                  cursor: "pointer",
-                  paddingBottom: 8,
-                  borderBottom: `2px solid ${favTab === tb.key ? "var(--et-accent)" : "transparent"}`,
-                }}
-              >
-                {tb.label}
-              </button>
-            ))}
-          </div>
-
-          {favTab === "project" ? (
-            favoriteProjects.length === 0 ? (
-              emptyState(t("暂无收藏~ 在项目卡片点 ★ 收藏", "No favorites yet — tap ★ on a project card"))
-            ) : (
-              <div style={gridStyle}>{favoriteProjects.map(renderProjectCard)}</div>
-            )
-          ) : (
-            emptyState("暂无内容~")
-          )}
-        </div>
+        <div style={gridStyle}>{visibleGenerations.map(renderGenerationCard)}</div>
       )}
     </div>
   );

@@ -6,6 +6,8 @@ import {
   markDone,
   markDoneForUser,
 } from "@/lib/generated-assets";
+import { listDoneLocalClipGenerations } from "@/lib/local-clip-jobs";
+import type { Generation } from "@/lib/generations";
 
 // 生成历史（gallery / 我的资产）API —— 现在按 user 作用域读写 generated_assets。
 //
@@ -25,7 +27,20 @@ import {
 export async function GET(req: NextRequest) {
   const userId = resolveUserId(req);
   const items = await listForUser(userId);
-  return NextResponse.json({ generations: items });
+  const localClipItems = process.env.NODE_ENV === "development"
+    ? await listDoneLocalClipGenerations(50)
+    : [];
+  return NextResponse.json({ generations: mergeGenerationItems(items, localClipItems) });
+}
+
+function mergeGenerationItems(primary: Generation[], fallback: Generation[]): Generation[] {
+  const seen = new Set<string>();
+  return [...fallback, ...primary].filter((item) => {
+    const key = item.video_url || item.images[0] || item.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 // POST /api/generations — 兜底保存一条（user 作用域）。客户端默认不再调用。
@@ -45,6 +60,7 @@ export async function POST(req: NextRequest) {
     promptPreview?: unknown;
     images?: unknown;
     videoUrl?: unknown;
+    videoUrls?: unknown;
     context?: unknown;
   };
 
@@ -61,7 +77,12 @@ export async function POST(req: NextRequest) {
     ? raw.images.filter((u): u is string => typeof u === "string")
     : [];
   const videoUrl = typeof raw.videoUrl === "string" ? raw.videoUrl : undefined;
-  const urls = raw.mediaType === "video" ? (videoUrl ? [videoUrl] : []) : images;
+  const videoUrls = Array.isArray(raw.videoUrls)
+    ? raw.videoUrls.filter((u): u is string => typeof u === "string" && !!u)
+    : [];
+  const urls = raw.mediaType === "video"
+    ? (videoUrls.length > 0 ? videoUrls : (videoUrl ? [videoUrl] : []))
+    : images;
 
   try {
     // user 作用域落一条 done 行（cost 0 / 无 charge_ref —— 此路径不参与扣费对账）。
@@ -94,18 +115,22 @@ export async function PATCH(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "请求格式有误" }, { status: 400 });
   }
-  const raw = body as { assetId?: unknown; url?: unknown };
+  const raw = body as { assetId?: unknown; url?: unknown; urls?: unknown; thumbnailUrl?: unknown };
   if (typeof raw.assetId !== "string" || !raw.assetId) {
     return NextResponse.json({ error: "缺少 assetId" }, { status: 400 });
   }
-  if (typeof raw.url !== "string" || !raw.url) {
-    return NextResponse.json({ error: "缺少 url" }, { status: 400 });
-  }
+  const urls = Array.isArray(raw.urls)
+    ? raw.urls.filter((u): u is string => typeof u === "string" && !!u)
+    : [];
+  const singleUrl = typeof raw.url === "string" ? raw.url : "";
+  const finalUrls = urls.length > 0 ? urls : (singleUrl ? [singleUrl] : []);
+  if (finalUrls.length === 0) return NextResponse.json({ error: "缺少 url" }, { status: 400 });
+  const thumbnailUrl = typeof raw.thumbnailUrl === "string" ? raw.thumbnailUrl : undefined;
 
   try {
     // markDoneForUser 是 status-guarded + owner-scoped：行已被 sweeper 抢先完成 / 非本人
     // / DB 不可用 → 返回 null，此处仍回 ok（幂等，前端不依赖返回体）。
-    await markDoneForUser(raw.assetId, userId, [raw.url]);
+    await markDoneForUser(raw.assetId, userId, finalUrls, { thumbnailUrl });
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[generations] PATCH failed:", String(err));

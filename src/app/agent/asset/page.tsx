@@ -8,7 +8,7 @@ import type { Generation } from "@/lib/generations";
 type TimeFilter = "all" | "today" | "7d" | "30d";
 type AssetTab = "creative" | "aiTool" | "digitalHuman" | "clip";
 type CreativeFilter = "image" | "video";
-type AiToolFilter = "all" | "cutout" | "upscale" | "enhance" | "scene" | "recolor" | "poster" | "logo";
+type AiToolFilter = "all" | "cutout" | "upscale" | "enhance" | "scene" | "recolor" | "poster" | "logo" | "translate";
 
 const LOCAL_CLIP_GENERATIONS_KEY = "engintel:local-clip-generations:v1";
 
@@ -115,6 +115,8 @@ function aiToolFilterOf(item: Generation): AiToolFilter | null {
     case "agent-aiTool-recolor": return "recolor";
     case "agent-aiTool-poster": return "poster";
     case "agent-aiTool-logo": return "logo";
+    case "agent-aiTool-product-image-translate":
+    case "agent-aiTool-translate": return "translate";
     default: return null;
   }
 }
@@ -345,6 +347,7 @@ export default function AssetPage() {
             { key: "all", label: t("全部", "All") },
             { key: "poster", label: t("海报生成", "Poster") },
             { key: "logo", label: t("Logo制作", "Logo") },
+            { key: "translate", label: t("产品图翻译", "Translate") },
             { key: "cutout", label: t("AI抠图", "Cutout") },
             { key: "upscale", label: t("无损放大", "Upscale") },
             { key: "enhance", label: t("AI超清", "Enhance") },

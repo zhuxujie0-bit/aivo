@@ -3,23 +3,23 @@ import { editImageOnce } from "@/lib/openai-image";
 import { runAiToolCharge } from "@/lib/credit-guard";
 import { safeErrorResponse } from "@/lib/client-error";
 import { proxify, resolveInput } from "@/lib/media-proxy";
+import { buildProductImageTranslatePrompt } from "@/lib/product-image-translate";
 
 export const maxDuration = 120;
 
 export async function POST(req: NextRequest) {
   try {
     return await runAiToolCharge(req, "translate", async () => {
-    const { imageUrl: rawImageUrl, targetLang } = await req.json();
+    const { imageUrl: rawImageUrl, targetLang, mode, protectedTerms } = await req.json();
     // Unseal a proxied /api/m/… url back to the REAL provider url before the provider call.
     const imageUrl = resolveInput(rawImageUrl);
     if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
 
-    const lang = targetLang || "英文";
-    // STRICT boundary: preserve the product/scene pixel-identical, only translate text.
-    const prompt =
-      `Keep the product/object EXACTLY as-is — pixel-identical product, background, layout, composition, colors, lighting. ` +
-      `ONLY translate every piece of visible text/copy/labels into ${lang}, matching the original font style, size, color and position as closely as possible. ` +
-      `Do NOT redesign, move, recolor or alter the product or any non-text element.`;
+    const prompt = buildProductImageTranslatePrompt({
+      targetLang,
+      mode,
+      protectedTerms,
+    });
 
     const url = await editImageOnce({
       imageUrl,

@@ -6,6 +6,7 @@ import {
   TableSkeleton, EmptyState, ErrorState, useDebounced,
   fmtDate, fenToYuan, MUTED, MUTED_2, BG, FONT, PURPLE_LITE,
 } from "@/components/Admin/ui";
+import { OrderStatus } from "@/components/Admin/OrderStatus";
 
 interface UserRow {
   id: string;
@@ -339,15 +340,4 @@ function Field({ label, value, accent, mono }: { label: string; value: string; a
       </div>
     </div>
   );
-}
-
-export function OrderStatus({ status }: { status: string }) {
-  const map: Record<string, { kind: "ok" | "warn" | "bad" | "muted"; label: string }> = {
-    paid: { kind: "ok", label: "已支付" },
-    pending: { kind: "warn", label: "待支付" },
-    failed: { kind: "bad", label: "失败" },
-    expired: { kind: "muted", label: "已过期" },
-  };
-  const m = map[status] ?? { kind: "muted" as const, label: status };
-  return <Badge kind={m.kind}>{m.label}</Badge>;
 }

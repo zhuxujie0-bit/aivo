@@ -28,7 +28,7 @@ interface UserProfile {
   payoutProfile: PayoutProfile | null;
 }
 
-export const AVATAR_CHANGED_EVENT = "engintel:avatar-changed";
+const AVATAR_CHANGED_EVENT = "engintel:avatar-changed";
 
 interface LedgerEntry {
   id: string;

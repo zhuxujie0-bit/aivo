@@ -140,14 +140,14 @@ export default function PosterToolPage() {
         ? optimizeData.expandedPrompt.trim()
         : fallbackPrompt;
       if (!optimizeRes.ok) {
-        setNotice(t("AI 优化暂时不可用，已先用基础提示词，可直接生成海报。", "AI prompt optimization is unavailable, so the base prompt is ready for generation."));
+        setNotice(t("基础提示词已准备好，可以直接生成海报；如需更精细文案，可稍后重新优化。", "The base prompt is ready. You can generate posters now, or re-optimize later for a more refined prompt."));
       }
       setBrief(finalPrompt);
       setOptimizedPrompt(finalPrompt);
     } catch {
       setBrief(fallbackPrompt);
       setOptimizedPrompt(fallbackPrompt);
-      setNotice(t("AI 优化暂时不可用，已先用基础提示词，可直接生成海报。", "AI prompt optimization is unavailable, so the base prompt is ready for generation."));
+      setNotice(t("基础提示词已准备好，可以直接生成海报；如需更精细文案，可稍后重新优化。", "The base prompt is ready. You can generate posters now, or re-optimize later for a more refined prompt."));
     } finally {
       setOptimizing(false);
     }

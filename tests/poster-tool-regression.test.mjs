@@ -5,10 +5,15 @@ import { test } from "node:test";
 const page = readFileSync("src/app/agent/aiTool/poster/page.tsx", "utf-8");
 
 test("poster tool falls back when prompt optimization is unavailable", () => {
-  assert.match(
+  assert.doesNotMatch(
     page,
     /AI 优化暂时不可用/,
-    "poster page should tell the user when prompt optimization falls back",
+    "poster page should not make the prompt fallback look like a hard generation failure",
+  );
+  assert.match(
+    page,
+    /基础提示词已准备好/,
+    "poster page should tell the user the base prompt is ready for generation",
   );
   assert.match(
     page,

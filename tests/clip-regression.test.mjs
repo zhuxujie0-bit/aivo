@@ -6,17 +6,17 @@ async function read(path) {
   return readFile(new URL(`../${path}`, import.meta.url), "utf8");
 }
 
-test("clip submit route uses the new local remix + HeyGen pack flow", async () => {
+test("clip submit route creates deployable local highlight/remix jobs", async () => {
   const source = await read("src/app/api/clip/route.ts");
 
-  assert.match(source, /submitAiClipping/);
-  assert.match(source, /submitClipJob/);
-  assert.match(source, /HEYGEN_CLIP_MODEL/);
-  assert.match(source, /const CLIP_PACK_PREFIX = "heygen-clip-pack-"/);
   assert.match(source, /const localJobId = `deferred-clip-\$\{randomUUID\(\)\}`/);
+  assert.match(source, /type: "local-highlights"/);
   assert.match(source, /type: "local-multi-remix"/);
-  assert.match(source, /provider: "heygen"/);
+  assert.match(source, /provider: "local"/);
 
+  assert.doesNotMatch(source, /submitAiClipping/);
+  assert.doesNotMatch(source, /submitClipJob/);
+  assert.doesNotMatch(source, /HEYGEN_CLIP_MODEL/);
   assert.doesNotMatch(source, /LOCAL_OPENAI_CLIP_MODEL/);
   assert.doesNotMatch(source, /saveLocalClipJob/);
   assert.doesNotMatch(source, /local-openai-clip/);
@@ -27,6 +27,7 @@ test("clip status route uses the new local highlight and remix generators", asyn
 
   assert.match(source, /generateLocalClipPack/);
   assert.match(source, /generateLocalRemixClipPack/);
+  assert.match(source, /generateDeferredHighlights/);
   assert.match(source, /generateDeferredMultiRemix/);
   assert.match(source, /title:\s*ctx\.title\?\.trim\(\)\s*\|\|\s*"多短视频混剪"/);
   assert.match(source, /used local smart highlight fallback/);

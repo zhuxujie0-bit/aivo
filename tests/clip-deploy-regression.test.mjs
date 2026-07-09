@@ -15,8 +15,20 @@ test("clip deployment no longer depends on the legacy local python pipeline", as
 
   assert.doesNotMatch(
     clipRoute,
-    /local-openai-clip|saveLocalClipJob|LOCAL_OPENAI_CLIP_MODEL|local_clip_pipeline\.py/,
-    "clip submit route must use the new local/highlight pipeline instead of the legacy local-openai python runner",
+    /local-openai-clip|saveLocalClipJob|LOCAL_OPENAI_CLIP_MODEL|local_clip_pipeline\.py|submitClipJob|submitAiClipping|HEYGEN_CLIP_MODEL/,
+    "clip submit route must use the deployable local/highlight pipeline instead of legacy python or provider submit runners",
+  );
+
+  assert.match(
+    clipRoute,
+    /type: "local-highlights"/,
+    "single-video clip jobs must be persisted as local highlight jobs",
+  );
+
+  assert.match(
+    clipRoute,
+    /type: "local-multi-remix"/,
+    "multi-video clip jobs must be persisted as local remix jobs",
   );
 
   assert.doesNotMatch(
@@ -29,6 +41,12 @@ test("clip deployment no longer depends on the legacy local python pipeline", as
     clipStatusRoute,
     /generateLocalClipPack/,
     "clip status route must keep the local smart highlight fallback",
+  );
+
+  assert.match(
+    clipStatusRoute,
+    /generateDeferredHighlights/,
+    "clip status route must generate single-video local highlight jobs",
   );
 
   assert.match(

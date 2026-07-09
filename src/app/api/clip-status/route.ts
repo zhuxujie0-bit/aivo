@@ -255,6 +255,23 @@ async function generateDeferredMultiRemix(
   });
 }
 
+async function generateDeferredHighlights(
+  ctx: ClipJobContext,
+  requestedClipCount: number,
+): Promise<ClipResult[]> {
+  if (!ctx.sourceUrl) {
+    throw new Error("智能剪辑缺少源视频");
+  }
+
+  return generateLocalClipPack({
+    videoUrl: ctx.sourceUrl,
+    clipCount: requestedClipCount,
+    durationType: ctx.durationType || "30",
+    aspectRatio: ctx.aspectRatio || "portrait",
+    title: ctx.title?.trim() || "AI 视频剪辑",
+  });
+}
+
 function decodeClipPackId(jobId: string): string[] {
   if (!jobId.startsWith(CLIP_PACK_PREFIX)) return [];
   try {
@@ -403,7 +420,7 @@ export async function GET(req: NextRequest) {
       return storedClipResponse(jobRow, ctx);
     }
 
-    if (ctx.type === "local-multi-remix") {
+    if (ctx.type === "local-multi-remix" || ctx.type === "local-highlights") {
       if (!jobRow) {
         return NextResponse.json({ error: "Clip job not found" }, { status: 404 });
       }
@@ -411,13 +428,15 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({
           status: "failed",
           progress: 100,
-          failureMessage: jobRow.error || "多短视频混剪失败",
+          failureMessage: jobRow.error || (ctx.type === "local-multi-remix" ? "多短视频混剪失败" : "智能剪辑失败"),
           clips: [],
         });
       }
 
       try {
-        const generated = await generateDeferredMultiRemix(ctx, requestedClipCount);
+        const generated = ctx.type === "local-multi-remix"
+          ? await generateDeferredMultiRemix(ctx, requestedClipCount)
+          : await generateDeferredHighlights(ctx, requestedClipCount);
         const { clips, adjusted } = await enforceTargetClipDurations(generated, ctx.durationType);
         if (jobRow.status === "pending") {
           await markDone(jobRow.id, clips.map((clip) => clip.videoUrl), {
@@ -438,7 +457,7 @@ export async function GET(req: NextRequest) {
             if (failed) await refundForAsset(failed);
           }
         } catch (markErr) {
-          console.error("[heygen-clip-status] deferred multi mark failed:", String(markErr));
+          console.error("[heygen-clip-status] deferred local mark failed:", String(markErr));
         }
         return NextResponse.json({
           status: "failed",

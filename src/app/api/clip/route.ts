@@ -1,16 +1,8 @@
-// POST /api/heygen/clip — submit a long video to HeyGen AI Clipping.
+// POST /api/clip — create a deployable local smart-clipping job.
 //
-// Modeled on /api/generate-veo3: charge BEFORE submit, refund on submit-throw.
-// Async job — the client polls /api/heygen/clip-status?id=<clipJobId> for the
-// resulting clips. Auth: /api/heygen is registered in src/proxy.ts
-// PROTECTED_PREFIXES (requires szyqai_auth cookie).
-//
-// NOTE on refunds: we charge 150 credits BEFORE submit and refund if the submit
-// call itself throws. AFTER a successful submit we persist a job-tracking pending
-// row (request_id = clipJobId, with cost + chargeRef), which doubles as the
-// 我的资产 entry AND the refund anchor: /api/heygen/clip-status refunds off that
-// row when HeyGen later FAILS/CANCELS the job (status-guarded markFailed + unique
-// ledger ref → fires at most once).
+// The old provider submit step is intentionally skipped here. We only persist a
+// pending asset row with enough source metadata for /api/clip-status to generate
+// the clip pack using the local ffmpeg/OpenAI pipeline, then the client polls.
 
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
@@ -20,8 +12,7 @@ import {
   GuardInsufficient,
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
-import { HEYGEN_CLIP_COST } from "@/lib/credit-costs";
-import { submitAiClipping, submitClipJob, HEYGEN_CLIP_MODEL } from "@/lib/heygen";
+import { HEYGEN_CLIP_COST as CLIP_COST } from "@/lib/credit-costs";
 import { createPending, findById } from "@/lib/generated-assets";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput } from "@/lib/media-proxy";
@@ -29,11 +20,7 @@ import { isSafePublicHttpsUrl } from "@/lib/url-guard";
 
 export const maxDuration = 300;
 
-const CLIP_PACK_PREFIX = "heygen-clip-pack-";
-
-function encodeClipPackId(childJobIds: string[]): string {
-  return `${CLIP_PACK_PREFIX}${Buffer.from(JSON.stringify(childJobIds)).toString("base64url")}`;
-}
+const LOCAL_CLIP_MODEL = "local-smart-clip-pack";
 
 export async function POST(req: NextRequest) {
   try {
@@ -125,11 +112,11 @@ export async function POST(req: NextRequest) {
 
     // 扣费（提交前）。余额不足 → 402；提交失败 → 退款。
     const userId = resolveUserId(req);
-    const REASON = "heygen-clip";
+    const REASON = "local-smart-clip";
     const chargeRef = randomUUID();
     let charge;
     try {
-      charge = await chargeForGeneration(userId, HEYGEN_CLIP_COST, REASON, chargeRef);
+      charge = await chargeForGeneration(userId, CLIP_COST, REASON, chargeRef);
     } catch (e) {
       if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
       throw e;
@@ -143,10 +130,10 @@ export async function POST(req: NextRequest) {
         asset = await createPending({
           userId,
           kind: "video",
-          provider: "heygen",
+          provider: "local",
           requestId: localJobId,
-          model: HEYGEN_CLIP_MODEL,
-          cost: charge.charged ? HEYGEN_CLIP_COST : 0,
+          model: LOCAL_CLIP_MODEL,
+          cost: charge.charged ? CLIP_COST : 0,
           chargeRef: charge.charged ? chargeRef : null,
           chargeReason: REASON,
           promptPreview: (titleStr || "多短视频混剪").slice(0, 280),
@@ -166,107 +153,45 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ clipJobId: localJobId, chargeRef, assetId: asset?.id });
     }
 
-    let clipJobId: string;
-    let childJobIds: string[] = [];
-    let clipApiVersion = "v3-clips";
-    try {
-      const promptBase = typeof prompt === "string" ? prompt.trim() : "";
-      const primaryDurationType = Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30";
-      const clipCountHint = requestedClipCount
-        ? `Generate up to ${requestedClipCount} distinct viral clips. Each clip should be around ${primaryDurationType} seconds if the source has enough usable content. Prioritize separate hooks, non-overlapping moments, product highlights, and direct calls to action. Do not make simple chronological cuts.`
-        : "";
-      const promptText = [promptBase, promptBase.includes("Generate up to") ? "" : clipCountHint]
-        .filter(Boolean)
-        .join("\n")
-        .slice(0, 2000);
-
-      try {
-        clipJobId = await submitClipJob({
-          videoUrl: hasAsset ? undefined : submitVideoUrl,
-          assetId: hasAsset ? (assetId as string).trim() : undefined,
-          title: typeof title === "string" ? title : undefined,
-          maxClips: requestedClipCount || 1,
-          aspectRatio: normalizedAspectRatio,
-          captions: typeof captions === "boolean" ? captions : undefined,
-          instruction: promptText || undefined,
-        });
-        childJobIds = [clipJobId];
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (!message.includes("HeyGen /v3/clips 404")) throw err;
-
-        // Some HeyGen workspaces still do not expose the documented /v3/clips
-        // endpoint. Fall back to multiple legacy AI-clipping jobs, then aggregate
-        // only real HeyGen results in /api/clip-status. Keep this submit path
-        // lightweight on dev/prod: do not download or pre-cut windows here, because
-        // the CDN may return 524 before the client receives a job id.
-        clipApiVersion = "v3-ai-clipping-pack";
-        const jobCount = Math.max(1, requestedClipCount || 1);
-        const submissions = await Promise.allSettled(
-          Array.from({ length: jobCount }, (_, index) => {
-            const perJobPrompt = [
-              promptText,
-              `Batch ${index + 1}/${jobCount}: this source window is already a different part of the video. Return one distinct highlight only, around ${primaryDurationType} seconds if possible.`,
-            ].filter(Boolean).join("\n").slice(0, 500);
-            return submitAiClipping({
-              videoUrl: hasAsset ? undefined : submitVideoUrl,
-              assetId: hasAsset ? (assetId as string).trim() : undefined,
-              title: typeof title === "string" ? `${title.slice(0, 240)} #${index + 1}` : undefined,
-              durationTypes: Array.isArray(durationTypes) ? [primaryDurationType] : undefined,
-              aspectRatio: normalizedAspectRatio,
-              captions: typeof captions === "boolean" ? captions : undefined,
-              prompt: perJobPrompt || undefined,
-            });
-          }),
-        );
-        childJobIds = submissions
-          .filter((r): r is PromiseFulfilledResult<string> => r.status === "fulfilled")
-          .map((r) => r.value);
-        if (childJobIds.length === 0) {
-          const firstError = submissions.find((r): r is PromiseRejectedResult => r.status === "rejected");
-          throw firstError?.reason || err;
-        }
-        clipJobId = encodeClipPackId(childJobIds);
-      }
-    } catch (e) {
-      await charge.refund();
-      throw e;
+    if (!submitVideoUrl) {
+      if (charge.charged) await charge.refund();
+      return NextResponse.json(
+        { error: "Selected asset is not a valid public video source" },
+        { status: 400 },
+      );
     }
 
-    // Submit succeeded → persist a job-tracking pending row. It is both the
-    // 我的资产 entry (one "clip pack" per job) and the refund anchor that
-    // clip-status uses when HeyGen later fails the job. Best-effort: a DB error
-    // must NOT fail the request — the credits are already charged and the job is
-    // already running on HeyGen.
+    const localJobId = `deferred-clip-${randomUUID()}`;
     let asset: { id: string } | null = null;
     try {
       const titleStr = typeof title === "string" ? title : "";
       asset = await createPending({
         userId,
         kind: "video",
-        provider: "heygen",
-        requestId: clipJobId, // the ai_clipping_id
-        model: HEYGEN_CLIP_MODEL,
-        cost: charge.charged ? HEYGEN_CLIP_COST : 0,
+        provider: "local",
+        requestId: localJobId,
+        model: LOCAL_CLIP_MODEL,
+        cost: charge.charged ? CLIP_COST : 0,
         chargeRef: charge.charged ? chargeRef : null,
         chargeReason: REASON,
         promptPreview: (titleStr || "AI 视频剪辑").slice(0, 280),
         context: JSON.stringify({
-          type: clipApiVersion,
+          type: "local-highlights",
           sourceUrl: submitVideoUrl,
-          childJobIds,
           requestedClipCount: requestedClipCount || 1,
           durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
           aspectRatio: normalizedAspectRatio || "portrait",
+          title: titleStr,
         }),
       });
     } catch (e) {
-      console.error("[heygen-clip] createPending failed (non-fatal):", String(e));
+      await charge.refund();
+      throw e;
     }
 
-    return NextResponse.json({ clipJobId, chargeRef, assetId: asset?.id });
+    return NextResponse.json({ clipJobId: localJobId, chargeRef, assetId: asset?.id });
   } catch (err) {
-    console.error("[heygen-clip] error:", err);
+    console.error("[clip] error:", err);
     return safeErrorResponse(err);
   }
 }

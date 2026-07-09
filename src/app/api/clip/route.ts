@@ -1,16 +1,8 @@
-// POST /api/heygen/clip — submit a long video to HeyGen AI Clipping.
+// POST /api/clip - create a deployable local smart-clipping job.
 //
-// Modeled on /api/generate-veo3: charge BEFORE submit, refund on submit-throw.
-// Async job — the client polls /api/heygen/clip-status?id=<clipJobId> for the
-// resulting clips. Auth: /api/heygen is registered in src/proxy.ts
-// PROTECTED_PREFIXES (requires szyqai_auth cookie).
-//
-// NOTE on refunds: we charge 150 credits BEFORE submit and refund if the submit
-// call itself throws. AFTER a successful submit we persist a job-tracking pending
-// row (request_id = clipJobId, with cost + chargeRef), which doubles as the
-// 我的资产 entry AND the refund anchor: /api/heygen/clip-status refunds off that
-// row when HeyGen later FAILS/CANCELS the job (status-guarded markFailed + unique
-// ledger ref → fires at most once).
+// The old provider submit step is intentionally skipped here. We only persist a
+// pending asset row with enough source metadata for /api/clip-status to generate
+// the clip pack using the local ffmpeg/OpenAI pipeline, then the client polls.
 
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
@@ -20,15 +12,15 @@ import {
   GuardInsufficient,
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
-import { HEYGEN_CLIP_COST } from "@/lib/credit-costs";
+import { HEYGEN_CLIP_COST as CLIP_COST } from "@/lib/credit-costs";
 import { createPending, findById } from "@/lib/generated-assets";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput } from "@/lib/media-proxy";
 import { isSafePublicHttpsUrl } from "@/lib/url-guard";
-import { saveLocalClipJob } from "@/lib/local-clip-jobs";
-import { LOCAL_OPENAI_CLIP_MODEL } from "@/lib/local-openai-clip";
 
 export const maxDuration = 300;
+
+const LOCAL_CLIP_MODEL = "local-smart-clip-pack";
 
 export async function POST(req: NextRequest) {
   try {
@@ -43,17 +35,13 @@ export async function POST(req: NextRequest) {
       captions,
       prompt,
       clipCount,
-      transitionStyle,
-      inputLanguage,
     } = body as Record<string, unknown>;
 
-    // Resolve a client-supplied proxied url back to the REAL provider url BEFORE the
-    // SSRF/host validation below, so the check (and HeyGen) see the genuine host.
+    // Resolve a client-supplied proxied url back to the real provider url before
+    // validation, so the check sees the genuine host.
     const videoUrl = typeof rawVideoUrl === "string" ? resolveInput(rawVideoUrl) : rawVideoUrl;
     const videoUrls = Array.isArray(rawVideoUrls)
-      ? rawVideoUrls
-          .map((url) => (typeof url === "string" ? resolveInput(url).trim() : ""))
-          .filter((url) => url.length > 0)
+      ? videoUrlsFromBody(rawVideoUrls)
       : [];
 
     const hasUrl = typeof videoUrl === "string" && videoUrl.trim().length > 0;
@@ -61,7 +49,6 @@ export async function POST(req: NextRequest) {
     const hasMultiUrls = videoUrls.length > 0;
     const sourceCount = Number(hasUrl) + Number(hasAsset) + Number(hasMultiUrls);
 
-    // Exactly one source required.
     if (sourceCount === 0) {
       return NextResponse.json(
         { error: "Provide a source video: videoUrl, videoUrls or assetId is required" },
@@ -110,10 +97,6 @@ export async function POST(req: NextRequest) {
       typeof clipCount === "number" && Number.isFinite(clipCount)
         ? Math.min(10, Math.max(1, Math.round(clipCount)))
         : undefined;
-    const normalizedTransitionStyle =
-      transitionStyle === "slide" || transitionStyle === "camera" || transitionStyle === "classic"
-        ? transitionStyle
-        : "classic";
 
     let submitVideoUrl = hasUrl ? (videoUrl as string).trim() : undefined;
     if (hasAsset) {
@@ -124,31 +107,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 扣费（提交前）。余额不足 → 402；提交失败 → 退款。
     const userId = resolveUserId(req);
-    const REASON = "local-openai-clip";
+    const REASON = "local-smart-clip";
     const chargeRef = randomUUID();
     let charge;
     try {
-      charge = await chargeForGeneration(userId, HEYGEN_CLIP_COST, REASON, chargeRef);
+      charge = await chargeForGeneration(userId, CLIP_COST, REASON, chargeRef);
     } catch (e) {
       if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
       throw e;
     }
 
     if (hasMultiUrls) {
-      const localJobId = `local-openai-clip-${randomUUID()}`;
-      const localContext = JSON.stringify({
-        type: "local-openai-multi-remix",
-        sourceUrls: videoUrls,
-        requestedClipCount: requestedClipCount || 1,
-        durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
-        aspectRatio: normalizedAspectRatio || "portrait",
-        transitionStyle: normalizedTransitionStyle,
-        language: typeof inputLanguage === "string" ? inputLanguage : "",
-        title: typeof title === "string" ? title : "",
-        prompt: typeof prompt === "string" ? prompt : "",
-      });
+      const localJobId = `deferred-clip-${randomUUID()}`;
       let asset: { id: string } | null = null;
       try {
         const titleStr = typeof title === "string" ? title : "";
@@ -157,68 +128,76 @@ export async function POST(req: NextRequest) {
           kind: "video",
           provider: "local",
           requestId: localJobId,
-          model: LOCAL_OPENAI_CLIP_MODEL,
-          cost: charge.charged ? HEYGEN_CLIP_COST : 0,
+          model: LOCAL_CLIP_MODEL,
+          cost: charge.charged ? CLIP_COST : 0,
           chargeRef: charge.charged ? chargeRef : null,
           chargeReason: REASON,
           promptPreview: (titleStr || "多短视频混剪").slice(0, 280),
-          context: localContext,
+          context: JSON.stringify({
+            type: "local-multi-remix",
+            sourceUrls: videoUrls,
+            requestedClipCount: requestedClipCount || 1,
+            durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
+            aspectRatio: normalizedAspectRatio || "portrait",
+            title: typeof title === "string" ? title : "",
+            prompt: typeof prompt === "string" ? prompt : "",
+            captions: typeof captions === "boolean" ? captions : undefined,
+          }),
         });
       } catch (e) {
         await charge.refund();
         throw e;
       }
-      await saveLocalClipJob(localJobId, localContext);
       return NextResponse.json({ clipJobId: localJobId, chargeRef, assetId: asset?.id });
     }
 
-    const clipJobId = `local-openai-clip-${randomUUID()}`;
+    if (!submitVideoUrl) {
+      if (charge.charged) await charge.refund();
+      return NextResponse.json(
+        { error: "Selected asset is not a valid public video source" },
+        { status: 400 },
+      );
+    }
+
+    const localJobId = `deferred-clip-${randomUUID()}`;
+    let asset: { id: string } | null = null;
     try {
-      if (!submitVideoUrl) throw new Error("No usable source video URL found");
+      const titleStr = typeof title === "string" ? title : "";
+      asset = await createPending({
+        userId,
+        kind: "video",
+        provider: "local",
+        requestId: localJobId,
+        model: LOCAL_CLIP_MODEL,
+        cost: charge.charged ? CLIP_COST : 0,
+        chargeRef: charge.charged ? chargeRef : null,
+        chargeReason: REASON,
+        promptPreview: (titleStr || "AI 视频剪辑").slice(0, 280),
+        context: JSON.stringify({
+          type: "local-highlights",
+          sourceUrl: submitVideoUrl,
+          requestedClipCount: requestedClipCount || 1,
+          durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
+          aspectRatio: normalizedAspectRatio || "portrait",
+          title: titleStr,
+          prompt: typeof prompt === "string" ? prompt : "",
+          captions: typeof captions === "boolean" ? captions : undefined,
+        }),
+      });
     } catch (e) {
       await charge.refund();
       throw e;
     }
 
-    // Submit succeeded → persist a job-tracking pending row. It is both the
-    // 我的资产 entry (one "clip pack" per job) and the refund anchor that
-    // clip-status uses when HeyGen later fails the job. Best-effort: a DB error
-    // must NOT fail the request — the credits are already charged and the job is
-    // already running on HeyGen.
-    let asset: { id: string } | null = null;
-    try {
-      const titleStr = typeof title === "string" ? title : "";
-      const pendingContext = JSON.stringify({
-        type: "local-openai-highlights",
-        sourceUrl: submitVideoUrl,
-        requestedClipCount: requestedClipCount || 1,
-        durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
-        aspectRatio: normalizedAspectRatio || "portrait",
-        transitionStyle: normalizedTransitionStyle,
-        language: typeof inputLanguage === "string" ? inputLanguage : "",
-        title: typeof title === "string" ? title : "",
-        prompt: typeof prompt === "string" ? prompt : "",
-      });
-      asset = await createPending({
-        userId,
-        kind: "video",
-        provider: "local",
-        requestId: clipJobId,
-        model: LOCAL_OPENAI_CLIP_MODEL,
-        cost: charge.charged ? HEYGEN_CLIP_COST : 0,
-        chargeRef: charge.charged ? chargeRef : null,
-        chargeReason: REASON,
-        promptPreview: (titleStr || "AI 视频剪辑").slice(0, 280),
-        context: pendingContext,
-      });
-      await saveLocalClipJob(clipJobId, pendingContext);
-    } catch (e) {
-      console.error("[local-openai-clip] createPending failed (non-fatal):", String(e));
-    }
-
-    return NextResponse.json({ clipJobId, chargeRef, assetId: asset?.id });
+    return NextResponse.json({ clipJobId: localJobId, chargeRef, assetId: asset?.id });
   } catch (err) {
-    console.error("[local-openai-clip] error:", err);
+    console.error("[clip] error:", err);
     return safeErrorResponse(err);
   }
+}
+
+function videoUrlsFromBody(rawVideoUrls: unknown[]): string[] {
+  return rawVideoUrls
+    .map((url) => (typeof url === "string" ? resolveInput(url).trim() : ""))
+    .filter((url) => url.length > 0);
 }

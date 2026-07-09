@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateImages, editImageOnce, type ImageSize } from "@/lib/openai-image";
 import { safeErrorResponse } from "@/lib/client-error";
+import { resolveInput } from "@/lib/media-proxy";
 
 const RATIO_TO_SIZE: Record<string, ImageSize> = {
   "1:1":     "1024x1024",
@@ -24,9 +25,12 @@ export async function POST(req: NextRequest) {
     }
 
     const size: ImageSize = RATIO_TO_SIZE[ratio] ?? "1024x1024";
+    const resolvedImageUrl = typeof imageUrl === "string" && imageUrl.trim()
+      ? resolveInput(imageUrl.trim())
+      : "";
 
-    const resultUrl = imageUrl
-      ? await editImageOnce({ prompt, imageUrl, size, quality: "medium", outputFormat: "jpeg" })
+    const resultUrl = resolvedImageUrl
+      ? await editImageOnce({ prompt, imageUrl: resolvedImageUrl, size, quality: "medium", outputFormat: "jpeg" })
       : (await generateImages({ prompt, size, quality: "medium", n: 1, outputFormat: "jpeg" }))[0];
 
     if (!resultUrl) {

@@ -22,6 +22,20 @@ const POSTER_STYLE_GUIDANCE: Record<string, string> = {
   story: "品牌氛围海报，偏 editorial 和 campaign 视觉，强调情绪、镜头感、叙事元素和品牌质感。",
 };
 
+type ApiPayload = {
+  expandedPrompt?: unknown;
+  imageUrl?: unknown;
+  error?: unknown;
+};
+
+async function readJsonSafe(res: Response): Promise<ApiPayload> {
+  try {
+    return (await res.json()) as ApiPayload;
+  } catch {
+    return {};
+  }
+}
+
 export default function PosterToolPage() {
   const { t } = useI18n();
   const { tokens } = useTheme();
@@ -39,6 +53,7 @@ export default function PosterToolPage() {
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [results, setResults] = useState<string[]>([]);
   const [optimizedPrompt, setOptimizedPrompt] = useState("");
   const [optimizing, setOptimizing] = useState(false);
@@ -50,6 +65,7 @@ export default function PosterToolPage() {
 
   const handleFile = useCallback(async (file: File) => {
     setError(null);
+    setNotice(null);
     setPreview(URL.createObjectURL(file));
     setUploading(true);
     try {
@@ -102,6 +118,8 @@ export default function PosterToolPage() {
     if (!canOptimize || optimizing) return;
     setOptimizing(true);
     setError(null);
+    setNotice(null);
+    const fallbackPrompt = basePrompt;
     try {
       const optimizeRes = await fetch("/api/expand-prompt", {
         method: "POST",
@@ -117,37 +135,50 @@ export default function PosterToolPage() {
           billPromptOptimize: false,
         }),
       });
-      const optimizeData = await optimizeRes.json();
-      const finalPrompt = typeof optimizeData.expandedPrompt === "string" && optimizeData.expandedPrompt.trim()
+      const optimizeData = await readJsonSafe(optimizeRes);
+      const finalPrompt = optimizeRes.ok && typeof optimizeData.expandedPrompt === "string" && optimizeData.expandedPrompt.trim()
         ? optimizeData.expandedPrompt.trim()
-        : basePrompt;
+        : fallbackPrompt;
+      if (!optimizeRes.ok) {
+        setNotice(t("基础提示词已准备好，可以直接生成海报；如需更精细文案，可稍后重新优化。", "The base prompt is ready. You can generate posters now, or re-optimize later for a more refined prompt."));
+      }
       setBrief(finalPrompt);
       setOptimizedPrompt(finalPrompt);
-    } catch (err) {
-      setError(String(err));
+    } catch {
+      setBrief(fallbackPrompt);
+      setOptimizedPrompt(fallbackPrompt);
+      setNotice(t("基础提示词已准备好，可以直接生成海报；如需更精细文案，可稍后重新优化。", "The base prompt is ready. You can generate posters now, or re-optimize later for a more refined prompt."));
     } finally {
       setOptimizing(false);
     }
-  }, [basePrompt, canOptimize, imageUrl, optimizing, selectedStyle.ratio, selectedStyle.zh]);
+  }, [basePrompt, canOptimize, imageUrl, optimizing, selectedStyle.ratio, selectedStyle.zh, t]);
 
   const handleGenerate = useCallback(async () => {
     if (!canOptimize || loading || !optimizedPrompt.trim()) return;
     setLoading(true);
     setError(null);
+    setNotice(null);
     try {
       const finalPrompt = optimizedPrompt.trim();
       const created: string[] = [];
+      let lastGenerateError = "";
       for (let index = 0; index < 2; index += 1) {
         const res = await fetch("/api/generate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ prompt: finalPrompt, imageUrl, ratio: selectedStyle.ratio }),
         });
-        const data = await res.json();
-        if (data.imageUrl) created.push(data.imageUrl);
+        const data = await readJsonSafe(res);
+        if (res.ok && data?.imageUrl && typeof data.imageUrl === "string") {
+          created.push(data.imageUrl);
+        } else {
+          lastGenerateError = typeof data?.error === "string" && data.error
+            ? data.error
+            : t("生成请求失败，请稍后重试", "Generation request failed, please retry");
+        }
       }
       if (created.length === 0) {
-        setError(t("生成失败，请稍后重试", "Generation failed, please retry"));
+        setError(lastGenerateError || t("生成失败，请稍后重试", "Generation failed, please retry"));
         return;
       }
       setResults(created);
@@ -259,6 +290,7 @@ export default function PosterToolPage() {
                   onClick={() => {
                     setStyleId(style.id);
                     setOptimizedPrompt("");
+                    setNotice(null);
                   }}
                   style={{ padding: "10px 12px", borderRadius: 12, textAlign: "left", border: `1px solid ${styleId === style.id ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, background: styleId === style.id ? "var(--et-accent-soft)" : tokens.textAlpha(0.04), color: styleId === style.id ? tokens.accentSoft : tokens.textAlpha(0.6), cursor: "pointer" }}
                 >
@@ -269,6 +301,7 @@ export default function PosterToolPage() {
           </div>
 
           {uploading && <div style={{ fontSize: 12, color: "var(--et-accent)" }}>{t("上传中...", "Uploading...")}</div>}
+          {notice && <div style={{ fontSize: 12, color: tokens.accentSoft, background: "var(--et-accent-soft)", borderRadius: 10, padding: "10px 12px" }}>{notice}</div>}
           {error && <div style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", borderRadius: 10, padding: "10px 12px" }}>{error}</div>}
           {!optimizedPrompt ? (
             <div style={{ fontSize: 11, color: tokens.textAlpha(0.34) }}>

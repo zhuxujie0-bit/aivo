@@ -1411,8 +1411,10 @@ export default function InspirationPage() {
     } catch {}
     if (typeof payload.prompt === "string" && payload.prompt) prompt = payload.prompt;
     if (typeof payload.mode === "string") m = payload.mode;
-    // 首页跳转只做素材 / 文案预填，不再自动走「扩写提示词 → 选风格」流程。
-    const aiOpt = false;
+    // 首页跳转需要继承创意页的 AI 优化选择：
+    // 默认保持开启，这样产品图会先走「扩写提示词 / 风格方案」；
+    // 只有用户在创意页明确关闭时，工作台才走直接生成。
+    const aiOpt = typeof payload.aiOptimize === "boolean" ? payload.aiOptimize : true;
     setUseAIOptimization(aiOpt);
 
     // 清空旧会话里的风格卡片 / 旧平台上下文，保证首页跳转永远是干净工作台。
@@ -1497,7 +1499,7 @@ export default function InspirationPage() {
       setHasInputText(true);
       promptRef.current.focus();
       showToast(
-        t("首页内容已带入工作台，请直接点击生成图片", "Your homepage brief is ready here — click Generate to continue."),
+        t("首页内容已带入工作台，请先点击优化提示词", "Your homepage brief is ready here — optimize the prompt first."),
       );
     }
     try { window.history.replaceState({}, "", "/agent/inspiration"); } catch {}
@@ -3598,12 +3600,32 @@ export default function InspirationPage() {
         return;
       }
 
-      // AI优化依赖的 LLM 配置失效时（比如本地 DeepSeek key 401），不要把用户卡死在
-      // 黑色工作台里。直接降级为原始提示词生成：能出图比必须先拿到优化提示词更重要。
+      // AI 优化依赖失效时，首页 → 工作台这条链路也必须停留在「风格方案确认」步骤，
+      // 不能偷偷跳成直接生图；这里回退到基础方案卡片，让用户再确认后显式生成。
       if (!res1.ok && !res2.ok) {
+        setPromptDraft(fallback);
+        setEditedStyle0(fallback);
+        setEditedStyle1(fallback);
+        setPromptTab(0);
+        setExpandedPromptCards(new Set());
         setMessages((prev) => prev.filter((m) => m.type !== "loading"));
-        showToast(t("AI优化暂时不可用，已自动切换为直接生成", "AI prompt enhancement is unavailable — switched to direct generation"));
-        handleGenerateWithPrompt(fallback, isVideoMode, context, effectiveRatio, false);
+        setMessages((prev) => {
+          const without = prev.filter((m) => m.type !== "loading");
+          return [
+            ...without,
+            {
+              type: "prompt-select",
+              prompts: [fallback, fallback],
+              context,
+              ratio: effectiveRatio,
+              isVideo: isVideoMode,
+              isDetail: wf.deliverable === "详情图",
+              brief: userText,
+              fallbackFlags: [true, true],
+            },
+          ];
+        });
+        showToast(t("AI优化暂时不可用，已提供基础方案，请先确认后再生成", "AI prompt enhancement is unavailable — review the base styles before generating."));
         return;
       }
 
@@ -6943,7 +6965,14 @@ export default function InspirationPage() {
                   <span>
                     {agentMode
                       ? (agentStatus === "planning" ? t("规划中...", "Planning...") : agentStatus === "running" ? t("执行中...", "Running...") : t("启动智能体", "Launch Agent"))
-                      : genPhase === "thinking" ? t("分析中...", "Analyzing...") : genPhase === "generating" ? t("生成中...", "Generating...") : orchestration.isVideoMode ? t("生成视频", "Generate Video") : t("生成图片", "Generate")}
+                      : (() => {
+                          const isPromptPlanStep =
+                            !orchestration.isVideoMode && !agentMode && useAIOptimization && hasInputText && genPhase !== "generating";
+                          if (genPhase === "thinking") return t("优化中...", "Optimizing...");
+                          if (genPhase === "generating") return t("生成中...", "Generating...");
+                          if (orchestration.isVideoMode) return t("生成视频", "Generate Video");
+                          return isPromptPlanStep ? t("优化提示词", "Optimize Prompt") : t("生成图片", "Generate");
+                        })()}
                   </span>
                   {!busy && !agentMode && (() => {
                     // Cost + rough ETA. In 视频生成 the multi-modal route owns the

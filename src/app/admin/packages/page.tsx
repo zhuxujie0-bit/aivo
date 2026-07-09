@@ -6,7 +6,7 @@ import {
   TableSkeleton, EmptyState, ErrorState,
   fmtDate, fenToYuan, MUTED, MUTED_2, BG, FONT, BORDER,
 } from "@/components/Admin/ui";
-import { OrderStatus } from "@/app/admin/users/page";
+import { OrderStatus } from "@/components/Admin/OrderStatus";
 
 interface Pkg {
   id: string;

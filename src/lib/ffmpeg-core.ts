@@ -14,7 +14,7 @@
 //     file. fal.storage is used purely to HOST the result.
 
 import { spawn } from "child_process";
-import { promises as fs, existsSync } from "fs";
+import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -23,32 +23,51 @@ import { fal } from "@fal-ai/client";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
-function resolveFfmpeg(): string {
+function probe(bin: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    let p;
+    try {
+      p = spawn(bin, ["-version"], { stdio: "ignore" });
+    } catch {
+      resolve(false);
+      return;
+    }
+    p.on("error", () => resolve(false));
+    p.on("close", (code) => resolve(code === 0));
+  });
+}
+
+async function resolveFfmpeg(): Promise<string> {
   const candidates = [
     ffmpegPath as unknown as string,
     path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
     "/usr/bin/ffmpeg",
     "/usr/local/bin/ffmpeg",
+    "ffmpeg",
   ].filter((p): p is string => typeof p === "string" && p.length > 0);
   for (const c of candidates) {
-    try { if (existsSync(c)) return c; } catch { /* keep trying */ }
+    if (await probe(c)) return c;
   }
-  return "ffmpeg"; // last resort: rely on PATH
+  throw new Error("找不到可用的 ffmpeg —— 服务器需安装系统 ffmpeg 或提供可执行的 ffmpeg-static");
 }
 
-export const FFMPEG = resolveFfmpeg();
+let ffmpegPromise: Promise<string> | null = null;
+async function getFfmpeg(): Promise<string> {
+  if (!ffmpegPromise) ffmpegPromise = resolveFfmpeg();
+  return ffmpegPromise;
+}
 
 // Run ffmpeg; resolve with {code, stderr} regardless of exit status (a probe runs
 // ffmpeg with no output file, which exits non-zero by design but still prints the
 // duration to stderr). Rejects only if the binary can't be spawned.
 export function runFfmpeg(args: string[]): Promise<{ code: number | null; stderr: string }> {
-  return new Promise((resolve, reject) => {
+  return getFfmpeg().then((FFMPEG) => new Promise((resolve, reject) => {
     const p = spawn(FFMPEG, args, { stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
     p.stderr.on("data", (d) => { stderr += d.toString(); });
     p.on("error", reject);
     p.on("close", (code) => resolve({ code, stderr }));
-  });
+  }));
 }
 
 export function parseDurationSec(stderr: string): number | null {

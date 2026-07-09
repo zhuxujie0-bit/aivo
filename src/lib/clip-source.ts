@@ -1,9 +1,8 @@
 import { fal } from "@fal-ai/client";
-import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FFMPEG, parseDurationSec } from "@/lib/ffmpeg-core";
+import { runFfmpeg, parseDurationSec } from "@/lib/ffmpeg-core";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -220,7 +219,7 @@ async function runFfmpegPadFromPath(
         outPath,
       ];
 
-  await runCommand(FFMPEG, args);
+  await runFfmpegCommand(args);
 
   const output = await readFile(outPath);
   if (!output.length) {
@@ -303,51 +302,17 @@ async function runFfmpegSegmentFromPath(
         outPath,
       ];
 
-  await runCommand(FFMPEG, args);
+  await runFfmpegCommand(args);
 }
 
 async function probeWithFfmpeg(inPath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(FFMPEG, ["-hide_banner", "-i", inPath], { stdio: ["ignore", "ignore", "pipe"] });
-    const stderrChunks: Buffer[] = [];
-
-    child.stderr.on("data", (chunk) => {
-      stderrChunks.push(Buffer.from(chunk));
-    });
-    child.on("error", reject);
-    child.on("close", () => {
-      resolve(Buffer.concat(stderrChunks).toString("utf8"));
-    });
-  });
+  const { stderr } = await runFfmpeg(["-hide_banner", "-i", inPath]);
+  return stderr;
 }
 
-async function runCommand(command: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-
-    child.stdout.on("data", (chunk) => {
-      stdoutChunks.push(Buffer.from(chunk));
-    });
-    child.stderr.on("data", (chunk) => {
-      stderrChunks.push(Buffer.from(chunk));
-    });
-    child.on("error", (error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") {
-        reject(new Error(`${command} is not available on PATH`));
-        return;
-      }
-      reject(error);
-    });
-    child.on("close", (code) => {
-      if (code === 0) {
-        resolve(Buffer.concat(stdoutChunks).toString("utf8"));
-        return;
-      }
-
-      const stderr = Buffer.concat(stderrChunks).toString("utf8").trim();
-      reject(new Error(`${command} exited with code ${code}: ${stderr.slice(-400)}`));
-    });
-  });
+async function runFfmpegCommand(args: string[]): Promise<void> {
+  const { code, stderr } = await runFfmpeg(args);
+  if (code !== 0) {
+    throw new Error(`ffmpeg exited with code ${code}: ${stderr.trim().slice(-400)}`);
+  }
 }

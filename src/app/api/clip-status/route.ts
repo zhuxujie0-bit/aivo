@@ -19,7 +19,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getAiClippingStatus, getClipJobStatus, type AiClippingStatus, type ClipResult } from "@/lib/heygen";
-import { markDone, markFailed, findByRequestId } from "@/lib/generated-assets";
+import { markDone, markFailed, findByRequestId, type GeneratedAsset } from "@/lib/generated-assets";
 import { refundForAsset } from "@/lib/generation-capture";
 import { safeErrorResponse } from "@/lib/client-error";
 import { proxify } from "@/lib/media-proxy";
@@ -40,6 +40,28 @@ interface ClipJobContext {
   aspectRatio?: "portrait" | "landscape" | "square";
   title?: string;
 }
+
+type LocalClipRunStatus = "running" | "completed" | "failed";
+
+interface LocalClipRunState {
+  status: LocalClipRunStatus;
+  progress: number;
+  phase: string;
+  message: string;
+  clips: ClipResult[];
+  failureMessage?: string;
+  promise?: Promise<void>;
+  cleanupTimer?: ReturnType<typeof setTimeout>;
+}
+
+declare global {
+  // Keep local clip work single-flight across repeated status polls in the same
+  // long-lived Node process. DB status guards still protect multi-instance races.
+  // eslint-disable-next-line no-var
+  var __engintelLocalClipRuns: Map<string, LocalClipRunState> | undefined;
+}
+
+const localClipRuns = globalThis.__engintelLocalClipRuns ??= new Map<string, LocalClipRunState>();
 
 function parseClipContext(context: string | null | undefined): ClipJobContext {
   if (!context) return {};
@@ -272,6 +294,122 @@ async function generateDeferredHighlights(
   });
 }
 
+function localClipRunResponse(run: LocalClipRunState) {
+  return NextResponse.json({
+    status: run.status === "completed" ? "completed" : run.status === "failed" ? "failed" : "running",
+    progress: run.progress,
+    phase: run.phase,
+    message: run.message,
+    failureMessage: run.failureMessage,
+    clips: proxifyClips(run.clips),
+  });
+}
+
+function updateLocalClipRun(jobId: string, patch: Partial<LocalClipRunState>) {
+  const run = localClipRuns.get(jobId);
+  if (!run) return;
+  Object.assign(run, patch);
+}
+
+function scheduleLocalClipRunCleanup(jobId: string) {
+  const run = localClipRuns.get(jobId);
+  if (!run || run.cleanupTimer) return;
+  const timer = setTimeout(() => {
+    localClipRuns.delete(jobId);
+  }, 10 * 60 * 1000);
+  timer.unref?.();
+  run.cleanupTimer = timer;
+}
+
+function startDeferredLocalClipRun(args: {
+  jobId: string;
+  jobRow: GeneratedAsset;
+  ctx: ClipJobContext;
+  requestedClipCount: number;
+}): LocalClipRunState {
+  const existing = localClipRuns.get(args.jobId);
+  if (existing) return existing;
+
+  const run: LocalClipRunState = {
+    status: "running",
+    progress: 8,
+    phase: "analyzing",
+    message: "正在分析视频画面和声音",
+    clips: [],
+  };
+  localClipRuns.set(args.jobId, run);
+
+  run.promise = (async () => {
+    try {
+      updateLocalClipRun(args.jobId, {
+        progress: 18,
+        phase: "screenwriting",
+        message: "AI 正在规划剪辑节奏",
+      });
+
+      const generated = args.ctx.type === "local-multi-remix"
+        ? await generateDeferredMultiRemix(args.ctx, args.requestedClipCount)
+        : await generateDeferredHighlights(args.ctx, args.requestedClipCount);
+
+      updateLocalClipRun(args.jobId, {
+        progress: 78,
+        phase: "reviewing",
+        message: "正在复核片段时长和衔接",
+      });
+      const { clips, adjusted } = await enforceTargetClipDurations(generated, args.ctx.durationType);
+
+      updateLocalClipRun(args.jobId, {
+        progress: 92,
+        phase: "uploading",
+        message: "正在保存生成结果",
+      });
+      const latest = await findByRequestId(args.jobId).catch(() => null);
+      const row = latest || args.jobRow;
+      if (row.status === "pending") {
+        await markDone(row.id, clips.map((clip) => clip.videoUrl), {
+          thumbnailUrl: clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
+        });
+      }
+
+      updateLocalClipRun(args.jobId, {
+        status: "completed",
+        progress: 100,
+        phase: "completed",
+        message: "剪辑完成",
+        failureMessage: adjusted ? `已自动补足到 ${targetDurationSeconds(args.ctx.durationType)}s` : undefined,
+        clips,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      try {
+        const latest = await findByRequestId(args.jobId).catch(() => null);
+        const row = latest || args.jobRow;
+        if (row.status === "pending") {
+          const failed = await markFailed(row.id, message);
+          if (failed) await refundForAsset(failed);
+        }
+      } catch (markErr) {
+        console.error("[heygen-clip-status] deferred local mark failed:", String(markErr));
+      }
+      updateLocalClipRun(args.jobId, {
+        status: "failed",
+        progress: 100,
+        phase: "failed",
+        message,
+        failureMessage: message,
+        clips: [],
+      });
+    } finally {
+      scheduleLocalClipRunCleanup(args.jobId);
+    }
+  })();
+  void run.promise.catch((err) => {
+    console.error("[heygen-clip-status] deferred local run crashed:", String(err));
+  });
+
+  return run;
+}
+
 function decodeClipPackId(jobId: string): string[] {
   if (!jobId.startsWith(CLIP_PACK_PREFIX)) return [];
   try {
@@ -433,39 +571,12 @@ export async function GET(req: NextRequest) {
         });
       }
 
-      try {
-        const generated = ctx.type === "local-multi-remix"
-          ? await generateDeferredMultiRemix(ctx, requestedClipCount)
-          : await generateDeferredHighlights(ctx, requestedClipCount);
-        const { clips, adjusted } = await enforceTargetClipDurations(generated, ctx.durationType);
-        if (jobRow.status === "pending") {
-          await markDone(jobRow.id, clips.map((clip) => clip.videoUrl), {
-            thumbnailUrl: clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
-          });
-        }
-        return NextResponse.json({
-          status: "completed",
-          progress: 100,
-          failureMessage: adjusted ? `已自动补足到 ${targetDurationSeconds(ctx.durationType)}s` : undefined,
-          clips: proxifyClips(clips),
-        });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        try {
-          if (jobRow.status === "pending") {
-            const failed = await markFailed(jobRow.id, message);
-            if (failed) await refundForAsset(failed);
-          }
-        } catch (markErr) {
-          console.error("[heygen-clip-status] deferred local mark failed:", String(markErr));
-        }
-        return NextResponse.json({
-          status: "failed",
-          progress: 100,
-          failureMessage: message,
-          clips: [],
-        });
-      }
+      return localClipRunResponse(startDeferredLocalClipRun({
+        jobId,
+        jobRow,
+        ctx,
+        requestedClipCount,
+      }));
     }
 
     let result: AiClippingStatus;

@@ -212,6 +212,7 @@ export default function ClipStudioPage() {
   const [playingId, setPlayingId] = useState<string | null>(null);
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollInFlightRef = useRef(false);
   const jobIdRef = useRef<string>("");
   const assetIdRef = useRef<string>("");
   const persistedJobIdsRef = useRef<Set<string>>(new Set());
@@ -498,10 +499,17 @@ export default function ClipStudioPage() {
 
   const poll = useCallback(
     async (id: string) => {
+      if (pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
+      setJobStatus("running");
+      setProgress((current) => Math.max(current, 8));
+      setJobPhase((phase) => (phase === "queued" ? "analyzing" : phase));
+      setJobMessage((message) => message || t("正在分析视频，请保持页面打开", "Analyzing the video — please keep this page open"));
       try {
         const res = await fetch(`/api/clip-status?id=${encodeURIComponent(id)}`);
         if (!res.ok) return; // 瞬时错误 — 继续轮询
         const data = (await res.json()) as ClipStatusResponse;
+        if (jobIdRef.current && jobIdRef.current !== id) return;
         setJobStatus(data.status);
         setProgress(typeof data.progress === "number" ? data.progress : 0);
         setJobPhase(typeof data.phase === "string" ? data.phase : "queued");
@@ -572,6 +580,8 @@ export default function ClipStudioPage() {
         }
       } catch {
         // 网络抖动 — 保持轮询
+      } finally {
+        pollInFlightRef.current = false;
       }
     },
     [stopPolling, t, aspect, title, clipMode, duration, clipCount, platform, transitionStyle],
@@ -579,6 +589,7 @@ export default function ClipStudioPage() {
 
   function startPolling(id: string) {
     stopPolling();
+    pollInFlightRef.current = false;
     void poll(id); // 立即拉一次
     pollRef.current = setInterval(() => void poll(id), 4000);
   }

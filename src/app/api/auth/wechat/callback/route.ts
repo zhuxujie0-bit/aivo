@@ -4,10 +4,9 @@ import {
   parseWeChatXml,
 } from "@/lib/wechat";
 import {
-  findUserByOpenid,
-  createWeChatUser,
-  authorizeScene,
+  authorizeWeChatLoginEvent,
 } from "@/lib/supabase";
+import { relayWeChatLoginEvent } from "@/lib/wechat-login-relay";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,11 +64,9 @@ export async function POST(req: NextRequest) {
       const openid = String(msg.FromUserName ?? "");
 
       if (scene.startsWith("login_") && openid) {
-        const user =
-          (await findUserByOpenid(openid)) ?? (await createWeChatUser(openid));
-        if (user) {
-          const isNew = !user.phone;
-          await authorizeScene(scene, openid, user.id, isNew);
+        const authorized = await authorizeWeChatLoginEvent(scene, openid);
+        if (!authorized) {
+          await relayWeChatLoginEvent(scene, openid);
         }
       }
     }

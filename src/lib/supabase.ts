@@ -461,11 +461,11 @@ export async function authorizeScene(
   openid: string,
   userId: string,
   isNewUser: boolean,
-): Promise<void> {
+): Promise<boolean> {
   const pool = getPool();
-  if (!pool) return;
+  if (!pool) return false;
   try {
-    await pool.query(
+    const result = await pool.query(
       `UPDATE wechat_login_scenes
        SET status = 'authorized', openid = $1, user_id = $2, is_new_user = $3
        WHERE scene = $4
@@ -473,9 +473,32 @@ export async function authorizeScene(
          AND expires_at > now()`,
       [openid, userId, isNewUser, scene],
     );
+    return result.rowCount === 1;
   } catch (err) {
     console.error("[wechat_login_scenes] authorizeScene failed:", (err as Error).message);
+    return false;
   }
+}
+
+/** Authorize a scene only when it belongs to this deployment's database. */
+export async function authorizeWeChatLoginEvent(
+  scene: string,
+  openid: string,
+): Promise<boolean> {
+  const loginScene = await getLoginScene(scene);
+  if (
+    !loginScene ||
+    loginScene.status !== "pending" ||
+    new Date(loginScene.expires_at).getTime() <= Date.now()
+  ) {
+    return false;
+  }
+
+  const user =
+    (await findUserByOpenid(openid)) ?? (await createWeChatUser(openid));
+  if (!user) return false;
+
+  return authorizeScene(scene, openid, user.id, !user.phone);
 }
 
 /** Mark a scene consumed (single-use) after a successful authorized poll. */

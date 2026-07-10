@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listCreditLedger } from "@/lib/credits";
+import { listEffectiveCreditLedger } from "@/lib/enterprise-credits";
 import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
 import { getPool } from "@/lib/pg";
 
@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   const session = await resolveActiveUserSession(req);
   if (!session.ok || !session.userId) return inactiveSessionResponse(session);
   const userId = session.userId;
-  const creditEntries = (await listCreditLedger(userId, 100)).map((entry) => ({
+  const creditEntries = (await listEffectiveCreditLedger(userId, 100)).map((entry) => ({
     ...entry,
     kind: "credit" as const,
   }));

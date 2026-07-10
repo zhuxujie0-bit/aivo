@@ -285,7 +285,7 @@ export async function* runLoop(args: LoopArgs): AsyncGenerator<StepEvent> {
         // surface immediately, not in one burst at the end (live-progress fix).
         const urls: string[] = [];
         let output: unknown = null;
-        let pending: { requestId: string; model: string; provider?: string } | undefined;
+        let pending: { requestId: string; model: string; provider?: string; chargeRef?: string } | undefined;
         for await (const ev of tool.invoke(input, toolCtx)) {
           if (ev.type === "progress") {
             yield {
@@ -301,7 +301,7 @@ export async function* runLoop(args: LoopArgs): AsyncGenerator<StepEvent> {
             if (ev.urls) urls.push(...ev.urls);
             yield { event: "asset", stepId: step.id, kind: ev.kind, url: ev.url, urls: ev.urls, meta: ev.meta };
           } else if (ev.type === "pending") {
-            pending = { requestId: ev.requestId, model: ev.model, provider: ev.provider };
+            pending = { requestId: ev.requestId, model: ev.model, provider: ev.provider, chargeRef };
           } else if (ev.type === "result") {
             output = ev.output;
           }

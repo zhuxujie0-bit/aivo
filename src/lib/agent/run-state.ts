@@ -42,6 +42,7 @@ export interface AgentStep {
     requestId: string;
     model: string;
     provider?: string;
+    chargeRef?: string;
   };
   error?: string;
   startedAt?: string;

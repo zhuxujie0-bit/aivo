@@ -21,3 +21,17 @@ test("profile and ledger expose enterprise effective credits", async () => {
   assert.match(profile, /creditSource/);
   assert.match(ledger, /listEffectiveCreditLedger/);
 });
+
+test("delayed generation refunds return to the original effective credit pool", async () => {
+  for (const path of [
+    "src/lib/generation-capture.ts",
+    "src/app/api/agent/run/observe/route.ts",
+    "src/app/api/hotel-promo/generate/route.ts",
+  ]) {
+    const source = await read(path);
+    assert.match(source, /refundEffectiveCredits/, `${path} must use effective refunds`);
+    assert.doesNotMatch(source, /import \{ refundCredits \}/, `${path} must not bypass enterprise credits`);
+  }
+  const runState = await read("src/lib/agent/run-state.ts");
+  assert.match(runState, /chargeRef/);
+});

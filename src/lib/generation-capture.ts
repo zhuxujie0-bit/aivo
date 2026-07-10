@@ -16,7 +16,7 @@ import { getArkTask, type NormalizedStatus } from "@/lib/ark-video";
 import { markDone, markFailed, type GeneratedAsset } from "@/lib/generated-assets";
 import { getHeyGenStatus, heygenKindFromModel, HEYGEN_CLIP_MODEL } from "@/lib/heygen";
 import { LOCAL_OPENAI_CLIP_MODEL } from "@/lib/local-openai-clip";
-import { refundCredits } from "@/lib/credits";
+import { refundEffectiveCredits } from "@/lib/enterprise-credits";
 
 export interface CaptureOutcome {
   status: NormalizedStatus; // IN_PROGRESS | COMPLETED | FAILED
@@ -151,5 +151,11 @@ export async function refundForAsset(asset: GeneratedAsset): Promise<void> {
   if ((asset.model || "").startsWith("heygen-")) return;
   if (!asset.user_id || !asset.charge_ref || !asset.cost || asset.cost <= 0) return;
   const reason = asset.charge_reason || "video";
-  await refundCredits(asset.user_id, asset.cost, `refund:${reason}`, `refund:${asset.charge_ref}`);
+  await refundEffectiveCredits(
+    asset.user_id,
+    asset.cost,
+    `refund:${reason}`,
+    `refund:${asset.charge_ref}`,
+    asset.charge_ref,
+  );
 }

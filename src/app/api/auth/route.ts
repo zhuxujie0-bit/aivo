@@ -1,44 +1,89 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from "next/server";
+import { setAccessSessionCookies, startAccessSession } from "@/lib/user-session";
 
-// Users are stored in USERS_JSON env var as:
-// [{"username":"admin","password":"yourpassword"},{"username":"user1","password":"pass2"}]
-// Falls back to ACCESS_CODE env var (single shared password) if USERS_JSON is not set.
+async function accessLoginResponse(
+  req: NextRequest,
+  accountKey: string,
+  username?: string,
+): Promise<NextResponse> {
+  const sessionId = await startAccessSession(accountKey, req);
+  if (!sessionId) {
+    if (process.env.NODE_ENV === "development" && process.env.DEV_AUTH_BYPASS === "1") {
+      return NextResponse.json({ ok: true });
+    }
+    return NextResponse.json({ error: "登录状态创建失败，请稍后重试" }, { status: 503 });
+  }
+
+  const res = NextResponse.json({ ok: true });
+  setAccessSessionCookies(res, accountKey, sessionId);
+  if (username) {
+    res.cookies.set("szyqai_user", username, {
+      httpOnly: false,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+    });
+  }
+  return res;
+}
 
 export async function POST(req: NextRequest) {
-  const { username, password } = await req.json()
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "请输入用户名和密码" }, { status: 400 });
+  }
+  const raw = body as { username?: unknown; password?: unknown };
+  const username = typeof raw.username === "string" ? raw.username.trim() : "";
+  const password = typeof raw.password === "string" ? raw.password : "";
 
-  const usersJson = process.env.USERS_JSON
+  const usersJson = process.env.USERS_JSON;
   if (usersJson) {
-    let users: { username: string; password: string }[]
+    let configured: unknown;
     try {
-      users = JSON.parse(usersJson)
+      configured = JSON.parse(usersJson);
     } catch {
-      return NextResponse.json({ error: '服务器配置错误' }, { status: 500 })
+      return NextResponse.json({ error: "服务器配置错误" }, { status: 500 });
     }
+    if (
+      !Array.isArray(configured) ||
+      configured.length === 0 ||
+      !configured.every(
+        (user) =>
+          typeof user === "object" &&
+          user !== null &&
+          typeof (user as { username?: unknown }).username === "string" &&
+          Boolean((user as { username: string }).username.trim()) &&
+          typeof (user as { password?: unknown }).password === "string" &&
+          Boolean((user as { password: string }).password),
+      )
+    ) {
+      return NextResponse.json({ error: "服务器配置错误" }, { status: 500 });
+    }
+    if (!username || !password) {
+      return NextResponse.json({ error: "请输入用户名和密码" }, { status: 400 });
+    }
+    const users = configured as { username: string; password: string }[];
     const match = users.find(
-      u => u.username === username && u.password === password
-    )
+      (user) => user.username.trim() === username && user.password === password,
+    );
     if (!match) {
-      return NextResponse.json({ error: '用户名或密码错误' }, { status: 401 })
+      return NextResponse.json({ error: "用户名或密码错误" }, { status: 401 });
     }
-    const res = NextResponse.json({ ok: true })
-    res.cookies.set('szyqai_auth', 'valid', {
-      httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 7,
-    })
-    res.cookies.set('szyqai_user', match.username, {
-      httpOnly: false, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 7,
-    })
-    return res
+    return accessLoginResponse(req, `user:${username}`, username);
   }
 
-  // Legacy fallback: single shared password (ACCESS_CODE)
-  const code = password || username
-  if (code !== process.env.ACCESS_CODE) {
-    return NextResponse.json({ error: '密码错误' }, { status: 401 })
+  const accessCode = process.env.ACCESS_CODE?.trim();
+  if (!accessCode) {
+    return NextResponse.json({ error: "服务器登录配置缺失" }, { status: 503 });
   }
-  const res = NextResponse.json({ ok: true })
-  res.cookies.set('szyqai_auth', 'valid', {
-    httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 7,
-  })
-  return res
+  const code = password || username;
+  if (!code) {
+    return NextResponse.json({ error: "请输入密码" }, { status: 400 });
+  }
+  if (code !== accessCode) {
+    return NextResponse.json({ error: "密码错误" }, { status: 401 });
+  }
+  return accessLoginResponse(req, "access-code");
 }

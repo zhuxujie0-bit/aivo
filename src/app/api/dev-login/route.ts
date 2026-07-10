@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE_OPTS, signUid } from "@/lib/session-cookie";
+import { setUserSessionCookies, startUserSession } from "@/lib/user-session";
 
 const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
 const LOCAL_TEST_USERS: Record<string, string> = {
@@ -8,7 +9,10 @@ const LOCAL_TEST_USERS: Record<string, string> = {
 };
 
 export async function GET(req: NextRequest) {
-  if (process.env.NODE_ENV !== "development") {
+  if (
+    process.env.NODE_ENV !== "development" ||
+    process.env.DEV_AUTH_BYPASS !== "1"
+  ) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
@@ -23,6 +27,13 @@ export async function GET(req: NextRequest) {
   const host = req.headers.get("host") || req.nextUrl.host;
   const protocol = req.headers.get("x-forwarded-proto") || req.nextUrl.protocol.replace(":", "") || "http";
   const res = NextResponse.redirect(`${protocol}://${host}${safeNextPath}`);
+
+  const sessionId = await startUserSession(userId, req);
+  if (sessionId) {
+    setUserSessionCookies(res, userId, sessionId);
+    return res;
+  }
+
   res.cookies.set("szyqai_auth", "valid", {
     httpOnly: true,
     sameSite: "lax",

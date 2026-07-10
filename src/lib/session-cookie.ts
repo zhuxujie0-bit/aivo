@@ -47,10 +47,29 @@ function getSecret(): string | null {
 }
 
 // userId 的 HMAC-SHA256，base64url 编码（去掉 = +/，URL/cookie 安全）。
-function hmac(userId: string, secret: string): string {
+function hmacPayload(payload: string, secret: string): string {
   return createHmac("sha256", secret)
-    .update(userId)
+    .update(payload)
     .digest("base64url");
+}
+
+function hmac(userId: string, secret: string): string {
+  return hmacPayload(userId, secret);
+}
+
+function hmacSession(userId: string, sessionId: string, secret: string): string {
+  return hmacPayload(`${userId}:${sessionId}`, secret);
+}
+
+export interface VerifiedUidSession {
+  userId: string;
+  sessionId: string | null;
+  legacy: boolean;
+}
+
+export interface VerifiedAccessSession {
+  accountKey: string;
+  sessionId: string;
 }
 
 /**
@@ -65,22 +84,59 @@ export function signUid(userId: string): string {
 }
 
 /**
+ * 给 userId + per-login sessionId 签名。新登录会写入这个格式：
+ *   `<userId>.<sessionId>.<sig>`
+ */
+export function signUidSession(userId: string, sessionId: string): string {
+  const secret = getSecret();
+  if (!secret) return `${userId}.${sessionId}`;
+  return `${userId}.${sessionId}.${hmacSession(userId, sessionId, secret)}`;
+}
+
+export function signAccessSession(accountKey: string, sessionId: string): string {
+  const secret = getSecret();
+  const encodedKey = Buffer.from(accountKey, "utf8").toString("base64url");
+  if (!secret) return `${encodedKey}.${sessionId}`;
+  const signature = hmacPayload(`access:${encodedKey}:${sessionId}`, secret);
+  return `${encodedKey}.${sessionId}.${signature}`;
+}
+
+/**
  * 验签：仅当签名匹配时返回 userId，否则返回 null（缺失/格式错/篡改/无密钥均为 null）。
  * 使用 crypto.timingSafeEqual 做常量时间比较，避免时序侧信道。
  */
 export function verifyUid(value: string | null | undefined): string | null {
+  const parsed = verifyUidSession(value);
+  return parsed?.userId ?? null;
+}
+
+/**
+ * 验签并解析 sessionId。兼容旧 `<userId>.<sig>` 格式，但 legacy=true 且
+ * sessionId=null；单设备门禁会拒绝旧 cookie 并要求重新登录。
+ */
+export function verifyUidSession(value: string | null | undefined): VerifiedUidSession | null {
   if (!value) return null;
 
   const secret = getSecret();
   if (!secret) return null; // 失败关闭：没密钥就谁都不认。
 
-  // 在【最后一个】"." 处切分：userId（可能是不含"."的 UUID）+ 签名。
-  const dot = value.lastIndexOf(".");
-  if (dot <= 0 || dot === value.length - 1) return null; // 无签名段（如旧的明文 cookie）。
+  const parts = value.split(".");
+  if (parts.length === 2) {
+    const [userId, providedSig] = parts;
+    if (!userId || !providedSig) return null;
+    const expectedSig = hmac(userId, secret);
+    const a = Buffer.from(providedSig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length) return null;
+    if (!timingSafeEqual(a, b)) return null;
+    return { userId, sessionId: null, legacy: true };
+  }
 
-  const userId = value.slice(0, dot);
-  const providedSig = value.slice(dot + 1);
-  const expectedSig = hmac(userId, secret);
+  if (parts.length !== 3) return null;
+
+  const [userId, sessionId, providedSig] = parts;
+  if (!userId || !sessionId || !providedSig) return null;
+  const expectedSig = hmacSession(userId, sessionId, secret);
 
   // 常量时间比较：长度不同直接判否（timingSafeEqual 要求等长 Buffer）。
   const a = Buffer.from(providedSig);
@@ -88,5 +144,31 @@ export function verifyUid(value: string | null | undefined): string | null {
   if (a.length !== b.length) return null;
   if (!timingSafeEqual(a, b)) return null;
 
-  return userId;
+  return { userId, sessionId, legacy: false };
+}
+
+export function verifyAccessSession(
+  value: string | null | undefined,
+): VerifiedAccessSession | null {
+  if (!value) return null;
+  const secret = getSecret();
+  if (!secret) return null;
+
+  const parts = value.split(".");
+  if (parts.length !== 3) return null;
+  const [encodedKey, sessionId, providedSig] = parts;
+  if (!encodedKey || !sessionId || !providedSig) return null;
+
+  const expectedSig = hmacPayload(`access:${encodedKey}:${sessionId}`, secret);
+  const a = Buffer.from(providedSig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+
+  try {
+    const accountKey = Buffer.from(encodedKey, "base64url").toString("utf8");
+    if (!accountKey) return null;
+    return { accountKey, sessionId };
+  } catch {
+    return null;
+  }
 }

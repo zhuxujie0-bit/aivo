@@ -1,20 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyUid } from "@/lib/session-cookie";
+import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
 import { createWithdrawalRequest, MIN_WITHDRAWAL_FEN } from "@/lib/referral-withdrawals";
 
 export const runtime = "nodejs";
 
-function getUserId(req: NextRequest): string | null {
-  return verifyUid(
-    req.cookies.get("engintel_uid")?.value || req.cookies.get("szyqai_user_id")?.value,
-  );
-}
-
 export async function POST(req: NextRequest) {
-  const userId = getUserId(req);
-  if (!userId) {
-    return NextResponse.json({ error: "未登录" }, { status: 401 });
-  }
+  const session = await resolveActiveUserSession(req);
+  if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+  const userId = session.userId;
 
   let body: {
     amountFen?: unknown;

@@ -468,7 +468,9 @@ export async function authorizeScene(
     await pool.query(
       `UPDATE wechat_login_scenes
        SET status = 'authorized', openid = $1, user_id = $2, is_new_user = $3
-       WHERE scene = $4`,
+       WHERE scene = $4
+         AND status = 'pending'
+         AND expires_at > now()`,
       [openid, userId, isNewUser, scene],
     );
   } catch (err) {

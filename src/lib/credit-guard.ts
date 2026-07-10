@@ -11,7 +11,19 @@ import { randomUUID } from "crypto";
 import { getPool } from "@/lib/pg";
 import { chargeCredits, refundCredits, InsufficientCreditsError } from "@/lib/credits";
 import { aiToolCost } from "@/lib/credit-costs";
+import { inactiveSessionResponse, resolveRequestSession } from "@/lib/user-session";
 import { verifyUid } from "@/lib/session-cookie";
+
+export function isDevAuthBypassEnabled(): boolean {
+  return (
+    process.env.NODE_ENV === "development" &&
+    process.env.DEV_AUTH_BYPASS === "1"
+  );
+}
+
+export function devUserIdFallback(): string | null {
+  return isDevAuthBypassEnabled() ? process.env.DEV_USER_ID || null : null;
+}
 
 // 买家身份：engintel_uid（兼容旧的 szyqai_user_id）。这两个 cookie 都经过 HMAC 签名，
 // 必须 verifyUid 验签通过才认（否则可被伪造冒用、扣他人算力）；验签失败一律当未登录。
@@ -21,7 +33,7 @@ export function resolveUserId(req: NextRequest): string | null {
     req.cookies.get("engintel_uid")?.value || req.cookies.get("szyqai_user_id")?.value;
   const verified = verifyUid(signed);
   if (verified) return verified;
-  return process.env.DEV_USER_ID || null;
+  return devUserIdFallback();
 }
 
 export interface ChargeHandle {
@@ -124,7 +136,12 @@ export async function runAiToolCharge(
   tool: string,
   work: () => Promise<NextResponse>,
 ): Promise<NextResponse> {
-  const userId = resolveUserId(req);
+  const session = await resolveRequestSession(req);
+  if (!session.ok && !isDevAuthBypassEnabled()) return inactiveSessionResponse(session);
+
+  const userId = session.ok && session.kind === "user"
+    ? session.userId
+    : devUserIdFallback();
   let charge: ChargeHandle;
   try {
     charge = await chargeForGeneration(userId, aiToolCost(tool), `ai-tool:${tool}`);

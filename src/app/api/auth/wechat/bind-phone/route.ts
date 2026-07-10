@@ -11,7 +11,12 @@ import {
   deleteSmsCode,
   type UserRecord,
 } from "@/lib/supabase";
-import { signUid, verifyUid, SESSION_COOKIE_OPTS } from "@/lib/session-cookie";
+import {
+  inactiveSessionResponse,
+  resolveActiveUserSession,
+  setUserSessionCookies,
+  startUserSession,
+} from "@/lib/user-session";
 
 export const runtime = "nodejs";
 
@@ -23,19 +28,6 @@ export const runtime = "nodejs";
 const PHONE_RE = /^1[3-9]\d{9}$/;
 const CODE_RE = /^\d{6}$/;
 const MAX_ATTEMPTS = 5;
-const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days — mirrors /api/sms/verify
-
-function setSession(res: NextResponse, userId: string) {
-  res.cookies.set("szyqai_auth", "valid", {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_MAX_AGE,
-  });
-  // HMAC-SIGNED identity cookie — cannot be forged; server-read only.
-  res.cookies.set("engintel_uid", signUid(userId), SESSION_COOKIE_OPTS);
-}
-
 function userPayload(u: UserRecord) {
   return {
     id: u.id,
@@ -48,12 +40,11 @@ function userPayload(u: UserRecord) {
 
 export async function POST(req: NextRequest) {
   // ── Auth: the in-progress WeChat user via the SIGNED engintel_uid cookie ──
-  // A forged/unsigned id here would let an attacker bind a phone to a victim → verify.
-  const uid = verifyUid(req.cookies.get("engintel_uid")?.value);
-  if (!uid) {
-    return NextResponse.json({ error: "未登录" }, { status: 401 });
-  }
-  const current = await findUserById(uid);
+  // A stale/forged session here would let an attacker bind a phone to a victim.
+  const session = await resolveActiveUserSession(req);
+  if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+
+  const current = await findUserById(session.userId);
   if (!current) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
   }
@@ -131,7 +122,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "绑定失败，请稍后再试" }, { status: 500 });
   }
 
+  const sessionId = await startUserSession(finalUser.id, req);
+  if (!sessionId) {
+    return NextResponse.json({ error: "登录状态创建失败，请稍后重试" }, { status: 503 });
+  }
+
   const res = NextResponse.json({ ok: true, user: userPayload(finalUser) });
-  setSession(res, finalUser.id);
+  setUserSessionCookies(res, finalUser.id, sessionId);
   return res;
 }

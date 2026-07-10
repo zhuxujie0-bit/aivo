@@ -4,14 +4,21 @@ type AppRouter = ReturnType<typeof useRouter>;
 
 // Canonical logout flow — used by every logout entry point (Sidebar, AccountModal,
 // LogoutPill) so behaviour can't drift. POST the logout (guarded so a network
-// error still redirects), send the user home, then refresh to drop any stale
-// authed client cache.
-export async function logout(router: AppRouter): Promise<void> {
+// error keeps the current authenticated UI in place), then send the user home
+// and refresh only after the server confirms revocation.
+export async function logout(router: AppRouter): Promise<boolean> {
   try {
-    await fetch("/api/auth/logout", { method: "POST" });
+    const response = await fetch("/api/auth/logout", { method: "POST" });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      window.alert(body.error || "退出登录失败，请稍后重试");
+      return false;
+    }
   } catch {
-    // even if the request fails, fall through to the redirect
+    window.alert("退出登录失败，请稍后重试");
+    return false;
   }
   router.push("/");
   router.refresh();
+  return true;
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { findUserById, updateUserNickname, updateUserAvatar, type UserRecord } from "@/lib/supabase";
 import { isValidAvatarUrl } from "@/lib/avatars";
-import { verifyUid } from "@/lib/session-cookie";
+import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
 import {
   getReferralCashSummary,
   getUserPayoutProfile,
@@ -13,13 +13,6 @@ function maskPhone(phone: string | null): string {
   // WeChat users may not have bound a phone yet → return "" (not "***").
   if (!phone) return "";
   return phone.slice(0, 3) + "****" + phone.slice(7);
-}
-
-// 身份取自 HMAC 签名的 engintel_uid（兼容旧 szyqai_user_id），验签失败 → null（未登录）。
-function getUserId(req: NextRequest): string | null {
-  return verifyUid(
-    req.cookies.get("engintel_uid")?.value || req.cookies.get("szyqai_user_id")?.value,
-  );
 }
 
 // Single source of truth for the public profile shape returned by GET and PUT.
@@ -49,12 +42,10 @@ async function profileResponse(user: UserRecord) {
  * 返回当前登录用户的信息。
  */
 export async function GET(req: NextRequest) {
-  const userId = getUserId(req);
-  if (!userId) {
-    return NextResponse.json({ error: "未登录" }, { status: 401 });
-  }
+  const session = await resolveActiveUserSession(req);
+  if (!session.ok || !session.userId) return inactiveSessionResponse(session);
 
-  const user = await findUserById(userId);
+  const user = await findUserById(session.userId);
   if (!user) {
     return NextResponse.json({ error: "用户不存在" }, { status: 404 });
   }
@@ -70,10 +61,9 @@ export async function GET(req: NextRequest) {
  * 任意外链一律拒绝（见 isValidAvatarUrl）。昵称与头像可单独或一并提交。
  */
 export async function PUT(req: NextRequest) {
-  const userId = getUserId(req);
-  if (!userId) {
-    return NextResponse.json({ error: "未登录" }, { status: 401 });
-  }
+  const session = await resolveActiveUserSession(req);
+  if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+  const userId = session.userId;
 
   let body: {
     nickname?: unknown;

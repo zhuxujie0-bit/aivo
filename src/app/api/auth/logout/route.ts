@@ -1,12 +1,15 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { clearUserSessionCookies, endRequestSession } from "@/lib/user-session";
 
-export async function POST() {
+export async function POST(req: NextRequest) {
+  const revoked = await endRequestSession(req);
+  if (!revoked) {
+    return NextResponse.json({ error: "退出登录失败，请稍后重试" }, { status: 503 });
+  }
   const res = NextResponse.json({ ok: true });
+  clearUserSessionCookies(res);
 
   const cookieNames = [
-    "szyqai_auth",
-    "engintel_uid",
-    "szyqai_user_id",
     "szyqai_user_phone",
     "szyqai_user_name",
     "szyqai_user_avatar",

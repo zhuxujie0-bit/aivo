@@ -11,24 +11,20 @@ import {
 } from "@/lib/credits";
 import { aliPrecreate, isPayMock } from "@/lib/pay-alipay";
 import { wxNativeCreate } from "@/lib/pay-wechat";
-import { verifyUid } from "@/lib/session-cookie";
+import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
+import { devUserIdFallback } from "@/lib/credit-guard";
 import { safeErrorResponse } from "@/lib/client-error";
 
 export const runtime = "nodejs";
 
 // 买家身份：engintel_uid（兼容旧的 szyqai_user_id），均经 HMAC 签名，必须验签通过才认
 // （否则可伪造他人身份充值/记账）；登录前可用 DEV_USER_ID 兜底测试。
-function getUserId(req: NextRequest): string | null {
-  const verified = verifyUid(
-    req.cookies.get("engintel_uid")?.value || req.cookies.get("szyqai_user_id")?.value,
-  );
-  if (verified) return verified;
-  return process.env.DEV_USER_ID || null;
-}
-
 export async function POST(req: NextRequest) {
   try {
-    const userId = getUserId(req);
+    const session = await resolveActiveUserSession(req);
+    const fallbackUserId = devUserIdFallback();
+    if (!session.ok && !fallbackUserId) return inactiveSessionResponse(session);
+    const userId = session.ok ? session.userId : fallbackUserId;
     if (!userId) {
       return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     }

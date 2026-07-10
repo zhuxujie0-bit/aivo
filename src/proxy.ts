@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
+import {
+  clearUserSessionCookies,
+  inactiveSessionResponse,
+  resolveRequestSession,
+} from '@/lib/user-session'
 
 // NOTE: /api/sms/send and /api/sms/verify are intentionally PUBLIC (a user
 // logging in is not yet authenticated). /api/account is PROTECTED.
@@ -22,7 +27,7 @@ function isAdminPublic(pathname: string): boolean {
   return pathname === '/admin/login' || pathname.startsWith('/api/admin/auth')
 }
 
-export function proxy(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
 
   // 0) DEV-ONLY 本地免登录开关 —— 仅在 `npm run dev`(NODE_ENV==='development') 下生效。
@@ -89,7 +94,21 @@ export function proxy(req: NextRequest) {
   }
 
   const auth = req.cookies.get('szyqai_auth')
-  if (auth?.value === 'valid') return NextResponse.next()
+  if (auth?.value === 'valid') {
+    const session = await resolveRequestSession(req)
+    if (session.ok) return NextResponse.next()
+
+    if (pathname.startsWith('/api/') || session.status === 503) {
+      return inactiveSessionResponse(session)
+    }
+
+    const replacedUrl = req.nextUrl.clone()
+    replacedUrl.pathname = '/login'
+    replacedUrl.searchParams.set('reason', 'session_replaced')
+    const response = NextResponse.redirect(replacedUrl)
+    clearUserSessionCookies(response)
+    return response
+  }
 
   const loginUrl = req.nextUrl.clone()
   loginUrl.pathname = '/login'

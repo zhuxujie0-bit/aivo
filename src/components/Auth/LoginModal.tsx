@@ -137,6 +137,12 @@ export default function LoginModal({ open = true, onClose, onLogin, asPage = fal
     if (fromUrl && fromUrl.trim()) setInviteCode(fromUrl.trim());
   }, [searchParams]);
 
+  useEffect(() => {
+    if (searchParams.get("reason") === "session_replaced") {
+      setError("账号已在其他设备登录，请重新登录");
+    }
+  }, [searchParams]);
+
   // ── Carousel auto-play ────────────────────────────────────────────────────
   useEffect(() => {
     if (!isOpen) return;

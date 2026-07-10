@@ -8,7 +8,7 @@ import {
   findUserById,
 } from "@/lib/supabase";
 import { decodeReferralCode, recordReferral } from "@/lib/referrals";
-import { signUid, SESSION_COOKIE_OPTS } from "@/lib/session-cookie";
+import { setUserSessionCookies, startUserSession } from "@/lib/user-session";
 
 // POST /api/sms/verify — verify an OTP, find-or-create the user, establish session.
 // Contract: .team/contracts/sms-accounts.md · .team/contracts/signed-session.md
@@ -22,8 +22,6 @@ import { signUid, SESSION_COOKIE_OPTS } from "@/lib/session-cookie";
 const PHONE_RE = /^1[3-9]\d{9}$/;
 const CODE_RE = /^\d{6}$/;
 const MAX_ATTEMPTS = 5;
-const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days — mirrors /api/auth
-
 export async function POST(req: NextRequest) {
   let body: unknown;
   try {
@@ -91,6 +89,11 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const sessionId = await startUserSession(user.id, req);
+  if (!sessionId) {
+    return NextResponse.json({ error: "登录状态创建失败，请稍后重试" }, { status: 503 });
+  }
+
   const res = NextResponse.json({
     ok: true,
     user: {
@@ -101,15 +104,7 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  // Same gate cookie as /api/auth so proxy.ts accepts the session identically.
-  res.cookies.set("szyqai_auth", "valid", {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_MAX_AGE,
-  });
-  // Identifies the user. HMAC-SIGNED so it can't be forged; server-read only.
-  res.cookies.set("engintel_uid", signUid(user.id), SESSION_COOKIE_OPTS);
+  setUserSessionCookies(res, user.id, sessionId);
 
   return res;
 }

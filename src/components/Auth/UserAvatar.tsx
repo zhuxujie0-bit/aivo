@@ -77,8 +77,18 @@ export default function UserAvatar({ onLoginClick, variant = "sidebar" }: UserAv
   const handleLogout = async () => {
     setLoading(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } catch { /* best-effort */ }
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        window.alert(body.error || "退出登录失败，请稍后重试");
+        setLoading(false);
+        return;
+      }
+    } catch {
+      window.alert("退出登录失败，请稍后重试");
+      setLoading(false);
+      return;
+    }
     setUser(null);
     setShowMenu(false);
     setLoading(false);

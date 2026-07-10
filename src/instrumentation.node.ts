@@ -21,6 +21,8 @@ const IGNORABLE_ABORT =
 
 export async function registerNodeInstrumentation(): Promise<void> {
   if (started) return;
+  const { ensureSingleDeviceSessionSchema } = await import("@/lib/session-schema");
+  await ensureSingleDeviceSessionSchema();
   started = true;
 
   process.on("unhandledRejection", (reason) => {

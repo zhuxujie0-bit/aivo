@@ -17,6 +17,7 @@ import {
   setUserSessionCookies,
   startUserSession,
 } from "@/lib/user-session";
+import { acceptEnterpriseInvite } from "@/lib/enterprise-accounts";
 
 export const runtime = "nodejs";
 
@@ -120,6 +121,11 @@ export async function POST(req: NextRequest) {
 
   if (!finalUser) {
     return NextResponse.json({ error: "绑定失败，请稍后再试" }, { status: 500 });
+  }
+
+  const enterpriseInvite = await acceptEnterpriseInvite(finalUser.id, phone);
+  if (!enterpriseInvite.ok && enterpriseInvite.reason === "unavailable") {
+    return NextResponse.json({ error: "企业邀请绑定失败，请稍后重试" }, { status: 503 });
   }
 
   const sessionId = await startUserSession(finalUser.id, req);

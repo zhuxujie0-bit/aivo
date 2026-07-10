@@ -9,6 +9,7 @@ import {
 } from "@/lib/supabase";
 import { decodeReferralCode, recordReferral } from "@/lib/referrals";
 import { setUserSessionCookies, startUserSession } from "@/lib/user-session";
+import { acceptEnterpriseInvite } from "@/lib/enterprise-accounts";
 
 // POST /api/sms/verify — verify an OTP, find-or-create the user, establish session.
 // Contract: .team/contracts/sms-accounts.md · .team/contracts/signed-session.md
@@ -87,6 +88,11 @@ export async function POST(req: NextRequest) {
     } catch (err) {
       console.error("[sms/verify] referral bind failed (non-fatal):", (err as Error).message);
     }
+  }
+
+  const enterpriseInvite = await acceptEnterpriseInvite(user.id, phone);
+  if (!enterpriseInvite.ok && enterpriseInvite.reason === "unavailable") {
+    return NextResponse.json({ error: "企业邀请绑定失败，请稍后重试" }, { status: 503 });
   }
 
   const sessionId = await startUserSession(user.id, req);

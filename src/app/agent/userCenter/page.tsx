@@ -6,6 +6,7 @@ import { logout } from "@/lib/logout";
 import { PRESET_AVATARS } from "@/lib/avatars";
 import AbstractAvatar, { avatarSeed } from "@/components/Auth/AbstractAvatar";
 import { useTheme } from "@/components/uiPrefs";
+import EnterpriseAccountPanel from "@/components/enterprise-account/EnterpriseAccountPanel";
 
 interface PayoutProfile {
   payoutMethod: "alipay" | "bank";
@@ -647,6 +648,8 @@ export default function UserCenterPage() {
             充值算力
           </button>
         </div>
+
+        <EnterpriseAccountPanel isLight={isLight} />
 
         <div style={{ ...cardStyle, marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16, gap: 12 }}>

@@ -810,12 +810,12 @@ export default function WalletPanel({
               {[
                 {
                   name: "旗舰团队", badge: "推荐", price: 12800, monthlyPrice: 1299, period: "/年",
-                  audience: "适合 20–100 人团队", popular: true, contact: false, credits: 80000, monthlyCredits: 80000,
+                  audience: "20人以内", popular: true, contact: false, credits: 80000, monthlyCredits: 80000,
                   features: ["80,000 算力/月", "API + Webhook", "SLA 保障", "私有化部署咨询"],
                 },
                 {
                   name: "定制企业", badge: "灵活定制", price: 29800, monthlyPrice: 2999, period: "/年起",
-                  audience: "百人以上 / 品牌定制", popular: false, contact: true, credits: 0, monthlyCredits: 0,
+                  audience: "40人以内", popular: false, contact: true, credits: 0, monthlyCredits: 0,
                   features: ["无限算力（按需结算）", "专属模型微调", "驻场培训", "白标授权"],
                 },
               ].map((plan) => {

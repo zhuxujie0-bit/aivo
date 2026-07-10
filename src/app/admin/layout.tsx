@@ -14,6 +14,7 @@ const NAV: { href: string; label: string; icon: string }[] = [
   { href: "/admin/model-health", label: "模型健康", icon: "♥" },
   { href: "/admin/api-keys", label: "接入方式", icon: "⚿" },
   { href: "/admin/packages", label: "订阅情况", icon: "▤" },
+  { href: "/admin/enterprises", label: "企业账号", icon: "▣" },
   { href: "/admin/withdrawals", label: "提现审核", icon: "¥" },
   { href: "/admin/official-leads", label: "了解产品线索", icon: "☎" },
   { href: "/admin/site-content", label: "官网内容", icon: "❖" },

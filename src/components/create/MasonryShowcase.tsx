@@ -391,10 +391,21 @@ export default function MasonryShowcase() {
           column-count: 4;
           column-gap: 16px;
         }
+        .ms-case-grid {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 16px;
+          column-count: initial;
+        }
+        .ms-case-grid > * { margin-bottom: 0 !important; }
         @media (min-width: 1900px) { .ms-masonry { column-count: 5; } }
+        @media (min-width: 1900px) { .ms-case-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
         @media (max-width: 1280px) { .ms-masonry { column-count: 3; } }
+        @media (max-width: 1280px) { .ms-case-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         @media (max-width: 960px)  { .ms-masonry { column-count: 3; } }
+        @media (max-width: 960px)  { .ms-case-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         @media (max-width: 680px)  { .ms-masonry { column-count: 2; } }
+        @media (max-width: 680px)  { .ms-case-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
         .ms-masonry > * { -webkit-column-break-inside: avoid; }
         .ms-tab {
           background: none;
@@ -443,7 +454,7 @@ export default function MasonryShowcase() {
       </div>
 
       {/* waterfall */}
-      <div className="ms-masonry">
+      <div className={`ms-masonry${filter === 'image' && caseCards.length ? ' ms-case-grid' : ''}`}>
         {visible.map((card, i) => (
           <Card
             key={`${card.src}-${i}`}

@@ -9,7 +9,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { getPool } from "@/lib/pg";
-import { chargeCredits, refundCredits, InsufficientCreditsError } from "@/lib/credits";
+import { InsufficientCreditsError } from "@/lib/credits";
+import { chargeEffectiveCredits, refundEffectiveCredits } from "@/lib/enterprise-credits";
 import { aiToolCost } from "@/lib/credit-costs";
 import { inactiveSessionResponse, resolveRequestSession } from "@/lib/user-session";
 import { verifyUid } from "@/lib/session-cookie";
@@ -94,7 +95,7 @@ export async function chargeForGeneration(
   const chargeRef = ref || randomUUID();
   let balance: number;
   try {
-    balance = await chargeCredits(userId, amount, reason, chargeRef);
+    balance = (await chargeEffectiveCredits(userId, amount, reason, chargeRef)).balance;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     // Local dev often runs without the embedded Postgres process. In that case we
@@ -118,7 +119,7 @@ export async function chargeForGeneration(
     refund: async () => {
       if (refunded) return;
       refunded = true;
-      await refundCredits(userId, amount, `refund:${reason}`, `refund:${chargeRef}`);
+      await refundEffectiveCredits(userId, amount, `refund:${reason}`, `refund:${chargeRef}`, chargeRef);
     },
   };
 }

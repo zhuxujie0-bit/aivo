@@ -20,7 +20,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import { resolveUserId } from "@/lib/credit-guard";
-import { refundCredits } from "@/lib/credits";
+import { refundEffectiveCredits } from "@/lib/enterprise-credits";
 import { getArkTask } from "@/lib/ark-video";
 import { getRun, saveSteps, saveBudget, setStatus } from "@/lib/agent/run-state";
 
@@ -123,11 +123,13 @@ export async function POST(req: NextRequest) {
   // CONTINUES past this non-critical step (§7 partial-failure tolerance).
   if (outcome.status === "FAILED") {
     if (step.cost > 0) {
-      await refundCredits(
+      const chargeRef = pending.chargeRef || `agent:${runId}:${stepId}:0`;
+      await refundEffectiveCredits(
         userId,
         step.cost,
         "refund:agent:generate_video",
         `refund:agent:${runId}:${stepId}`,
+        chargeRef,
       ).catch(() => null);
     }
     const budget = { ...run.budget, spentCredits: Math.max(0, run.budget.spentCredits - step.cost) };

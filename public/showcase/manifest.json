@@ -326,5 +326,235 @@
     ],
     "prompt": "普陀山手串详情页案例，整组包含首屏KV、痛点共鸣、核心卖点矩阵、细节特写、多场景种草、竞品对比与信任背书，整体偏东方禅意与文玩礼赠气质。",
     "preview": "/showcase/14/preview.webp"
+  },
+  {
+    "id": "15",
+    "title": "柳编收纳篮",
+    "platform": "淘宝",
+    "ratio": "3:4",
+    "brief": "小身材大容量，桌面杂物一篮收好，清爽又耐看",
+    "main": "/showcase/15/main.webp",
+    "details": [
+      "/showcase/15/detail-01.webp",
+      "/showcase/15/detail-02.webp",
+      "/showcase/15/detail-03.webp",
+      "/showcase/15/detail-04.webp"
+    ],
+    "longSeq": [
+      "/showcase/15/main.webp",
+      "/showcase/15/detail-01.webp",
+      "/showcase/15/detail-02.webp",
+      "/showcase/15/detail-03.webp",
+      "/showcase/15/detail-04.webp"
+    ],
+    "prompt": "桌面柳编收纳篮，奶油家居风，小身材大容量，适合文具、遥控器、耳机等桌面杂物收纳，主打温柔编织质感与整洁氛围。",
+    "preview": "/showcase/15/preview.webp"
+  },
+  {
+    "id": "16",
+    "title": "元气陶瓷马克杯",
+    "platform": "小红书",
+    "ratio": "3:4",
+    "brief": "圆润大把手与暖调早餐场景，适合日常种草展示",
+    "main": "/showcase/16/main.webp",
+    "details": [
+      "/showcase/16/detail-01.webp",
+      "/showcase/16/detail-02.webp",
+      "/showcase/16/detail-03.webp",
+      "/showcase/16/detail-04.webp"
+    ],
+    "longSeq": [
+      "/showcase/16/main.webp",
+      "/showcase/16/detail-01.webp",
+      "/showcase/16/detail-02.webp",
+      "/showcase/16/detail-03.webp",
+      "/showcase/16/detail-04.webp"
+    ],
+    "prompt": "元气清晨陶瓷马克杯，圆润大把手，暖棕奶咖色，适合早餐、奶咖、吐司场景，小红书生活方式种草风。",
+    "preview": "/showcase/16/preview.webp"
+  },
+  {
+    "id": "17",
+    "title": "静音吊扇灯",
+    "platform": "京东",
+    "ratio": "3:4",
+    "brief": "四季皆宜的客厅吊扇灯，强调静音柔风与空间氛围",
+    "main": "/showcase/17/main.webp",
+    "details": [
+      "/showcase/17/detail-01.webp",
+      "/showcase/17/detail-02.webp",
+      "/showcase/17/detail-03.webp",
+      "/showcase/17/detail-04.webp"
+    ],
+    "longSeq": [
+      "/showcase/17/main.webp",
+      "/showcase/17/detail-01.webp",
+      "/showcase/17/detail-02.webp",
+      "/showcase/17/detail-03.webp",
+      "/showcase/17/detail-04.webp"
+    ],
+    "prompt": "客厅静音吊扇灯，现代简约家居，柔风照明两用，四季皆宜，强调通透空间感与轻奢居家氛围。",
+    "preview": "/showcase/17/preview.webp"
+  },
+  {
+    "id": "18",
+    "title": "夏日花朵手链",
+    "platform": "小红书",
+    "ratio": "3:4",
+    "brief": "轻盈花朵点缀，百搭叠戴，度假感配饰更出片",
+    "main": "/showcase/18/main.webp",
+    "details": [
+      "/showcase/18/detail-01.webp",
+      "/showcase/18/detail-02.webp",
+      "/showcase/18/detail-03.webp",
+      "/showcase/18/detail-04.webp"
+    ],
+    "longSeq": [
+      "/showcase/18/main.webp",
+      "/showcase/18/detail-01.webp",
+      "/showcase/18/detail-02.webp",
+      "/showcase/18/detail-03.webp",
+      "/showcase/18/detail-04.webp"
+    ],
+    "prompt": "夏日花朵手链，轻盈叠戴配饰，肤感近景，度假感与少女感兼具，小红书配饰种草视觉。",
+    "preview": "/showcase/18/preview.webp"
+  },
+  {
+    "id": "19",
+    "title": "宠物夏日凉席",
+    "platform": "淘宝",
+    "ratio": "3:4",
+    "brief": "藤编宠物凉席，清凉不冰，夏天猫狗都能舒适躺卧",
+    "main": "/showcase/19/main.webp",
+    "details": [
+      "/showcase/19/detail-01.webp",
+      "/showcase/19/detail-02.webp",
+      "/showcase/19/detail-03.webp",
+      "/showcase/19/detail-04.webp"
+    ],
+    "longSeq": [
+      "/showcase/19/main.webp",
+      "/showcase/19/detail-01.webp",
+      "/showcase/19/detail-02.webp",
+      "/showcase/19/detail-03.webp",
+      "/showcase/19/detail-04.webp"
+    ],
+    "prompt": "宠物夏日凉席，藤编透气垫，清凉不冰，适合猫咪与小型犬夏季使用，画面偏清爽治愈的淘宝萌宠详情视觉。",
+    "preview": "/showcase/19/preview.webp"
+  },
+  {
+    "id": "20",
+    "title": "桌面手机支架",
+    "platform": "淘宝",
+    "ratio": "3:4",
+    "brief": "可爱小桌手机支架，办公学习追剧都适合，桌面更轻松有趣",
+    "main": "/showcase/20/main.webp",
+    "details": [
+      "/showcase/20/detail-01.webp",
+      "/showcase/20/detail-02.webp",
+      "/showcase/20/detail-03.webp",
+      "/showcase/20/detail-04.webp"
+    ],
+    "longSeq": [
+      "/showcase/20/main.webp",
+      "/showcase/20/detail-01.webp",
+      "/showcase/20/detail-02.webp",
+      "/showcase/20/detail-03.webp",
+      "/showcase/20/detail-04.webp"
+    ],
+    "prompt": "桌面手机支架，可爱萌系造型，适合办公、学习、追剧、直播补光场景，突出轻松桌搭氛围和实用性。",
+    "preview": "/showcase/20/preview.webp"
+  },
+  {
+    "id": "21",
+    "title": "费列罗礼盒",
+    "platform": "淘宝",
+    "ratio": "3:4",
+    "brief": "金色礼盒氛围浓郁，适合节日送礼与高级零食展示",
+    "main": "/showcase/21/main.webp",
+    "details": [
+      "/showcase/21/detail-01.webp",
+      "/showcase/21/detail-02.webp",
+      "/showcase/21/detail-03.webp",
+      "/showcase/21/detail-04.webp"
+    ],
+    "longSeq": [
+      "/showcase/21/main.webp",
+      "/showcase/21/detail-01.webp",
+      "/showcase/21/detail-02.webp",
+      "/showcase/21/detail-03.webp",
+      "/showcase/21/detail-04.webp"
+    ],
+    "prompt": "费列罗礼盒，金色奢感包装，适合礼赠、节庆、下午茶场景，突出高级感、精致感与送礼氛围。",
+    "preview": "/showcase/21/preview.webp"
+  },
+  {
+    "id": "22",
+    "title": "实木相框",
+    "platform": "淘宝",
+    "ratio": "3:4",
+    "brief": "温润木质边框与家居陈列结合，适合文艺家居案例展示",
+    "main": "/showcase/22/main.webp",
+    "details": [
+      "/showcase/22/detail-01.webp",
+      "/showcase/22/detail-02.webp",
+      "/showcase/22/detail-03.webp",
+      "/showcase/22/detail-04.webp"
+    ],
+    "longSeq": [
+      "/showcase/22/main.webp",
+      "/showcase/22/detail-01.webp",
+      "/showcase/22/detail-02.webp",
+      "/showcase/22/detail-03.webp",
+      "/showcase/22/detail-04.webp"
+    ],
+    "prompt": "实木相框，温润木艺与现代家居结合，适合墙面装饰、照片陈列与文艺空间搭配展示。",
+    "preview": "/showcase/22/preview.webp"
+  },
+  {
+    "id": "23",
+    "title": "尤加利蜂蜜饮品",
+    "platform": "小红书",
+    "ratio": "3:4",
+    "brief": "蜂蜜与早餐饮品场景结合，自带健康生活方式氛围",
+    "main": "/showcase/23/main.webp",
+    "details": [
+      "/showcase/23/detail-01.webp",
+      "/showcase/23/detail-02.webp",
+      "/showcase/23/detail-03.webp",
+      "/showcase/23/detail-04.webp"
+    ],
+    "longSeq": [
+      "/showcase/23/main.webp",
+      "/showcase/23/detail-01.webp",
+      "/showcase/23/detail-02.webp",
+      "/showcase/23/detail-03.webp",
+      "/showcase/23/detail-04.webp"
+    ],
+    "prompt": "尤加利蜂蜜饮品，早餐桌、美食与健康生活方式结合，适合小红书种草内容与日常滋养感表达。",
+    "preview": "/showcase/23/preview.webp"
+  },
+  {
+    "id": "24",
+    "title": "广港冻柠茶",
+    "platform": "淘宝",
+    "ratio": "3:4",
+    "brief": "经典港式气泡冻柠茶，酸甜清爽，冰爽解腻",
+    "main": "/showcase/24/main.webp",
+    "details": [
+      "/showcase/24/detail-01.webp",
+      "/showcase/24/detail-02.webp",
+      "/showcase/24/detail-03.webp",
+      "/showcase/24/detail-04.webp"
+    ],
+    "longSeq": [
+      "/showcase/24/main.webp",
+      "/showcase/24/detail-01.webp",
+      "/showcase/24/detail-02.webp",
+      "/showcase/24/detail-03.webp",
+      "/showcase/24/detail-04.webp"
+    ],
+    "prompt": "广港经典气泡冻柠茶，酸甜可口、清爽畅快，冰杯柠檬片与橙黄色罐装产品组合，突出港式经典风味和夏日解腻氛围。",
+    "preview": "/showcase/24/preview.webp"
   }
 ]

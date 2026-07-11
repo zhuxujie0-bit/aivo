@@ -11,6 +11,8 @@ export interface CreditPackage {
   credits: number;
   sort: number;
   active: boolean;
+  enterprise_plan_code: "flagship_12800" | "custom_29800" | null;
+  enterprise_member_limit: number | null;
 }
 
 export interface Order {
@@ -230,9 +232,16 @@ export async function userHasPaidPlan(userId: string | null): Promise<boolean> {
   if (!pool || !userId) return false;
   try {
     const { rows } = await pool.query(
-      `SELECT 1
-         FROM orders o JOIN credit_packages cp ON cp.id = o.package_id
-        WHERE o.user_id = $1 AND o.status = 'paid' AND cp.package_type = 'plan'
+      `SELECT 1 FROM (
+         SELECT 1
+           FROM orders o JOIN credit_packages cp ON cp.id = o.package_id
+          WHERE o.user_id = $1 AND o.status = 'paid' AND cp.package_type = 'plan'
+         UNION ALL
+         SELECT 1
+           FROM enterprise_members m JOIN enterprise_organizations e ON e.id = m.organization_id
+          WHERE m.user_id = $1 AND m.status = 'active'
+            AND e.subscription_status = 'active' AND e.expires_at > now()
+       ) paid
         LIMIT 1`,
       [userId],
     );
@@ -349,6 +358,77 @@ export async function refundCredits(
 export interface CreditResult {
   credited: boolean;
   balance: number;
+  creditSource?: "enterprise" | "personal";
+  organizationId?: string | null;
+}
+
+async function settleFlagshipEnterpriseOrder(outTradeNo: string): Promise<CreditResult | null> {
+  const pool = getPool();
+  if (!pool) throw new Error("supabase not configured");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `SELECT o.*, cp.enterprise_plan_code, cp.enterprise_member_limit
+         FROM orders o JOIN credit_packages cp ON cp.id = o.package_id
+        WHERE o.out_trade_no = $1 AND o.status = 'paid' FOR UPDATE OF o`,
+      [outTradeNo],
+    );
+    const order = rows[0];
+    if (!order || order.enterprise_plan_code !== "flagship_12800") {
+      await client.query("COMMIT");
+      return null;
+    }
+    const prior = await client.query(
+      `SELECT organization_id, balance_after FROM enterprise_credit_ledger
+        WHERE order_id = $1 AND reason = 'plan-purchase' LIMIT 1`, [order.id],
+    );
+    if (prior.rows[0]) {
+      await client.query("COMMIT");
+      return { credited: false, balance: Number(prior.rows[0].balance_after), creditSource: "enterprise", organizationId: String(prior.rows[0].organization_id) };
+    }
+    const user = await client.query(`SELECT credits FROM users WHERE id = $1 FOR UPDATE`, [order.user_id]);
+    if (Number(user.rows[0]?.credits ?? 0) < Number(order.credits)) throw new Error("enterprise_transfer_balance_missing");
+    const org = await client.query(
+      `INSERT INTO enterprise_organizations
+         (owner_user_id, name, plan_code, member_limit, shared_credits, subscription_status, subscription_order_id, starts_at, expires_at)
+       VALUES ($1, '旗舰团队', 'flagship_12800', 20, $2, 'active', $3, now(), now() + interval '1 year')
+       ON CONFLICT (owner_user_id) DO UPDATE SET
+         member_limit = 20, shared_credits = enterprise_organizations.shared_credits + EXCLUDED.shared_credits,
+         subscription_status = 'active', subscription_order_id = EXCLUDED.subscription_order_id,
+         expires_at = GREATEST(enterprise_organizations.expires_at, now()) + interval '1 year', updated_at = now()
+       WHERE enterprise_organizations.plan_code = 'flagship_12800'
+       RETURNING id, shared_credits`,
+      [order.user_id, order.credits, order.id],
+    );
+    if (!org.rows[0]) throw new Error("existing_custom_enterprise_cannot_downgrade");
+    const organizationId = String(org.rows[0].id);
+    const balance = Number(org.rows[0].shared_credits);
+    const updated = await client.query(
+      `UPDATE users SET credits = credits - $1 WHERE id = $2 RETURNING credits`, [order.credits, order.user_id],
+    );
+    await client.query(
+      `INSERT INTO credit_ledger (user_id, delta, balance_after, reason, order_id, ref)
+       VALUES ($1, $2, $3, 'enterprise-transfer', $4, $5)`,
+      [order.user_id, -Number(order.credits), Number(updated.rows[0].credits), order.id, `enterprise-transfer:${order.id}`],
+    );
+    await client.query(
+      `INSERT INTO enterprise_members (organization_id, user_id, role, status)
+       VALUES ($1, $2, 'owner', 'active')
+       ON CONFLICT (organization_id, user_id) DO UPDATE SET role = 'owner', status = 'active', removed_at = NULL`,
+      [organizationId, order.user_id],
+    );
+    await client.query(
+      `INSERT INTO enterprise_credit_ledger (organization_id, actor_user_id, delta, balance_after, reason, order_id, ref)
+       VALUES ($1, $2, $3, $4, 'plan-purchase', $5, $6)`,
+      [organizationId, order.user_id, order.credits, balance, order.id, `enterprise-order:${order.id}`],
+    );
+    await client.query("COMMIT");
+    return { credited: true, balance, creditSource: "enterprise", organizationId };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally { client.release(); }
 }
 
 /**
@@ -371,10 +451,11 @@ export async function creditOrder(
     );
     // 函数返回 TABLE(credited boolean, new_balance bigint) → 一行。
     const row = rows[0] as { credited?: unknown; new_balance?: unknown } | undefined;
-    return {
+    const personalResult: CreditResult = {
       credited: Boolean(row?.credited),
       balance: Number(row?.new_balance ?? 0),
     };
+    return (await settleFlagshipEnterpriseOrder(outTradeNo)) ?? personalResult;
   } catch (err) {
     throw new Error("credit_order rpc failed: " + (err as Error).message);
   }

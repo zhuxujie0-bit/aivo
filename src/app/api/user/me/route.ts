@@ -8,6 +8,7 @@ import {
   saveUserPayoutProfile,
   validatePayoutProfile,
 } from "@/lib/referral-withdrawals";
+import { getEffectiveCreditBalance } from "@/lib/enterprise-credits";
 
 function maskPhone(phone: string | null): string {
   // WeChat users may not have bound a phone yet → return "" (not "***").
@@ -17,9 +18,10 @@ function maskPhone(phone: string | null): string {
 
 // Single source of truth for the public profile shape returned by GET and PUT.
 async function profileResponse(user: UserRecord) {
-  const [cash, payoutProfile] = await Promise.all([
+  const [cash, payoutProfile, effectiveCredits] = await Promise.all([
     getReferralCashSummary(user.id),
     getUserPayoutProfile(user.id),
+    getEffectiveCreditBalance(user.id),
   ]);
   return {
     id: user.id,
@@ -27,7 +29,8 @@ async function profileResponse(user: UserRecord) {
     nickname: user.nickname || "",
     avatarUrl: user.avatar_url || "",
     bio: "",
-    credits: user.credits,
+    credits: effectiveCredits.balance,
+    creditSource: effectiveCredits.source,
     createdAt: user.created_at,
     cashPendingFen: cash.cashPendingFen,
     cashAvailableFen: cash.cashAvailableFen,

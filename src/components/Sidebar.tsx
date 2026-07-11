@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { LogoMark } from "@/components/Logo";
 import WalletPanel from "@/components/Pay/WalletPanel";
@@ -118,6 +118,45 @@ export default function Sidebar() {
   const [toast, setToast] = useState<string | null>(null);
   const [showWallet, setShowWallet] = useState(false);
   const tourActive = useTourActive();
+  const sessionCheckInFlight = useRef(false);
+  const sessionReplaced = useRef(false);
+
+  const checkActiveSession = useCallback(async () => {
+    if (sessionCheckInFlight.current || sessionReplaced.current) return;
+    sessionCheckInFlight.current = true;
+    try {
+      const response = await fetch("/api/auth/session", { cache: "no-store" });
+      if (response.status !== 401) return;
+
+      const body = await response.json().catch(() => ({}));
+      sessionReplaced.current = true;
+      const reason =
+        typeof body.error === "string" && body.error.includes("其他设备")
+          ? "?reason=session_replaced"
+          : "";
+      window.location.replace(`/login${reason}`);
+    } catch {
+      // A short network outage must not sign the user out.
+    } finally {
+      sessionCheckInFlight.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkActiveSession();
+    const timer = window.setInterval(() => void checkActiveSession(), 10_000);
+    const onFocus = () => void checkActiveSession();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void checkActiveSession();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [checkActiveSession]);
 
   // 公众号二维码弹窗:进入 20 秒后自动消失(× 仍可手动关);引导期间也不显示。
   useEffect(() => {

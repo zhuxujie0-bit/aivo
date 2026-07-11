@@ -23,6 +23,8 @@ export async function registerNodeInstrumentation(): Promise<void> {
   if (started) return;
   const { ensureSingleDeviceSessionSchema } = await import("@/lib/session-schema");
   await ensureSingleDeviceSessionSchema();
+  const { ensureEnterpriseSchema } = await import("@/lib/enterprise-schema");
+  await ensureEnterpriseSchema();
   started = true;
 
   process.on("unhandledRejection", (reason) => {

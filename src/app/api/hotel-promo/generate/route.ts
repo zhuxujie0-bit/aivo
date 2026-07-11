@@ -22,7 +22,7 @@ import { submitArkTask, getArkTask, clampArkDuration, isArkEnabled } from "@/lib
 import { synthesizeSpeech, translateScript, needsTranslation, isAllowedTargetLang } from "@/lib/spokesperson";
 import { stitchVideos } from "@/lib/video-stitch";
 import { resolveUserId, chargeForGeneration, GuardInsufficient, type ChargeHandle } from "@/lib/credit-guard";
-import { refundCredits } from "@/lib/credits";
+import { refundEffectiveCredits } from "@/lib/enterprise-credits";
 import { hotelPromoCost } from "@/lib/credit-costs";
 import { createPending, markDone, markFailed } from "@/lib/generated-assets";
 import { safeClientMessage } from "@/lib/client-error";
@@ -278,7 +278,13 @@ export async function POST(req: NextRequest) {
           const refundAmount = cost - hotelPromoCost(dHost, dSpace);
           if (charge.charged && userId && refundAmount > 0) {
             try {
-              await refundCredits(userId, refundAmount, "refund:hotel-promo-partial", `refund:partial:${chargeRef}`);
+              await refundEffectiveCredits(
+                userId,
+                refundAmount,
+                "refund:hotel-promo-partial",
+                `refund:partial:${chargeRef}`,
+                chargeRef,
+              );
             } catch (e) { console.error("[hotel-promo] 部分退款失败", e); } // 退款失败不阻断交付
           }
           // 海报:用第一张空间照片(没有就用主播头像)当「我的作品」封面,避免拿 mp4 当封面图。

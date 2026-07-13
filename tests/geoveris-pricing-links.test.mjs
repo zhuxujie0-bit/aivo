@@ -31,7 +31,7 @@ function attributeValues(attributes, name) {
 test("primary Geoveris actions open the AI search dashboard login", () => {
   const labels = [
     "进入控制台 →",
-    "立即开始优化",
+    "开始 GEO 诊断",
     "选择基础版",
     "选择标准版",
     "选择旗舰版",

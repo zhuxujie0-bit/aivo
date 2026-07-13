@@ -77,8 +77,8 @@ test("pricing cards match the approved annual quotation", () => {
   ];
   const sharedCapabilities = [
     "全域 AI 平台、知识库、智能拓词与内容创作",
-    "多平台发布、自动运营与一键留资",
-    "AI 智能体、竞争力与舆情分析报表",
+    "自媒体 / B2B / AI 官网 / 视频发布、自动运营与一键留资",
+    "AI 官网 / 名片 / 客服智能体、竞争分析与舆情报表",
   ];
   const cards = [...pricing.matchAll(/<div class="plan( featured)?">([\s\S]*?)<\/div>/g)].map(
     (match) => ({ featured: Boolean(match[1]), html: match[2] }),

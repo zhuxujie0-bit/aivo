@@ -9,10 +9,23 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function anchorAttributes(label) {
-  const match = html.match(new RegExp(`<a\\b([^>]*)>${escapeRegExp(label)}</a>`));
-  assert.ok(match, `missing action link: ${label}`);
-  return match[1];
+function parseAttributes(rawAttributes) {
+  return [...rawAttributes.matchAll(/\s([^\s=]+)(?:="([^"]*)")?/g)].map((match) => ({
+    name: match[1],
+    value: match[2] ?? "",
+  }));
+}
+
+function actionAnchor(label) {
+  const matches = [...html.matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)].filter(
+    (match) => match[2].trim() === label,
+  );
+  assert.equal(matches.length, 1, `expected exactly one action link: ${label}`);
+  return parseAttributes(matches[0][1]);
+}
+
+function attributeValues(attributes, name) {
+  return attributes.filter((attribute) => attribute.name === name).map((attribute) => attribute.value);
 }
 
 test("primary Geoveris actions open the AI search dashboard login", () => {
@@ -26,11 +39,11 @@ test("primary Geoveris actions open the AI search dashboard login", () => {
   ];
 
   for (const label of labels) {
-    const attributes = anchorAttributes(label);
-    assert.match(attributes, new RegExp(`href="${escapeRegExp(loginUrl)}"`));
-    assert.match(attributes, /target="_blank"/);
-    assert.match(attributes, /rel="noopener noreferrer"/);
-    assert.doesNotMatch(attributes, /data-coming-soon/);
+    const attributes = actionAnchor(label);
+    assert.deepEqual(attributeValues(attributes, "href"), [loginUrl]);
+    assert.deepEqual(attributeValues(attributes, "target"), ["_blank"]);
+    assert.deepEqual(attributeValues(attributes, "rel"), ["noopener noreferrer"]);
+    assert.deepEqual(attributeValues(attributes, "data-coming-soon"), []);
   }
 });
 
@@ -39,30 +52,55 @@ test("pricing cards match the approved annual quotation", () => {
   assert.ok(match, "missing pricing section");
   const pricing = match[1];
 
-  const expectedCopy = [
-    "基础版",
-    "12980元",
-    "标准版",
-    "19980元",
-    "旗舰版",
-    "29980元",
-    "5000条权威媒体信源",
-    "10000条权威媒体信源",
-    "20000条权威媒体信源",
-    "GEO报表监测词不少于2000词",
-    "GEO报表监测词不少于4000词",
-    "GEO报表监测词不少于8000词",
+  const expectedPackages = [
+    {
+      name: "基础版",
+      price: "12980元",
+      sources: "5000条权威媒体信源",
+      terms: "GEO报表监测词不少于2000词",
+      featured: false,
+    },
+    {
+      name: "标准版",
+      price: "19980元",
+      sources: "10000条权威媒体信源",
+      terms: "GEO报表监测词不少于4000词",
+      featured: true,
+    },
+    {
+      name: "旗舰版",
+      price: "29980元",
+      sources: "20000条权威媒体信源",
+      terms: "GEO报表监测词不少于8000词",
+      featured: false,
+    },
   ];
+  const sharedCapabilities = [
+    "全域 AI 平台、知识库、智能拓词与内容创作",
+    "多平台发布、自动运营与一键留资",
+    "AI 智能体、竞争力与舆情分析报表",
+  ];
+  const cards = [...pricing.matchAll(/<div class="plan( featured)?">([\s\S]*?)<\/div>/g)].map(
+    (match) => ({ featured: Boolean(match[1]), html: match[2] }),
+  );
 
-  for (const copy of expectedCopy) {
-    assert.match(pricing, new RegExp(escapeRegExp(copy)), `missing pricing copy: ${copy}`);
+  assert.equal(cards.length, 3, "pricing must contain exactly three package cards");
+  for (const expected of expectedPackages) {
+    const matchingCards = cards.filter((card) =>
+      new RegExp(`<h3>${escapeRegExp(expected.name)}</h3>`).test(card.html),
+    );
+    assert.equal(matchingCards.length, 1, `expected exactly one ${expected.name} card`);
+    const card = matchingCards[0];
+    assert.equal(card.featured, expected.featured, `${expected.name} featured state is incorrect`);
+    for (const copy of [expected.price, expected.sources, expected.terms, ...sharedCapabilities]) {
+      assert.match(card.html, new RegExp(escapeRegExp(copy)), `${expected.name} is missing: ${copy}`);
+    }
+    assert.match(card.html, /<span>\/年<\/span>/, `${expected.name} must be annual`);
   }
 
   for (const placeholder of ["商家版", "企业版", "代理 / OEM", "敬请期待"]) {
     assert.doesNotMatch(pricing, new RegExp(escapeRegExp(placeholder)));
   }
 
-  assert.match(pricing, /class="plan featured"[\s\S]*?<h3>标准版<\/h3>/);
-  assert.equal((pricing.match(/<span>\/年<\/span>/g) || []).length, 3);
+  assert.match(html, /\.plan\.featured::before\{content:'最受欢迎'/);
 });
-

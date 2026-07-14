@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+import Link from "next/link";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import type { Generation } from "@/lib/generations";
@@ -268,10 +269,32 @@ export default function AssetPage() {
     );
   };
 
-  const emptyState = (msg: string) => (
+  const emptyState = (msg: string, showImageAction = false) => (
     <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 80, gap: 12 }}>
       <span style={{ fontSize: 64, fontWeight: "900", color: "var(--et-text-subtle)", fontStyle: "italic", letterSpacing: -2 }}>AIVO</span>
       <span style={{ fontSize: 14, color: "var(--et-text-subtle)" }}>{msg}</span>
+      {showImageAction ? (
+        <Link
+          href="/agent/create"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            minWidth: 132,
+            marginTop: 6,
+            padding: "10px 20px",
+            borderRadius: 999,
+            background: "var(--et-accent)",
+            color: "#fff",
+            fontSize: 14,
+            fontWeight: 700,
+            textDecoration: "none",
+            boxShadow: "0 10px 24px var(--et-accent-glow)",
+          }}
+        >
+          {t("图片创作", "Create Image")}
+        </Link>
+      ) : null}
     </div>
   );
 
@@ -490,7 +513,8 @@ export default function AssetPage() {
             ? t("暂无 AI 工具生成内容。", "No AI tool outputs yet.")
             : tab === "digitalHuman"
             ? t("暂无数字人内容。", "No digital human outputs yet.")
-            : t("暂无视频剪辑内容。", "No video editing outputs yet.")
+            : t("暂无视频剪辑内容。", "No video editing outputs yet."),
+          tab === "creative" && creativeFilter === "image"
         )
       ) : (
         <div style={gridStyle}>{visibleGenerations.map(renderGenerationCard)}</div>

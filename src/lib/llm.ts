@@ -39,6 +39,45 @@ import { listResolvedProviders, type ResolvedProvider } from "@/lib/llm-config";
 // `max_completion_tokens` + any other field flow straight through unchanged.
 export type ChatFallbackParams = Omit<ChatCompletionCreateParamsNonStreaming, "model">;
 
+type MutableChatFallbackParams = ChatFallbackParams & {
+  max_completion_tokens?: number | null;
+  max_tokens?: number | null;
+  temperature?: number | null;
+};
+
+function isGpt55Model(model: string): boolean {
+  return /(^|\/)gpt-5\.5(?:$|[-:])/i.test(model.trim());
+}
+
+function normalizeParamsForModel(
+  params: ChatFallbackParams,
+  model: string,
+  isOpenAIHost: boolean,
+): ChatFallbackParams {
+  const normalized = { ...params } as MutableChatFallbackParams;
+
+  // GPT-5.5 only accepts the default temperature. Omitting the field is safer
+  // than forwarding a caller's custom value (for example 0.3), which returns a
+  // deterministic 400 and prevents the request from ever reaching generation.
+  if (isGpt55Model(model)) {
+    delete normalized.temperature;
+    if (normalized.max_tokens != null && normalized.max_completion_tokens == null) {
+      normalized.max_completion_tokens = normalized.max_tokens;
+    }
+    delete normalized.max_tokens;
+    return normalized;
+  }
+
+  // OpenAI uses `max_completion_tokens`, but many OpenAI-compatible providers
+  // only honor the legacy `max_tokens` field.
+  if (!isOpenAIHost && normalized.max_completion_tokens != null) {
+    normalized.max_tokens = normalized.max_completion_tokens;
+    delete normalized.max_completion_tokens;
+  }
+
+  return normalized;
+}
+
 // Per-provider request timeout (ms). A blocked host should fail FAST and move on
 // rather than hang the whole request near the 60s Vercel/edge cap. The SDK's
 // own `timeout` raises APIConnectionTimeoutError, which we treat as retryable.
@@ -246,17 +285,10 @@ export async function chatCompletionWithFallback(
     attempted++;
     try {
       const client = clientFor(p);
-      // OpenAI uses `max_completion_tokens`, but many OpenAI-COMPATIBLE providers
-      // (notably DeepSeek) ONLY honor `max_tokens` and SILENTLY IGNORE
-      // `max_completion_tokens` → the model generates UNBOUNDED (14s+ for a one-line
-      // request, vs 0.8s with max_tokens) instead of stopping at the cap. For
-      // non-OpenAI baseURLs, normalize to `max_tokens` so the limit is respected.
-      let sendParams = params as ChatFallbackParams & { max_completion_tokens?: number | null };
+      // Normalize model-specific sampling/token capabilities before either the
+      // first request or a vision-degraded retry uses this payload.
       const isOpenAIHost = !p.baseURL || /(^|\/\/|\.)openai\.com/.test(p.baseURL);
-      if (!isOpenAIHost && sendParams.max_completion_tokens != null) {
-        const { max_completion_tokens, ...rest } = sendParams;
-        sendParams = { ...rest, max_tokens: max_completion_tokens };
-      }
+      let sendParams = normalizeParamsForModel(params, p.model, isOpenAIHost);
 
       // Vision graceful-degrade. If this provider is EXPLICITLY text-only
       // (supportsVision === false) and the messages carry image parts, strip them

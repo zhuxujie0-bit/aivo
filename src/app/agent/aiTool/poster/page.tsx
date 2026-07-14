@@ -216,7 +216,7 @@ export default function PosterToolPage() {
   }, []);
 
   return (
-    <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
+    <div className="ai-tool-surface" style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
       <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: isMobile ? "12px 16px" : "14px 24px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 16 }}>
         <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13, padding: "4px 0", flexShrink: 0 }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
@@ -287,6 +287,7 @@ export default function PosterToolPage() {
               {POSTER_STYLES.map((style) => (
                 <button
                   key={style.id}
+                  aria-pressed={styleId === style.id}
                   onClick={() => {
                     setStyleId(style.id);
                     setOptimizedPrompt("");
@@ -314,11 +315,11 @@ export default function PosterToolPage() {
           )}
 
           {!optimizedPrompt ? (
-            <button onClick={handleOptimizePrompt} disabled={!canOptimize || optimizing || uploading} style={{ padding: "14px 0", background: (!canOptimize || optimizing || uploading) ? "var(--et-accent-soft)" : "var(--et-accent)", border: "none", borderRadius: 12, color: (!canOptimize || optimizing || uploading) ? tokens.textAlpha(0.35) : "var(--et-text)", fontSize: 14, fontWeight: 800, cursor: (!canOptimize || optimizing || uploading) ? "not-allowed" : "pointer" }}>
+            <button className="ai-tool-button-primary" onClick={handleOptimizePrompt} disabled={!canOptimize || optimizing || uploading} style={{ padding: "14px 0", background: (!canOptimize || optimizing || uploading) ? "var(--et-accent-soft)" : "var(--et-accent)", border: "none", borderRadius: 12, color: (!canOptimize || optimizing || uploading) ? tokens.textAlpha(0.35) : "var(--et-text)", fontSize: 14, fontWeight: 800, cursor: (!canOptimize || optimizing || uploading) ? "not-allowed" : "pointer" }}>
               {optimizing ? t("优化提示词中...", "Optimizing Prompt...") : t("优化提示词", "Optimize Prompt")}
             </button>
           ) : (
-            <button onClick={handleGenerate} disabled={loading || uploading || !optimizedPrompt.trim()} style={{ padding: "14px 0", background: (loading || uploading || !optimizedPrompt.trim()) ? "var(--et-accent-soft)" : "var(--et-accent)", border: "none", borderRadius: 12, color: (loading || uploading || !optimizedPrompt.trim()) ? tokens.textAlpha(0.35) : "var(--et-text)", fontSize: 14, fontWeight: 800, cursor: (loading || uploading || !optimizedPrompt.trim()) ? "not-allowed" : "pointer" }}>
+            <button className="ai-tool-button-primary" onClick={handleGenerate} disabled={loading || uploading || !optimizedPrompt.trim()} style={{ padding: "14px 0", background: (loading || uploading || !optimizedPrompt.trim()) ? "var(--et-accent-soft)" : "var(--et-accent)", border: "none", borderRadius: 12, color: (loading || uploading || !optimizedPrompt.trim()) ? tokens.textAlpha(0.35) : "var(--et-text)", fontSize: 14, fontWeight: 800, cursor: (loading || uploading || !optimizedPrompt.trim()) ? "not-allowed" : "pointer" }}>
               {loading ? t("生成海报中...", "Designing Posters...") : t("生成海报", "Generate Posters")}
             </button>
           )}
@@ -392,7 +393,7 @@ export default function PosterToolPage() {
                       <div style={{ fontSize: 13, fontWeight: 700, color: tokens.text }}>{`${t("海报方案", "Poster")} ${index + 1}`}</div>
                       <div style={{ fontSize: 11, color: tokens.textAlpha(0.35), marginTop: 4 }}>{(optimizedPrompt || brief).slice(0, 26) || selectedStyle.zh}</div>
                     </div>
-                    <button onClick={() => handleDownload(item, index)} style={{ padding: "8px 14px", borderRadius: 10, border: "none", background: "var(--et-accent)", color: "var(--et-text)", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
+                    <button className="ai-tool-button-primary" onClick={() => handleDownload(item, index)} style={{ padding: "8px 14px", borderRadius: 10, border: "none", background: "var(--et-accent)", color: "var(--et-text)", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
                       {t("下载", "Download")}
                     </button>
                   </div>

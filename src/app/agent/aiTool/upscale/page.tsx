@@ -109,7 +109,7 @@ function UpscaleContent() {
   const emptyDesc = isEnhance ? t("AI 智能增强画质细节，去除噪点和模糊", "AI enhances detail, removes noise and blur") : t("输出分辨率自动提升 4 倍", "Output resolution automatically increased 4×");
 
   return (
-    <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
+    <div className="ai-tool-surface" style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
       {/* Header */}
       <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: isMobile ? "12px 16px" : "14px 24px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 16 }}>
         <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13, padding: "4px 0", flexShrink: 0 }}>
@@ -218,6 +218,7 @@ function UpscaleContent() {
 
           {/* Generate button — always at natural position, not pushed to bottom */}
           <button
+            className="ai-tool-button-primary"
             onClick={handleGenerate}
             disabled={!imageUrl || loading || uploading}
             style={{
@@ -261,6 +262,7 @@ function UpscaleContent() {
                   {t("重新处理", "Process again")}
                 </button>
                 <button
+                  className="ai-tool-button-primary"
                   onClick={handleDownload}
                   style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 22px", background: "var(--et-accent)", border: "none", borderRadius: 8, color: "var(--et-text)", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}
                 >

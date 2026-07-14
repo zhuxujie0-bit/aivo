@@ -108,7 +108,7 @@ export default function RecolorPage() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
+    <div className="ai-tool-surface" style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
       <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: isMobile ? "12px 16px" : "14px 24px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 16 }}>
         <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13, padding: "4px 0", flexShrink: 0 }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
@@ -165,6 +165,7 @@ export default function RecolorPage() {
               {COLOR_PRESETS.map((c) => (
                 <button
                   key={c.label}
+                  aria-pressed={prompt === c.prompt}
                   onClick={() => setPrompt(c.prompt)}
                   style={{ padding: isMobile ? "9px 14px" : "5px 12px", background: prompt === c.prompt ? "var(--et-accent-soft)" : tokens.textAlpha(0.05), border: `1px solid ${prompt === c.prompt ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, borderRadius: 6, color: prompt === c.prompt ? tokens.accentSoft : tokens.textAlpha(0.5), fontSize: 12, cursor: "pointer", ...FONT }}
                 >
@@ -178,6 +179,7 @@ export default function RecolorPage() {
           {error && <div style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", borderRadius: 8, padding: "8px 12px" }}>{error}</div>}
 
           <button
+            className="ai-tool-button-primary"
             onClick={handleGenerate}
             disabled={!imageUrl || !prompt.trim() || loading || uploading}
             style={{ padding: "12px 0", background: (!imageUrl || !prompt.trim() || loading || uploading) ? "var(--et-accent-soft)" : "var(--et-accent)", border: "none", borderRadius: 10, color: (!imageUrl || !prompt.trim() || loading || uploading) ? tokens.textAlpha(0.35) : "var(--et-text)", fontSize: 14, fontWeight: 700, cursor: (!imageUrl || !prompt.trim() || loading || uploading) ? "not-allowed" : "pointer", ...FONT }}
@@ -211,7 +213,7 @@ export default function RecolorPage() {
                 <button onClick={() => setResult(null)} style={{ padding: "8px 16px", background: tokens.textAlpha(0.05), border: `1px solid ${tokens.borderAlpha(0.1)}`, borderRadius: 8, color: tokens.textAlpha(0.6), fontSize: 13, cursor: "pointer", ...FONT }}>
                   {t("重新生成", "Regenerate")}
                 </button>
-                <button onClick={handleDownload} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "var(--et-accent)", border: "none", borderRadius: 8, color: "var(--et-text)", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}>
+                <button className="ai-tool-button-primary" onClick={handleDownload} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "var(--et-accent)", border: "none", borderRadius: 8, color: "var(--et-text)", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}>
                   <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
                   {t("下载图片", "Download Image")}
                 </button>

@@ -119,7 +119,7 @@ export default function LogoToolPage() {
   }, []);
 
   return (
-    <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
+    <div className="ai-tool-surface" style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
       <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: isMobile ? "12px 16px" : "14px 24px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 16 }}>
         <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13, padding: "4px 0", flexShrink: 0 }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
@@ -148,6 +148,7 @@ export default function LogoToolPage() {
                   <button
                     key={item}
                     type="button"
+                    aria-pressed={symbolHint === item}
                     onClick={() => setSymbolHint(item)}
                     style={{
                       padding: "10px 12px",
@@ -175,7 +176,7 @@ export default function LogoToolPage() {
             <p style={{ fontSize: 12, color: tokens.textAlpha(0.5), marginBottom: 10 }}>{t("行业方向", "Industry")}</p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               {INDUSTRIES.map((item) => (
-                <button key={item} onClick={() => setIndustry(item)} style={{ padding: "8px 12px", borderRadius: 999, border: `1px solid ${industry === item ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, background: industry === item ? "var(--et-accent-soft)" : tokens.textAlpha(0.04), color: industry === item ? tokens.accentSoft : tokens.textAlpha(0.56), cursor: "pointer", fontSize: 12 }}>
+                <button key={item} aria-pressed={industry === item} onClick={() => setIndustry(item)} style={{ padding: "8px 12px", borderRadius: 999, border: `1px solid ${industry === item ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, background: industry === item ? "var(--et-accent-soft)" : tokens.textAlpha(0.04), color: industry === item ? tokens.accentSoft : tokens.textAlpha(0.56), cursor: "pointer", fontSize: 12 }}>
                   {item}
                 </button>
               ))}
@@ -186,7 +187,7 @@ export default function LogoToolPage() {
             <p style={{ fontSize: 12, color: tokens.textAlpha(0.5), marginBottom: 10 }}>{t("品牌风格", "Brand Style")}</p>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
               {LOGO_STYLES.map((style) => (
-                <button key={style.id} onClick={() => setStyleId(style.id)} style={{ padding: "10px 12px", borderRadius: 12, textAlign: "left", border: `1px solid ${styleId === style.id ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, background: styleId === style.id ? "var(--et-accent-soft)" : tokens.textAlpha(0.04), color: styleId === style.id ? tokens.accentSoft : tokens.textAlpha(0.6), cursor: "pointer" }}>
+                <button key={style.id} aria-pressed={styleId === style.id} onClick={() => setStyleId(style.id)} style={{ padding: "10px 12px", borderRadius: 12, textAlign: "left", border: `1px solid ${styleId === style.id ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, background: styleId === style.id ? "var(--et-accent-soft)" : tokens.textAlpha(0.04), color: styleId === style.id ? tokens.accentSoft : tokens.textAlpha(0.6), cursor: "pointer" }}>
                   <div style={{ fontSize: 13, fontWeight: 700 }}>{t(style.zh, style.en)}</div>
                 </button>
               ))}
@@ -197,7 +198,7 @@ export default function LogoToolPage() {
             <p style={{ fontSize: 12, color: tokens.textAlpha(0.5), marginBottom: 10 }}>{t("配色倾向", "Color Scheme")}</p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               {COLOR_SCHEMES.map((item) => (
-                <button key={item} onClick={() => setColorScheme(item)} style={{ padding: "8px 12px", borderRadius: 999, border: `1px solid ${colorScheme === item ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, background: colorScheme === item ? "var(--et-accent-soft)" : tokens.textAlpha(0.04), color: colorScheme === item ? tokens.accentSoft : tokens.textAlpha(0.56), cursor: "pointer", fontSize: 12 }}>
+                <button key={item} aria-pressed={colorScheme === item} onClick={() => setColorScheme(item)} style={{ padding: "8px 12px", borderRadius: 999, border: `1px solid ${colorScheme === item ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, background: colorScheme === item ? "var(--et-accent-soft)" : tokens.textAlpha(0.04), color: colorScheme === item ? tokens.accentSoft : tokens.textAlpha(0.56), cursor: "pointer", fontSize: 12 }}>
                   {item}
                 </button>
               ))}
@@ -206,7 +207,7 @@ export default function LogoToolPage() {
 
           {error && <div style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", borderRadius: 10, padding: "10px 12px" }}>{error}</div>}
 
-          <button onClick={handleGenerate} disabled={!canGenerate || loading} style={{ padding: "14px 0", background: (!canGenerate || loading) ? "var(--et-accent-soft)" : "var(--et-accent)", border: "none", borderRadius: 12, color: (!canGenerate || loading) ? tokens.textAlpha(0.35) : "var(--et-text)", fontSize: 14, fontWeight: 800, cursor: (!canGenerate || loading) ? "not-allowed" : "pointer" }}>
+          <button className="ai-tool-button-primary" onClick={handleGenerate} disabled={!canGenerate || loading} style={{ padding: "14px 0", background: (!canGenerate || loading) ? "var(--et-accent-soft)" : "var(--et-accent)", border: "none", borderRadius: 12, color: (!canGenerate || loading) ? tokens.textAlpha(0.35) : "var(--et-text)", fontSize: 14, fontWeight: 800, cursor: (!canGenerate || loading) ? "not-allowed" : "pointer" }}>
             {loading ? t("生成 Logo 中...", "Generating Logos...") : t("开始制作 Logo", "Generate Logos")}
           </button>
         </div>
@@ -256,7 +257,7 @@ export default function LogoToolPage() {
                       <div style={{ fontSize: 13, fontWeight: 700, color: tokens.text }}>{`${brandName || t("品牌", "Brand")} ${index + 1}`}</div>
                       <div style={{ fontSize: 11, color: tokens.textAlpha(0.35), marginTop: 4 }}>{industry}</div>
                     </div>
-                    <button onClick={() => handleDownload(item, index)} style={{ padding: "8px 14px", borderRadius: 10, border: "none", background: "var(--et-accent)", color: "var(--et-text)", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
+                    <button className="ai-tool-button-primary" onClick={() => handleDownload(item, index)} style={{ padding: "8px 14px", borderRadius: 10, border: "none", background: "var(--et-accent)", color: "var(--et-text)", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>
                       {t("下载", "Download")}
                     </button>
                   </div>

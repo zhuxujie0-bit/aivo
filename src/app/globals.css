@@ -59,6 +59,13 @@
   --et-accent-rgb: 99, 102, 241;
   --et-accent-glow: rgba(99, 102, 241, 0.18);
   --et-accent-gradient: linear-gradient(135deg, #6366f1 0%, #818cf8 45%, #8f7cff 100%);
+  --et-on-accent: #05060a;
+  --et-control-selected-bg: rgba(var(--et-accent-rgb), 0.12);
+  --et-control-selected-border: rgba(var(--et-accent-rgb), 0.38);
+  --et-control-selected-text: var(--et-text);
+  --et-control-disabled-bg: rgba(var(--et-accent-rgb), 0.08);
+  --et-control-disabled-border: rgba(var(--et-accent-rgb), 0.20);
+  --et-control-disabled-text: var(--et-text-muted);
 
   /* type scale — Linear/Vectr tight tracking, large display */
   --et-font: 'Inter', 'Noto Sans SC', 'PingFang SC', -apple-system, system-ui, sans-serif;
@@ -106,6 +113,51 @@
   --et-accent-rgb: 124, 139, 255;
   --et-accent-glow: rgba(124, 139, 255, 0.30);
   --et-accent-gradient: linear-gradient(135deg, #6d7cff 0%, #8b8bff 48%, #b0a4ff 100%);
+  --et-on-accent: #05060a;
+  --et-control-selected-bg: rgba(var(--et-accent-rgb), 0.20);
+  --et-control-selected-border: rgba(var(--et-accent-rgb), 0.52);
+  --et-control-selected-text: var(--et-text);
+  --et-control-disabled-bg: rgba(var(--et-accent-rgb), 0.14);
+  --et-control-disabled-border: rgba(var(--et-accent-rgb), 0.28);
+  --et-control-disabled-text: var(--et-text-muted);
+}
+
+/* AI tools use many inline button styles. These scoped overrides keep every
+   state readable in dark mode without changing controls elsewhere in the app. */
+[data-theme='dark'] .ai-tool-surface button:not(.ai-tool-button-primary) {
+  color: rgba(245, 247, 252, 0.78) !important;
+  border-color: rgba(255, 255, 255, 0.20) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+[data-theme='dark'] .ai-tool-surface button:not(.ai-tool-button-primary):not(:disabled):hover {
+  color: var(--et-text) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  background: rgba(255, 255, 255, 0.10) !important;
+}
+
+.ai-tool-surface button[aria-pressed='true'] {
+  color: var(--et-control-selected-text) !important;
+  background: var(--et-control-selected-bg) !important;
+  border-color: var(--et-control-selected-border) !important;
+}
+
+.ai-tool-surface button:focus-visible {
+  outline: 2px solid var(--et-accent);
+  outline-offset: 2px;
+}
+
+[data-theme='dark'] .ai-tool-surface .ai-tool-button-primary:not(:disabled) {
+  color: var(--et-on-accent) !important;
+  background: var(--et-accent-gradient) !important;
+  border-color: transparent !important;
+}
+
+[data-theme='dark'] .ai-tool-surface .ai-tool-button-primary:disabled {
+  color: var(--et-control-disabled-text) !important;
+  background: var(--et-control-disabled-bg) !important;
+  border: 1px solid var(--et-control-disabled-border) !important;
+  opacity: 1;
 }
 
 * {

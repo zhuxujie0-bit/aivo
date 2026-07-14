@@ -95,7 +95,7 @@ export default function CutoutPage() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
+    <div className="ai-tool-surface" style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
       {/* Header */}
       <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: isMobile ? "12px 16px" : "14px 24px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 16 }}>
         <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13, padding: "4px 0", flexShrink: 0 }}>
@@ -162,6 +162,7 @@ export default function CutoutPage() {
           )}
 
           <button
+            className="ai-tool-button-primary"
             onClick={handleGenerate}
             disabled={!imageUrl || loading || uploading}
             style={{
@@ -205,6 +206,7 @@ export default function CutoutPage() {
               </div>
               <div style={{ height: 60, display: "flex", alignItems: "center", justifyContent: "center", gap: 12, borderTop: `1px solid ${tokens.borderAlpha(0.06)}`, width: "100%" }}>
                 <button
+                  className="ai-tool-button-primary"
                   onClick={handleDownload}
                   style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 20px", background: "var(--et-accent)", border: "none", borderRadius: 8, color: "var(--et-text)", fontSize: 13, fontWeight: 600, cursor: "pointer", ...FONT }}
                 >

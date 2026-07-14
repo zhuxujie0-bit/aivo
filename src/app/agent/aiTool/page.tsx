@@ -27,7 +27,7 @@ export default function AIToolPage() {
   // (video + CSS glow) shows through — same pattern as /agent/create. Dark mode
   // keeps its opaque themed base untouched.
   return (
-    <div style={{ minHeight: "100dvh", background: mode === "light" ? "transparent" : tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}>
+    <div className="ai-tool-surface" style={{ minHeight: "100dvh", background: mode === "light" ? "transparent" : tokens.bg, padding: isMobile ? "20px 16px 80px" : "32px 32px 48px" }}>
       <style>{`
         /* ─── Scan bar sweep ─── */
         @keyframes scanSweep {

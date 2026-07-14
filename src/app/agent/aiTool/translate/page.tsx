@@ -127,7 +127,7 @@ export default function ProductImageTranslatePage() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
+    <div className="ai-tool-surface" style={{ minHeight: "100vh", background: tokens.bg, ...FONT }}>
       <div style={{ borderBottom: `1px solid ${tokens.borderAlpha(0.06)}`, padding: isMobile ? "12px 16px" : "14px 24px", display: "flex", alignItems: "center", gap: isMobile ? 10 : 16 }}>
         <Link href="/agent/aiTool" style={{ display: "flex", alignItems: "center", gap: 6, color: tokens.textAlpha(0.45), textDecoration: "none", fontSize: 13, padding: "4px 0", flexShrink: 0 }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
@@ -180,6 +180,7 @@ export default function ProductImageTranslatePage() {
               {PRODUCT_IMAGE_TRANSLATE_LANGUAGES.map((lang) => (
                 <button
                   key={lang.value}
+                  aria-pressed={targetLang === lang.value}
                   onClick={() => setTargetLang(lang.value)}
                   style={{ padding: "8px 12px", background: targetLang === lang.value ? "var(--et-accent)" : tokens.textAlpha(0.05), border: `1px solid ${targetLang === lang.value ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, borderRadius: 999, color: targetLang === lang.value ? "var(--et-text)" : tokens.textAlpha(0.62), fontSize: 12, fontWeight: 700, cursor: "pointer", ...FONT }}
                 >
@@ -195,6 +196,7 @@ export default function ProductImageTranslatePage() {
               {PRODUCT_IMAGE_TRANSLATE_MODES.map((item) => (
                 <button
                   key={item.value}
+                  aria-pressed={mode === item.value}
                   onClick={() => setMode(item.value)}
                   style={{ textAlign: "left", padding: "11px 12px", background: mode === item.value ? "var(--et-accent-soft)" : tokens.textAlpha(0.04), border: `1px solid ${mode === item.value ? "var(--et-accent)" : tokens.borderAlpha(0.08)}`, borderRadius: 10, cursor: "pointer", ...FONT }}
                 >
@@ -233,6 +235,7 @@ export default function ProductImageTranslatePage() {
           {error && <div style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", borderRadius: 8, padding: "8px 12px" }}>{error}</div>}
 
           <button
+            className="ai-tool-button-primary"
             onClick={handleGenerate}
             disabled={!imageUrl || loading || uploading}
             style={{ padding: "13px 0", background: (!imageUrl || loading || uploading) ? "var(--et-accent-soft)" : "var(--et-accent)", border: "none", borderRadius: 10, color: (!imageUrl || loading || uploading) ? tokens.textAlpha(0.4) : "var(--et-text)", fontSize: 14, fontWeight: 800, cursor: (!imageUrl || loading || uploading) ? "not-allowed" : "pointer", ...FONT }}
@@ -267,7 +270,7 @@ export default function ProductImageTranslatePage() {
                 <button onClick={() => setResult(null)} style={{ padding: "9px 16px", background: tokens.textAlpha(0.05), border: `1px solid ${tokens.borderAlpha(0.1)}`, borderRadius: 8, color: tokens.textAlpha(0.62), fontSize: 13, cursor: "pointer", ...FONT }}>
                   {t("重新翻译", "Translate again")}
                 </button>
-                <button onClick={handleDownload} style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 20px", background: "var(--et-accent)", border: "none", borderRadius: 8, color: "var(--et-text)", fontSize: 13, fontWeight: 700, cursor: "pointer", ...FONT }}>
+                <button className="ai-tool-button-primary" onClick={handleDownload} style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 20px", background: "var(--et-accent)", border: "none", borderRadius: 8, color: "var(--et-text)", fontSize: 13, fontWeight: 700, cursor: "pointer", ...FONT }}>
                   <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
                   {t("下载译图", "Download")}
                 </button>

@@ -71,3 +71,15 @@ test("viral image workspace exposes upload, controls, billing and saved results"
   assert.match(workspace, /\/agent\/asset/);
   assert.match(workspace, /URL\.revokeObjectURL/);
 });
+
+test("viral image remake is discoverable without regressing viral video", async () => {
+  const toolbox = await read("src/app/agent/aiTool/page.tsx");
+  const createPage = await read("src/app/agent/create/page.tsx");
+
+  assert.match(toolbox, /爆款图片复刻/);
+  assert.match(toolbox, /href:\s*"\/agent\/aiTool\/viral-image"/);
+  assert.match(toolbox, /tool-card-viral-image/);
+  assert.match(toolbox, /爆款视频复刻/);
+  assert.match(toolbox, /href:\s*"\/agent\/aiTool\/viral-video"/);
+  assert.match(createPage, /"hit-image":\s*"\/agent\/aiTool\/viral-image"/);
+});

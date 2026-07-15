@@ -116,3 +116,16 @@ test("viral video workspace exposes the complete motion remake flow", async () =
   assert.match(page, /\/api\/ai-tool\/viral-video/);
   assert.match(page, /\/api\/video-status/);
 });
+
+test("viral video remake is reachable from create and AI toolbox", async () => {
+  const createPage = await read("src/app/agent/create/page.tsx");
+  const gallery = await read("src/components/create/AIToolGallery.tsx");
+  const toolbox = await read("src/app/agent/aiTool/page.tsx");
+
+  assert.match(gallery, /key:\s*['"]hit-video['"]/);
+  assert.match(createPage, /['"]hit-video['"]:\s*['"]\/agent\/aiTool\/viral-video['"]/);
+  assert.match(createPage, /onToolClick=\{\(key\)\s*=>/);
+  assert.match(toolbox, /爆款视频复刻/);
+  assert.match(toolbox, /href:\s*['"]\/agent\/aiTool\/viral-video['"]/);
+  assert.match(toolbox, /TOOLS\.length/);
+});

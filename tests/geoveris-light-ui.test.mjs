@@ -13,7 +13,9 @@ test("Geoveris uses the approved light answer-coordinate visual system", () => {
   assert.match(html, /--radius:\s*8px/i);
   assert.doesNotMatch(html, /--bg:\s*#070b16/i);
   assert.match(visibleText, /让 AI 更懂你的品牌/);
-  assert.match(visibleText, /从品牌知识到可信引用/);
+  assert.match(visibleText, /品牌 AI 可见度增长平台/);
+  assert.match(visibleText, /抢占\s*AI答案\s*，占领你的\s*一方之域/);
+  assert.doesNotMatch(visibleText, /从品牌知识到可信引用/);
   assert.doesNotMatch(visibleText, /让品牌进入 AI 的答案坐标系/);
 });
 
@@ -34,7 +36,7 @@ test("hero keeps the ambient field while the core capability section owns the pr
     assert.match(capabilitiesSection, new RegExp(label), `missing visibility surface label: ${label}`);
   }
   assert.doesNotMatch(html, /class="[^"]*(question-card|source-card|answer-card|citation-card)/);
-  assert.match(visibleText, /8 个 AI 入口 · 24h 持续监测/);
+  assert.match(visibleText, /11 个 AI 入口 · 24h 持续监测/);
 });
 
 test("core capabilities use a compact left grid beside the AI visibility visual", () => {
@@ -48,16 +50,19 @@ test("core capabilities use a compact left grid beside the AI visibility visual"
   assert.match(selectedStyles, /@media\(max-width:360px\)[\s\S]*\.capability-copy \.capabilities\{grid-template-columns:1fr\}/);
 });
 
-test("the ambient route stays on the right side of the hero and remains separate from the visibility chart", () => {
+test("the ambient route spans the full hero while remaining separate from the visibility chart", () => {
   const hero = html.match(/<header class="hero"[\s\S]*?<\/header>/)?.[0] ?? "";
   assert.match(hero, /<header class="hero"[^>]*>\s*<canvas id="signal-canvas"/);
   assert.match(hero, /<div class="signal-stage" aria-hidden="true"><\/div>/);
-  assert.match(html, /#signal-canvas\{[^}]*left:48%;top:84px;[^}]*width:52%;[^}]*height:calc\(100% - 84px\)/);
+  assert.match(html, /#signal-canvas\{[^}]*left:0;top:84px;[^}]*width:100%;[^}]*height:calc\(100% - 84px\)/);
   assert.match(html, /#signal-canvas\{[^}]*opacity:\.78/);
+  assert.match(html, /#signal-canvas\{[^}]*mask-image:linear-gradient\(to right,rgba\(0,0,0,\.26\) 0%,rgba\(0,0,0,\.5\) 38%,#000 64%\)/);
   assert.match(html, /context\.strokeStyle='rgba\(40,100,255,\.075\)'/);
   assert.match(html, /context\.strokeStyle='rgba\(40,100,255,\.15\)'/);
   assert.match(html, /context\.strokeStyle='rgba\(40,100,255,\.38\)'/);
   assert.match(html, /context\.fillStyle='rgba\(40,100,255,\.82\)'/);
+  assert.match(html, /var ringBase=Math\.min\(w,h\)/);
+  assert.match(html, /\[ringBase\*\.18,ringBase\*\.29,ringBase\*\.40\]/);
   assert.match(html, /var w=canvas\.clientWidth,h=canvas\.clientHeight/);
   assert.match(html, /@media\(max-width:940px\)[\s\S]*#signal-canvas\{display:none\}/);
 });

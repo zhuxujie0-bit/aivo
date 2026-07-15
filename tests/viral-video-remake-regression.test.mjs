@@ -74,3 +74,31 @@ test("quote route resolves proxied media and rejects untrusted hosts", async () 
   assert.match(source, /probeMotionVideo/);
   assert.match(source, /quoteToken/);
 });
+
+test("provider adapter submits Kling motion control through fal queue", async () => {
+  const source = await read("src/lib/viral-video-provider.ts");
+
+  assert.match(source, /interface ViralVideoProvider/);
+  assert.match(source, /fal\.queue\.submit/);
+  assert.match(source, /KLING_MOTION_MODEL/);
+  assert.match(source, /buildMotionControlInput/);
+});
+
+test("submit route charges, persists pending video and seals polling metadata", async () => {
+  const source = await read("src/app/api/ai-tool/viral-video/route.ts");
+
+  assert.match(source, /verifyViralVideoQuote/);
+  assert.match(source, /chargeForGeneration/);
+  assert.match(source, /createPending/);
+  assert.match(source, /sealVideoToken/);
+  assert.match(source, /charge\.refund\(\)/);
+  assert.match(source, /kind:\s*"video"/);
+});
+
+test("generic video status capture supports Kling's video.url result", async () => {
+  const source = await read("src/lib/generation-capture.ts");
+
+  assert.match(source, /result\?\.data\?\.video\?\.url/);
+  assert.match(source, /fal\.queue\.status/);
+  assert.match(source, /fal\.queue\.result/);
+});

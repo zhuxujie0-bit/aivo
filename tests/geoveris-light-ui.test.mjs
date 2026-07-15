@@ -39,6 +39,21 @@ test("hero keeps the ambient field while the core capability section owns the pr
   assert.match(visibleText, /11 个 AI 入口 · 24h 持续监测/);
 });
 
+test("hero centers the complete copy and action group", () => {
+  const selectedStyles = html.match(/\/\* Selected minimal product direction \*\/([\s\S]*?)<\/style>/)?.[1] ?? "";
+  assert.match(selectedStyles, /\.hero-grid\{[^}]*grid-template-columns:minmax\(0,760px\);[^}]*justify-content:center/);
+  assert.match(selectedStyles, /\.hero-copy\{[^}]*align-items:center;[^}]*text-align:center/);
+  assert.match(selectedStyles, /\.hero-actions\{[^}]*justify-content:center/);
+  assert.match(selectedStyles, /\.hero-proof\{[^}]*justify-content:center/);
+  assert.match(selectedStyles, /\.signal-stage\{[^}]*display:none/);
+});
+
+test("hero ambient field shares the centered content axis", () => {
+  assert.match(html, /#signal-canvas\{[^}]*mask-image:radial-gradient\(ellipse at 50% 52%,#000 0%,rgba\(0,0,0,\.72\) 62%,rgba\(0,0,0,\.28\) 100%\)/);
+  assert.match(html, /context\.lineTo\(w\*\.50\+\(x-w\*\.50\)\*\.28,0\)/);
+  assert.match(html, /context\.ellipse\(w\*\.50,h\*\.52,r,r\*\.62,-\.18,0,Math\.PI\*2\)/);
+});
+
 test("core capabilities use a compact left grid beside the AI visibility visual", () => {
   const selectedStyles = html.match(/\/\* Selected minimal product direction \*\/([\s\S]*?)<\/style>/)?.[1] ?? "";
   assert.match(selectedStyles, /\.capabilities-layout\{[^}]*display:grid;[^}]*grid-template-columns:minmax\(0,\.84fr\) minmax\(520px,1\.16fr\)/);
@@ -56,7 +71,7 @@ test("the ambient route spans the full hero while remaining separate from the vi
   assert.match(hero, /<div class="signal-stage" aria-hidden="true"><\/div>/);
   assert.match(html, /#signal-canvas\{[^}]*left:0;top:84px;[^}]*width:100%;[^}]*height:calc\(100% - 84px\)/);
   assert.match(html, /#signal-canvas\{[^}]*opacity:\.78/);
-  assert.match(html, /#signal-canvas\{[^}]*mask-image:linear-gradient\(to right,rgba\(0,0,0,\.26\) 0%,rgba\(0,0,0,\.5\) 38%,#000 64%\)/);
+  assert.match(html, /#signal-canvas\{[^}]*mask-image:radial-gradient\(ellipse at 50% 52%/);
   assert.match(html, /context\.strokeStyle='rgba\(40,100,255,\.075\)'/);
   assert.match(html, /context\.strokeStyle='rgba\(40,100,255,\.15\)'/);
   assert.match(html, /context\.strokeStyle='rgba\(40,100,255,\.38\)'/);

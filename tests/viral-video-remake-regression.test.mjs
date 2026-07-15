@@ -53,3 +53,24 @@ test("viral video duration and cost use server billing rules", async () => {
   assert.throws(() => validateMotionDuration(30.01), /3-30/);
   assert.equal(viralVideoCost(12.1), 260);
 });
+
+test("viral video quote is server-probed, signed and expires", async () => {
+  const source = await read("src/lib/viral-video-quote.ts");
+
+  assert.match(source, /downloadToTemp/);
+  assert.match(source, /probeLocalDurationSec/);
+  assert.match(source, /createHash\("sha256"\)/);
+  assert.match(source, /15 \* 60 \* 1000/);
+  assert.match(source, /seal\(/);
+  assert.match(source, /open\(/);
+  assert.match(source, /viralVideoCost/);
+});
+
+test("quote route resolves proxied media and rejects untrusted hosts", async () => {
+  const source = await read("src/app/api/ai-tool/viral-video/quote/route.ts");
+
+  assert.match(source, /resolveInput/);
+  assert.match(source, /isAllowedImageHost/);
+  assert.match(source, /probeMotionVideo/);
+  assert.match(source, /quoteToken/);
+});

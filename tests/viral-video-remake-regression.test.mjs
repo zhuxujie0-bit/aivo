@@ -102,3 +102,17 @@ test("generic video status capture supports Kling's video.url result", async () 
   assert.match(source, /fal\.queue\.status/);
   assert.match(source, /fal\.queue\.result/);
 });
+
+test("viral video workspace exposes the complete motion remake flow", async () => {
+  const page = await read("src/components/viral-video/ViralVideoWorkspace.tsx");
+
+  assert.match(page, /上传参考动作视频/);
+  assert.match(page, /上传人物图片/);
+  assert.match(page, /跟随视频方向/);
+  assert.match(page, /跟随人物图片方向/);
+  assert.match(page, /保留参考视频原声/);
+  assert.match(page, /我已获得素材使用授权/);
+  assert.match(page, /\/api\/ai-tool\/viral-video\/quote/);
+  assert.match(page, /\/api\/ai-tool\/viral-video/);
+  assert.match(page, /\/api\/video-status/);
+});

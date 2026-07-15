@@ -4,7 +4,10 @@ import {
   downloadToTemp,
   probeLocalDurationSec,
 } from "@/lib/ffmpeg-core";
-import { open, seal } from "@/lib/seal";
+import {
+  openViralVideoQuotePayload,
+  signViralVideoQuotePayload,
+} from "@/lib/viral-video-quote-token";
 import {
   VIRAL_VIDEO_CREDITS_PER_SECOND,
   validateMotionDuration,
@@ -55,7 +58,10 @@ export function issueViralVideoQuote(
     cost: viralVideoCost(durationSeconds),
     exp: now + QUOTE_TTL_MS,
   };
-  return { ...payload, quoteToken: seal(JSON.stringify(payload)) };
+  return {
+    ...payload,
+    quoteToken: signViralVideoQuotePayload(JSON.stringify(payload)),
+  };
 }
 
 export function verifyViralVideoQuote(
@@ -64,7 +70,7 @@ export function verifyViralVideoQuote(
   now = Date.now(),
 ): ViralVideoQuotePayload {
   const invalid = () => new Error("报价已过期，请重新获取");
-  const decoded = open(quoteToken);
+  const decoded = openViralVideoQuotePayload(quoteToken);
   if (!decoded) throw invalid();
 
   try {

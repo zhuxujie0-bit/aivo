@@ -56,14 +56,45 @@ test("viral video duration and cost use server billing rules", async () => {
 
 test("viral video quote is server-probed, signed and expires", async () => {
   const source = await read("src/lib/viral-video-quote.ts");
+  const tokenSource = await read("src/lib/viral-video-quote-token.ts");
 
   assert.match(source, /downloadToTemp/);
   assert.match(source, /probeLocalDurationSec/);
   assert.match(source, /createHash\("sha256"\)/);
   assert.match(source, /15 \* 60 \* 1000/);
-  assert.match(source, /seal\(/);
-  assert.match(source, /open\(/);
+  assert.match(source, /signViralVideoQuotePayload/);
+  assert.match(source, /openViralVideoQuotePayload/);
   assert.match(source, /viralVideoCost/);
+  assert.match(tokenSource, /VIRAL_VIDEO_QUOTE_SECRET/);
+  assert.match(tokenSource, /MEDIA_PROXY_SECRET/);
+  assert.match(tokenSource, /SESSION_SECRET/);
+  assert.match(tokenSource, /createHmac/);
+  assert.match(tokenSource, /timingSafeEqual/);
+});
+
+test("viral video quote token falls back to the session secret and rejects tampering", async () => {
+  const previousQuoteSecret = process.env.VIRAL_VIDEO_QUOTE_SECRET;
+  const previousMediaSecret = process.env.MEDIA_PROXY_SECRET;
+  const previousSessionSecret = process.env.SESSION_SECRET;
+  delete process.env.VIRAL_VIDEO_QUOTE_SECRET;
+  delete process.env.MEDIA_PROXY_SECRET;
+  process.env.SESSION_SECRET = "test-session-secret-long-enough";
+
+  try {
+    const { signViralVideoQuotePayload, openViralVideoQuotePayload } =
+      await loadTypeScriptModule("src/lib/viral-video-quote-token.ts");
+    const payload = JSON.stringify({ cost: 320, exp: Date.now() + 60_000 });
+    const token = signViralVideoQuotePayload(payload);
+    assert.equal(openViralVideoQuotePayload(token), payload);
+    assert.equal(openViralVideoQuotePayload(`${token}x`), null);
+  } finally {
+    if (previousQuoteSecret === undefined) delete process.env.VIRAL_VIDEO_QUOTE_SECRET;
+    else process.env.VIRAL_VIDEO_QUOTE_SECRET = previousQuoteSecret;
+    if (previousMediaSecret === undefined) delete process.env.MEDIA_PROXY_SECRET;
+    else process.env.MEDIA_PROXY_SECRET = previousMediaSecret;
+    if (previousSessionSecret === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = previousSessionSecret;
+  }
 });
 
 test("quote route resolves proxied media and rejects untrusted hosts", async () => {

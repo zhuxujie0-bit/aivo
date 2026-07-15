@@ -26,3 +26,27 @@ test("viral image domain contract separates inspiration from product identity", 
   assert.match(source, /1024x1536/);
   assert.match(source, /1536x1024/);
 });
+
+test("viral image route validates, charges, generates, persists and refunds", async () => {
+  const source = await read("src/app/api/ai-tool/viral-image/route.ts");
+
+  assert.match(source, /referenceImageUrl/);
+  assert.match(source, /productImageUrls/);
+  assert.match(source, /productImageUrls\.length\s*>\s*5/);
+  assert.match(source, /isViralImageRatio/);
+  assert.match(source, /isViralImageCount/);
+  assert.match(source, /rightsConfirmed\s*!==\s*true/);
+  assert.match(source, /submissionId/);
+  assert.match(source, /resolveInput/);
+  assert.match(source, /isAllowedImageHost/);
+  assert.match(source, /applyCompliance/);
+  assert.match(source, /chargeForGeneration/);
+  assert.match(source, /ai-tool:viral-image/);
+  assert.match(source, /createPending/);
+  assert.match(source, /kind:\s*"image"/);
+  assert.match(source, /editImagesMulti/);
+  assert.match(source, /markDone/);
+  assert.match(source, /markFailed/);
+  assert.match(source, /charge\.refund\(\)/);
+  assert.match(source, /proxifyAll/);
+});

@@ -50,3 +50,24 @@ test("viral image route validates, charges, generates, persists and refunds", as
   assert.match(source, /charge\.refund\(\)/);
   assert.match(source, /proxifyAll/);
 });
+
+test("viral image workspace exposes upload, controls, billing and saved results", async () => {
+  const page = await read("src/app/agent/aiTool/viral-image/page.tsx");
+  const workspace = await read("src/components/viral-image/ViralImageWorkspace.tsx");
+
+  assert.match(page, /ViralImageWorkspace/);
+  assert.doesNotMatch(page, /即将上线/);
+  assert.match(workspace, /上传爆款参考图/);
+  assert.match(workspace, /上传自己的商品图/);
+  assert.match(workspace, /multiple/);
+  assert.match(workspace, /最多 5 张/);
+  assert.match(workspace, /VIRAL_IMAGE_RATIOS/);
+  assert.match(workspace, /VIRAL_IMAGE_COUNTS/);
+  assert.match(workspace, /viralImageCost/);
+  assert.match(workspace, /\/api\/upload/);
+  assert.match(workspace, /\/api\/ai-tool\/viral-image/);
+  assert.match(workspace, /crypto\.randomUUID\(\)/);
+  assert.match(workspace, /我已获得素材使用授权/);
+  assert.match(workspace, /\/agent\/asset/);
+  assert.match(workspace, /URL\.revokeObjectURL/);
+});

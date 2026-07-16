@@ -30,6 +30,7 @@ import { detectLang, detectTemplateLang, normalizeOutputLang } from "@/lib/lang"
 import type { TemplateLang } from "@/lib/prompt-templates-i18n";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { downloadGeneratedImage, downloadGeneratedVideo } from "@/lib/generated-media-download";
 import { SEEDANCE_SKILLS, getSkillById, CATEGORY_LABELS } from "@/lib/seedance-skills";
 import {
   ALL_PLATFORMS,
@@ -4521,32 +4522,16 @@ export default function InspirationPage() {
     setShowDownloadModal(true);
   };
 
-  // 视频导出：客户端 blob 下载（同源 blob URL 可强制 download，绕开跨域 a[download] 失效）。
-  // 跨域 fetch 失败（视频 CDN 未开 CORS）→ 退而在新标签打开，用户右键另存。
   const downloadVideo = async (url: string | null) => {
     if (!url) return;
     showToast(t("正在下载视频...", "Downloading video..."));
     try {
-      // 走服务端下载(而非直接 fetch),免费/仅充值档用户会被烧进 AIVO 水印;
-      // 订阅用户拿干净视频。服务端水印失败会回退原视频,下载不受影响。
-      const res = await fetch("/api/download-video", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ videoUrl: url }),
+      await downloadGeneratedVideo({
+        url,
+        filename: `aivo-video-${Date.now()}.mp4`,
       });
-      if (!res.ok) throw new Error(String(res.status));
-      const blob = await res.blob();
-      const objUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = objUrl;
-      a.download = `szyqai-${Date.now()}.mp4`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
-    } catch {
-      window.open(url, "_blank");
-      showToast(t("已在新标签打开，可右键保存", "Opened in a new tab — right-click to save"));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t("视频下载失败，请稍后重试", "Video download failed. Please try again."));
     }
   };
 
@@ -4555,50 +4540,32 @@ export default function InspirationPage() {
     if (pendingDownload === "single" && selectedImage) {
       showToast(t("正在下载...", "Downloading..."));
       try {
-        const res = await fetch("/api/download", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ imageUrl: selectedImage, format: downloadFormat, quality: downloadQuality }),
+        await downloadGeneratedImage({
+          url: selectedImage,
+          filename: `aivo-image.${downloadFormat}`,
+          format: downloadFormat,
+          quality: downloadQuality,
         });
-        if (!res.ok) throw new Error("failed");
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `szyqai.${downloadFormat}`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      } catch {
-        window.open(selectedImage, "_blank");
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : t("图片下载失败，请稍后重试", "Image download failed. Please try again."));
       }
     } else if (pendingDownload === "detail" && detailSections.length) {
       showToast(t("正在下载...", "Downloading..."));
       let downloaded = 0;
       for (let i = 0; i < detailSections.length; i++) {
         try {
-          const res = await fetch("/api/download", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ imageUrl: detailSections[i].url, format: downloadFormat, quality: downloadQuality }),
+          await downloadGeneratedImage({
+            url: detailSections[i].url,
+            filename: `detail-${i + 1}-${detailSections[i].title}.${downloadFormat}`,
+            format: downloadFormat,
+            quality: downloadQuality,
           });
-          if (!res.ok) throw new Error("failed");
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = `detail-${i + 1}-${detailSections[i].title}.${downloadFormat}`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(url);
           downloaded++;
           await new Promise(r => setTimeout(r, 300));
         } catch { /* skip */ }
       }
       if (downloaded < detailSections.length) {
-        showToast(t(`已下载 ${downloaded}/${detailSections.length} 张，其余请右键保存`, `Downloaded ${downloaded}/${detailSections.length} — right-click to save the rest`));
+        showToast(t(`已下载 ${downloaded}/${detailSections.length} 张，请稍后重试未完成项`, `Downloaded ${downloaded}/${detailSections.length}. Please retry the remaining items.`));
       }
     }
     setPendingDownload(null);

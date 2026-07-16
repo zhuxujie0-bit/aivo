@@ -4,6 +4,7 @@ import { useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { downloadGeneratedImage } from "@/lib/generated-media-download";
 import { saveAiToolGeneration } from "@/lib/ai-tool-save";
 
 const FONT = { fontFamily: "'Noto Sans SC', sans-serif" };
@@ -93,16 +94,12 @@ export default function ScenePage() {
 
   const handleDownload = async () => {
     if (!result) return;
-    const res = await fetch("/api/download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageUrl: result, format: "jpg", quality: 95 }),
-    });
-    const blob = await res.blob();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "scene-replaced.jpg";
-    a.click();
+    setError(null);
+    try {
+      await downloadGeneratedImage({ url: result, filename: "scene-replaced", format: "jpg", quality: 95 });
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));
+    }
   };
 
   return (

@@ -20,6 +20,7 @@ import { useState, useRef, useCallback } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { TTS_VOICES, DEFAULT_VOICE_ID } from "@/lib/tts-voices";
 import { PRESET_AVATARS } from "@/lib/avatar-library";
+import { downloadGeneratedVideo } from "@/lib/generated-media-download";
 
 // ── brand tokens (locked) ────────────────────────────────────────────────────
 const C = {
@@ -184,6 +185,7 @@ export default function HotelPromoPage() {
   const [clipState, setClipState] = useState<Record<number, { status: ClipStatus; message?: string }>>({});
   const [stitching, setStitching] = useState(false);
   const [videoUrl, setVideoUrl] = useState("");
+  const [downloadingVideo, setDownloadingVideo] = useState(false);
   const [insufficient, setInsufficient] = useState<{ balance?: number; needed?: number } | null>(null);
 
   // shared
@@ -935,9 +937,19 @@ export default function HotelPromoPage() {
                     }}
                   />
                   <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16, flexWrap: "wrap" }}>
-                    <a href={videoUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
-                      <PrimaryBtn>下载 / 打开</PrimaryBtn>
-                    </a>
+                    <PrimaryBtn
+                      onClick={() => {
+                        if (downloadingVideo) return;
+                        setDownloadingVideo(true);
+                        setError("");
+                        void downloadGeneratedVideo({ url: videoUrl, filename: `aivo-hotel-promo-${Date.now()}.mp4` })
+                          .catch((downloadError) => setError(downloadError instanceof Error ? downloadError.message : "下载失败，请稍后重试"))
+                          .finally(() => setDownloadingVideo(false));
+                      }}
+                      disabled={downloadingVideo}
+                    >
+                      {downloadingVideo ? "下载中..." : "下载视频"}
+                    </PrimaryBtn>
                     <GhostBtn onClick={resetAll}>重新生成</GhostBtn>
                   </div>
                 </div>

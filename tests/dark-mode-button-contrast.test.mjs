@@ -18,7 +18,7 @@ const toolPages = [
   "src/app/agent/aiTool/scene/page.tsx",
   "src/app/agent/aiTool/translate/page.tsx",
   "src/app/agent/aiTool/upscale/page.tsx",
-  "src/app/agent/aiTool/viral-image/page.tsx",
+  "src/components/viral-image/ViralImageWorkspace.tsx",
 ];
 
 test("AI tool pages opt into the scoped button contrast treatment", () => {

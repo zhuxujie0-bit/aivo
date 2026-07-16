@@ -16,6 +16,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useI18n, useTheme, type ThemeTokens } from "@/components/uiPrefs";
 import type { SaveGenerationInput } from "@/lib/generations";
+import { downloadGeneratedVideo } from "@/lib/generated-media-download";
 
 const FONT = "'Noto Sans SC', sans-serif";
 
@@ -237,30 +238,18 @@ export default function ClipStudioPage() {
       setError("");
       setDownloadingUrl(videoUrl);
       try {
-        const res = await fetch("/api/download-video", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ videoUrl }),
+        await downloadGeneratedVideo({
+          url: videoUrl,
+          filename: filename || `aivo-clip-${Date.now()}.mp4`,
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = objectUrl;
-        a.download = filename || `aivo-clip-${Date.now()}.mp4`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 2000);
       } catch (e) {
         console.error("[clip-download]", e);
         setError(
           t(
-            "下载失败，已尝试打开源视频链接，请稍后重试。",
-            "Download failed. Opened the source video link instead — please try again.",
+            "下载失败，请稍后重试。",
+            "Download failed. Please try again.",
           ),
         );
-        window.open(videoUrl, "_blank", "noopener,noreferrer");
       } finally {
         setDownloadingUrl((current) => (current === videoUrl ? null : current));
       }

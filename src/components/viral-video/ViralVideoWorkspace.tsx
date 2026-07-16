@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useI18n, useTheme } from "@/components/uiPrefs";
+import { downloadGeneratedVideo } from "@/lib/generated-media-download";
 
 type Orientation = "video" | "image";
 type Stage = "idle" | "uploading" | "ready" | "submitting" | "polling" | "completed" | "failed";
@@ -71,6 +72,7 @@ export default function ViralVideoWorkspace() {
   const [job, setJob] = useState<Job | null>(null);
   const [progress, setProgress] = useState(0);
   const [resultUrl, setResultUrl] = useState("");
+  const [downloadingResult, setDownloadingResult] = useState(false);
   const [error, setError] = useState("");
 
   const panel = useMemo<React.CSSProperties>(() => ({
@@ -375,7 +377,7 @@ export default function ViralVideoWorkspace() {
             <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 18 }}>
               <video src={resultUrl} controls playsInline style={{ width: "min(100%, 760px)", maxHeight: 540, borderRadius: 18, background: "#090b12", boxShadow: "0 22px 60px rgba(0,0,0,0.24)" }} />
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
-                <a href={resultUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none", background: "var(--et-accent)", color: "var(--et-on-accent)", borderRadius: 12, padding: "11px 16px", fontSize: 12, fontWeight: 800 }}>{t("下载 / 打开", "Download / Open")}</a>
+                <button type="button" onClick={() => { if (downloadingResult) return; setDownloadingResult(true); setError(""); void downloadGeneratedVideo({ url: resultUrl, filename: `aivo-viral-video-${Date.now()}.mp4` }).catch((downloadError) => setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."))).finally(() => setDownloadingResult(false)); }} disabled={downloadingResult} style={{ border: 0, background: "var(--et-accent)", color: "var(--et-on-accent)", borderRadius: 12, padding: "11px 16px", fontSize: 12, fontWeight: 800, cursor: downloadingResult ? "wait" : "pointer" }}>{downloadingResult ? t("下载中...", "Downloading...") : t("下载视频", "Download Video")}</button>
                 <button onClick={resetResult} style={{ background: tokens.textAlpha(0.04), color: tokens.text, border: `1px solid ${tokens.borderAlpha(0.09)}`, borderRadius: 12, padding: "11px 16px", fontSize: 12, cursor: "pointer" }}>{t("再生成一次", "Generate again")}</button>
                 <Link href="/agent/asset" style={{ textDecoration: "none", background: tokens.textAlpha(0.04), color: tokens.text, border: `1px solid ${tokens.borderAlpha(0.09)}`, borderRadius: 12, padding: "11px 16px", fontSize: 12 }}>{t("查看我的资产", "View My Assets")}</Link>
               </div>

@@ -13,50 +13,48 @@
 // 404 on any tampering / fetch error — never echoes the upstream reason.
 import { NextRequest } from "next/server";
 import { open } from "@/lib/seal";
+import { isAllowedConfiguredMediaUrl, isAllowedMediaHost } from "@/lib/url-allowlist";
+import { isSafePublicHttpsUrl } from "@/lib/url-guard";
 
 export const maxDuration = 60;
 
-// Defense-in-depth SSRF guard. The url came from our own seal() (we only ever
-// seal provider media urls), but never fetch an internal/metadata host even if a
-// token were somehow crafted.
-function isBlockedHost(hostname: string): boolean {
-  const h = hostname.toLowerCase();
-  if (h === "localhost" || h === "::1" || h.endsWith(".local") || h.endsWith(".internal")) return true;
-  if (h === "metadata" || h === "metadata.google.internal") return true;
-  // IPv4 private / loopback / link-local ranges
-  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) return true;
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
-  if (h === "0.0.0.0") return true;
-  return false;
-}
-
 const PASS_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges"];
+const MAX_REDIRECTS = 3;
+
+function isAllowedTarget(url: string): boolean {
+  return isSafePublicHttpsUrl(url) && (isAllowedMediaHost(url) || isAllowedConfiguredMediaUrl(url));
+}
 
 async function handle(req: NextRequest, token: string, method: "GET" | "HEAD"): Promise<Response> {
   const url = open(token);
   if (!url) return new Response(null, { status: 404 });
 
-  let target: URL;
-  try {
-    target = new URL(url);
-  } catch {
-    return new Response(null, { status: 404 });
-  }
-  if ((target.protocol !== "http:" && target.protocol !== "https:") || isBlockedHost(target.hostname)) {
-    return new Response(null, { status: 404 });
-  }
+  if (!isAllowedTarget(url)) return new Response(null, { status: 404 });
 
   // Forward only Range (for video seeking); send nothing else upstream.
   const fwd: Record<string, string> = {};
   const range = req.headers.get("range");
   if (range) fwd["range"] = range;
 
-  let upstream: Response;
-  try {
-    upstream = await fetch(target.toString(), { method, headers: fwd, redirect: "follow" });
-  } catch {
-    return new Response(null, { status: 404 });
+  let upstream: Response | null = null;
+  let target = url;
+  for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
+    if (!isAllowedTarget(target)) return new Response(null, { status: 404 });
+    try {
+      upstream = await fetch(target, { method, headers: fwd, redirect: "manual" });
+    } catch {
+      return new Response(null, { status: 404 });
+    }
+    if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
+    const location = upstream.headers.get("location");
+    if (!location || redirectCount === MAX_REDIRECTS) return new Response(null, { status: 404 });
+    try {
+      target = new URL(location, target).toString();
+    } catch {
+      return new Response(null, { status: 404 });
+    }
   }
+  if (!upstream) return new Response(null, { status: 404 });
   if (!upstream.ok && upstream.status !== 206) {
     return new Response(null, { status: upstream.status === 416 ? 416 : 404 });
   }

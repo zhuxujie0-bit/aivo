@@ -21,6 +21,7 @@ import { pushProject, newProjectId } from "@/lib/projects";
 import GenerationProgress from "@/components/GenerationProgress";
 import GuidedTour, { type TourStep } from "@/components/GuidedTour";
 import { useI18n } from "@/components/uiPrefs";
+import { downloadGeneratedVideo } from "@/lib/generated-media-download";
 
 // ── brand tokens (locked) ────────────────────────────────────────────────────
 const C = {
@@ -267,6 +268,7 @@ export default function SpokespersonPage() {
 
   // ⑥ result
   const [resultUrl, setResultUrl] = useState("");
+  const [downloadingResult, setDownloadingResult] = useState(false);
 
   // shared
   const [busy, setBusy] = useState(false);
@@ -1283,9 +1285,19 @@ export default function SpokespersonPage() {
                     <video src={resultUrl} controls style={{ width: "100%", display: "block", background: "#000" }} />
                   </PhoneFrame>
                   <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16, flexWrap: "wrap" }}>
-                    <a href={resultUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
-                      <PrimaryBtn>{t("下载 / 打开", "Download / Open")}</PrimaryBtn>
-                    </a>
+                    <PrimaryBtn
+                      onClick={() => {
+                        if (downloadingResult) return;
+                        setDownloadingResult(true);
+                        setError("");
+                        void downloadGeneratedVideo({ url: resultUrl, filename: `aivo-spokesperson-${Date.now()}.mp4` })
+                          .catch((downloadError) => setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again.")))
+                          .finally(() => setDownloadingResult(false));
+                      }}
+                      disabled={downloadingResult}
+                    >
+                      {downloadingResult ? t("下载中...", "Downloading...") : t("下载视频", "Download Video")}
+                    </PrimaryBtn>
                     <GhostBtn onClick={resetAll}>{t("再做一条", "Make another")}</GhostBtn>
                     <GhostBtn onClick={() => goStep(2)}>{t("微调文案重做", "Tweak script & redo")}</GhostBtn>
                   </div>

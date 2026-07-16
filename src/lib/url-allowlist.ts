@@ -11,7 +11,28 @@ const ALLOWED_HOST_SUFFIXES = ["fal.media", "fal.ai", "fal.run"];
 // hosts: video results can come from fal (Veo3) OR Ark/火山 TOS (*.volces.com),
 // so this adds volces.com. Kept separate so isAllowedImageHost (used by the
 // flatten compositor, which only ever handles images) stays as tight as before.
-const ALLOWED_MEDIA_HOST_SUFFIXES = [...ALLOWED_HOST_SUFFIXES, "volces.com"];
+const ALLOWED_MEDIA_HOST_SUFFIXES = [...ALLOWED_HOST_SUFFIXES, "volces.com", "heygen.ai"];
+
+function safePathname(url: URL): string | null {
+  let decoded = url.pathname;
+
+  // Reject encoded separators/dot segments at every decoding layer. Some CDN
+  // stacks decode paths more than once, so accepting a doubly encoded escape
+  // here could become a traversal after the next proxy hop.
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (/%(?:2e|2f|5c)/i.test(decoded)) return null;
+    try {
+      const next = decodeURIComponent(decoded);
+      if (next.includes("\\") || next.split("/").some((segment) => segment === "." || segment === "..")) return null;
+      if (next === decoded) return next.replace(/\/+$/, "");
+      decoded = next;
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
 
 /**
  * True only for https URLs whose host is fal.media / fal.ai / fal.run
@@ -40,6 +61,36 @@ export function isAllowedMediaHost(u: string): boolean {
     if (url.protocol !== "https:") return false;
     const host = url.hostname.toLowerCase();
     return ALLOWED_MEDIA_HOST_SUFFIXES.some((s) => host === s || host.endsWith("." + s));
+  } catch {
+    return false;
+  }
+}
+
+export function isAllowedConfiguredMediaUrl(
+  raw: string,
+  configuredBases = [
+    process.env.OBJECT_STORAGE_PUBLIC_BASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+  ].filter((value): value is string => !!value),
+): boolean {
+  try {
+    const target = new URL(raw);
+    if (target.protocol !== "https:" || target.username || target.password) return false;
+    const targetPath = safePathname(target);
+    if (targetPath === null) return false;
+
+    return configuredBases.some((rawBase) => {
+      try {
+        const base = new URL(rawBase);
+        if (base.protocol !== "https:" || base.origin !== target.origin) return false;
+        const basePath = safePathname(base);
+        if (basePath === null) return false;
+        if (targetPath === basePath) return true;
+        return targetPath.startsWith(`${basePath}/`);
+      } catch {
+        return false;
+      }
+    });
   } catch {
     return false;
   }

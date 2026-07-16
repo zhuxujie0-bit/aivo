@@ -1,7 +1,7 @@
 // ── LLM provider configuration data layer (llm_providers) ────────────────────
 //
 // Backs the admin console's "LLM 提供商" panel. An ORDERED list of OpenAI-
-// compatible providers (DeepSeek / 火山 Ark / OpenAI …); chatCompletionWithFallback
+// compatible providers (OpenAI / 火山 Ark / DeepSeek …); chatCompletionWithFallback
 // (src/lib/llm.ts) walks the enabled ones by `order` and fails over.
 //
 // STORE: PostgreSQL `llm_providers` (migration 0013) is the source of truth in
@@ -25,8 +25,8 @@ import { getPool } from "@/lib/pg";
 export interface ProviderRecord {
   id: string;
   label: string;
-  baseURL: string; // OpenAI-compatible base, e.g. "https://api.deepseek.com"
-  model: string; // model id sent to that provider, e.g. "deepseek-v4-pro"
+  baseURL: string; // OpenAI-compatible base, e.g. "https://api.openai.com/v1"
+  model: string; // model id sent to that provider, e.g. "gpt-4o-mini"
   apiKeyEnv: string; // NAME of the env var holding the key, e.g. "OPENAI_API_KEY"
   enabled: boolean;
   order: number; // ascending priority; lower = tried first
@@ -49,18 +49,19 @@ export type ResolvedProvider = ProviderRecord & { apiKey: string };
 
 const STORE_PATH = path.join(process.cwd(), "src/lib/llm-providers.json");
 
-// Seed mirrors migration 0013's INSERT: DeepSeek (via OPENAI_API_KEY) as order 1.
+// Seed mirrors migration 0013's INSERT: OpenAI (via OPENAI_API_KEY) as order 1.
 // Used only when neither the DB nor a JSON file is available, so local dev and a
 // fresh prod box both have a working default rather than "no providers".
 const SEED_PROVIDERS: ProviderRecord[] = [
   {
-    id: "deepseek",
-    label: "DeepSeek",
-    baseURL: "https://api.deepseek.com",
-    model: "deepseek-v4-pro",
+    id: "openai-local",
+    label: "OpenAI Local",
+    baseURL: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
     apiKeyEnv: "OPENAI_API_KEY",
     enabled: true,
     order: 1,
+    supportsVision: true,
   },
 ];
 

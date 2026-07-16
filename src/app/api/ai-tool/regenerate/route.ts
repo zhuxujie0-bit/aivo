@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
       prompt,
       size: "auto",
       outputFormat: "png",
+      providerScope: "ai-tool",
     });
     if (!url) throw new Error("No result from gpt-image edit");
     return NextResponse.json({ url: proxify(url) });

@@ -19,7 +19,12 @@ interface Provider {
 
 type Draft = Pick<Provider, "label" | "baseURL" | "model" | "apiKeyEnv">;
 
-const EMPTY_DRAFT: Draft = { label: "", baseURL: "", model: "", apiKeyEnv: "" };
+const EMPTY_DRAFT: Draft = {
+  label: "OpenAI Local",
+  baseURL: "https://api.openai.com/v1",
+  model: "gpt-4o-mini",
+  apiKeyEnv: "OPENAI_API_KEY",
+};
 
 export default function LlmConfigPage() {
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -241,7 +246,7 @@ export default function LlmConfigPage() {
 
         <p style={{ fontSize: 11, color: PURPLE_LITE, margin: "14px 0 0", opacity: 0.78 }}>
           密钥存服务器环境变量，后台不显示 / 不录入 —— 此处仅填环境变量名称（如{" "}
-          <code style={{ fontFamily: "monospace" }}>ARK_API_KEY</code>）。
+          <code style={{ fontFamily: "monospace" }}>OPENAI_API_KEY</code>）。
         </p>
       </Card>
 
@@ -250,16 +255,16 @@ export default function LlmConfigPage() {
         <h3 style={{ fontSize: 14, fontWeight: 700, color: "var(--et-text)", margin: "0 0 14px" }}>新增服务商</h3>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
           <DraftField label="名称 *">
-            <Input value={draft.label} onChange={(e) => setDraft((s) => ({ ...s, label: e.target.value }))} placeholder="火山 Ark" style={{ width: 140 }} />
+            <Input value={draft.label} onChange={(e) => setDraft((s) => ({ ...s, label: e.target.value }))} placeholder="OpenAI Local" style={{ width: 140 }} />
           </DraftField>
           <DraftField label="Base URL">
-            <Input value={draft.baseURL} onChange={(e) => setDraft((s) => ({ ...s, baseURL: e.target.value }))} placeholder="https://ark.cn-beijing.volces.com/api/v3" style={{ width: 240, fontFamily: "monospace", fontSize: 12 }} />
+            <Input value={draft.baseURL} onChange={(e) => setDraft((s) => ({ ...s, baseURL: e.target.value }))} placeholder="https://api.openai.com/v1" style={{ width: 240, fontFamily: "monospace", fontSize: 12 }} />
           </DraftField>
           <DraftField label="模型 *">
-            <Input value={draft.model} onChange={(e) => setDraft((s) => ({ ...s, model: e.target.value }))} placeholder="doubao-..." style={{ width: 160, fontFamily: "monospace", fontSize: 12 }} />
+            <Input value={draft.model} onChange={(e) => setDraft((s) => ({ ...s, model: e.target.value }))} placeholder="gpt-4o-mini" style={{ width: 160, fontFamily: "monospace", fontSize: 12 }} />
           </DraftField>
           <DraftField label="密钥环境变量">
-            <Input value={draft.apiKeyEnv} onChange={(e) => setDraft((s) => ({ ...s, apiKeyEnv: e.target.value }))} placeholder="ARK_API_KEY" style={{ width: 170, fontFamily: "monospace", fontSize: 12 }} />
+            <Input value={draft.apiKeyEnv} onChange={(e) => setDraft((s) => ({ ...s, apiKeyEnv: e.target.value }))} placeholder="OPENAI_API_KEY" style={{ width: 170, fontFamily: "monospace", fontSize: 12 }} />
           </DraftField>
           <Button onClick={addRow} disabled={busy || notReady}>新增</Button>
         </div>

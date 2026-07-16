@@ -33,10 +33,10 @@ CREATE TABLE IF NOT EXISTS llm_providers (
 
 CREATE INDEX IF NOT EXISTS idx_llm_providers_sort ON llm_providers(sort_order ASC);
 
--- 种子：DeepSeek 作为 order 1（复用 OPENAI_API_KEY 环境变量）。与
+-- 种子：OpenAI 作为 order 1（复用 OPENAI_API_KEY 环境变量）。与
 -- src/lib/llm-config.ts 的 SEED_PROVIDERS 保持一致。
 INSERT INTO llm_providers (id, label, base_url, model, api_key_env, enabled, sort_order) VALUES
-  ('deepseek', 'DeepSeek', 'https://api.deepseek.com', 'deepseek-v4-pro', 'OPENAI_API_KEY', true, 1)
+  ('openai-local', 'OpenAI Local', 'https://api.openai.com/v1', 'gpt-4o-mini', 'OPENAI_API_KEY', true, 1)
 ON CONFLICT (id) DO NOTHING;
 
 -- 2) 提示词模板覆盖 ───────────────────────────────────────────────────────────

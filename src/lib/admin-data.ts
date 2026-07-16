@@ -16,6 +16,8 @@ export interface AdminUserRow {
   created_at: string;
   openid: string | null;
   disabled: boolean;
+  isMember: boolean;
+  membershipOverride: boolean | null;
 }
 
 export interface OfficialLeadRow {
@@ -39,10 +41,51 @@ export interface Paged<T> {
   pageSize: number;
 }
 
-const USER_COLS = "id, phone, nickname, credits, created_at, openid, disabled";
+const USER_BASE_COLS = "u.id, u.phone, u.nickname, u.credits, u.created_at, u.openid, u.disabled";
+let membershipOverrideColumn: boolean | null = null;
+
+async function hasMembershipOverrideColumn(pool: Pool): Promise<boolean> {
+  if (membershipOverrideColumn !== null) return membershipOverrideColumn;
+  try {
+    const { rows } = await pool.query(
+      `SELECT EXISTS (
+         SELECT 1
+           FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'users'
+            AND column_name = 'membership_override'
+       ) AS ok`,
+    );
+    membershipOverrideColumn = Boolean((rows[0] as { ok?: unknown } | undefined)?.ok);
+    return membershipOverrideColumn;
+  } catch (err) {
+    console.error("[admin-data] detect membership_override failed:", (err as Error).message);
+    membershipOverrideColumn = false;
+    return false;
+  }
+}
+
+function userSelect(hasOverrideColumn: boolean): string {
+  const overrideExpr = hasOverrideColumn ? "u.membership_override" : "NULL::boolean";
+  const paidPlanExpr = `EXISTS (
+    SELECT 1
+      FROM orders o JOIN credit_packages cp ON cp.id = o.package_id
+     WHERE o.user_id = u.id
+       AND o.status = 'paid'
+       AND cp.package_type = 'plan'
+  )`;
+  return `
+    ${USER_BASE_COLS},
+    ${overrideExpr} AS membership_override,
+    CASE
+      WHEN ${overrideExpr} IS NOT NULL THEN ${overrideExpr}
+      ELSE ${paidPlanExpr}
+    END AS is_member`;
+}
 
 // credits 是 BIGINT → Number() 归一。
 function mapAdminUser(r: Record<string, unknown>): AdminUserRow {
+  const membershipOverride = r.membership_override;
   return {
     id: r.id as string,
     phone: (r.phone as string | null) ?? null,
@@ -51,6 +94,8 @@ function mapAdminUser(r: Record<string, unknown>): AdminUserRow {
     created_at: r.created_at as string,
     openid: (r.openid as string | null) ?? null,
     disabled: Boolean(r.disabled),
+    isMember: Boolean(r.is_member),
+    membershipOverride: typeof membershipOverride === "boolean" ? membershipOverride : null,
   };
 }
 
@@ -66,6 +111,7 @@ export async function listUsers(opts: {
   if (!pool) return { rows: [], total: 0, page, pageSize };
 
   try {
+    const hasOverrideColumn = await hasMembershipOverrideColumn(pool);
     const params: unknown[] = [];
     let where = "";
     const search = (opts.search ?? "").trim();
@@ -75,9 +121,9 @@ export async function listUsers(opts: {
       params.push(`%${search}%`); // $1 : ilike pattern
       if (isUuid) {
         params.push(search); // $2 : id 精确
-        where = `WHERE (phone ILIKE $1 OR nickname ILIKE $1 OR id::text = $2)`;
+        where = `WHERE (u.phone ILIKE $1 OR u.nickname ILIKE $1 OR u.id::text = $2)`;
       } else {
-        where = `WHERE (phone ILIKE $1 OR nickname ILIKE $1)`;
+        where = `WHERE (u.phone ILIKE $1 OR u.nickname ILIKE $1)`;
       }
     }
 
@@ -86,10 +132,10 @@ export async function listUsers(opts: {
     const offParam = params.length + 2;
     // count(*) OVER() → 同一查询拿回过滤后的总数（与 Supabase count:"exact" 等价）。
     const sql = `
-      SELECT ${USER_COLS}, count(*) OVER() AS total_count
-      FROM users
+      SELECT ${userSelect(hasOverrideColumn)}, count(*) OVER() AS total_count
+      FROM users u
       ${where}
-      ORDER BY created_at DESC
+      ORDER BY u.created_at DESC
       LIMIT $${limParam} OFFSET $${offParam}`;
     const { rows } = await pool.query(sql, [...params, pageSize, offset]);
     const total = rows.length > 0 ? Number((rows[0] as { total_count: unknown }).total_count) : 0;
@@ -110,7 +156,8 @@ export async function getAdminUser(id: string): Promise<AdminUserRow | null> {
   const pool = getPool();
   if (!pool) return null;
   try {
-    const { rows } = await pool.query(`SELECT ${USER_COLS} FROM users WHERE id = $1`, [id]);
+    const hasOverrideColumn = await hasMembershipOverrideColumn(pool);
+    const { rows } = await pool.query(`SELECT ${userSelect(hasOverrideColumn)} FROM users u WHERE u.id = $1`, [id]);
     return rows[0] ? mapAdminUser(rows[0]) : null;
   } catch (err) {
     console.error("[admin-data] getAdminUser failed:", (err as Error).message);
@@ -123,13 +170,25 @@ export async function setUserDisabled(id: string, disabled: boolean): Promise<Ad
   const pool = getPool();
   if (!pool) return null;
   try {
-    const { rows } = await pool.query(
-      `UPDATE users SET disabled = $1 WHERE id = $2 RETURNING ${USER_COLS}`,
-      [disabled, id],
-    );
-    return rows[0] ? mapAdminUser(rows[0]) : null;
+    await pool.query(`UPDATE users SET disabled = $1 WHERE id = $2`, [disabled, id]);
+    return getAdminUser(id);
   } catch (err) {
     console.error("[admin-data] setUserDisabled failed:", (err as Error).message);
+    return null;
+  }
+}
+
+/** 人工设置会员状态。TRUE/FALSE 为后台覆盖；NULL 保留给未来恢复自动判断。 */
+export async function setUserMembership(id: string, isMember: boolean): Promise<AdminUserRow | null> {
+  const pool = getPool();
+  if (!pool) return null;
+  try {
+    const hasOverrideColumn = await hasMembershipOverrideColumn(pool);
+    if (!hasOverrideColumn) return null;
+    await pool.query(`UPDATE users SET membership_override = $1 WHERE id = $2`, [isMember, id]);
+    return getAdminUser(id);
+  } catch (err) {
+    console.error("[admin-data] setUserMembership failed:", (err as Error).message);
     return null;
   }
 }

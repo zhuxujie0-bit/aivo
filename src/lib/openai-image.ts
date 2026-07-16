@@ -26,6 +26,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import OpenAI, { toFile } from "openai";
 import { fal } from "@fal-ai/client";
+import { resolveMediaProviderForUseCase, type ResolvedMediaProvider } from "@/lib/media-provider-config";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -52,6 +53,9 @@ const getOpenAI = () =>
 export type ImageSize = "1024x1024" | "1024x1536" | "1536x1024" | "auto";
 export type ImageQuality = "low" | "medium" | "high";
 export type ImageFormat = "jpeg" | "png";
+export type ImageProviderScope = "default" | "ai-tool";
+
+const SEEDREAM_EDIT_MODEL = "bytedance/seedream/v5/pro/edit";
 
 /** Map the app's `{width,height}` size object to OpenAI's string `size`. */
 export function toImageSize(size: { width: number; height: number }): ImageSize {
@@ -130,6 +134,17 @@ export interface EditImagesInput {
   // Defaults to "high" — e-commerce edits must keep the product pixel-faithful
   // (colors, logos, label text). "low" lets the model reinterpret it more loosely.
   inputFidelity?: "high" | "low";
+  providerScope?: ImageProviderScope;
+}
+
+export async function getImageEditProviderMeta(
+  providerScope: ImageProviderScope = "default",
+): Promise<{ provider: string; model: string }> {
+  if (providerScope === "ai-tool") {
+    const provider = await resolveMediaProviderForUseCase("ai-tool-image-edit");
+    if (provider) return { provider: provider.provider, model: provider.model || OPENAI_IMAGE_MODEL };
+  }
+  return { provider: "openai", model: OPENAI_IMAGE_MODEL };
 }
 
 /**
@@ -162,6 +177,56 @@ async function loadReferenceImage(url: string): Promise<{ bytes: Buffer; content
   return { bytes: Buffer.from(await ref.arrayBuffer()), contentType: ref.headers.get("content-type") || "image/png" };
 }
 
+function toSeedreamImageSize(size: ImageSize): "auto_2K" | { width: number; height: number } {
+  if (size === "1024x1536") return { width: 1024, height: 1536 };
+  if (size === "1536x1024") return { width: 1536, height: 1024 };
+  if (size === "1024x1024") return { width: 1024, height: 1024 };
+  return "auto_2K";
+}
+
+function falImageUrls(result: unknown): string[] {
+  const images = (result as { data?: { images?: Array<{ url?: unknown }> } })?.data?.images;
+  if (!Array.isArray(images)) return [];
+  return images.map((image) => image.url).filter((url): url is string => typeof url === "string" && !!url);
+}
+
+async function runFalSeedreamEdit(
+  provider: ResolvedMediaProvider,
+  input: { prompt: string; imageUrls: string[]; size: ImageSize; n: number; format: ImageFormat },
+): Promise<string[]> {
+  const model = provider.model || SEEDREAM_EDIT_MODEL;
+  const imageUrls = input.imageUrls.filter(Boolean).slice(-10);
+  if (imageUrls.length === 0) return [];
+  fal.config({ credentials: provider.apiKey });
+  const result = await fal.subscribe(model, {
+    input: {
+      prompt: input.prompt,
+      image_urls: imageUrls,
+      image_size: toSeedreamImageSize(input.size),
+      num_images: Math.min(Math.max(1, input.n), 4),
+      output_format: input.format,
+      enable_safety_checker: true,
+    },
+  });
+  return falImageUrls(result);
+}
+
+async function runScopedEditFromUrls(input: {
+  providerScope?: ImageProviderScope;
+  prompt: string;
+  imageUrls: string[];
+  size: ImageSize;
+  n: number;
+  format: ImageFormat;
+}): Promise<string[] | null> {
+  if (input.providerScope !== "ai-tool") return null;
+  const provider = await resolveMediaProviderForUseCase("ai-tool-image-edit");
+  if (!provider) return null;
+  if (provider.provider === "openai") return null;
+  if (provider.provider === "fal") return runFalSeedreamEdit(provider, input);
+  throw new Error(`Media provider ${provider.provider} is not implemented for image edits`);
+}
+
 // Shared edit core: run N parallel n=1 edits off in-memory reference bytes, then
 // re-host the results on fal.storage (same fal.media output the old path produced).
 async function runEdit(
@@ -191,6 +256,15 @@ async function runEdit(
 
 export async function editImages(input: EditImagesInput): Promise<string[]> {
   const format = input.outputFormat ?? "jpeg";
+  const scoped = await runScopedEditFromUrls({
+    providerScope: input.providerScope,
+    prompt: input.prompt,
+    imageUrls: [input.imageUrl],
+    size: input.size,
+    n: input.n,
+    format,
+  });
+  if (scoped) return scoped;
   const ref = await loadReferenceImage(input.imageUrl);
   return runEdit(ref.bytes, ref.contentType, {
     prompt: input.prompt, size: input.size, quality: input.quality, n: input.n, format, inputFidelity: input.inputFidelity,
@@ -243,12 +317,22 @@ export async function editImagesMulti(input: {
   n: number;
   outputFormat?: ImageFormat;
   inputFidelity?: "high" | "low";
+  providerScope?: ImageProviderScope;
 }): Promise<string[]> {
   const format = input.outputFormat ?? "jpeg";
   const urls = input.imageUrls.filter((u) => typeof u === "string" && !!u).slice(0, MAX_EDIT_REFS);
   if (urls.length === 0) return [];
+  const scoped = await runScopedEditFromUrls({
+    providerScope: input.providerScope,
+    prompt: input.prompt,
+    imageUrls: urls,
+    size: input.size,
+    n: input.n,
+    format,
+  });
+  if (scoped) return scoped;
   if (urls.length === 1) {
-    return editImages({ prompt: input.prompt, imageUrl: urls[0], size: input.size, quality: input.quality, n: input.n, outputFormat: format, inputFidelity: input.inputFidelity });
+    return editImages({ prompt: input.prompt, imageUrl: urls[0], size: input.size, quality: input.quality, n: input.n, outputFormat: format, inputFidelity: input.inputFidelity, providerScope: input.providerScope });
   }
   const refs = await Promise.all(urls.map((u) => loadReferenceImage(u)));
   return runEditMulti(refs, { prompt: input.prompt, size: input.size, quality: input.quality, n: input.n, format, inputFidelity: input.inputFidelity });
@@ -287,6 +371,7 @@ export async function editImageOnce(input: {
   quality?: ImageQuality;
   outputFormat?: ImageFormat;
   inputFidelity?: "high" | "low";
+  providerScope?: ImageProviderScope;
 }): Promise<string | null> {
   const urls = await editImages({
     prompt: input.prompt,
@@ -296,6 +381,7 @@ export async function editImageOnce(input: {
     n: 1,
     outputFormat: input.outputFormat,
     inputFidelity: input.inputFidelity, // editImages defaults this to "high"
+    providerScope: input.providerScope,
   });
   return urls[0] ?? null;
 }

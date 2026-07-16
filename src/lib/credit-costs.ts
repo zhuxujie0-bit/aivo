@@ -8,7 +8,12 @@
 // 路由侧只 import 这里的值来扣费；前端展示标签也应逐步统一引用此表（后续 FE 跟进）。
 
 import { COMPUTE_COST } from "@/lib/fal-media";
-import { HEYGEN_TALKING_AVATAR_COST, HEYGEN_LIPSYNC_COST } from "@/lib/heygen";
+import { HEYGEN_TALKING_AVATAR_COST, HEYGEN_LIPSYNC_COST } from "@/lib/heygen-constants";
+
+export {
+  VIRAL_VIDEO_CREDITS_PER_SECOND,
+  viralVideoCost,
+} from "@/lib/viral-video-motion";
 
 // 复用上面已 import 的 HEYGEN_* 约定。HEYGEN_CLIP_COST 见文件下方常量区。
 

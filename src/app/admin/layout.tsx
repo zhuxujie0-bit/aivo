@@ -9,6 +9,7 @@ const NAV: { href: string; label: string; icon: string }[] = [
   { href: "/admin/users", label: "用户管理", icon: "◉" },
   { href: "/admin/credits", label: "算力管理", icon: "✦" },
   { href: "/admin/models", label: "模型管理", icon: "◈" },
+  { href: "/admin/media-providers", label: "AI 模型接入", icon: "◇" },
   { href: "/admin/llm-config", label: "LLM 模型配置", icon: "⚙" },
   { href: "/admin/prompt-templates", label: "兜底提示词", icon: "✎" },
   { href: "/admin/model-health", label: "模型健康", icon: "♥" },

@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
       quality: "high",
       outputFormat: "jpeg",
       inputFidelity: "high",
+      providerScope: "ai-tool",
     });
     if (!url) throw new Error("No result image");
     return NextResponse.json({ url: proxify(url) });

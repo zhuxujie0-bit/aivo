@@ -16,6 +16,8 @@ interface UserRow {
   created_at: string;
   openid: string | null;
   disabled: boolean;
+  isMember: boolean;
+  membershipOverride: boolean | null;
 }
 interface Ledger {
   id: string;
@@ -44,6 +46,7 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const [membershipBusy, setMembershipBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; kind: "ok" | "bad" }>({ msg: "", kind: "ok" });
 
   const showToast = (msg: string, kind: "ok" | "bad" = "ok") => {
@@ -70,11 +73,39 @@ export default function UsersPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  const setMembership = async (user: UserRow, isMember: boolean) => {
+    if (membershipBusy === user.id || user.isMember === isMember) return;
+    setMembershipBusy(user.id);
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}/membership`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isMember }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "会员状态更新失败", "bad");
+        return;
+      }
+      const updated = d.user as UserRow | undefined;
+      setRows((list) => list.map((row) => (
+        row.id === user.id
+          ? { ...row, ...(updated ?? { isMember, membershipOverride: isMember }) }
+          : row
+      )));
+      showToast(isMember ? "已设为会员" : "已设为非会员");
+    } catch {
+      showToast("会员状态更新失败", "bad");
+    } finally {
+      setMembershipBusy(null);
+    }
+  };
+
   return (
     <>
       <PageTitle
         title="用户管理"
-        subtitle="查看 / 搜索全部用户，调整算力、封禁解封"
+        subtitle="查看 / 搜索全部用户，调整算力、会员、封禁解封"
         right={
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <div style={{ position: "relative" }}>
@@ -98,7 +129,7 @@ export default function UsersPage() {
 
       <Card>
         {loading ? (
-          <TableSkeleton rows={8} cols={6} />
+          <TableSkeleton rows={8} cols={7} />
         ) : error ? (
           <ErrorState onRetry={load} />
         ) : rows.length === 0 ? (
@@ -114,6 +145,7 @@ export default function UsersPage() {
                   <Th style={{ textAlign: "right" }}>算力</Th>
                   <Th>注册时间</Th>
                   <Th>状态</Th>
+                  <Th>会员状态</Th>
                   <Th style={{ textAlign: "right" }}>操作</Th>
                 </tr>
               </thead>
@@ -125,6 +157,13 @@ export default function UsersPage() {
                     <Td style={{ textAlign: "right", fontWeight: 700 }}>{u.credits.toLocaleString()}</Td>
                     <Td style={{ color: MUTED }}>{fmtDate(u.created_at)}</Td>
                     <Td>{u.disabled ? <Badge kind="bad">已封禁</Badge> : <Badge kind="ok">正常</Badge>}</Td>
+                    <Td>
+                      <MembershipSelect
+                        isMember={u.isMember}
+                        disabled={membershipBusy === u.id}
+                        onChange={(next) => void setMembership(u, next)}
+                      />
+                    </Td>
                     <Td style={{ textAlign: "right" }}>
                       <Button small variant="ghost" onClick={() => setSelected(u.id)}>详情</Button>
                     </Td>
@@ -256,6 +295,7 @@ function UserDrawer({
                 <Field label="昵称" value={user.nickname || "—"} />
                 <Field label="当前算力" value={user.credits.toLocaleString()} accent />
                 <Field label="状态" value={user.disabled ? "已封禁" : "正常"} />
+                <Field label="会员状态" value={user.isMember ? "会员" : "非会员"} />
                 <Field label="注册时间" value={fmtDate(user.created_at)} />
                 <Field label="OpenID" value={user.openid || "—"} />
                 <Field label="用户 ID" value={user.id} mono />
@@ -339,5 +379,42 @@ function Field({ label, value, accent, mono }: { label: string; value: string; a
         {value}
       </div>
     </div>
+  );
+}
+
+function MembershipSelect({
+  isMember,
+  disabled,
+  onChange,
+}: {
+  isMember: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <select
+      aria-label="会员状态"
+      value={isMember ? "member" : "non_member"}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value === "member")}
+      style={{
+        minWidth: 96,
+        height: 32,
+        borderRadius: 8,
+        border: "1px solid var(--et-border-strong)",
+        background: "var(--et-surface-2)",
+        color: isMember ? PURPLE_LITE : MUTED,
+        fontFamily: FONT,
+        fontSize: 13,
+        fontWeight: 700,
+        padding: "0 10px",
+        outline: "none",
+        cursor: disabled ? "wait" : "pointer",
+        opacity: disabled ? 0.6 : 1,
+      }}
+    >
+      <option value="member">会员</option>
+      <option value="non_member">非会员</option>
+    </select>
   );
 }

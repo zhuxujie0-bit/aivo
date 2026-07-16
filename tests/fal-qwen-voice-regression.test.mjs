@@ -101,3 +101,11 @@ test("non-default Qwen speed uses FFmpeg atempo and returns fal-hosted audio", a
   assert.match(source, /fal\.storage\.upload/);
   assert.match(source, /clampedSpeed === 1/);
 });
+
+test("spokesperson clone UI stays provider-neutral", async () => {
+  const source = await read("src/app/agent/spokesperson/page.tsx");
+
+  assert.match(source, /10 秒以上/);
+  assert.match(source, /开始克隆/);
+  assert.doesNotMatch(source, /HeyGen 音色|voice slots?|音色数量已满/i);
+});

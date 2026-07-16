@@ -55,6 +55,8 @@ test("Fal Qwen clone uses the 1.7B queue model and rehosts the embedding", async
   assert.match(source, /speaker_embedding\?\.url/);
   assert.match(source, /rehostAssetUrls\(/);
   assert.match(source, /encodeFalQwenVoiceId\(hostedUrl\)/);
+  assert.match(source, /ensureTrustedEmbeddingUrl/);
+  assert.match(source, /fal\.storage\.upload/);
 });
 
 test("Fal Qwen clone fails closed without a configured Fal key", async () => {

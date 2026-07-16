@@ -9,7 +9,18 @@ import type { Generation } from "@/lib/generations";
 type TimeFilter = "all" | "today" | "7d" | "30d";
 type AssetTab = "creative" | "aiTool" | "digitalHuman" | "clip";
 type CreativeFilter = "image" | "video";
-type AiToolFilter = "all" | "cutout" | "upscale" | "enhance" | "scene" | "recolor" | "poster" | "logo" | "translate";
+type AiToolFilter =
+  | "all"
+  | "viralImage"
+  | "viralVideo"
+  | "cutout"
+  | "upscale"
+  | "enhance"
+  | "scene"
+  | "recolor"
+  | "poster"
+  | "logo"
+  | "translate";
 
 const LOCAL_CLIP_GENERATIONS_KEY = "engintel:local-clip-generations:v1";
 
@@ -72,7 +83,11 @@ function parseContext(raw: string): Record<string, unknown> | null {
 }
 
 function generationSurface(item: Generation): string {
-  const ctx = parseContext(item.context);
+  const raw = item.context.trim();
+  // Keep completed records from the first viral-image release visible.
+  if (raw === "viral-image") return "agent-aiTool-viral-image";
+  if (raw === "viral-video") return "agent-aiTool-viral-video";
+  const ctx = parseContext(raw);
   const surface = ctx?.surface;
   return typeof surface === "string" ? surface : "";
 }
@@ -109,6 +124,8 @@ function isDigitalHumanGeneration(item: Generation): boolean {
 function aiToolFilterOf(item: Generation): AiToolFilter | null {
   const surface = generationSurface(item);
   switch (surface) {
+    case "agent-aiTool-viral-image": return "viralImage";
+    case "agent-aiTool-viral-video": return "viralVideo";
     case "agent-aiTool-cutout": return "cutout";
     case "agent-aiTool-upscale": return "upscale";
     case "agent-aiTool-enhance": return "enhance";
@@ -368,6 +385,8 @@ export default function AssetPage() {
         <div style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "wrap" }}>
           {[
             { key: "all", label: t("全部", "All") },
+            { key: "viralImage", label: t("爆款图片复刻", "Viral Image Remake") },
+            { key: "viralVideo", label: t("爆款视频复刻", "Viral Video Remake") },
             { key: "poster", label: t("海报生成", "Poster") },
             { key: "logo", label: t("Logo制作", "Logo") },
             { key: "translate", label: t("产品图翻译", "Translate") },

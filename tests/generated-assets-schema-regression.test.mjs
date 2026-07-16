@@ -8,7 +8,11 @@ test("server startup creates generated assets before the capture sweeper starts"
   const instrumentation = await read("src/instrumentation.node.ts");
   const schema = await read("src/lib/generated-assets-schema.ts");
   assert.match(schema, /CREATE TABLE IF NOT EXISTS generated_assets/i);
-  assert.match(schema, /ALTER TABLE generated_assets[\s\S]*ADD COLUMN IF NOT EXISTS meta JSONB/i);
+  assert.match(schema, /ALTER TABLE generated_assets[\s\S]*ADD COLUMN IF NOT EXISTS user_id TEXT/i);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS charge_reason TEXT/i);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS prompt_preview TEXT/i);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS meta JSONB/i);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ/i);
   assert.match(schema, /idx_generated_assets_user/);
   assert.match(schema, /idx_generated_assets_pending/);
   assert.match(instrumentation, /ensureGeneratedAssetsSchema/);

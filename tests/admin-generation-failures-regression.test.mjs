@@ -18,4 +18,6 @@ test("admin can inspect bounded recent generation failures without exposing them
   assert.match(route, /Math\.min\(100/);
   assert.match(route, /ORDER BY created_at DESC/);
   assert.match(route, /error/);
+  assert.match(route, /information_schema\.columns/);
+  assert.match(route, /columns/);
 });

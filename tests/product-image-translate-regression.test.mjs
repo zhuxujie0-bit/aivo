@@ -87,7 +87,7 @@ test("product image translation is exposed in ai toolbox and uses the shared pro
 
   assert.match(toolbox, /产品图翻译/);
   assert.match(toolbox, /\/agent\/aiTool\/translate/);
-  assert.match(toolbox, /已上线8个工具/);
+  assert.match(toolbox, /已上线\$\{TOOLS\.length\}个工具/);
   assert.doesNotMatch(page, /即将上线/);
   assert.match(page, /开始翻译（10算力）/);
   assert.match(route, /buildProductImageTranslatePrompt/);

@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
-import { isAllowedImageHost } from "@/lib/url-allowlist";
 import { safeErrorResponse } from "@/lib/client-error";
-import { resolveInput } from "@/lib/media-proxy";
 import { resolveUserId } from "@/lib/credit-guard";
 import { userHasPaidPlan } from "@/lib/credits";
+import { DownloadSourceError, readDownloadSource } from "@/lib/download-source";
 import { watermarkImageBuffer } from "@/lib/watermark";
 
 export async function POST(req: NextRequest) {
@@ -16,13 +15,8 @@ export async function POST(req: NextRequest) {
     };
 
     if (!rawImageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
-    // Resolve a client-supplied proxied url back to the REAL provider url so we fetch the real bytes.
-    const imageUrl = resolveInput(rawImageUrl);
-    if (!isAllowedImageHost(imageUrl)) return NextResponse.json({ error: "imageUrl host not allowed" }, { status: 400 });
-
-    const res = await fetch(imageUrl);
-    if (!res.ok) throw new Error(`Failed to fetch image: ${res.status}`);
-    let buffer: Buffer = Buffer.from(await res.arrayBuffer());
+    const { buffer: sourceBuffer } = await readDownloadSource(rawImageUrl, "image");
+    let buffer = sourceBuffer;
 
     // 免费/仅充值档用户导出 → 右下角烧进 AIVO 水印;买过订阅套餐的用户不打。
     // 水印失败绝不该让下载失败,失败就下原图。
@@ -60,6 +54,9 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err) {
+    if (err instanceof DownloadSourceError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+    }
     return safeErrorResponse(err);
   }
 }

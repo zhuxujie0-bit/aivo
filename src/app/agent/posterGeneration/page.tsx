@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { LogoMark } from "@/components/Logo";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { downloadGeneratedImage } from "@/lib/generated-media-download";
 
 // title/desc (zh) are also sent to the generation API as the prompt — do not
 // translate them at the source. titleEn/descEn are display-only.
@@ -75,6 +76,7 @@ function PosterGenerationContent() {
   // AiTool page state
   const [toolGenerating, setToolGenerating] = useState(false);
   const [toolImages, setToolImages] = useState<string[]>([]);
+  const [toolDownloadingUrl, setToolDownloadingUrl] = useState<string | null>(null);
   const [toolError, setToolError] = useState<string | null>(null);
   const [toolUploadUrl, setToolUploadUrl] = useState<string | null>(null);
   const [toolUploadPreview, setToolUploadPreview] = useState<string | null>(null);
@@ -121,6 +123,22 @@ function PosterGenerationContent() {
       setToolError("Request failed");
     } finally {
       setToolGenerating(false);
+    }
+  };
+
+  const handleToolDownload = async (url: string, index: number) => {
+    if (toolDownloadingUrl) return;
+    setToolDownloadingUrl(url);
+    setToolError(null);
+    try {
+      await downloadGeneratedImage({
+        url,
+        filename: `aivo-poster-${index + 1}.png`,
+      });
+    } catch (error) {
+      setToolError(error instanceof Error ? error.message : t("下载失败，请稍后重试", "Download failed. Please try again."));
+    } finally {
+      setToolDownloadingUrl(null);
     }
   };
 
@@ -452,14 +470,14 @@ function PosterGenerationContent() {
                   {toolImages.map((url, i) => (
                     <div key={i} style={{ borderRadius: 10, overflow: "hidden", position: "relative", border: `2px solid ${tokens.accent}` }}>
                       <img src={url} alt="Generated" style={{ width: "100%", aspectRatio: "1", objectFit: "cover", display: "block" }} />
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => void handleToolDownload(url, i)}
+                        disabled={toolDownloadingUrl !== null}
                         style={{ position: "absolute", bottom: 8, right: 8, background: tokens.accent, color: "var(--et-text)", fontSize: 11, padding: "4px 10px", borderRadius: 999, textDecoration: "none", fontWeight: "700" }}
                       >
-                        {t("下载", "Download")}
-                      </a>
+                        {toolDownloadingUrl === url ? t("下载中...", "Downloading...") : t("下载", "Download")}
+                      </button>
                     </div>
                   ))}
                 </div>

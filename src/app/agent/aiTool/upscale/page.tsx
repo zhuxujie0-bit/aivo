@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { downloadGeneratedImage } from "@/lib/generated-media-download";
 import { saveAiToolGeneration } from "@/lib/ai-tool-save";
 
 const FONT = { fontFamily: "'Noto Sans SC', sans-serif" };
@@ -90,16 +91,12 @@ function UpscaleContent() {
 
   const handleDownload = async () => {
     if (!result) return;
-    const res = await fetch("/api/download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageUrl: result, format: "png", quality: 100 }),
-    });
-    const blob = await res.blob();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = isEnhance ? "enhanced.png" : "upscaled-4x.png";
-    a.click();
+    setError(null);
+    try {
+      await downloadGeneratedImage({ url: result, filename: isEnhance ? "enhanced" : "upscaled-4x", format: "png", quality: 100 });
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));
+    }
   };
 
   const title = isEnhance ? t("AI 超清", "AI Enhance") : t("无损放大", "Lossless Upscale");

@@ -29,8 +29,10 @@ test("video download watermark endpoint exists and is auth-protected", async () 
 });
 
 test("video downloads go through the server watermark route", async () => {
+  const helperSrc = await read("src/lib/generated-media-download.ts");
   const pageSrc = await read("src/app/agent/inspiration/page.tsx");
-  assert.match(pageSrc, /fetch\("\/api\/download-video"/, "video downloads must go through /api/download-video");
+  assert.match(helperSrc, /"\/api\/download-video"/, "shared downloader must use /api/download-video");
+  assert.match(pageSrc, /downloadGeneratedVideo/, "video result pages must use the shared downloader");
 });
 
 test("export UI does not expose a manual watermark toggle", async () => {

@@ -65,3 +65,15 @@ test("Fal Qwen clone fails closed without a configured Fal key", async () => {
   assert.match(source, /submitFalQwenVoiceClone[\s\S]*?requireFalKey\(\)/);
   assert.match(source, /getFalQwenVoiceCloneStatus[\s\S]*?requireFalKey\(\)/);
 });
+
+test("spokesperson clone entrypoints use Fal Qwen instead of HeyGen", async () => {
+  const source = await read("src/lib/spokesperson.ts");
+
+  assert.match(source, /submitFalQwenVoiceClone/);
+  assert.match(source, /getFalQwenVoiceCloneStatus/);
+  assert.match(source, /submitVoiceClone[\s\S]*?submitFalQwenVoiceClone\(audioUrl\)/);
+  assert.match(source, /getVoiceCloneStatus[\s\S]*?getFalQwenVoiceCloneStatus\(cloneId\)/);
+  assert.doesNotMatch(source, /submitVoiceCloneHeyGen/);
+  assert.doesNotMatch(source, /getVoiceCloneStatusHeyGen/);
+  assert.doesNotMatch(source, /cloneVoiceHeyGen/);
+});

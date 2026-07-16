@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   chargeForGeneration,
@@ -36,6 +37,15 @@ interface ViralImageBody {
   numImages?: unknown;
   submissionId?: unknown;
   rightsConfirmed?: unknown;
+}
+
+function buildViralImageChargeRef(userId: string, submissionId: string): string {
+  const digest = createHash("sha256")
+    .update(`${userId}:${submissionId}`)
+    .digest("hex").slice(0, 48);
+
+  // 60 chars here and 67 after the refund prefix, below credit_ledger.ref VARCHAR(80).
+  return `viral-image:${digest}`;
 }
 
 function badRequest(error: string, extra?: Record<string, unknown>): NextResponse {
@@ -125,7 +135,7 @@ export async function POST(req: NextRequest) {
 
     const cost = viralImageCost(body.numImages);
     const chargeReason = "ai-tool:viral-image";
-    const chargeRef = `viral-image:${userId}:${body.submissionId}`;
+    const chargeRef = buildViralImageChargeRef(userId, body.submissionId);
 
     const existing = await findByRequestId(chargeRef);
     if (existing && existing.user_id === userId) return duplicateResponse(existing, cost);

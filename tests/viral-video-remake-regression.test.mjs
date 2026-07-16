@@ -158,5 +158,7 @@ test("viral video remake is reachable from create and AI toolbox", async () => {
   assert.match(createPage, /onToolClick=\{\(key\)\s*=>/);
   assert.match(toolbox, /爆款视频复刻/);
   assert.match(toolbox, /href:\s*['"]\/agent\/aiTool\/viral-video['"]/);
+  assert.match(toolbox, /image:\s*['"]\/tool-demos\/viral-video-motion\.jpg['"]/);
+  assert.ok((await read("public/tool-demos/viral-video-motion.jpg")).length > 0);
   assert.match(toolbox, /TOOLS\.length/);
 });

@@ -164,3 +164,18 @@ test("video status returns saved smart composition metadata", async () => {
   assert.match(status, /asset\.meta/);
   assert.match(status, /chromaKeyUrl/);
 });
+
+test("result page can tune and recompose the person layer", async () => {
+  const page = await read("src/app/agent/spokesperson/page.tsx");
+
+  assert.match(page, /调整人物与背景/);
+  assert.match(page, /人物大小/);
+  assert.match(page, /上下位置/);
+  assert.match(page, /左右位置/);
+  assert.match(page, /左右翻转/);
+  assert.match(page, /边缘柔化/);
+  assert.match(page, /恢复智能构图/);
+  assert.match(page, /应用调整/);
+  assert.match(page, /\/api\/spokesperson\/recompose/);
+  assert.match(page, /下载色键绿素材/);
+});

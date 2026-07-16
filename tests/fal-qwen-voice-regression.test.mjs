@@ -43,3 +43,25 @@ test("voice-handle encryption rejects a tampered token", async () => {
   const tampered = `${token.slice(0, index)}${replacement}${token.slice(index + 1)}`;
   assert.equal(open(tampered), null);
 });
+
+test("Fal Qwen clone uses the 1.7B queue model and rehosts the embedding", async () => {
+  const source = await read("src/lib/fal-qwen-voice.ts");
+
+  assert.match(source, /fal-ai\/qwen-3-tts\/clone-voice\/1\.7b/);
+  assert.match(source, /fal\.queue\.submit\(FAL_QWEN_VOICE_CLONE_MODEL/);
+  assert.match(source, /audio_url:\s*audioUrl/);
+  assert.match(source, /fal\.queue\.status\(FAL_QWEN_VOICE_CLONE_MODEL/);
+  assert.match(source, /fal\.queue\.result\(FAL_QWEN_VOICE_CLONE_MODEL/);
+  assert.match(source, /speaker_embedding\?\.url/);
+  assert.match(source, /rehostAssetUrls\(/);
+  assert.match(source, /encodeFalQwenVoiceId\(hostedUrl\)/);
+});
+
+test("Fal Qwen clone fails closed without a configured Fal key", async () => {
+  const source = await read("src/lib/fal-qwen-voice.ts");
+
+  assert.match(source, /function requireFalKey\(\)/);
+  assert.match(source, /FAL_KEY is not configured/);
+  assert.match(source, /submitFalQwenVoiceClone[\s\S]*?requireFalKey\(\)/);
+  assert.match(source, /getFalQwenVoiceCloneStatus[\s\S]*?requireFalKey\(\)/);
+});

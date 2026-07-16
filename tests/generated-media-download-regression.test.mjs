@@ -65,3 +65,51 @@ test("shared client downloader owns image and video Blob saves", async () => {
   assert.match(source, /GeneratedDownloadError/);
   assert.match(source, /response\.json\(\)/);
 });
+
+test("all image generation result pages use the shared downloader", async () => {
+  const imageResultPages = [
+    "src/app/agent/inspiration/page.tsx",
+    "src/app/agent/posterGeneration/page.tsx",
+    "src/app/agent/aiTool/upscale/page.tsx",
+    "src/app/agent/aiTool/recolor/page.tsx",
+    "src/app/agent/aiTool/scene/page.tsx",
+    "src/app/agent/aiTool/translate/page.tsx",
+    "src/app/agent/aiTool/cutout/page.tsx",
+    "src/components/viral-image/ViralImageWorkspace.tsx",
+  ];
+
+  for (const page of imageResultPages) {
+    const source = await read(page);
+    assert.match(source, /downloadGeneratedImage/, `${page} should use the shared image downloader`);
+  }
+
+  const posterSource = await read("src/app/agent/posterGeneration/page.tsx");
+  const viralImageSource = await read("src/components/viral-image/ViralImageWorkspace.tsx");
+  assert.doesNotMatch(posterSource, /href=\{url\}[\s\S]{0,180}target="_blank"/);
+  assert.doesNotMatch(viralImageSource, /href=\{url\}[\s\S]{0,180}download=/);
+});
+
+test("all video generation result pages use the shared downloader", async () => {
+  const videoResultPages = [
+    "src/app/agent/inspiration/page.tsx",
+    "src/app/agent/spokesperson/page.tsx",
+    "src/app/agent/hotel-promo/page.tsx",
+    "src/app/agent/clip/page.tsx",
+    "src/components/viral-video/ViralVideoWorkspace.tsx",
+  ];
+
+  for (const page of videoResultPages) {
+    const source = await read(page);
+    assert.match(source, /downloadGeneratedVideo/, `${page} should use the shared video downloader`);
+  }
+
+  const pagesWithLegacyOpenLinks = [
+    "src/app/agent/spokesperson/page.tsx",
+    "src/app/agent/hotel-promo/page.tsx",
+    "src/components/viral-video/ViralVideoWorkspace.tsx",
+  ];
+  for (const page of pagesWithLegacyOpenLinks) {
+    const source = await read(page);
+    assert.doesNotMatch(source, /下载 \/ 打开|Download \/ Open/);
+  }
+});

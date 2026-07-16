@@ -11,6 +11,7 @@ import {
   type ViralImageCount,
   type ViralImageRatio,
 } from "@/lib/viral-image-remake";
+import { downloadGeneratedImage } from "@/lib/generated-media-download";
 
 interface UploadMedia {
   url: string;
@@ -58,6 +59,7 @@ export default function ViralImageWorkspace() {
   const [uploadTarget, setUploadTarget] = useState<"reference" | "products" | null>(null);
   const [resultUrls, setResultUrls] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [downloadingIndex, setDownloadingIndex] = useState<number | null>(null);
 
   useEffect(() => {
     const previews = previewUrlsRef.current;
@@ -208,6 +210,23 @@ export default function ViralImageWorkspace() {
     }
   }
 
+  async function downloadResult(url: string, index: number) {
+    setDownloadingIndex(index);
+    setError("");
+    try {
+      await downloadGeneratedImage({
+        url,
+        filename: `aivo-viral-remake-${index + 1}`,
+        format: "png",
+        quality: 100,
+      });
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));
+    } finally {
+      setDownloadingIndex(null);
+    }
+  }
+
   const uploadShell = (
     kind: "reference" | "products",
     title: string,
@@ -347,7 +366,7 @@ export default function ViralImageWorkspace() {
                 {resultUrls.map((url, index) => (
                   <div key={url} style={{ position: "relative", borderRadius: 17, overflow: "hidden", background: tokens.textAlpha(0.035), border: `1px solid ${tokens.borderAlpha(0.08)}` }}>
                     <img src={url} alt={`${t("复刻结果", "Remake result")} ${index + 1}`} style={{ display: "block", width: "100%", maxHeight: 490, aspectRatio: ratio.replace(":", "/"), objectFit: "contain", background: "rgba(8,10,18,.72)" }} />
-                    <a href={url} download={`aivo-viral-remake-${index + 1}.png`} style={{ position: "absolute", right: 10, bottom: 10, padding: "8px 11px", borderRadius: 10, background: "rgba(8,10,18,.82)", color: "#fff", textDecoration: "none", fontSize: 10 }}>{t("下载", "Download")}</a>
+                    <button type="button" onClick={() => void downloadResult(url, index)} disabled={downloadingIndex === index} style={{ position: "absolute", right: 10, bottom: 10, padding: "8px 11px", border: 0, borderRadius: 10, background: "rgba(8,10,18,.82)", color: "#fff", cursor: downloadingIndex === index ? "wait" : "pointer", fontSize: 10 }}>{downloadingIndex === index ? t("下载中...", "Downloading...") : t("下载", "Download")}</button>
                   </div>
                 ))}
               </div>

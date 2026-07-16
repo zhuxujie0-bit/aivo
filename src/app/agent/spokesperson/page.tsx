@@ -25,6 +25,7 @@ import {
   parseSpokespersonComposition,
   type SpokespersonComposition,
 } from "@/lib/spokesperson-composition";
+import { downloadGeneratedVideo } from "@/lib/generated-media-download";
 
 // ── brand tokens (locked) ────────────────────────────────────────────────────
 const C = {
@@ -280,6 +281,7 @@ export default function SpokespersonPage() {
 
   // ⑥ result
   const [resultUrl, setResultUrl] = useState("");
+  const [downloadingVideo, setDownloadingVideo] = useState<"result" | "chroma" | null>(null);
   const [resultAssetId, setResultAssetId] = useState("");
   const [composition, setComposition] = useState<SpokespersonComposition | null>(null);
   const [autoComposition, setAutoComposition] = useState<SpokespersonComposition | null>(null);
@@ -762,6 +764,21 @@ export default function SpokespersonPage() {
     setRecomposing(false);
     setShowRenderConfirm(false);
     setError("");
+  }
+
+  async function handleVideoDownload(url: string, kind: "result" | "chroma") {
+    setDownloadingVideo(kind);
+    setError("");
+    try {
+      await downloadGeneratedVideo({
+        url,
+        filename: kind === "chroma" ? "aivo-spokesperson-green-screen" : "aivo-spokesperson",
+      });
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));
+    } finally {
+      setDownloadingVideo(null);
+    }
   }
 
   // ── render helpers ──────────────────────────────────────────────────────────
@@ -1469,13 +1486,9 @@ export default function SpokespersonPage() {
                     <video src={resultUrl} controls style={{ width: "100%", display: "block", background: "#000" }} />
                   </PhoneFrame>
                   <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16, flexWrap: "wrap" }}>
-                    <a href={resultUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
-                      <PrimaryBtn>{t("下载 / 打开", "Download / Open")}</PrimaryBtn>
-                    </a>
+                    <PrimaryBtn onClick={() => void handleVideoDownload(resultUrl, "result")} disabled={downloadingVideo !== null}>{downloadingVideo === "result" ? t("下载中...", "Downloading...") : t("下载视频", "Download Video")}</PrimaryBtn>
                     {chromaKeyUrl && (
-                      <a href={chromaKeyUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
-                        <GhostBtn>{t("下载色键绿素材", "Download green-screen asset")}</GhostBtn>
-                      </a>
+                      <GhostBtn onClick={() => void handleVideoDownload(chromaKeyUrl, "chroma")} disabled={downloadingVideo !== null}>{downloadingVideo === "chroma" ? t("下载中...", "Downloading...") : t("下载色键绿素材", "Download green-screen asset")}</GhostBtn>
                     )}
                     <GhostBtn onClick={resetAll}>{t("再做一条", "Make another")}</GhostBtn>
                     <GhostBtn onClick={() => goStep(2)}>{t("微调文案重做", "Tweak script & redo")}</GhostBtn>

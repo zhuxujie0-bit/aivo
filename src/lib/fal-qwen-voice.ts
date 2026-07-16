@@ -71,6 +71,25 @@ export async function submitFalQwenVoiceClone(audioUrl: string): Promise<string>
   return requestId;
 }
 
+async function ensureTrustedEmbeddingUrl(providerUrl: string, cloneId: string): Promise<string> {
+  const { urls } = await rehostAssetUrls(`voice-embedding-${cloneId}`, [providerUrl]);
+  const rehostedUrl = urls[0] || providerUrl;
+  if (isTrustedEmbeddingUrl(rehostedUrl)) return rehostedUrl;
+
+  const response = await fetch(providerUrl);
+  if (!response.ok) {
+    throw new Error(`qwen voice embedding download failed: HTTP ${response.status}`);
+  }
+  const contentType = response.headers.get("content-type") || "application/octet-stream";
+  const falUrl = await fal.storage.upload(
+    new Blob([new Uint8Array(await response.arrayBuffer())], { type: contentType }),
+  );
+  if (!isTrustedEmbeddingUrl(falUrl)) {
+    throw new Error("qwen voice embedding could not be moved to trusted storage");
+  }
+  return falUrl;
+}
+
 export async function getFalQwenVoiceCloneStatus(
   cloneId: string,
 ): Promise<VoiceCloneStatusResult> {
@@ -102,8 +121,7 @@ export async function getFalQwenVoiceCloneStatus(
     return { status: "failed", error: "音色克隆完成但未返回音色文件" };
   }
 
-  const { urls } = await rehostAssetUrls(`voice-embedding-${cloneId}`, [providerUrl]);
-  const hostedUrl = urls[0] || providerUrl;
+  const hostedUrl = await ensureTrustedEmbeddingUrl(providerUrl, cloneId);
   const voiceId = encodeFalQwenVoiceId(hostedUrl);
   console.info("[fal-qwen-voice] clone completed", {
     provider: "fal",

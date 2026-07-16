@@ -99,3 +99,17 @@ test("viral image remake is discoverable without regressing viral video", async 
   assert.match(toolbox, /href:\s*"\/agent\/aiTool\/viral-video"/);
   assert.match(createPage, /"hit-image":\s*"\/agent\/aiTool\/viral-image"/);
 });
+
+test("viral image and video outputs have dedicated filters in my assets", async () => {
+  const route = await read("src/app/api/ai-tool/viral-image/route.ts");
+  const assetPage = await read("src/app/agent/asset/page.tsx");
+
+  assert.match(route, /surface:\s*"agent-aiTool-viral-image"/);
+  assert.match(assetPage, /\|\s*"viralImage"/);
+  assert.match(assetPage, /\|\s*"viralVideo"/);
+  assert.match(assetPage, /case "agent-aiTool-viral-image": return "viralImage"/);
+  assert.match(assetPage, /case "agent-aiTool-viral-video": return "viralVideo"/);
+  assert.match(assetPage, /raw === "viral-image"/);
+  assert.match(assetPage, /爆款图片复刻/);
+  assert.match(assetPage, /爆款视频复刻/);
+});

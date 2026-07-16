@@ -167,7 +167,7 @@ export async function POST(req: NextRequest) {
         chargeRef: charge.charged ? chargeRef : null,
         chargeReason,
         promptPreview: productBrief.slice(0, 280) || "爆款图片复刻",
-        context: "viral-image",
+        context: JSON.stringify({ surface: "agent-aiTool-viral-image" }),
         meta: {
           ratio: body.ratio,
           numImages: body.numImages,

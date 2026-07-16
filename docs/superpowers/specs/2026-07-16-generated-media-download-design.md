@@ -48,6 +48,7 @@
 - `/agent/inspiration` 首页图片与视频结果。
 - `/agent/posterGeneration` 海报结果。
 - `/agent/spokesperson` 数字人结果。
+- `/agent/hotel-promo` 酒店宣传视频结果。
 - AI 工具箱已有图片处理结果页。
 - `/agent/aiTool/viral-image` 爆款图片复刻。
 - `/agent/aiTool/viral-video` 爆款视频复刻。

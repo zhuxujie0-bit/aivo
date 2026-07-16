@@ -44,3 +44,12 @@ test("download source distinguishes sealed, local and raw provider inputs", asyn
   assert.match(source, /isAllowedImageHost/);
   assert.match(source, /isAllowedMediaHost/);
 });
+
+test("download routes use the shared trusted source reader", async () => {
+  for (const route of ["src/app/api/download/route.ts", "src/app/api/download-video/route.ts"]) {
+    const source = await read(route);
+    assert.match(source, /readDownloadSource/);
+    assert.match(source, /DownloadSourceError/);
+    assert.doesNotMatch(source, /const res = await fetch\(/);
+  }
+});

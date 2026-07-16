@@ -17,10 +17,13 @@ const GENERATED_ASSETS_SCHEMA_SQL = `
     urls JSONB NOT NULL DEFAULT '[]'::jsonb,
     thumbnail_url TEXT,
     context TEXT,
+    meta JSONB NOT NULL DEFAULT '{}'::jsonb,
     error TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
   );
+  ALTER TABLE generated_assets
+    ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb;
   CREATE INDEX IF NOT EXISTS idx_generated_assets_user
     ON generated_assets (user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_generated_assets_pending

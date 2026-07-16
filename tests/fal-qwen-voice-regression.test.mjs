@@ -77,3 +77,18 @@ test("spokesperson clone entrypoints use Fal Qwen instead of HeyGen", async () =
   assert.doesNotMatch(source, /getVoiceCloneStatusHeyGen/);
   assert.doesNotMatch(source, /cloneVoiceHeyGen/);
 });
+
+test("TTS routes preset, Qwen, and legacy HeyGen voice IDs separately", async () => {
+  const provider = await read("src/lib/fal-qwen-voice.ts");
+  const orchestration = await read("src/lib/spokesperson.ts");
+  const route = await read("src/app/api/tts/route.ts");
+
+  assert.match(provider, /speaker_voice_embedding_file_url:\s*embeddingUrl/);
+  assert.match(provider, /language:\s*"Auto"/);
+  assert.match(provider, /fal\.subscribe\(FAL_QWEN_VOICE_TTS_MODEL/);
+  assert.match(orchestration, /isFalQwenVoiceId\(voiceId\)/);
+  assert.match(orchestration, /synthesizeFalQwenSpeech/);
+  assert.match(orchestration, /synthesizeSpeechHeyGen/);
+  assert.match(route, /isValidSpokespersonVoiceId/);
+  assert.doesNotMatch(route, /\{2,80\}/);
+});

@@ -53,3 +53,15 @@ test("download routes use the shared trusted source reader", async () => {
     assert.doesNotMatch(source, /const res = await fetch\(/);
   }
 });
+
+test("shared client downloader owns image and video Blob saves", async () => {
+  const source = await read("src/lib/generated-media-download.ts");
+
+  assert.match(source, /export async function downloadGeneratedImage/);
+  assert.match(source, /export async function downloadGeneratedVideo/);
+  assert.match(source, /\/api\/download-video/);
+  assert.match(source, /URL\.createObjectURL/);
+  assert.match(source, /URL\.revokeObjectURL/);
+  assert.match(source, /GeneratedDownloadError/);
+  assert.match(source, /response\.json\(\)/);
+});

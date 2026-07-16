@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isAllowedImageHost } from "@/lib/fal-media";
 import { resolveInput } from "@/lib/media-proxy";
@@ -9,7 +10,6 @@ import {
   VOICE_CLONE_MIN_SECONDS,
 } from "@/lib/spokesperson";
 import {
-  resolveUserId,
   chargeForGeneration,
   GuardInsufficient,
   insufficientCreditsResponse,
@@ -17,6 +17,7 @@ import {
 import { VOICE_CLONE_SURCHARGE } from "@/lib/credit-costs";
 import { safeErrorResponse } from "@/lib/client-error";
 import { getJob, patchJob } from "@/lib/spokesperson-jobs";
+import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
 
 // Fal Qwen cloning is asynchronous. The client polls GET until the queued clone
 // is ready; maxDuration only provides headroom for provider and storage calls.
@@ -44,6 +45,15 @@ function isShortSampleError(msg: string): boolean {
   return /too short|too_short|duration|no speech|no_speech|too quiet/i.test(msg);
 }
 
+function voiceCloneChargeRef(userId: string, jobId: string, cloneId: string): string {
+  const taskId = jobId || cloneId;
+  const digest = createHash("sha256")
+    .update(`${userId}:${taskId}:${cloneId}`)
+    .digest("hex")
+    .slice(0, 48);
+  return `voice-clone:${digest}`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as VoiceCloneBody;
@@ -63,6 +73,10 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `url host not allowed: ${u}` }, { status: 400 });
       }
     }
+
+    const session = await resolveActiveUserSession(req);
+    if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+    const userId = session.userId;
 
     // Resolve the audio to clone from. If only a video was given, attempt
     // extraction BEFORE charging — so an ffmpeg-unavailable bail is free.
@@ -90,8 +104,7 @@ export async function POST(req: NextRequest) {
 
     try {
       const { cloneId } = await submitVoiceClone(cloneAudioUrl);
-      const userId = await resolveUserId(req);
-      if (userId && body.jobId) {
+      if (body.jobId) {
         await patchJob(body.jobId, userId, {
           status: "rewriting",
           stage: "voice-cloning",
@@ -127,16 +140,19 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "cloneId is required" }, { status: 400 });
     }
 
+    const session = await resolveActiveUserSession(req);
+    if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+    const userId = session.userId;
+
     const status = await getVoiceCloneStatus(cloneId);
     if (status.status === "processing") {
       return NextResponse.json({ status: "processing", cloneId });
     }
 
-    const userId = await resolveUserId(req);
-    const job = userId && jobId ? await getJob(jobId, userId) : null;
+    const job = jobId ? await getJob(jobId, userId) : null;
 
     if (status.status === "failed") {
-      if (userId && jobId) {
+      if (jobId) {
         await patchJob(jobId, userId, {
           status: "failed",
           stage: "voice-clone-failed",
@@ -170,19 +186,22 @@ export async function GET(req: NextRequest) {
     }
 
     let charged = false;
-    if (userId) {
-      try {
-        await chargeForGeneration(userId, VOICE_CLONE_SURCHARGE, "voice-clone");
-        charged = true;
-      } catch (e) {
-        if (e instanceof GuardInsufficient) {
-          return insufficientCreditsResponse(e.balance, e.needed);
-        }
-        throw e;
+    try {
+      await chargeForGeneration(
+        userId,
+        VOICE_CLONE_SURCHARGE,
+        "voice-clone",
+        voiceCloneChargeRef(userId, jobId, cloneId),
+      );
+      charged = true;
+    } catch (e) {
+      if (e instanceof GuardInsufficient) {
+        return insufficientCreditsResponse(e.balance, e.needed);
       }
+      throw e;
     }
 
-    if (userId && jobId) {
+    if (jobId) {
       await patchJob(jobId, userId, {
         status: "rewriting",
         stage: "voice-cloned",

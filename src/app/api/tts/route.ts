@@ -7,7 +7,6 @@ import {
   translateScript,
 } from "@/lib/spokesperson";
 import {
-  resolveUserId,
   chargeForGeneration,
   GuardInsufficient,
   insufficientCreditsResponse,
@@ -15,6 +14,7 @@ import {
 import { TTS_COST } from "@/lib/credit-costs";
 import { safeErrorResponse } from "@/lib/client-error";
 import { proxify } from "@/lib/media-proxy";
+import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
 
 // TTS is fast; direct JSON return well under the 60s cap.
 export const maxDuration = 60;
@@ -55,7 +55,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "unsupported targetLang" }, { status: 400 });
     }
 
-    const userId = await resolveUserId(req);
+    const session = await resolveActiveUserSession(req);
+    if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+
+    const userId = session.userId;
     let charge;
     try {
       charge = await chargeForGeneration(userId, TTS_COST, "tts");

@@ -111,3 +111,42 @@ test("spokesperson clone UI stays provider-neutral", async () => {
   assert.match(source, /开始克隆/);
   assert.doesNotMatch(source, /HeyGen 音色|voice slots?|音色数量已满/i);
 });
+
+test("voice clone and TTS reject inactive device sessions before provider calls", async () => {
+  const cloneRoute = await read("src/app/api/voice-clone/route.ts");
+  const ttsRoute = await read("src/app/api/tts/route.ts");
+
+  assert.match(cloneRoute, /resolveActiveUserSession/);
+  assert.match(cloneRoute, /inactiveSessionResponse/);
+  assert.doesNotMatch(cloneRoute, /resolveUserId/);
+  assert.ok(
+    cloneRoute.indexOf("resolveActiveUserSession(req)") < cloneRoute.indexOf("submitVoiceClone(cloneAudioUrl)"),
+    "voice clone POST must validate the active database session before submitting to Fal",
+  );
+
+  const getStart = cloneRoute.indexOf("export async function GET");
+  const getSource = cloneRoute.slice(getStart);
+  assert.ok(
+    getSource.indexOf("resolveActiveUserSession(req)") < getSource.indexOf("getVoiceCloneStatus(cloneId)"),
+    "voice clone polling must validate the active database session before polling Fal",
+  );
+
+  assert.match(ttsRoute, /resolveActiveUserSession/);
+  assert.match(ttsRoute, /inactiveSessionResponse/);
+  assert.doesNotMatch(ttsRoute, /resolveUserId/);
+  assert.ok(
+    ttsRoute.indexOf("resolveActiveUserSession(req)") < ttsRoute.indexOf("synthesizeSpeech(spokenText, voiceId"),
+    "TTS must validate the active database session before synthesizing speech",
+  );
+});
+
+test("voice clone completion uses a stable task-level credit reference", async () => {
+  const source = await read("src/app/api/voice-clone/route.ts");
+
+  assert.match(source, /function voiceCloneChargeRef\(/);
+  assert.match(source, /createHash\("sha256"\)/);
+  assert.match(
+    source,
+    /chargeForGeneration\(\s*userId,\s*VOICE_CLONE_SURCHARGE,\s*"voice-clone",\s*voiceCloneChargeRef\(userId, jobId, cloneId\)/s,
+  );
+});

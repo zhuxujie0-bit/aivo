@@ -22,6 +22,42 @@ export interface SpokespersonComposition {
   edgeFeather: number;
 }
 
+export function scoreBackdropPixels(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+): BackdropRegionScores {
+  const safeWidth = Math.max(1, Math.floor(width));
+  const safeHeight = Math.max(1, Math.floor(height));
+  if (pixels.length < safeWidth * safeHeight) {
+    throw new Error("背景分析像素数据不足");
+  }
+
+  const regions: Array<keyof BackdropRegionScores> = ["left", "center", "right"];
+  const scores = {} as BackdropRegionScores;
+  for (let regionIndex = 0; regionIndex < regions.length; regionIndex += 1) {
+    const startX = Math.floor((safeWidth * regionIndex) / 3);
+    const endX = regionIndex === 2 ? safeWidth : Math.floor((safeWidth * (regionIndex + 1)) / 3);
+    let difference = 0;
+    let comparisons = 0;
+    for (let y = 0; y < safeHeight; y += 1) {
+      for (let x = startX; x < endX; x += 1) {
+        const current = pixels[y * safeWidth + x];
+        if (x + 1 < endX) {
+          difference += Math.abs(current - pixels[y * safeWidth + x + 1]);
+          comparisons += 1;
+        }
+        if (y + 1 < safeHeight) {
+          difference += Math.abs(current - pixels[(y + 1) * safeWidth + x]);
+          comparisons += 1;
+        }
+      }
+    }
+    scores[regions[regionIndex]] = comparisons ? difference / comparisons : 0;
+  }
+  return scores;
+}
+
 type PartialComposition = Partial<SpokespersonComposition> | null | undefined;
 
 const DEFAULT_COMPOSITION: SpokespersonComposition = {

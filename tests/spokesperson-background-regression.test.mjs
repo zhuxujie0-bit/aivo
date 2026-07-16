@@ -33,7 +33,7 @@ test("background compositor decodes Bria VP9 alpha with libvpx-vp9", async () =>
   const source = await read("src/lib/spokesperson-background.ts");
 
   assert.match(source, /BRIA_ALPHA_DECODER_ARGS\s*=\s*\["-c:v",\s*"libvpx-vp9"\]/);
-  assert.equal(source.match(/\.\.\.BRIA_ALPHA_DECODER_ARGS,\s*"-i",\s*args\.foreground/g)?.length, 3);
+  assert.equal(source.match(/\.\.\.BRIA_ALPHA_DECODER_ARGS,\s*"-i",\s*args\.foreground/g)?.length, 4);
 });
 
 test("HeyGen lipsync persists background metadata and delays completion until it is composed", async () => {
@@ -111,4 +111,32 @@ test("manual composition validation clamps unsafe values", async () => {
     flipX: true,
     edgeFeather: 2,
   });
+});
+
+test("backdrop scoring identifies the quietest image third", async () => {
+  const mod = await import(new URL("../src/lib/spokesperson-composition.ts", import.meta.url));
+  const width = 9;
+  const height = 3;
+  const pixels = Uint8Array.from([
+    0, 255, 0, 80, 80, 80, 20, 20, 20,
+    255, 0, 255, 80, 80, 80, 20, 20, 20,
+    0, 255, 0, 80, 80, 80, 20, 20, 20,
+  ]);
+
+  const scores = mod.scoreBackdropPixels(pixels, width, height);
+  assert.ok(scores.left > scores.center);
+  assert.equal(scores.center, 0);
+  assert.equal(scores.right, 0);
+});
+
+test("smart compositor analyzes alpha, scores backdrops and ends with foreground", async () => {
+  const source = await read("src/lib/spokesperson-background.ts");
+
+  assert.match(source, /alphaextract,bbox=min_val=16/);
+  assert.match(source, /gblur=sigma=/);
+  assert.match(source, /shortest=1/);
+  assert.match(source, /buildGreenScreenArgs/);
+  assert.match(source, /0x00FF00/);
+  assert.match(source, /scoreImageBackdrop/);
+  assert.match(source, /scoreVideoBackdrop/);
 });

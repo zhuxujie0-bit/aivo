@@ -51,6 +51,22 @@ test("viral image route validates, charges, generates, persists and refunds", as
   assert.match(source, /proxifyAll/);
 });
 
+test("viral image idempotency refs fit the legacy credit ledger limit", async () => {
+  const source = await read("src/app/api/ai-tool/viral-image/route.ts");
+
+  assert.match(source, /createHash/);
+  assert.match(source, /function buildViralImageChargeRef/);
+  assert.match(source, /\.digest\("hex"\)\.slice\(0,\s*48\)/);
+  assert.match(source, /return `viral-image:\$\{digest\}`/);
+  assert.doesNotMatch(
+    source,
+    /`viral-image:\$\{userId\}:\$\{body\.submissionId\}`/,
+  );
+
+  const chargeRefLength = "viral-image:".length + 48;
+  assert.ok(`refund:${"x".repeat(chargeRefLength)}`.length <= 80);
+});
+
 test("viral image workspace exposes upload, controls, billing and saved results", async () => {
   const page = await read("src/app/agent/aiTool/viral-image/page.tsx");
   const workspace = await read("src/components/viral-image/ViralImageWorkspace.tsx");

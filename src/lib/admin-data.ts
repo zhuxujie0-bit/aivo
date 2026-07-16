@@ -65,6 +65,19 @@ async function hasMembershipOverrideColumn(pool: Pool): Promise<boolean> {
   }
 }
 
+async function ensureMembershipOverrideColumn(pool: Pool): Promise<boolean> {
+  if (await hasMembershipOverrideColumn(pool)) return true;
+  try {
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_override BOOLEAN`);
+    membershipOverrideColumn = true;
+    return true;
+  } catch (err) {
+    console.error("[admin-data] ensure membership_override failed:", (err as Error).message);
+    membershipOverrideColumn = false;
+    return false;
+  }
+}
+
 function userSelect(hasOverrideColumn: boolean): string {
   const overrideExpr = hasOverrideColumn ? "u.membership_override" : "NULL::boolean";
   const paidPlanExpr = `EXISTS (
@@ -183,7 +196,7 @@ export async function setUserMembership(id: string, isMember: boolean): Promise<
   const pool = getPool();
   if (!pool) return null;
   try {
-    const hasOverrideColumn = await hasMembershipOverrideColumn(pool);
+    const hasOverrideColumn = await ensureMembershipOverrideColumn(pool);
     if (!hasOverrideColumn) return null;
     await pool.query(`UPDATE users SET membership_override = $1 WHERE id = $2`, [isMember, id]);
     return getAdminUser(id);

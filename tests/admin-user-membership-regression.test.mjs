@@ -16,6 +16,7 @@ test("admin user data exposes manually editable membership status", async () => 
   assert.match(data, /isMember/);
   assert.match(data, /membership_override/);
   assert.match(data, /setUserMembership/);
+  assert.match(data, /ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_override BOOLEAN/);
   assert.match(data, /package_type = 'plan'/);
 
   assert.match(migration, /ALTER TABLE users/);

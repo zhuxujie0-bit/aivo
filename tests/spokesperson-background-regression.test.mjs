@@ -140,3 +140,27 @@ test("smart compositor analyzes alpha, scores backdrops and ends with foreground
   assert.match(source, /scoreImageBackdrop/);
   assert.match(source, /scoreVideoBackdrop/);
 });
+
+test("recompose is owner scoped and does not charge or call external models", async () => {
+  const route = await read("src/app/api/spokesperson/recompose/route.ts").catch(() => "");
+  const assets = await read("src/lib/generated-assets.ts");
+
+  assert.match(route, /findByIdForUser/);
+  assert.match(route, /updateDoneAssetForUser/);
+  assert.match(route, /recomposeForeground/);
+  assert.doesNotMatch(route, /chargeForGeneration|fal\.queue|submitLipsync|synthesizeSpeech/);
+  assert.match(assets, /updateDoneAssetForUser/);
+  assert.match(assets, /rehostAssetUrls/);
+  assert.match(assets, /meta\.chromaKeyUrl/);
+});
+
+test("video status returns saved smart composition metadata", async () => {
+  const capture = await read("src/lib/generation-capture.ts");
+  const status = await read("src/app/api/video-status/route.ts");
+
+  assert.match(capture, /assetId/);
+  assert.match(capture, /chromaKeyUrl/);
+  assert.match(capture, /composition/);
+  assert.match(status, /asset\.meta/);
+  assert.match(status, /chromaKeyUrl/);
+});

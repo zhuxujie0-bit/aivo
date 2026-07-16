@@ -134,6 +134,7 @@ test("smart compositor analyzes alpha, scores backdrops and ends with foreground
 
   assert.match(source, /alphaextract,bbox=min_val=16/);
   assert.match(source, /gblur=sigma=/);
+  assert.match(source, /geq=lum=/);
   assert.match(source, /shortest=1/);
   assert.match(source, /buildGreenScreenArgs/);
   assert.match(source, /0x00FF00/);
@@ -178,4 +179,14 @@ test("result page can tune and recompose the person layer", async () => {
   assert.match(page, /应用调整/);
   assert.match(page, /\/api\/spokesperson\/recompose/);
   assert.match(page, /下载色键绿素材/);
+});
+
+test("visual composition harness uses bundled ffmpeg and local output paths", async () => {
+  const script = await read("scripts/test-spokesperson-composition.mjs").catch(() => "");
+
+  assert.match(script, /ffmpeg-static/);
+  assert.match(script, /--foreground/);
+  assert.match(script, /--background/);
+  assert.match(script, /--output-dir/);
+  assert.doesNotMatch(script, /FAL_KEY|HEYGEN_API_KEY|OPENAI/);
 });

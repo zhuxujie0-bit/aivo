@@ -24,6 +24,8 @@ const OUTPUT_WIDTH = 720;
 const OUTPUT_HEIGHT = 1280;
 const BRIA_ALPHA_DECODER_ARGS = ["-c:v", "libvpx-vp9"];
 const NEUTRAL_REGION_SCORES: BackdropRegionScores = { left: 0, center: 0, right: 0 };
+const BOTTOM_ALPHA_FADE =
+  "geq=lum='lum(X\\,Y)*if(lt(Y\\,H*0.92)\\,1\\,(H-Y)/(H*0.08))'";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -191,13 +193,12 @@ function foregroundFilter(bounds: AlphaBounds, composition: SpokespersonComposit
   const flip = composition.flipX ? ",hflip" : "";
   const scaled = `[0:v]crop=${bounds.width}:${bounds.height}:${bounds.x}:${bounds.y}${flip},` +
     `scale=${size.width}:${size.height}:flags=lanczos,format=yuva420p`;
-  if (composition.edgeFeather <= 0) {
-    return { filter: `${scaled}[fg]`, ...size };
-  }
-  const sigma = composition.edgeFeather.toFixed(2);
+  const alphaFilter = composition.edgeFeather > 0
+    ? `alphaextract,gblur=sigma=${composition.edgeFeather.toFixed(2)},${BOTTOM_ALPHA_FADE}`
+    : `alphaextract,${BOTTOM_ALPHA_FADE}`;
   return {
     filter: `${scaled},split[fgc][fga];` +
-      `[fga]alphaextract,gblur=sigma=${sigma}[mask];[fgc][mask]alphamerge[fg]`,
+      `[fga]${alphaFilter}[mask];[fgc][mask]alphamerge[fg]`,
     ...size,
   };
 }

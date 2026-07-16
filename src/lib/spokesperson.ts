@@ -205,7 +205,10 @@ export async function synthesizeSpeech(
   }
 
   if (isFalQwenVoiceId(voiceId)) {
-    return synthesizeFalQwenSpeech(text, voiceId);
+    const qwen = await synthesizeFalQwenSpeech(text, voiceId);
+    return clampedSpeed === 1
+      ? qwen
+      : adjustAudioSpeed(qwen.audioUrl, clampedSpeed, qwen.durationMs);
   }
 
   const legacy = await synthesizeSpeechHeyGen(text, voiceId, clampedSpeed);
@@ -308,6 +311,55 @@ export class FfmpegUnavailableError extends Error {
   constructor() {
     super("ffmpeg_unavailable");
     this.name = "FfmpegUnavailableError";
+  }
+}
+
+async function adjustAudioSpeed(
+  audioUrl: string,
+  speed: number,
+  originalDurationMs?: number,
+): Promise<TtsResult> {
+  if (!FFMPEG_ENABLED) throw new FfmpegUnavailableError();
+  const response = await fetch(audioUrl);
+  if (!response.ok) {
+    throw new Error(`download qwen tts audio failed: HTTP ${response.status}`);
+  }
+
+  const dir = await mkdtemp(join(tmpdir(), "qwen-tts-speed-"));
+  const input = join(dir, "input");
+  const output = join(dir, "output.mp3");
+  try {
+    await writeFile(input, Buffer.from(await response.arrayBuffer()));
+    await new Promise<void>((resolve, reject) => {
+      const ff = spawn(
+        FFMPEG_BIN,
+        ["-y", "-i", input, "-filter:a", `atempo=${speed}`, "-vn", "-f", "mp3", output],
+        { stdio: ["ignore", "ignore", "pipe"] },
+      );
+      let stderr = "";
+      ff.stderr.on("data", (chunk) => {
+        stderr += chunk.toString();
+      });
+      ff.on("error", (error: NodeJS.ErrnoException) => {
+        reject(error.code === "ENOENT" ? new FfmpegUnavailableError() : error);
+      });
+      ff.on("close", (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`ffmpeg atempo failed (${code}): ${stderr.slice(-400)}`));
+      });
+    });
+    const outputBytes = await readFile(output);
+    const uploaded = await fal.storage.upload(
+      new Blob([new Uint8Array(outputBytes)], { type: "audio/mpeg" }),
+    );
+    return {
+      audioUrl: uploaded,
+      durationMs: originalDurationMs
+        ? Math.round(originalDurationMs / speed)
+        : undefined,
+    };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
 

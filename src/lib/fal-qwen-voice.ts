@@ -19,6 +19,11 @@ export interface VoiceCloneStatusResult {
   error?: string;
 }
 
+export interface FalQwenTtsResult {
+  audioUrl: string;
+  durationMs?: number;
+}
+
 function requireFalKey(): string {
   const key = process.env.FAL_KEY?.trim();
   if (!key) throw new Error("FAL_KEY is not configured");
@@ -112,4 +117,65 @@ export async function getFalQwenVoiceCloneStatus(
     voiceId,
     previewUrl: result.data?.audio?.url,
   };
+}
+
+async function ensureFalHostedAudio(audioUrl: string): Promise<string> {
+  if (isAllowedImageHost(audioUrl) || isAllowedConfiguredMediaUrl(audioUrl)) {
+    return audioUrl;
+  }
+  const response = await fetch(audioUrl);
+  if (!response.ok) {
+    throw new Error(`qwen tts audio download failed: HTTP ${response.status}`);
+  }
+  const contentType = response.headers.get("content-type") || "audio/mpeg";
+  return fal.storage.upload(
+    new Blob([new Uint8Array(await response.arrayBuffer())], { type: contentType }),
+  );
+}
+
+export async function synthesizeFalQwenSpeech(
+  text: string,
+  voiceId: string,
+): Promise<FalQwenTtsResult> {
+  const startedAt = Date.now();
+  try {
+    requireFalKey();
+    const embeddingUrl = decodeFalQwenVoiceId(voiceId);
+    if (!embeddingUrl) throw new Error("invalid or expired qwen voice id");
+
+    const result = await fal.subscribe(FAL_QWEN_VOICE_TTS_MODEL, {
+      input: {
+        text,
+        speaker_voice_embedding_file_url: embeddingUrl,
+        language: "Auto",
+      },
+      logs: false,
+    }) as { data?: { audio?: { url?: string; duration?: number } } };
+
+    const providerAudioUrl = result.data?.audio?.url;
+    if (!providerAudioUrl) throw new Error("qwen tts returned no audio url");
+    const audioUrl = await ensureFalHostedAudio(providerAudioUrl);
+    const duration = result.data?.audio?.duration;
+    console.info("[fal-qwen-voice] tts completed", {
+      provider: "fal",
+      model: FAL_QWEN_VOICE_TTS_MODEL,
+      operation: "tts",
+      status: "completed",
+      durationMs: Date.now() - startedAt,
+    });
+    return {
+      audioUrl,
+      durationMs: typeof duration === "number" ? Math.round(duration * 1000) : undefined,
+    };
+  } catch (error) {
+    console.info("[fal-qwen-voice] tts failed", {
+      provider: "fal",
+      model: FAL_QWEN_VOICE_TTS_MODEL,
+      operation: "tts",
+      status: "failed",
+      durationMs: Date.now() - startedAt,
+      errorCategory: error instanceof Error ? error.name : "UnknownError",
+    });
+    throw error;
+  }
 }

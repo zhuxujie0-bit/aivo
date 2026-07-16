@@ -20,8 +20,11 @@ import { join } from "node:path";
 import path from "node:path";
 import { synthesizeSpeechHeyGen } from "@/lib/heygen";
 import {
+  decodeFalQwenVoiceId,
   getFalQwenVoiceCloneStatus,
+  isFalQwenVoiceId,
   submitFalQwenVoiceClone,
+  synthesizeFalQwenSpeech,
   type VoiceCloneStatusResult,
 } from "@/lib/fal-qwen-voice";
 import { isPresetVoice } from "@/lib/tts-voices";
@@ -162,16 +165,23 @@ export interface TtsResult {
   durationMs?: number;
 }
 
+const LEGACY_HEYGEN_VOICE_ID = /^[A-Za-z0-9 ()_一-龥-]{2,80}$/;
+
+export function isValidSpokespersonVoiceId(id: string): boolean {
+  if (isPresetVoice(id)) return true;
+  if (isFalQwenVoiceId(id)) return decodeFalQwenVoiceId(id) !== null;
+  return LEGACY_HEYGEN_VOICE_ID.test(id);
+}
+
 /**
  * Read `text` in `voiceId`. Returns a fal CDN audio url — stage 5
  * (/api/generate-video) SSRF-guards audio to fal hosts, so HeyGen output is
  * re-hosted to fal.storage before returning.
  *
  * Provider routing by voice-id type:
- *   - MiniMax PRESET id (in TTS_VOICES)   → fal/MiniMax TTS (already fal-hosted).
- *   - anything else (a HeyGen cloned id)  → HeyGen TTS, then re-host to fal.
- * This keeps the curated preset voices on MiniMax while cloned voices use the
- * HeyGen timbre they were created with.
+ *   - MiniMax preset id → fal/MiniMax TTS.
+ *   - fal-qwen handle   → fal/Qwen cloned-voice TTS.
+ *   - historical id    → legacy HeyGen TTS, then re-host to fal.
  */
 export async function synthesizeSpeech(
   text: string,
@@ -180,32 +190,29 @@ export async function synthesizeSpeech(
 ): Promise<TtsResult> {
   const clampedSpeed = Math.min(2, Math.max(0.5, Number(speed) || 1));
 
-  if (!isPresetVoice(voiceId)) {
-    // Cloned (HeyGen) voice → HeyGen TTS → re-host the HeyGen mp3 to fal.storage
-    // so the downstream avatar/lipsync host allowlist still accepts it.
-    const { audioUrl: heygenUrl, durationMs } = await synthesizeSpeechHeyGen(
-      text,
-      voiceId,
-      clampedSpeed,
-    );
-    const falUrl = await rehostAudioToFal(heygenUrl);
-    return { audioUrl: falUrl, durationMs };
+  if (isPresetVoice(voiceId)) {
+    const res = (await fal.subscribe(FAL_TTS_MODEL, {
+      input: {
+        text,
+        voice_setting: { voice_id: voiceId, speed: clampedSpeed },
+      },
+      logs: false,
+    })) as { data?: { audio?: { url?: string }; duration_ms?: number } };
+
+    const audioUrl = res?.data?.audio?.url;
+    if (!audioUrl) throw new Error("tts returned no audio url");
+    return { audioUrl, durationMs: res?.data?.duration_ms };
   }
 
-  // Preset voice → fal/MiniMax (output is already a fal CDN url).
-  const res = (await fal.subscribe(FAL_TTS_MODEL, {
-    input: {
-      text,
-      voice_setting: { voice_id: voiceId, speed: clampedSpeed },
-    },
-    logs: false,
-  })) as { data?: { audio?: { url?: string }; duration_ms?: number } };
-
-  const audioUrl = res?.data?.audio?.url;
-  if (!audioUrl) {
-    throw new Error("tts returned no audio url");
+  if (isFalQwenVoiceId(voiceId)) {
+    return synthesizeFalQwenSpeech(text, voiceId);
   }
-  return { audioUrl, durationMs: res?.data?.duration_ms };
+
+  const legacy = await synthesizeSpeechHeyGen(text, voiceId, clampedSpeed);
+  return {
+    audioUrl: await rehostAudioToFal(legacy.audioUrl),
+    durationMs: legacy.durationMs,
+  };
 }
 
 // Download an (external) audio url and re-upload to fal.storage, returning the

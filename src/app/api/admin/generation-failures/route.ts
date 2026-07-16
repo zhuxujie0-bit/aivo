@@ -26,7 +26,8 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const { rows } = await pool.query(
+    const [failuresResult, columnsResult] = await Promise.all([
+      pool.query(
       `SELECT id, provider, model, context, error, meta, created_at, updated_at
          FROM generated_assets
         WHERE status = 'failed'
@@ -34,8 +35,19 @@ export async function GET(req: NextRequest) {
         ORDER BY created_at DESC
         LIMIT $2`,
       [context, limit],
-    );
-    return NextResponse.json({ failures: rows });
+      ),
+      pool.query(
+        `SELECT column_name
+           FROM information_schema.columns
+          WHERE table_schema = current_schema()
+            AND table_name = 'generated_assets'
+          ORDER BY ordinal_position`,
+      ),
+    ]);
+    return NextResponse.json({
+      failures: failuresResult.rows,
+      columns: columnsResult.rows.map((row) => row.column_name),
+    });
   } catch (error) {
     console.error("[admin/generation-failures] query failed:", String(error));
     return NextResponse.json({ error: "失败任务读取失败" }, { status: 500 });

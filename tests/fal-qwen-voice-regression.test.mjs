@@ -92,3 +92,12 @@ test("TTS routes preset, Qwen, and legacy HeyGen voice IDs separately", async ()
   assert.match(route, /isValidSpokespersonVoiceId/);
   assert.doesNotMatch(route, /\{2,80\}/);
 });
+
+test("non-default Qwen speed uses FFmpeg atempo and returns fal-hosted audio", async () => {
+  const source = await read("src/lib/spokesperson.ts");
+
+  assert.match(source, /async function adjustAudioSpeed/);
+  assert.match(source, /"-filter:a",\s*`atempo=\$\{speed\}`/);
+  assert.match(source, /fal\.storage\.upload/);
+  assert.match(source, /clampedSpeed === 1/);
+});

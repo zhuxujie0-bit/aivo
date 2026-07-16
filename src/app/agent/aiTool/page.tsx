@@ -7,6 +7,8 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 
 const TOOLS = [
+  { label: "爆款图片复刻", labelEn: "Viral Image Remake", sub: "参考爆款构图与光影，生成你自己的高转化商品图", subEn: "Learn a viral visual formula while preserving your own product", badge: "New", image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/enterprise/v1-hero-product.jpg", grad: "linear-gradient(135deg, #431407, #b45309)", href: "/agent/aiTool/viral-image", cardClass: "tool-card-viral-image", effectOverlayClass: null },
+  { label: "爆款视频复刻", labelEn: "Viral Video Remake", sub: "上传人物图片与动作视频，一键复刻同款动作", subEn: "Transfer motion from a reference video to your character", badge: "New", image: "/tool-demos/viral-video-motion.jpg", grad: "linear-gradient(135deg, #111827, #4f46e5)", href: "/agent/aiTool/viral-video", cardClass: "tool-card-viral-video", effectOverlayClass: null },
   { label: "AI抠图", labelEn: "AI Cutout", sub: "自动识别前景，精准智能抠图", subEn: "Auto-detects the subject for precise smart cutout", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-cutout.jpg", grad: "linear-gradient(135deg, #1a0a2a, #3a1a5a)", href: "/agent/aiTool/cutout", cardClass: "tool-card-cutout", effectOverlayClass: null },
   { label: "无损放大", labelEn: "Lossless Upscale", sub: "4× 无损放大，保持原图清晰度", subEn: "4× lossless upscaling, keeps original sharpness", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-upscale.jpg", grad: "linear-gradient(135deg, #0a2a3a, #1a5a7a)", href: "/agent/aiTool/upscale", cardClass: "tool-card-upscale", effectOverlayClass: null },
   { label: "AI超清", labelEn: "AI Enhance", sub: "智能提升画质，让模糊变清晰", subEn: "Smart quality boost that turns blur into clarity", badge: null, image: "https://engintel-assets.oss-cn-beijing.aliyuncs.com/tool-demos/tool-enhance.jpg", grad: "linear-gradient(135deg, #0a1a2a, #1a3a5a)", href: "/agent/aiTool/upscale?mode=enhance", cardClass: "tool-card-enhance", effectOverlayClass: "enhance-blur-overlay" },
@@ -51,6 +53,8 @@ export default function AIToolPage() {
         }
 
         /* Card wraps — base transition (transform + border-color) */
+        .tool-card-viral-image,
+        .tool-card-viral-video,
         .tool-card-cutout,
         .tool-card-upscale,
         .tool-card-enhance,
@@ -63,6 +67,8 @@ export default function AIToolPage() {
         }
 
         /* ─── Trigger scan bar on card hover ─── */
+        .tool-card-viral-image:hover .scan-bar,
+        .tool-card-viral-video:hover .scan-bar,
         .tool-card-cutout:hover .scan-bar,
         .tool-card-upscale:hover .scan-bar,
         .tool-card-enhance:hover .scan-bar,
@@ -83,6 +89,8 @@ export default function AIToolPage() {
           transition: background 0.25s ease;
           z-index: 1;
         }
+        .tool-card-viral-image:hover .card-overlay,
+        .tool-card-viral-video:hover .card-overlay,
         .tool-card-cutout:hover .card-overlay,
         .tool-card-upscale:hover .card-overlay,
         .tool-card-enhance:hover .card-overlay,
@@ -286,9 +294,23 @@ export default function AIToolPage() {
           box-shadow: 0 8px 26px rgba(99, 102, 241, 0.22);
         }
 
+        .tool-card-viral-image:hover {
+          transform: translateY(-2px);
+          border-color: rgba(245, 158, 11, 0.62) !important;
+          box-shadow: 0 8px 28px rgba(234, 88, 12, 0.22);
+        }
+
+        .tool-card-viral-video:hover {
+          transform: translateY(-2px);
+          border-color: rgba(99, 102, 241, 0.62) !important;
+          box-shadow: 0 8px 28px rgba(79, 70, 229, 0.24);
+        }
+
         /* Accessibility: disable animations for users who prefer reduced motion */
         @media (prefers-reduced-motion: reduce) {
           .scan-bar,
+          .tool-card-viral-image:hover .scan-bar,
+          .tool-card-viral-video:hover .scan-bar,
           .tool-card-cutout:hover .scan-bar,
           .tool-card-upscale:hover .scan-bar,
           .tool-card-enhance:hover .scan-bar,
@@ -306,6 +328,8 @@ export default function AIToolPage() {
             animation: none;
             clip-path: inset(100% 0 0 0);
           }
+          .tool-card-viral-image,
+          .tool-card-viral-video,
           .tool-card-cutout,
           .tool-card-upscale,
           .tool-card-enhance,
@@ -355,7 +379,7 @@ export default function AIToolPage() {
       {/* Section Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
         <span style={{ fontSize: 15, fontWeight: "600", color: mode === "light" ? "var(--et-text)" : tokens.text }}>{t("全部工具", "All Tools")}</span>
-        <span style={{ fontSize: 12, color: mode === "light" ? "var(--et-text-subtle)" : tokens.textAlpha(0.35) }}>{t("已上线8个工具", "8 tools live")}</span>
+        <span style={{ fontSize: 12, color: mode === "light" ? "var(--et-text-subtle)" : tokens.textAlpha(0.35) }}>{t(`已上线${TOOLS.length}个工具`, `${TOOLS.length} tools live`)}</span>
       </div>
 
       {/* Tool Grid */}

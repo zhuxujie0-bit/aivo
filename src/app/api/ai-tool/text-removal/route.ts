@@ -32,6 +32,7 @@ export async function POST(req: NextRequest) {
       prompt: PROMPT,
       size: "auto",
       outputFormat: "png",
+      providerScope: "ai-tool",
     });
     if (!url) throw new Error("No result from gpt-image edit (text separation)");
     return NextResponse.json({ url: proxify(url) });

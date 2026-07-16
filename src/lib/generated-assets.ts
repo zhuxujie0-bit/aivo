@@ -45,6 +45,7 @@ export interface GeneratedAsset {
   urls: string[];
   thumbnail_url: string | null;
   context: string | null;
+  meta: Record<string, unknown>;
   error: string | null;
   created_at: string;
   updated_at: string;
@@ -52,7 +53,7 @@ export interface GeneratedAsset {
 
 const COLUMNS =
   "id, user_id, kind, provider, status, request_id, model, cost, charge_ref, charge_reason, " +
-  "prompt_preview, urls, thumbnail_url, context, error, created_at, updated_at";
+  "prompt_preview, urls, thumbnail_url, context, meta, error, created_at, updated_at";
 
 function normalize(row: Record<string, unknown> | null | undefined): GeneratedAsset | null {
   if (!row) return null;
@@ -62,6 +63,9 @@ function normalize(row: Record<string, unknown> | null | undefined): GeneratedAs
     cost: Number(row.cost ?? 0),
     // urls is jsonb; pg parses it to a JS array already, but guard non-arrays.
     urls: Array.isArray(row.urls) ? (row.urls as string[]) : [],
+    meta: row.meta && typeof row.meta === "object" && !Array.isArray(row.meta)
+      ? row.meta as Record<string, unknown>
+      : {},
   };
 }
 
@@ -76,6 +80,7 @@ export interface CreatePendingArgs {
   chargeReason?: string | null;
   promptPreview?: string | null;
   context?: string | null;
+  meta?: Record<string, unknown>;
   // image sync path can pass urls straight in via markDone instead; optional here.
 }
 
@@ -89,8 +94,8 @@ export async function createPending(args: CreatePendingArgs): Promise<GeneratedA
   try {
     const { rows } = await pool.query(
       `INSERT INTO generated_assets
-         (user_id, kind, provider, status, request_id, model, cost, charge_ref, charge_reason, prompt_preview, context)
-       VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8, $9, $10)
+         (user_id, kind, provider, status, request_id, model, cost, charge_ref, charge_reason, prompt_preview, context, meta)
+       VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
        RETURNING ${COLUMNS}`,
       [
         args.userId,
@@ -103,6 +108,7 @@ export async function createPending(args: CreatePendingArgs): Promise<GeneratedA
         args.chargeReason ?? null,
         args.promptPreview ?? null,
         args.context ?? null,
+        JSON.stringify(args.meta ?? {}),
       ],
     );
     return normalize(rows[0] as Record<string, unknown>);

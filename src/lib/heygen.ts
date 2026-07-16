@@ -13,36 +13,68 @@
 // produces (they pass /api/generate-video's SSRF allowlist), so HeyGen fetches
 // them directly — no asset upload to HeyGen is needed.
 
-const HEYGEN_BASE = "https://api.heygen.com";
+import {
+  HEYGEN_CLIP_MODEL,
+  HEYGEN_MODEL,
+  type HeyGenKind,
+} from "@/lib/heygen-constants";
 
-export type HeyGenKind = "image" | "lipsync";
+export {
+  HEYGEN_CLIP_MODEL,
+  HEYGEN_LIPSYNC_COST,
+  HEYGEN_MODEL,
+  HEYGEN_TALKING_AVATAR_COST,
+  heygenKindFromModel,
+  type HeyGenKind,
+} from "@/lib/heygen-constants";
 
-// 算力 cost per HeyGen generation. HeyGen bills ~$0.05/sec (≈$3/min) from a
-// separate prepaid USD wallet — ~2-3x the fal paths (talkingAvatar 55 /
-// lipsync 45), so both HeyGen paths are priced at 120. Charged flat per
-// generation (not duration-scaled) to match the existing credit model.
-export const HEYGEN_TALKING_AVATAR_COST = 120;
-export const HEYGEN_LIPSYNC_COST = 120;
+const HEYGEN_BASE = process.env.HEYGEN_BASE_URL || "https://api.heygen.com";
 
-// model strings round-tripped through the page back to /api/video-status. No
-// "/" so they never collide with fal ids; the poll route matches "heygen".
-export const HEYGEN_MODEL = {
-  image: "heygen-image",
-  lipsync: "heygen-lipsync",
-} as const;
+type HeyGenUseCase =
+  | "digital-human-image"
+  | "digital-human-lipsync"
+  | "digital-human-voice"
+  | "ai-clipping";
 
-function apiKey(): string {
+function fallbackModelForUseCase(useCase: HeyGenUseCase): string {
+  if (useCase === "digital-human-lipsync") return HEYGEN_MODEL.lipsync;
+  if (useCase === "digital-human-voice") return "heygen-voice";
+  if (useCase === "ai-clipping") return HEYGEN_CLIP_MODEL;
+  return HEYGEN_MODEL.image;
+}
+
+async function resolveHeyGenProvider(useCase: HeyGenUseCase): Promise<{
+  baseURL: string;
+  apiKey: string;
+  model: string;
+}> {
+  const { resolveMediaProviderForUseCase } = await import("@/lib/media-provider-config");
+  const provider = await resolveMediaProviderForUseCase(useCase);
+  if (provider?.provider === "heygen") {
+    return {
+      baseURL: provider.baseURL || HEYGEN_BASE,
+      apiKey: provider.apiKey,
+      model: provider.model || fallbackModelForUseCase(useCase),
+    };
+  }
+
   const k = process.env.HEYGEN_API_KEY;
   if (!k) throw new Error("HEYGEN_API_KEY is not configured");
-  return k;
+  return {
+    baseURL: HEYGEN_BASE,
+    apiKey: k,
+    model: fallbackModelForUseCase(useCase),
+  };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function heygenFetch(path: string, init: RequestInit): Promise<any> {
-  const res = await fetch(`${HEYGEN_BASE}${path}`, {
+async function heygenFetch(path: string, init: RequestInit, useCase: HeyGenUseCase): Promise<any> {
+  const provider = await resolveHeyGenProvider(useCase);
+  const baseURL = provider.baseURL.replace(/\/+$/, "");
+  const res = await fetch(`${baseURL}${path}`, {
     ...init,
     headers: {
-      "x-api-key": apiKey(),
+      "x-api-key": provider.apiKey,
       "content-type": "application/json",
       accept: "application/json",
       ...(init.headers || {}),
@@ -103,7 +135,7 @@ export async function submitImageToVideo(args: SubmitImageArgs): Promise<string>
   const json = await heygenFetch("/v3/videos", {
     method: "POST",
     body: JSON.stringify(body),
-  });
+  }, "digital-human-image");
   const id = json?.data?.video_id;
   if (!id) {
     throw new Error(`HeyGen /v3/videos: no video_id in response: ${JSON.stringify(json)}`);
@@ -128,7 +160,7 @@ export async function submitLipsync(args: SubmitLipsyncArgs): Promise<string> {
   const json = await heygenFetch("/v3/lipsyncs", {
     method: "POST",
     body: JSON.stringify(body),
-  });
+  }, "digital-human-lipsync");
   const id = json?.data?.lipsync_id;
   if (!id) {
     throw new Error(`HeyGen /v3/lipsyncs: no lipsync_id in response: ${JSON.stringify(json)}`);
@@ -148,7 +180,7 @@ export type HeyGenStatus =
 // Mapped to the same shape the fal/ark branches of /api/video-status emit.
 export async function getHeyGenStatus(id: string, kind: HeyGenKind): Promise<HeyGenStatus> {
   const path = kind === "lipsync" ? `/v3/lipsyncs/${id}` : `/v3/videos/${id}`;
-  const json = await heygenFetch(path, { method: "GET" });
+  const json = await heygenFetch(path, { method: "GET" }, kind === "lipsync" ? "digital-human-lipsync" : "digital-human-image");
   const d = json?.data || {};
   const s = String(d.status || "").toLowerCase();
 
@@ -163,16 +195,6 @@ export async function getHeyGenStatus(id: string, kind: HeyGenKind): Promise<Hey
   return { status: "IN_PROGRESS" };
 }
 
-// Map a round-tripped model string back to its HeyGen kind (used by the poll
-// route, which only has the model string from the query params).
-export function heygenKindFromModel(model: string | null | undefined): HeyGenKind | null {
-  if (!model) return null;
-  if (model === HEYGEN_MODEL.lipsync) return "lipsync";
-  if (model === HEYGEN_MODEL.image) return "image";
-  if (model.startsWith("heygen")) return "image"; // defensive default
-  return null;
-}
-
 // ── AI Clipping (长视频自动切片 → 多条可发布短视频) ──────────────────────────────
 //
 // HeyGen AI Clipping takes ONE long source video (a public https url OR a HeyGen
@@ -181,10 +203,6 @@ export function heygenKindFromModel(model: string | null | undefined): HeyGenKin
 //   submit:  POST /v3/ai-clipping            → data.ai_clipping_id   (HTTP 202)
 //   poll:    GET  /v3/ai-clipping/{id}        → data.{status,progress,clips[]}
 // Reuses heygenFetch (x-api-key auth + base url + non-2xx throw) — no new client.
-
-// model string round-tripped through generated_assets (no "/" so it never
-// collides with a fal request_id). Persisted per-clip in /api/heygen/clip-status.
-export const HEYGEN_CLIP_MODEL = "heygen-clip";
 
 export interface SubmitAiClippingArgs {
   videoUrl?: string;
@@ -235,7 +253,7 @@ export async function submitAiClipping(args: SubmitAiClippingArgs): Promise<stri
   const json = await heygenFetch("/v3/ai-clipping", {
     method: "POST",
     body: JSON.stringify(body),
-  });
+  }, "ai-clipping");
   // Defensive about nesting: documented under data, tolerate top-level too.
   const id = json?.data?.ai_clipping_id ?? json?.ai_clipping_id;
   if (!id) {
@@ -274,7 +292,10 @@ export async function submitClipJob(args: SubmitClipJobArgs): Promise<string> {
   const video = hasUrl
     ? { type: "url", url: args.videoUrl }
     : { type: "asset_id", asset_id: args.assetId };
-  const maxClips = Math.max(1, Math.min(10, Math.round(args.maxClips || 1)));
+  const requestedMaxClips = Number(args.maxClips);
+  const maxClips = Number.isFinite(requestedMaxClips)
+    ? Math.max(1, Math.min(10, Math.round(requestedMaxClips)))
+    : 5;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const body: Record<string, any> = {
@@ -300,7 +321,7 @@ export async function submitClipJob(args: SubmitClipJobArgs): Promise<string> {
   const json = await heygenFetch("/v3/clips", {
     method: "POST",
     body: JSON.stringify(body),
-  });
+  }, "ai-clipping");
   const id = json?.data?.clip_job_id ?? json?.clip_job_id;
   if (!id) {
     throw new Error(`HeyGen /v3/clips: no clip_job_id in response: ${JSON.stringify(json)}`);
@@ -354,7 +375,7 @@ function clampPercent(v: unknown): number {
 // (keep polling); unknown clip status → "pending". Never throws on a missing
 // field — only heygenFetch's non-2xx throws propagate.
 export async function getAiClippingStatus(id: string): Promise<AiClippingStatus> {
-  const json = await heygenFetch(`/v3/ai-clipping/${id}`, { method: "GET" });
+  const json = await heygenFetch(`/v3/ai-clipping/${id}`, { method: "GET" }, "ai-clipping");
   const d = json?.data ?? json ?? {};
 
   const rawStatus = String(d.status || "").toLowerCase();
@@ -397,7 +418,7 @@ export async function getAiClippingStatus(id: string): Promise<AiClippingStatus>
 
 // GET /v3/clips/{clip_job_id} -> normalized AiClippingStatus.
 export async function getClipJobStatus(id: string): Promise<AiClippingStatus> {
-  const json = await heygenFetch(`/v3/clips/${id}`, { method: "GET" });
+  const json = await heygenFetch(`/v3/clips/${id}`, { method: "GET" }, "ai-clipping");
   const d = json?.data ?? json ?? {};
 
   const rawStatus = String(d.status || "").toLowerCase();
@@ -479,7 +500,7 @@ export async function submitVoiceCloneHeyGen(
       ...(language ? { language } : {}),
       remove_background_noise: true,
     }),
-  });
+  }, "digital-human-voice");
   const cloneId = submit?.data?.voice_clone_id;
   if (!cloneId) {
     throw new Error(`HeyGen /v3/voices/clone: no voice_clone_id: ${JSON.stringify(submit)}`);
@@ -490,7 +511,7 @@ export async function submitVoiceCloneHeyGen(
 export async function getVoiceCloneStatusHeyGen(
   cloneId: string,
 ): Promise<HeyGenCloneStatusResult> {
-  const json = await heygenFetch(`/v3/voices/${cloneId}`, { method: "GET" });
+  const json = await heygenFetch(`/v3/voices/${cloneId}`, { method: "GET" }, "digital-human-voice");
   const d = json?.data || {};
   const status = String(d.status || "").toLowerCase();
 
@@ -563,7 +584,7 @@ export async function synthesizeSpeechHeyGen(
   const json = await heygenFetch("/v3/voices/speech", {
     method: "POST",
     body: JSON.stringify({ text, voice_id: voiceId, speed: clampedSpeed }),
-  });
+  }, "digital-human-voice");
   const audioUrl = json?.data?.audio_url;
   if (!audioUrl) {
     throw new Error(`HeyGen /v3/voices/speech: no audio_url: ${JSON.stringify(json)}`);

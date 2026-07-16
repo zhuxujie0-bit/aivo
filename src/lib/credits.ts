@@ -223,13 +223,25 @@ export async function listPaidPackageTitles(userId: string): Promise<string[]> {
   }
 }
 
-// 该用户是否购买过任意「订阅套餐」(package_type='plan')。
+// 该用户是否购买过任意「订阅套餐」(package_type='plan')，或被后台人工设置会员状态。
 // 水印判定用：从未付费 / 仅买过充值算力包(topup)的用户 = 免费档 → 导出时打 AIVO 水印；
-// 买过任意订阅套餐(个人/企业)的用户 → 不打水印。DB 异常时返回 false(即按免费档处理，
+// 买过任意订阅套餐(个人/企业) / 后台设为会员的用户 → 不打水印。DB 异常时返回 false(即按免费档处理，
 // 宁可多打水印也不放过应打的，符合水印的商业目的)。
 export async function userHasPaidPlan(userId: string | null): Promise<boolean> {
   const pool = getPool();
   if (!pool || !userId) return false;
+  try {
+    const { rows } = await pool.query(
+      `SELECT membership_override FROM users WHERE id = $1 LIMIT 1`,
+      [userId],
+    );
+    const override = (rows[0] as { membership_override?: unknown } | undefined)?.membership_override;
+    if (override !== null && override !== undefined) return Boolean(override);
+  } catch (err) {
+    if (!/membership_override/.test((err as Error).message)) {
+      console.error("[credits] membership override check failed:", (err as Error).message);
+    }
+  }
   try {
     const { rows } = await pool.query(
       `SELECT 1 FROM (

@@ -11,6 +11,15 @@ import MasonryShowcase from "@/components/create/MasonryShowcase";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useI18n } from "@/components/uiPrefs";
 
+const AI_TOOL_ROUTES: Record<string, string> = {
+  "hit-image": "/agent/aiTool/viral-image",
+  "hit-video": "/agent/aiTool/viral-video",
+  "scene-replace": "/agent/aiTool/scene",
+  "partial-repaint": "/agent/aiTool/inpaint",
+  "product-replace": "/agent/aiTool/product-swap",
+  cutout: "/agent/aiTool/cutout",
+};
+
 // Flyelep「创意」landing replica. Compose here → 生成 jumps to the workspace
 // (/agent/inspiration), carrying the prompt + params via sessionStorage.
 export default function CreatePage() {
@@ -59,7 +68,7 @@ export default function CreatePage() {
 
       {/* scroll container (mimics el-scrollbar, infinite-feel) */}
       <div style={{ height: "100%", overflowY: "auto", overflowX: "hidden" }}>
-        <div style={{ maxWidth: 1280, margin: "0 auto", padding: "0 24px 80px" }}>
+        <div style={{ maxWidth: isMobile ? "100%" : 1680, margin: "0 auto", padding: "0 24px 80px" }}>
           <CreateHero
             mode={mode}
             onModeChange={(m) =>
@@ -78,7 +87,7 @@ export default function CreatePage() {
           {!isMobile && (
             <>
               <div style={{ marginTop: 56, position: "relative", zIndex: 1 }}>
-                <AIToolGallery onToolClick={() => router.push("/agent/aiTool")} />
+                <AIToolGallery onToolClick={(key) => router.push(AI_TOOL_ROUTES[key] ?? "/agent/aiTool")} />
               </div>
               <div style={{ marginTop: 48, position: "relative", zIndex: 1 }}>
                 <MasonryShowcase />

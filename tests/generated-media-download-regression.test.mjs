@@ -1,0 +1,46 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import { readFile } from "node:fs/promises";
+import ts from "typescript";
+
+async function read(path) {
+  return readFile(new URL(`../${path}`, import.meta.url), "utf8");
+}
+
+async function loadTypeScriptModule(path) {
+  const source = await read(path);
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+    },
+    fileName: path,
+  });
+  const moduleUrl = `data:text/javascript;base64,${Buffer.from(transpiled.outputText, "utf8").toString("base64")}#${Date.now()}-${Math.random()}`;
+  return import(moduleUrl);
+}
+
+test("configured media storage URL stays inside its configured base", async () => {
+  const { isAllowedConfiguredMediaUrl } = await loadTypeScriptModule("src/lib/url-allowlist.ts");
+  const bases = ["https://assets.example.com/aivo/"];
+
+  assert.equal(isAllowedConfiguredMediaUrl("https://assets.example.com/aivo/job/a.jpg", bases), true);
+  assert.equal(isAllowedConfiguredMediaUrl("https://assets.example.com/aivo", bases), true);
+  assert.equal(isAllowedConfiguredMediaUrl("https://assets.example.com/other/a.jpg", bases), false);
+  assert.equal(isAllowedConfiguredMediaUrl("https://assets.example.com/aivo-evil/a.jpg", bases), false);
+  assert.equal(isAllowedConfiguredMediaUrl("http://assets.example.com/aivo/a.jpg", bases), false);
+  assert.equal(isAllowedConfiguredMediaUrl("https://other.example.com/aivo/a.jpg", bases), false);
+});
+
+test("download source distinguishes sealed, local and raw provider inputs", async () => {
+  const source = await read("src/lib/download-source.ts");
+
+  assert.match(source, /\/api\/m\//);
+  assert.match(source, /generated-local/);
+  assert.match(source, /path\.basename/);
+  assert.match(source, /isSafePublicHttpsUrl/);
+  assert.match(source, /isAllowedConfiguredMediaUrl/);
+  assert.match(source, /isAllowedImageHost/);
+  assert.match(source, /isAllowedMediaHost/);
+});

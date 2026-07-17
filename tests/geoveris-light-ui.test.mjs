@@ -5,6 +5,34 @@ import test from "node:test";
 const html = readFileSync(new URL("../public/chenyu-geo.html", import.meta.url), "utf8");
 const visibleText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
+function readPngMetadata(relativePath) {
+  const png = readFileSync(new URL(relativePath, import.meta.url));
+  assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  return {
+    width: png.readUInt32BE(16),
+    height: png.readUInt32BE(20),
+    colorType: png[25],
+  };
+}
+
+test("browser tab uses the standalone Geoveris mark", () => {
+  const head = html.match(/<head>[\s\S]*?<\/head>/)?.[0] ?? "";
+  assert.match(head, /<link rel="icon" type="image\/png" sizes="32x32" href="\/brand\/geoveris-favicon-32\.png">/);
+  assert.match(head, /<link rel="apple-touch-icon" sizes="180x180" href="\/brand\/geoveris-apple-touch-icon\.png">/);
+  assert.doesNotMatch(head, /rel="icon"[^>]*geoveris-logo-black\.png/);
+
+  assert.deepEqual(readPngMetadata("../public/brand/geoveris-favicon-32.png"), {
+    width: 32,
+    height: 32,
+    colorType: 6,
+  });
+  assert.deepEqual(readPngMetadata("../public/brand/geoveris-apple-touch-icon.png"), {
+    width: 180,
+    height: 180,
+    colorType: 6,
+  });
+});
+
 test("Geoveris uses the approved light answer-coordinate visual system", () => {
   assert.match(html, /--page:\s*#f7f9fc/i);
   assert.match(html, /--ink:\s*#0b1220/i);

@@ -4,9 +4,9 @@
 
 **Goal:** Replace the Geoveris browser-tab icon with the approved standalone geometric mark while preserving the visible horizontal wordmark.
 
-**Architecture:** Create dedicated transparent square raster assets derived from the existing high-resolution Geoveris wordmark, then reference those assets only from favicon-related `<link>` elements. A Node regression test will validate both the HTML contract and PNG dimensions/alpha channel.
+**Architecture:** Create dedicated transparent square raster assets by deterministically cropping the existing high-resolution Geoveris wordmark, then reference those assets only from favicon-related `<link>` elements. A Node regression test will validate both the HTML contract and PNG dimensions/alpha channel.
 
-**Tech Stack:** Static HTML, Node.js test runner, PNG IHDR metadata, built-in image generation/editing, macOS `sips`.
+**Tech Stack:** Static HTML, Node.js test runner, PNG IHDR metadata, macOS `sips`.
 
 ## Global Constraints
 
@@ -75,25 +75,20 @@ Expected: FAIL because the standalone favicon links and assets do not exist.
 
 - [ ] **Step 3: Produce the transparent geometric-mark assets**
 
-Use the built-in image editing workflow with `public/brand/geoveris-logo-black.png` as the edit target. Preserve only the exact left geometric mark on a flat removable chroma-key background, remove the chroma key with the bundled helper, then resize the validated transparent master:
+Use deterministic pixel cropping with `public/brand/geoveris-logo-black.png` as the source. The approved mark occupies the left side of the existing transparent PNG; crop that source without redrawing it, then resize the cropped master:
 
 ```bash
-python "${CODEX_HOME:-$HOME/.codex}/skills/.system/imagegen/scripts/remove_chroma_key.py" \
-  --input tmp/imagegen/geoveris-mark-chroma.png \
-  --out tmp/imagegen/geoveris-mark-transparent.png \
-  --auto-key border \
-  --soft-matte \
-  --transparent-threshold 12 \
-  --opaque-threshold 220 \
-  --despill
+sips -c 310 310 --cropOffset 14 0 \
+  public/brand/geoveris-logo-black.png \
+  --out tmp/geoveris-mark-transparent.png
 
-sips -z 32 32 tmp/imagegen/geoveris-mark-transparent.png \
+sips -z 32 32 tmp/geoveris-mark-transparent.png \
   --out public/brand/geoveris-favicon-32.png
-sips -z 180 180 tmp/imagegen/geoveris-mark-transparent.png \
+sips -z 180 180 tmp/geoveris-mark-transparent.png \
   --out public/brand/geoveris-apple-touch-icon.png
 ```
 
-Validate both outputs with `sips -g pixelWidth -g pixelHeight -g hasAlpha` and confirm square dimensions plus `hasAlpha: yes`.
+Validate the crop visually against the source, then validate both outputs with `sips -g pixelWidth -g pixelHeight -g hasAlpha` and confirm square dimensions plus `hasAlpha: yes`.
 
 - [ ] **Step 4: Reference only the standalone icons in the document head**
 

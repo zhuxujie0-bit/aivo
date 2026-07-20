@@ -75,19 +75,12 @@ export async function downloadGeneratedImage(
   );
 }
 
-/**
- * Produce a true high-definition download instead of merely re-encoding the
- * generation result. The existing server endpoint owns authorization, credit
- * charging, and the 4× AuraSR call; this helper only coordinates that result
- * with the normal trusted download route.
- */
-export async function downloadHighDefinitionImage(
-  options: GeneratedImageDownloadOptions,
-): Promise<void> {
+/** Request the existing 4× AuraSR pipeline and return its trusted media URL. */
+export async function requestHighDefinitionImageUrl(imageUrl: string): Promise<string> {
   const response = await fetch("/api/ai-tool/upscale", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ imageUrl: options.url }),
+    body: JSON.stringify({ imageUrl }),
   });
   const data = await response.json().catch(() => ({})) as { url?: unknown; error?: unknown };
 
@@ -98,9 +91,23 @@ export async function downloadHighDefinitionImage(
     );
   }
 
+  return data.url;
+}
+
+/**
+ * Produce a true high-definition download instead of merely re-encoding the
+ * generation result. The existing server endpoint owns authorization, credit
+ * charging, and the 4× AuraSR call; this helper only coordinates that result
+ * with the normal trusted download route.
+ */
+export async function downloadHighDefinitionImage(
+  options: GeneratedImageDownloadOptions,
+): Promise<void> {
+  const highDefinitionUrl = await requestHighDefinitionImageUrl(options.url);
+
   await downloadGeneratedImage({
     ...options,
-    url: data.url,
+    url: highDefinitionUrl,
     format: "png",
     quality: 100,
   });

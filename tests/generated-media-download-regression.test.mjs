@@ -70,6 +70,7 @@ test("high-definition image download upscales before saving a PNG", async () => 
   const source = await read("src/lib/generated-media-download.ts");
 
   assert.match(source, /export async function downloadHighDefinitionImage/);
+  assert.match(source, /export async function requestHighDefinitionImageUrl/);
   assert.match(source, /"\/api\/ai-tool\/upscale"/);
   assert.match(source, /format:\s*"png"/);
   assert.match(source, /quality:\s*100/);
@@ -80,6 +81,15 @@ test("main single-image download uses the high-definition downloader", async () 
 
   assert.match(source, /downloadHighDefinitionImage/);
   assert.match(source, /正在生成高清图/);
+});
+
+test("canvas export upgrades every image layer before exporting PNG files", async () => {
+  const source = await read("src/app/agent/inspiration/page.tsx");
+
+  assert.match(source, /requestHighDefinitionImageUrl/);
+  assert.match(source, /正在生成\s*\$\{imageLayerCount\}\s*张高清图/);
+  assert.match(source, /format:\s*"png",\s*quality:\s*100/);
+  assert.match(source, /canvas-hd\.zip/);
 });
 
 test("all image generation result pages use the shared downloader", async () => {

@@ -49,7 +49,7 @@ import {
 } from "@/lib/workflow";
 import { type HistoryTurn, type HistoryImageRef, type AssetEntry, buildAssetManifest, flattenAssets, snippet } from "@/lib/chat-history";
 import { normalizeProductTranslateLanguage } from "@/lib/product-image-translate";
-import { downloadGeneratedImage, downloadGeneratedVideo, downloadHighDefinitionImage } from "@/lib/generated-media-download";
+import { downloadGeneratedImage, downloadGeneratedVideo, downloadHighDefinitionImage, requestHighDefinitionImageUrl } from "@/lib/generated-media-download";
 
 // 保存一条生成历史 → POST /api/generations（服务端写 PG，user 作用域）。
 // 现在「图片」与「主流程视频(veo3/seeddance→ark)」都在服务端持久化了（generate-stream
@@ -4535,6 +4535,8 @@ export default function InspirationPage() {
     if (exportable.length === 0) { showToast("画布上没有可导出的素材"); return; }
     // A video on the canvas can only be packaged per-item, never flattened.
     if (canvasItems.some((ci) => ci.kind === "video" && !ci.hidden)) setExportMode("zip");
+    setDownloadFormat("png");
+    setDownloadQuality(100);
     setPendingDownload("canvas");
     setShowDownloadModal(true);
   };
@@ -4561,19 +4563,29 @@ export default function InspirationPage() {
       if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
     }
     // Each layer carries its kind: videos pass through, images convert/composite.
-    const layers = media.map((it) =>
+    let layers = media.map((it) =>
       it.kind === "video"
         ? { url: it.url, kind: "video" as const }
         : { url: it.url, x: it.x - minX, y: it.y - minY, w: it.width, h: itemHeight(it), rotation: it.rotation || 0, kind: "image" as const }
     );
 
-    showToast("正在导出...");
     try {
+      const imageLayerCount = layers.filter((layer) => layer.kind === "image").length;
+      let completedHighDefinitionLayers = 0;
+      for (let i = 0; i < layers.length; i++) {
+        const layer = layers[i];
+        if (layer.kind !== "image") continue;
+        completedHighDefinitionLayers++;
+        showToast(`正在生成 ${imageLayerCount} 张高清图（${completedHighDefinitionLayers}/${imageLayerCount}）...`);
+        layers[i] = { ...layer, url: await requestHighDefinitionImageUrl(layer.url) };
+      }
+
+      showToast("正在导出高清图...");
       const res = await fetch("/api/export", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           layers, outW: maxX - minX, outH: maxY - minY,
-          format: downloadFormat, quality: downloadQuality,
+          format: "png", quality: 100,
           mode,
           background: exportBg,
         }),
@@ -4583,7 +4595,7 @@ export default function InspirationPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = mode === "items" ? "canvas.zip" : `canvas.${downloadFormat}`;
+      a.download = mode === "items" ? "canvas-hd.zip" : "canvas-hd.png";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -8104,9 +8116,9 @@ export default function InspirationPage() {
               );
             })()}
 
-            {pendingDownload === "single" ? (
+            {pendingDownload === "single" || pendingDownload === "canvas" ? (
               <div style={{ marginBottom: 24, borderRadius: 10, padding: "14px 14px 13px", background: "rgba(var(--et-accent-rgb),0.10)", border: "1px solid rgba(var(--et-accent-rgb),0.22)" }}>
-                <div style={{ color: tokens.text, fontSize: 13, fontWeight: 600, marginBottom: 5 }}>自动生成 4× 高清图</div>
+                <div style={{ color: tokens.text, fontSize: 13, fontWeight: 600, marginBottom: 5 }}>{pendingDownload === "canvas" ? "所有图片自动生成 4× 高清图" : "自动生成 4× 高清图"}</div>
                 <div style={{ color: tokens.textAlpha(0.5), fontSize: 11, lineHeight: 1.6 }}>AI 会先提升图片真实像素，再以 PNG 高清格式下载。</div>
               </div>
             ) : (
@@ -8181,7 +8193,7 @@ export default function InspirationPage() {
                   fontFamily: "'Noto Sans SC', sans-serif",
                 }}
               >
-                {pendingDownload === "detail" ? `下载全部 (${detailSections.length}张)` : pendingDownload === "canvas" ? (exportMode === "zip" ? "打包下载" : "导出") : "生成高清图并下载"}
+                {pendingDownload === "detail" ? `下载全部 (${detailSections.length}张)` : pendingDownload === "canvas" ? (exportMode === "zip" ? "生成高清图并打包" : "生成高清图并导出") : "生成高清图并下载"}
               </button>
             </div>
           </div>

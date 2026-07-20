@@ -2,9 +2,9 @@
 
 > **供自动化开发流程使用：** 按任务顺序执行并使用清单记录进度。
 
-**目标：** 让 AIVO 主创作页的单张图片下载，先生成真实 4× 高清图，再下载 PNG 文件。
+**目标：** 让 AIVO 主创作页的单张图片下载和画布导出，都先生成真实 4× 高清图，再下载 PNG 文件。
 
-**方案：** 继续使用现有的 `fal-ai/aura-sr` 作为唯一的超分服务。新增一个前端下载辅助函数：先请求超分接口，再复用现有可信下载接口保存结果。该流程仅接入主创作页的单张图片下载，避免“下载全部”时每张图都隐式产生一次超分费用。
+**方案：** 继续使用现有的 `fal-ai/aura-sr` 作为唯一的超分服务。新增一个前端下载辅助函数：先请求超分接口，再复用现有可信下载接口保存结果。画布导出时，所有图片图层会逐张超分后再统一导出；视频图层保持原样。
 
 **技术栈：** Next.js、TypeScript、Node 测试运行器，以及现有的 `/api/ai-tool/upscale`、`/api/download` 接口。
 
@@ -142,3 +142,44 @@ await downloadHighDefinitionImage({
 运行：`npx tsc --noEmit`
 
 结果：通过。
+
+### 任务 4：画布导出自动处理所有图片图层
+
+**文件：**
+
+- 修改：`src/app/agent/inspiration/page.tsx`
+- 修改：`src/lib/generated-media-download.ts`
+- 测试：`tests/generated-media-download-regression.test.mjs`
+
+**接口：**
+
+- 使用：`requestHighDefinitionImageUrl(imageUrl: string): Promise<string>`。
+- 产出：画布导出会逐张处理全部图片图层，并固定输出 PNG；视频图层不重编码。
+
+- [x] **步骤 1：编写失败的回归测试**
+
+```js
+test("canvas export upgrades every image layer before exporting PNG files", async () => {
+  const source = await read("src/app/agent/inspiration/page.tsx");
+  assert.match(source, /requestHighDefinitionImageUrl/);
+  assert.match(source, /正在生成\s*\$\{imageLayerCount\}\s*张高清图/);
+  assert.match(source, /format:\s*"png",\s*quality:\s*100/);
+  assert.match(source, /canvas-hd\.zip/);
+});
+```
+
+- [x] **步骤 2：确认测试在实现前失败**
+
+运行：`node --test tests/generated-media-download-regression.test.mjs`
+
+结果：高清 URL 辅助函数和画布导出逻辑尚不存在，因此测试失败。
+
+- [x] **步骤 3：实现逐张超分和无选择 PNG 导出**
+
+画布中的图片图层按顺序请求 4× 超分服务，拿到高清 URL 后再调用现有导出接口。导出格式固定为 PNG、质量固定为 100，避免 JPEG 二次压缩；进度提示显示当前需处理的图片数量。
+
+- [x] **步骤 4：确认回归测试和类型检查通过**
+
+运行：`node --test tests/generated-media-download-regression.test.mjs && npx tsc --noEmit`
+
+结果：9 项定向测试全部通过，TypeScript 校验通过。

@@ -49,7 +49,7 @@ import {
 } from "@/lib/workflow";
 import { type HistoryTurn, type HistoryImageRef, type AssetEntry, buildAssetManifest, flattenAssets, snippet } from "@/lib/chat-history";
 import { normalizeProductTranslateLanguage } from "@/lib/product-image-translate";
-import { downloadGeneratedImage, downloadGeneratedVideo } from "@/lib/generated-media-download";
+import { downloadGeneratedImage, downloadGeneratedVideo, downloadHighDefinitionImage } from "@/lib/generated-media-download";
 
 // 保存一条生成历史 → POST /api/generations（服务端写 PG，user 作用域）。
 // 现在「图片」与「主流程视频(veo3/seeddance→ark)」都在服务端持久化了（generate-stream
@@ -1245,6 +1245,7 @@ export default function InspirationPage() {
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [downloadFormat, setDownloadFormat] = useState<"jpg" | "png" | "webp">("jpg");
   const [downloadQuality, setDownloadQuality] = useState(90);
+  const [isHighDefinitionDownloading, setIsHighDefinitionDownloading] = useState(false);
   const [pendingDownload, setPendingDownload] = useState<"single" | "detail" | "canvas" | null>(null);
   // C7 — canvas export options (only used when pendingDownload === "canvas")
   const [exportScope, setExportScope] = useState<"all" | "selected">("all");
@@ -2816,6 +2817,10 @@ export default function InspirationPage() {
   const handleExport = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!selectedImage) return;
+    if (isHighDefinitionDownloading) {
+      showToast(t("高清图正在生成，请稍候...", "Your HD image is being prepared..."));
+      return;
+    }
     setPendingDownload("single");
     setShowDownloadModal(true);
   };
@@ -4485,17 +4490,20 @@ export default function InspirationPage() {
   const executeDownload = async () => {
     setShowDownloadModal(false);
     if (pendingDownload === "single" && selectedImage) {
-      showToast(t("正在下载...", "Downloading..."));
+      setIsHighDefinitionDownloading(true);
+      showToast(t("正在生成高清图...", "Preparing HD image..."));
       try {
-        await downloadGeneratedImage({
+        await downloadHighDefinitionImage({
           url: selectedImage,
-          filename: "aivo-image",
-          format: downloadFormat,
-          quality: downloadQuality,
+          filename: "aivo-image-hd",
         });
       } catch (downloadError) {
         showToast(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));
+      } finally {
+        setIsHighDefinitionDownloading(false);
+        setPendingDownload(null);
       }
+      return;
     } else if (pendingDownload === "detail" && detailSections.length) {
       showToast(t("正在下载...", "Downloading..."));
       let downloaded = 0;
@@ -8043,7 +8051,9 @@ export default function InspirationPage() {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ fontSize: 15, fontWeight: 600, color: tokens.text, marginBottom: 20 }}>{pendingDownload === "canvas" ? "导出画布" : "下载设置"}</div>
+            <div style={{ fontSize: 15, fontWeight: 600, color: tokens.text, marginBottom: 20 }}>
+              {pendingDownload === "canvas" ? "导出画布" : pendingDownload === "single" ? "高清下载" : "下载设置"}
+            </div>
 
             {pendingDownload === "canvas" && (() => {
               const seg = (val: string, cur: string, set: () => void, label: string) => (
@@ -8094,50 +8104,59 @@ export default function InspirationPage() {
               );
             })()}
 
-            <div style={{ marginBottom: 20 }}>
-              <div style={{ fontSize: 11, color: tokens.textAlpha(0.4), marginBottom: 8 }}>文件格式</div>
-              <div style={{ display: "flex", gap: 8 }}>
-                {(["jpg", "png", "webp"] as const).map(fmt => (
-                  <button
-                    key={fmt}
-                    onClick={() => setDownloadFormat(fmt)}
-                    style={{
-                      flex: 1, height: 36, borderRadius: 8, cursor: "pointer",
-                      fontSize: 12, fontWeight: 500,
-                      border: downloadFormat === fmt ? "1.5px solid var(--et-accent)" : `1px solid ${tokens.borderAlpha(0.1)}`,
-                      background: downloadFormat === fmt ? "rgba(var(--et-accent-rgb),0.18)" : tokens.textAlpha(0.04),
-                      color: downloadFormat === fmt ? tokens.accentSoft : tokens.textAlpha(0.55),
-                      fontFamily: "'Noto Sans SC', sans-serif",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    {fmt}
-                  </button>
-                ))}
+            {pendingDownload === "single" ? (
+              <div style={{ marginBottom: 24, borderRadius: 10, padding: "14px 14px 13px", background: "rgba(var(--et-accent-rgb),0.10)", border: "1px solid rgba(var(--et-accent-rgb),0.22)" }}>
+                <div style={{ color: tokens.text, fontSize: 13, fontWeight: 600, marginBottom: 5 }}>自动生成 4× 高清图</div>
+                <div style={{ color: tokens.textAlpha(0.5), fontSize: 11, lineHeight: 1.6 }}>AI 会先提升图片真实像素，再以 PNG 高清格式下载。</div>
               </div>
-            </div>
+            ) : (
+              <>
+                <div style={{ marginBottom: 20 }}>
+                  <div style={{ fontSize: 11, color: tokens.textAlpha(0.4), marginBottom: 8 }}>文件格式</div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {(["jpg", "png", "webp"] as const).map(fmt => (
+                      <button
+                        key={fmt}
+                        onClick={() => setDownloadFormat(fmt)}
+                        style={{
+                          flex: 1, height: 36, borderRadius: 8, cursor: "pointer",
+                          fontSize: 12, fontWeight: 500,
+                          border: downloadFormat === fmt ? "1.5px solid var(--et-accent)" : `1px solid ${tokens.borderAlpha(0.1)}`,
+                          background: downloadFormat === fmt ? "rgba(var(--et-accent-rgb),0.18)" : tokens.textAlpha(0.04),
+                          color: downloadFormat === fmt ? tokens.accentSoft : tokens.textAlpha(0.55),
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                          textTransform: "uppercase",
+                        }}
+                      >
+                        {fmt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-            <div style={{ marginBottom: 24 }}>
-              <div style={{ fontSize: 11, color: tokens.textAlpha(0.4), marginBottom: 8 }}>图片质量</div>
-              <div style={{ display: "flex", gap: 8 }}>
-                {[{ label: "高质量", q: 90 }, { label: "标准", q: 75 }, { label: "压缩", q: 60 }].map(({ label, q }) => (
-                  <button
-                    key={q}
-                    onClick={() => setDownloadQuality(q)}
-                    style={{
-                      flex: 1, height: 36, borderRadius: 8, cursor: "pointer",
-                      fontSize: 12, fontWeight: 500,
-                      border: downloadQuality === q ? "1.5px solid var(--et-accent)" : `1px solid ${tokens.borderAlpha(0.1)}`,
-                      background: downloadQuality === q ? "rgba(var(--et-accent-rgb),0.18)" : tokens.textAlpha(0.04),
-                      color: downloadQuality === q ? tokens.accentSoft : tokens.textAlpha(0.55),
-                      fontFamily: "'Noto Sans SC', sans-serif",
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+                <div style={{ marginBottom: 24 }}>
+                  <div style={{ fontSize: 11, color: tokens.textAlpha(0.4), marginBottom: 8 }}>图片质量</div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {[{ label: "高质量", q: 90 }, { label: "标准", q: 75 }, { label: "压缩", q: 60 }].map(({ label, q }) => (
+                      <button
+                        key={q}
+                        onClick={() => setDownloadQuality(q)}
+                        style={{
+                          flex: 1, height: 36, borderRadius: 8, cursor: "pointer",
+                          fontSize: 12, fontWeight: 500,
+                          border: downloadQuality === q ? "1.5px solid var(--et-accent)" : `1px solid ${tokens.borderAlpha(0.1)}`,
+                          background: downloadQuality === q ? "rgba(var(--et-accent-rgb),0.18)" : tokens.textAlpha(0.04),
+                          color: downloadQuality === q ? tokens.accentSoft : tokens.textAlpha(0.55),
+                          fontFamily: "'Noto Sans SC', sans-serif",
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
 
             <div style={{ display: "flex", gap: 8 }}>
               <button
@@ -8162,7 +8181,7 @@ export default function InspirationPage() {
                   fontFamily: "'Noto Sans SC', sans-serif",
                 }}
               >
-                {pendingDownload === "detail" ? `下载全部 (${detailSections.length}张)` : pendingDownload === "canvas" ? (exportMode === "zip" ? "打包下载" : "导出") : "下载"}
+                {pendingDownload === "detail" ? `下载全部 (${detailSections.length}张)` : pendingDownload === "canvas" ? (exportMode === "zip" ? "打包下载" : "导出") : "生成高清图并下载"}
               </button>
             </div>
           </div>

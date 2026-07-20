@@ -66,6 +66,22 @@ test("shared client downloader owns image and video Blob saves", async () => {
   assert.match(source, /response\.json\(\)/);
 });
 
+test("high-definition image download upscales before saving a PNG", async () => {
+  const source = await read("src/lib/generated-media-download.ts");
+
+  assert.match(source, /export async function downloadHighDefinitionImage/);
+  assert.match(source, /"\/api\/ai-tool\/upscale"/);
+  assert.match(source, /format:\s*"png"/);
+  assert.match(source, /quality:\s*100/);
+});
+
+test("main single-image download uses the high-definition downloader", async () => {
+  const source = await read("src/app/agent/inspiration/page.tsx");
+
+  assert.match(source, /downloadHighDefinitionImage/);
+  assert.match(source, /正在生成高清图/);
+});
+
 test("all image generation result pages use the shared downloader", async () => {
   const imageResultPages = [
     "src/app/agent/inspiration/page.tsx",

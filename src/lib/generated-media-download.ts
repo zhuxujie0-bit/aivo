@@ -75,6 +75,37 @@ export async function downloadGeneratedImage(
   );
 }
 
+/**
+ * Produce a true high-definition download instead of merely re-encoding the
+ * generation result. The existing server endpoint owns authorization, credit
+ * charging, and the 4× AuraSR call; this helper only coordinates that result
+ * with the normal trusted download route.
+ */
+export async function downloadHighDefinitionImage(
+  options: GeneratedImageDownloadOptions,
+): Promise<void> {
+  const response = await fetch("/api/ai-tool/upscale", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ imageUrl: options.url }),
+  });
+  const data = await response.json().catch(() => ({})) as { url?: unknown; error?: unknown };
+
+  if (!response.ok || typeof data.url !== "string" || !data.url) {
+    throw new GeneratedDownloadError(
+      typeof data.error === "string" ? data.error : "高清处理失败，请稍后重试。",
+      response.status,
+    );
+  }
+
+  await downloadGeneratedImage({
+    ...options,
+    url: data.url,
+    format: "png",
+    quality: 100,
+  });
+}
+
 export async function downloadGeneratedVideo(
   options: GeneratedVideoDownloadOptions,
 ): Promise<void> {

@@ -1,33 +1,35 @@
-# High-Definition Image Download Implementation Plan
+# 高清图片下载实现计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **供自动化开发流程使用：** 按任务顺序执行并使用清单记录进度。
 
-**Goal:** Make the main AIVO image-download action create and download a true 4× high-definition PNG.
+**目标：** 让 AIVO 主创作页的单张图片下载，先生成真实 4× 高清图，再下载 PNG 文件。
 
-**Architecture:** Keep the existing `fal-ai/aura-sr` endpoint as the sole super-resolution provider. Add a focused client helper that requests that endpoint and then reuses the existing trusted download endpoint; wire it only to the main single-image download action so bulk downloads do not silently incur one charge per image.
+**方案：** 继续使用现有的 `fal-ai/aura-sr` 作为唯一的超分服务。新增一个前端下载辅助函数：先请求超分接口，再复用现有可信下载接口保存结果。该流程仅接入主创作页的单张图片下载，避免“下载全部”时每张图都隐式产生一次超分费用。
 
-**Tech Stack:** Next.js, TypeScript, Node test runner, existing `/api/ai-tool/upscale` and `/api/download` routes.
+**技术栈：** Next.js、TypeScript、Node 测试运行器，以及现有的 `/api/ai-tool/upscale`、`/api/download` 接口。
 
-## Global Constraints
+## 全局约束
 
-- Do not modify generation, authentication, watermark, or credit rules.
-- Downloaded HD files use PNG and quality 100.
-- Preserve the current multi-image detail-page download behavior.
-- Stage and commit only files changed for this feature.
+- 不修改图片生成、登录鉴权、水印或算力扣费规则。
+- 高清文件固定导出为 PNG，质量为 100。
+- 详情图批量下载保持原有行为。
+- 提交时仅包含本功能实际修改的文件。
 
 ---
 
-### Task 1: Add a high-definition download helper
+### 任务 1：新增高清下载辅助函数
 
-**Files:**
-- Modify: `src/lib/generated-media-download.ts`
-- Test: `tests/generated-media-download-regression.test.mjs`
+**文件：**
 
-**Interfaces:**
-- Consumes: `GeneratedImageDownloadOptions`, `/api/ai-tool/upscale`, and `downloadGeneratedImage`.
-- Produces: `downloadHighDefinitionImage(options: GeneratedImageDownloadOptions): Promise<void>`.
+- 修改：`src/lib/generated-media-download.ts`
+- 测试：`tests/generated-media-download-regression.test.mjs`
 
-- [ ] **Step 1: Write the failing test**
+**接口：**
+
+- 使用：`GeneratedImageDownloadOptions`、`/api/ai-tool/upscale` 与 `downloadGeneratedImage`。
+- 产出：`downloadHighDefinitionImage(options: GeneratedImageDownloadOptions): Promise<void>`。
+
+- [x] **步骤 1：编写失败的回归测试**
 
 ```js
 test("high-definition image download upscales before saving a PNG", async () => {
@@ -39,13 +41,13 @@ test("high-definition image download upscales before saving a PNG", async () => 
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **步骤 2：确认测试在实现前失败**
 
-Run: `node --test tests/generated-media-download-regression.test.mjs`
+运行：`node --test tests/generated-media-download-regression.test.mjs`
 
-Expected: FAIL because `downloadHighDefinitionImage` is not yet exported.
+结果：因尚未导出 `downloadHighDefinitionImage` 而失败。
 
-- [ ] **Step 3: Write minimal implementation**
+- [x] **步骤 3：实现最小可用逻辑**
 
 ```ts
 export async function downloadHighDefinitionImage(
@@ -62,23 +64,25 @@ export async function downloadHighDefinitionImage(
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **步骤 4：确认回归测试通过**
 
-Run: `node --test tests/generated-media-download-regression.test.mjs`
+运行：`node --test tests/generated-media-download-regression.test.mjs`
 
-Expected: PASS.
+结果：通过。
 
-### Task 2: Make the main single-image action download HD output
+### 任务 2：让主创作页单张图片下载走高清流程
 
-**Files:**
-- Modify: `src/app/agent/inspiration/page.tsx`
-- Test: `tests/generated-media-download-regression.test.mjs`
+**文件：**
 
-**Interfaces:**
-- Consumes: `downloadHighDefinitionImage` from `src/lib/generated-media-download.ts`.
-- Produces: A single-image download action that first creates a 4× HD result and surfaces an in-progress toast.
+- 修改：`src/app/agent/inspiration/page.tsx`
+- 测试：`tests/generated-media-download-regression.test.mjs`
 
-- [ ] **Step 1: Write the failing test**
+**接口：**
+
+- 使用：来自 `src/lib/generated-media-download.ts` 的 `downloadHighDefinitionImage`。
+- 产出：单张图片下载前先生成 4× 高清图，并显示处理中提示。
+
+- [x] **步骤 1：编写失败的回归测试**
 
 ```js
 test("main single-image download uses the high-definition downloader", async () => {
@@ -88,13 +92,13 @@ test("main single-image download uses the high-definition downloader", async () 
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **步骤 2：确认测试在实现前失败**
 
-Run: `node --test tests/generated-media-download-regression.test.mjs`
+运行：`node --test tests/generated-media-download-regression.test.mjs`
 
-Expected: FAIL because the page uses only `downloadGeneratedImage`.
+结果：因页面仅调用 `downloadGeneratedImage` 而失败。
 
-- [ ] **Step 3: Write minimal implementation**
+- [x] **步骤 3：实现下载行为与中文交互提示**
 
 ```ts
 showToast(t("正在生成高清图...", "Preparing HD image..."));
@@ -104,35 +108,37 @@ await downloadHighDefinitionImage({
 });
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **步骤 4：确认回归测试通过**
 
-Run: `node --test tests/generated-media-download-regression.test.mjs`
+运行：`node --test tests/generated-media-download-regression.test.mjs`
 
-Expected: PASS.
+结果：通过。
 
-### Task 3: Verify the integrated download path
+### 任务 3：验证完整下载链路
 
-**Files:**
-- Test: `tests/generated-media-download-regression.test.mjs`
+**文件：**
 
-**Interfaces:**
-- Consumes: Completed helper and main-page wiring.
-- Produces: Verified TypeScript and regression-test results.
+- 测试：`tests/generated-media-download-regression.test.mjs`
 
-- [ ] **Step 1: Run targeted regression tests**
+**接口：**
 
-Run: `node --test tests/generated-media-download-regression.test.mjs`
+- 使用：已完成的高清下载辅助函数和主创作页接入。
+- 产出：回归测试和 TypeScript 检查结果。
 
-Expected: PASS with zero failures.
+- [x] **步骤 1：运行定向回归测试**
 
-- [ ] **Step 2: Run the full test suite**
+运行：`node --test tests/generated-media-download-regression.test.mjs`
 
-Run: `npm test`
+结果：8 项测试全部通过。
 
-Expected: PASS with zero failures.
+- [x] **步骤 2：运行完整测试套件**
 
-- [ ] **Step 3: Run TypeScript validation**
+运行：`npm test`
 
-Run: `npx tsc --noEmit`
+结果：本功能相关测试通过；项目既有的 clip、图片翻译和口型视频模块仍有 18 项历史失败，未由本次改动引入。
 
-Expected: exit code 0.
+- [x] **步骤 3：运行 TypeScript 校验**
+
+运行：`npx tsc --noEmit`
+
+结果：通过。

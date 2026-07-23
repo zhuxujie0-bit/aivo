@@ -22,7 +22,7 @@ type Draft = Pick<Provider, "label" | "baseURL" | "model" | "apiKeyEnv">;
 const EMPTY_DRAFT: Draft = {
   label: "OpenAI Local",
   baseURL: "https://api.openai.com/v1",
-  model: "gpt-4o-mini",
+  model: "gpt-5.5",
   apiKeyEnv: "OPENAI_API_KEY",
 };
 
@@ -261,7 +261,7 @@ export default function LlmConfigPage() {
             <Input value={draft.baseURL} onChange={(e) => setDraft((s) => ({ ...s, baseURL: e.target.value }))} placeholder="https://api.openai.com/v1" style={{ width: 240, fontFamily: "monospace", fontSize: 12 }} />
           </DraftField>
           <DraftField label="模型 *">
-            <Input value={draft.model} onChange={(e) => setDraft((s) => ({ ...s, model: e.target.value }))} placeholder="gpt-4o-mini" style={{ width: 160, fontFamily: "monospace", fontSize: 12 }} />
+            <Input value={draft.model} onChange={(e) => setDraft((s) => ({ ...s, model: e.target.value }))} placeholder="gpt-5.5" style={{ width: 160, fontFamily: "monospace", fontSize: 12 }} />
           </DraftField>
           <DraftField label="密钥环境变量">
             <Input value={draft.apiKeyEnv} onChange={(e) => setDraft((s) => ({ ...s, apiKeyEnv: e.target.value }))} placeholder="OPENAI_API_KEY" style={{ width: 170, fontFamily: "monospace", fontSize: 12 }} />

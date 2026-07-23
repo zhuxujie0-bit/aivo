@@ -26,7 +26,7 @@ export interface ProviderRecord {
   id: string;
   label: string;
   baseURL: string; // OpenAI-compatible base, e.g. "https://api.openai.com/v1"
-  model: string; // model id sent to that provider, e.g. "gpt-4o-mini"
+  model: string; // model id sent to that provider, e.g. "gpt-5.5"
   apiKeyEnv: string; // NAME of the env var holding the key, e.g. "OPENAI_API_KEY"
   enabled: boolean;
   order: number; // ascending priority; lower = tried first
@@ -57,7 +57,7 @@ const SEED_PROVIDERS: ProviderRecord[] = [
     id: "openai-local",
     label: "OpenAI Local",
     baseURL: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
+    model: "gpt-5.5",
     apiKeyEnv: "OPENAI_API_KEY",
     enabled: true,
     order: 1,

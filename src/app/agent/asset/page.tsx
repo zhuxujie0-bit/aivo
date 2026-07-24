@@ -1,10 +1,33 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import type { Generation } from "@/lib/generations";
+import {
+  fetchProject,
+  fetchProjects,
+  getProjectLocal,
+  listProjectsLocal,
+  newProjectId,
+  pushProject,
+  type ProjectData,
+  type ProjectMeta,
+} from "@/lib/projects";
+import {
+  chunkProjectAssets,
+  collectGenerationAssets,
+  collectProjectAssets,
+  legacyGenerationToProjectData,
+  projectCoverForKind,
+  projectHasMedia,
+} from "@/lib/asset-projects";
+import {
+  downloadGeneratedVideo,
+  downloadHighDefinitionImage,
+  requestHighDefinitionImageUrl,
+} from "@/lib/generated-media-download";
 
 type TimeFilter = "all" | "today" | "7d" | "30d";
 type AssetTab = "creative" | "aiTool" | "digitalHuman" | "clip";
@@ -150,11 +173,20 @@ export default function AssetPage() {
   const { t } = useI18n();
   const { tokens, mode } = useTheme();
   const isMobile = useIsMobile();
+  const router = useRouter();
   const [tab, setTab] = useState<AssetTab>("creative");
   const [creativeFilter, setCreativeFilter] = useState<CreativeFilter>("image");
   const [aiToolFilter, setAiToolFilter] = useState<AiToolFilter>("all");
   const [search, setSearch] = useState("");
   const [generations, setGenerations] = useState<Generation[]>([]);
+  const [projects, setProjects] = useState<ProjectMeta[]>([]);
+  const [projectData, setProjectData] = useState<Record<string, ProjectData>>({});
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [exportingProjectId, setExportingProjectId] = useState<string | null>(null);
+  const [projectExportProgress, setProjectExportProgress] = useState<Record<string, string>>({});
+  const [projectExportErrors, setProjectExportErrors] = useState<Record<string, string>>({});
+  const [downloadingGenerationId, setDownloadingGenerationId] = useState<string | null>(null);
+  const [generationDownloadErrors, setGenerationDownloadErrors] = useState<Record<string, string>>({});
   // Layered load: paint the cached (per-browser) list instantly, then sync the
   // authoritative per-account list down from the server and overwrite.
   const refresh = useCallback(() => {
@@ -168,6 +200,48 @@ export default function AssetPage() {
       .catch(() => setGenerations(loadLocalClipGenerations()));
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
+
+  useEffect(() => {
+    let active = true;
+
+    const hydrate = async (items: ProjectMeta[]) => {
+      const entries: Array<readonly [string, ProjectData]> = [];
+      // Keep project-history sync bounded. Loading every large conversation at
+      // once can otherwise overwhelm the projects endpoint on mature accounts.
+      for (let index = 0; index < items.length; index += 6) {
+        const batch = await Promise.all(items.slice(index, index + 6).map(async (project) => {
+          const data = await fetchProject(project.id);
+          return data ? [project.id, data] as const : null;
+        }));
+        entries.push(...batch.filter((entry): entry is readonly [string, ProjectData] => entry !== null));
+      }
+      return Object.fromEntries(entries);
+    };
+
+    const loadProjects = async () => {
+      const localProjects = listProjectsLocal();
+      if (active) setProjects(localProjects);
+
+      const localData = Object.fromEntries(localProjects.flatMap((project) => {
+        const data = getProjectLocal(project.id);
+        return data ? [[project.id, data] as const] : [];
+      }));
+      if (active) setProjectData(localData);
+
+      try {
+        const syncedProjects = await fetchProjects();
+        const syncedData = await hydrate(syncedProjects);
+        if (!active) return;
+        setProjects(syncedProjects);
+        setProjectData(syncedData);
+      } finally {
+        if (active) setProjectsLoading(false);
+      }
+    };
+
+    void loadProjects();
+    return () => { active = false; };
+  }, []);
 
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [filterOpen, setFilterOpen] = useState(false);
@@ -208,30 +282,320 @@ export default function AssetPage() {
     );
   }), [generations, search, timeCutoff]);
 
-  const creativeGenerations = filteredGenerations.filter((g) => generationBucket(g) === "creative");
-  const creativeImageGenerations = creativeGenerations.filter((g) => g.media_type === "image");
-  const creativeVideoGenerations = creativeGenerations.filter((g) => g.media_type === "video");
+  const visibleProjects = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return projects.filter((project) => {
+      const data = projectData[project.id];
+      return (
+        !!data &&
+        projectHasMedia(data, creativeFilter) &&
+        (!q || project.title.toLowerCase().includes(q)) &&
+        (timeCutoff === null || project.updatedAt >= timeCutoff)
+      );
+    });
+  }, [creativeFilter, projectData, projects, search, timeCutoff]);
+
+  const projectAssetUrls = useMemo(() => new Set(
+    Object.values(projectData).flatMap((data) => collectProjectAssets(data).map((asset) => asset.url)),
+  ), [projectData]);
+  const legacyCreativeGenerations = useMemo(() => filteredGenerations.filter((generation) => {
+    if (generationBucket(generation) !== "creative" || generation.media_type !== creativeFilter) return false;
+    const assets = collectGenerationAssets(generation);
+    return assets.length > 0 && !assets.some((asset) => projectAssetUrls.has(asset.url));
+  }), [creativeFilter, filteredGenerations, projectAssetUrls]);
+
   const digitalHumanGenerations = filteredGenerations.filter((g) => generationBucket(g) === "digitalHuman");
   const clipGenerations = filteredGenerations.filter((g) => generationBucket(g) === "clip");
   const aiToolGenerations = filteredGenerations.filter((g) => generationBucket(g) === "aiTool");
   const visibleGenerations = (
-    tab === "creative"
-      ? (creativeFilter === "image" ? creativeImageGenerations : creativeVideoGenerations)
-      :
     tab === "digitalHuman" ? digitalHumanGenerations :
     tab === "clip" ? clipGenerations :
-    aiToolFilter === "all"
+    tab === "aiTool" && aiToolFilter === "all"
       ? aiToolGenerations
-      : aiToolGenerations.filter((g) => aiToolFilterOf(g) === aiToolFilter)
+      : tab === "aiTool"
+        ? aiToolGenerations.filter((g) => aiToolFilterOf(g) === aiToolFilter)
+        : []
   );
+  const visibleCount = tab === "creative"
+    ? visibleProjects.length + legacyCreativeGenerations.length
+    : visibleGenerations.length;
 
   const filterActive = timeFilter !== "all";
   const activeOption = timeOptions.find((o) => o.value === timeFilter)!;
+
+  const exportProject = async (project: ProjectMeta) => {
+    setProjectExportErrors((current) => ({ ...current, [project.id]: "" }));
+    setProjectExportProgress((current) => ({ ...current, [project.id]: "" }));
+    setExportingProjectId(project.id);
+    try {
+      const data = projectData[project.id] ?? await fetchProject(project.id);
+      if (!data) throw new Error(t("项目内容读取失败", "Could not load this project"));
+      const assets = collectProjectAssets(data);
+      if (assets.length === 0) throw new Error(t("这个项目还没有可导出的内容", "This project has nothing to export"));
+
+      const filename = project.title.replace(/[\\/:*?"<>|]/g, "-").trim() || t("创意项目", "creative-project");
+      const imageAssetCount = assets.filter((asset) => asset.kind === "image").length;
+      let processedImageCount = 0;
+      const highDefinitionAssets = [];
+      for (const asset of assets) {
+        if (asset.kind !== "image") {
+          highDefinitionAssets.push(asset);
+          continue;
+        }
+
+        processedImageCount++;
+        setProjectExportProgress((current) => ({
+          ...current,
+          [project.id]: t(
+            `正在生成 ${imageAssetCount} 张高清图（${processedImageCount}/${imageAssetCount}）...`,
+            `Preparing ${imageAssetCount} HD images (${processedImageCount}/${imageAssetCount})...`,
+          ),
+        }));
+        highDefinitionAssets.push({ ...asset, url: await requestHighDefinitionImageUrl(asset.url) });
+      }
+
+      setProjectExportProgress((current) => ({ ...current, [project.id]: t("正在打包高清图...", "Packaging HD images...") }));
+      const chunks = chunkProjectAssets(highDefinitionAssets);
+      for (let index = 0; index < chunks.length; index++) {
+        const response = await fetch("/api/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "items",
+            format: "webp",
+            quality: 92,
+            outW: 1000,
+            outH: 1000,
+            layers: chunks[index].map((asset) => ({
+              url: asset.url,
+              kind: asset.kind,
+              x: 0,
+              y: 0,
+              w: 1000,
+              h: 1000,
+            })),
+          }),
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => null) as { error?: string } | null;
+          throw new Error(body?.error || t("导出失败，请稍后重试", "Export failed. Please try again."));
+        }
+
+        const blobUrl = URL.createObjectURL(await response.blob());
+        const link = document.createElement("a");
+        const part = chunks.length > 1 ? `-${t("第", "part-")}${index + 1}` : "";
+        link.href = blobUrl;
+        link.download = chunks.length > 1 ? `${filename}-hd${part}.zip` : `${filename}-hd.zip`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      }
+    } catch (error) {
+      setProjectExportErrors((current) => ({
+        ...current,
+        [project.id]: error instanceof Error ? error.message : t("导出失败，请稍后重试", "Export failed. Please try again."),
+      }));
+    } finally {
+      setExportingProjectId(null);
+      setProjectExportProgress((current) => ({ ...current, [project.id]: "" }));
+    }
+  };
+
+  const openLegacyGeneration = (generation: Generation) => {
+    const projectId = newProjectId();
+    // pushProject writes the local project synchronously before its first await,
+    // so the destination can restore the migrated conversation immediately.
+    void pushProject(projectId, legacyGenerationToProjectData(generation));
+    router.push(`/agent/inspiration?project=${encodeURIComponent(projectId)}`);
+  };
+
+  const openCreativeWorkspace = (mode: CreativeFilter) => {
+    router.push(`/agent/inspiration?from=create&mode=${mode}`);
+  };
+
+  const downloadGeneration = async (generation: Generation) => {
+    const mediaUrl = generation.media_type === "video" ? generation.video_url : generation.images[0];
+    if (!mediaUrl) return;
+
+    setGenerationDownloadErrors((current) => ({ ...current, [generation.id]: "" }));
+    setDownloadingGenerationId(generation.id);
+    try {
+      if (generation.media_type === "image") {
+        await downloadHighDefinitionImage({
+          url: mediaUrl,
+          filename: `aivo-image-${generation.id}-hd`,
+        });
+      } else {
+        await downloadGeneratedVideo({
+          url: mediaUrl,
+          filename: `aivo-video-${generation.id}`,
+        });
+      }
+    } catch (error) {
+      setGenerationDownloadErrors((current) => ({
+        ...current,
+        [generation.id]: error instanceof Error ? error.message : t("下载失败，请稍后重试", "Download failed. Please try again."),
+      }));
+    } finally {
+      setDownloadingGenerationId(null);
+    }
+  };
+
+  const renderProjectCard = (project: ProjectMeta) => {
+    const data = projectData[project.id];
+    const cover = data ? projectCoverForKind(data, creativeFilter) : project.thumbnail;
+    const isVideo = creativeFilter === "video";
+    const exportError = projectExportErrors[project.id];
+    const exportProgress = projectExportProgress[project.id];
+    const openProject = () => router.push(`/agent/inspiration?project=${encodeURIComponent(project.id)}`);
+
+    return (
+      <div
+        key={project.id}
+        role="link"
+        tabIndex={0}
+        onClick={openProject}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openProject();
+          }
+        }}
+        style={{
+          minHeight: 260,
+          borderRadius: 14,
+          overflow: "hidden",
+          background: "var(--et-surface)",
+          border: "1px solid var(--et-border)",
+          display: "flex",
+          flexDirection: "column",
+          cursor: "pointer",
+          transition: "transform 160ms ease, box-shadow 160ms ease",
+        }}
+      >
+        <div style={{ position: "relative", height: 178, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+          {isVideo && cover ? (
+            <video src={cover} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          ) : cover ? (
+            <img src={cover} alt={project.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          ) : (
+            <span style={{ color: "var(--et-text-subtle)", fontSize: 12 }}>{t("暂无预览", "No preview")}</span>
+          )}
+          {isVideo && cover ? (
+            <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
+              <span style={{ width: 42, height: 42, borderRadius: "50%", display: "grid", placeItems: "center", background: "rgba(0,0,0,0.58)", color: "#fff", fontSize: 18, paddingLeft: 2 }}>▶</span>
+            </span>
+          ) : null}
+          <span style={{ position: "absolute", left: 10, top: 10, padding: "4px 8px", borderRadius: 999, background: "rgba(16,16,24,0.72)", color: "#fff", fontSize: 10, backdropFilter: "blur(8px)" }}>
+            {isVideo ? t("视频项目", "Video project") : t("图片项目", "Image project")}
+          </span>
+        </div>
+        <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8, flex: 1 }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13, color: "var(--et-text)", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {project.title || t("未命名项目", "Untitled project")}
+              </div>
+              <div style={{ fontSize: 10, color: "var(--et-text-subtle)", marginTop: 4 }}>
+                {relativeTime(project.updatedAt)} · {t("点击继续创作", "Open with context")}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={exportingProjectId === project.id}
+              onClick={(event) => {
+                event.stopPropagation();
+                void exportProject(project);
+              }}
+              style={{
+                flexShrink: 0,
+                padding: "7px 10px",
+                borderRadius: 8,
+                border: "1px solid var(--et-border)",
+                background: "var(--et-surface-2)",
+                color: "var(--et-text-muted)",
+                fontSize: 12,
+                cursor: exportingProjectId === project.id ? "wait" : "pointer",
+                opacity: exportingProjectId === project.id ? 0.6 : 1,
+              }}
+            >
+              {exportingProjectId === project.id ? t("处理中...", "Processing...") : t("高清导出", "Export HD")}
+            </button>
+          </div>
+          {exportProgress ? <div style={{ color: "var(--et-text-subtle)", fontSize: 10, lineHeight: 1.4 }}>{exportProgress}</div> : null}
+          {exportError ? <div style={{ color: "#e5484d", fontSize: 10, lineHeight: 1.4 }}>{exportError}</div> : null}
+        </div>
+      </div>
+    );
+  };
+
+  const renderLegacyCreativeCard = (generation: Generation) => {
+    const mediaUrl = collectGenerationAssets(generation)[0]?.url ?? "";
+    const isVideo = generation.media_type === "video";
+    const created = Date.parse(generation.created_at);
+    const open = () => openLegacyGeneration(generation);
+    return (
+      <div
+        key={`legacy-${generation.id}`}
+        role="link"
+        tabIndex={0}
+        onClick={open}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            open();
+          }
+        }}
+        style={{
+          minHeight: 260,
+          borderRadius: 14,
+          overflow: "hidden",
+          background: "var(--et-surface)",
+          border: "1px solid var(--et-border)",
+          display: "flex",
+          flexDirection: "column",
+          cursor: "pointer",
+        }}
+      >
+        <div style={{ position: "relative", height: 178, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+          {isVideo && mediaUrl ? (
+            <video src={mediaUrl} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          ) : mediaUrl ? (
+            <img src={mediaUrl} alt={generation.prompt_preview} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          ) : null}
+          {isVideo && mediaUrl ? (
+            <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
+              <span style={{ width: 42, height: 42, borderRadius: "50%", display: "grid", placeItems: "center", background: "rgba(0,0,0,0.58)", color: "#fff", fontSize: 18, paddingLeft: 2 }}>▶</span>
+            </span>
+          ) : null}
+          <span style={{ position: "absolute", left: 10, top: 10, padding: "4px 8px", borderRadius: 999, background: "rgba(16,16,24,0.72)", color: "#fff", fontSize: 10 }}>
+            {t("历史生成", "Legacy creation")}
+          </span>
+        </div>
+        <div style={{ padding: 12, display: "flex", gap: 10, alignItems: "center", flex: 1 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, color: "var(--et-text)", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {generation.prompt_preview || t("历史创作", "Legacy creation")}
+            </div>
+            <div style={{ fontSize: 10, color: "var(--et-text-subtle)", marginTop: 4 }}>
+              {Number.isFinite(created) ? relativeTime(created) : ""} · {t("点击恢复为项目", "Open with context")}
+            </div>
+          </div>
+          <span style={{ flexShrink: 0, padding: "7px 10px", borderRadius: 8, border: "1px solid var(--et-border)", color: "var(--et-text-muted)", fontSize: 12 }}>
+            {t("打开", "Open")}
+          </span>
+        </div>
+      </div>
+    );
+  };
 
   const renderGenerationCard = (g: Generation) => {
     const isVideo = g.media_type === "video";
     const mediaUrl = isVideo ? g.video_url : g.images[0];
     const created = Date.parse(g.created_at);
+    const downloadError = generationDownloadErrors[g.id];
+    const downloading = downloadingGenerationId === g.id;
     return (
       <div
         key={g.id}
@@ -264,54 +628,96 @@ export default function AssetPage() {
             </div>
           </div>
           {mediaUrl && (
-            <a
-              href={mediaUrl}
-              download
-              onClick={(e) => e.stopPropagation()}
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={() => void downloadGeneration(g)}
               style={{
                 flexShrink: 0,
                 padding: "7px 10px",
                 borderRadius: 8,
                 border: "1px solid var(--et-border)",
+                background: "var(--et-surface-2)",
                 color: "var(--et-text-muted)",
-                textDecoration: "none",
                 fontSize: 12,
+                cursor: downloading ? "wait" : "pointer",
+                opacity: downloading ? 0.6 : 1,
               }}
             >
-              {t("下载", "Download")}
-            </a>
+              {downloading ? t("处理中...", "Processing...") : isVideo ? t("下载视频", "Download video") : t("高清下载", "Download HD")}
+            </button>
           )}
         </div>
+        {downloadError ? <div style={{ padding: "0 12px 12px", color: "#e5484d", fontSize: 10, lineHeight: 1.4 }}>{downloadError}</div> : null}
       </div>
     );
   };
 
-  const emptyState = (msg: string, showImageAction = false) => (
+  const renderCreativeEntry = () => {
+    const isImage = creativeFilter === "image";
+    const title = isImage ? t("产品图", "Product Image") : t("产品视频", "Product Video");
+    const actionLabel = isImage ? t("开始图片创作", "Start image creation") : t("开始视频创作", "Start video creation");
+
+    return (
+      <button
+        key={`create-${creativeFilter}`}
+        type="button"
+        aria-label={actionLabel}
+        onClick={() => openCreativeWorkspace(creativeFilter)}
+        style={{
+          width: "100%",
+          aspectRatio: "1 / 1",
+          minHeight: isMobile ? 160 : 220,
+          borderRadius: 14,
+          border: "1px dashed var(--et-accent)",
+          background: "var(--et-surface)",
+          color: "var(--et-text)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 12,
+          cursor: "pointer",
+          fontFamily: "'Noto Sans SC', sans-serif",
+          transition: "transform 160ms ease, background 160ms ease, box-shadow 160ms ease",
+        }}
+        onMouseEnter={(event) => {
+          event.currentTarget.style.transform = "translateY(-2px)";
+          event.currentTarget.style.background = "var(--et-accent-soft)";
+          event.currentTarget.style.boxShadow = "0 12px 28px var(--et-accent-glow)";
+        }}
+        onMouseLeave={(event) => {
+          event.currentTarget.style.transform = "translateY(0)";
+          event.currentTarget.style.background = "var(--et-surface)";
+          event.currentTarget.style.boxShadow = "none";
+        }}
+      >
+        <span style={{ width: isMobile ? 64 : 76, height: isMobile ? 64 : 76, display: "grid", placeItems: "center", borderRadius: 18, border: "1px dashed var(--et-accent)", color: "var(--et-accent)" }}>
+          {isImage ? (
+            <svg width={isMobile ? 34 : 40} height={isMobile ? 34 : 40} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="6" y="7" width="27" height="25" rx="4" />
+              <circle cx="25" cy="15" r="2.5" />
+              <path d="m9 28 8-8 6 6 4-4 6 6" />
+              <path d="M38 28v14M31 35h14" />
+            </svg>
+          ) : (
+            <svg width={isMobile ? 34 : 40} height={isMobile ? 34 : 40} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="6" y="12" width="25" height="24" rx="4" />
+              <path d="m31 19 10-5v20l-10-5" />
+              <path d="M18.5 18v12M12.5 24h12" />
+            </svg>
+          )}
+        </span>
+        <span style={{ fontSize: isMobile ? 16 : 18, fontWeight: 800 }}>{title}</span>
+        <span style={{ fontSize: isMobile ? 12 : 13, color: "var(--et-text-subtle)" }}>{t("开始创作", "Start creating")}</span>
+      </button>
+    );
+  };
+
+  const emptyState = (msg: string) => (
     <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingTop: 80, gap: 12 }}>
       <span style={{ fontSize: 64, fontWeight: "900", color: "var(--et-text-subtle)", fontStyle: "italic", letterSpacing: -2 }}>AIVO</span>
       <span style={{ fontSize: 14, color: "var(--et-text-subtle)" }}>{msg}</span>
-      {showImageAction ? (
-        <Link
-          href="/agent/create"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            minWidth: 132,
-            marginTop: 6,
-            padding: "10px 20px",
-            borderRadius: 999,
-            background: "var(--et-accent)",
-            color: "#fff",
-            fontSize: 14,
-            fontWeight: 700,
-            textDecoration: "none",
-            boxShadow: "0 10px 24px var(--et-accent-glow)",
-          }}
-        >
-          {t("图片创作", "Create Image")}
-        </Link>
-      ) : null}
     </div>
   );
 
@@ -517,23 +923,30 @@ export default function AssetPage() {
           )}
         </div>
         <span style={{ marginLeft: "auto", fontSize: 12, color: tokens.textAlpha(0.3) }}>
-          {`${visibleGenerations.length} ${t("条", "items")}`}
+          {`${visibleCount} ${t("条", "items")}`}
         </span>
       </div>
 
       {/* Content */}
-      {visibleGenerations.length === 0 ? (
+      {tab === "creative" ? (
+        projectsLoading && visibleProjects.length === 0 ? (
+          <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "center", paddingTop: 80, color: "var(--et-text-subtle)", fontSize: 14 }}>
+            {t("正在同步创作历史…", "Syncing creative history…")}
+          </div>
+        ) : (
+          <div style={gridStyle}>
+            {renderCreativeEntry()}
+            {visibleProjects.map(renderProjectCard)}
+            {legacyCreativeGenerations.map(renderLegacyCreativeCard)}
+          </div>
+        )
+      ) : visibleGenerations.length === 0 ? (
         emptyState(
-          tab === "creative"
-            ? creativeFilter === "image"
-              ? t("暂无图片创作内容。", "No image creations yet.")
-              : t("暂无视频创作内容。", "No video creations yet.")
-            : tab === "aiTool"
+          tab === "aiTool"
             ? t("暂无 AI 工具生成内容。", "No AI tool outputs yet.")
             : tab === "digitalHuman"
             ? t("暂无数字人内容。", "No digital human outputs yet.")
-            : t("暂无视频剪辑内容。", "No video editing outputs yet."),
-          tab === "creative" && creativeFilter === "image"
+            : t("暂无视频剪辑内容。", "No video editing outputs yet.")
         )
       ) : (
         <div style={gridStyle}>{visibleGenerations.map(renderGenerationCard)}</div>

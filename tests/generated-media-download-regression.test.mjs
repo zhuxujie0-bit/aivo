@@ -104,6 +104,50 @@ test("video download keeps the final container and filename aligned", async () =
   assert.match(helper, /extensionForVideoType/);
 });
 
+test("high-definition image download upscales before saving an efficient WebP", async () => {
+  const source = await read("src/lib/generated-media-download.ts");
+
+  assert.match(source, /export async function downloadHighDefinitionImage/);
+  assert.match(source, /export async function requestHighDefinitionImageUrl/);
+  assert.match(source, /"\/api\/ai-tool\/upscale"/);
+  assert.match(source, /format:\s*"webp"/);
+  assert.match(source, /quality:\s*92/);
+});
+
+test("main single-image download uses the high-definition downloader", async () => {
+  const source = await read("src/app/agent/inspiration/page.tsx");
+
+  assert.match(source, /downloadHighDefinitionImage/);
+  assert.match(source, /正在生成高清图/);
+});
+
+test("canvas export upgrades every image layer before exporting efficient WebP files", async () => {
+  const source = await read("src/app/agent/inspiration/page.tsx");
+
+  assert.match(source, /requestHighDefinitionImageUrl/);
+  assert.match(source, /正在生成\s*\$\{imageLayerCount\}\s*张高清图/);
+  assert.match(source, /format:\s*"webp",\s*quality:\s*92/);
+  assert.match(source, /canvas-hd\.zip/);
+  assert.match(source, /canvas-hd\.webp/);
+});
+
+test("asset project export upgrades images before producing an efficient WebP ZIP", async () => {
+  const source = await read("src/app/agent/asset/page.tsx");
+
+  assert.match(source, /requestHighDefinitionImageUrl/);
+  assert.match(source, /正在生成\s*\$\{imageAssetCount\}\s*张高清图/);
+  assert.match(source, /format:\s*"webp",\s*quality:\s*92/);
+  assert.match(source, /-hd\.zip/);
+});
+
+test("asset library image cards use the high-definition downloader", async () => {
+  const source = await read("src/app/agent/asset/page.tsx");
+
+  assert.match(source, /downloadHighDefinitionImage/);
+  assert.match(source, /高清下载/);
+  assert.doesNotMatch(source, /<a\s+href=\{mediaUrl\}[\s\S]{0,500}download/);
+});
+
 test("all image generation result pages use the shared downloader", async () => {
   const imageResultPages = [
     "src/app/agent/inspiration/page.tsx",

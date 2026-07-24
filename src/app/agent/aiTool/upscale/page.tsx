@@ -24,11 +24,14 @@ function UpscaleContent() {
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [enhanceMode, setEnhanceMode] = useState<"preserve" | "creative">("preserve");
   const [fileMeta, setFileMeta] = useState<{ name: string; size: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = useCallback(async (file: File) => {
     setError(null);
+    setNotice(null);
     setResult(null);
     setFileMeta({ name: file.name, size: `${(file.size / 1024 / 1024).toFixed(1)} MB` });
     setPreview(URL.createObjectURL(file));
@@ -62,26 +65,28 @@ function UpscaleContent() {
     if (!imageUrl || loading) return;
     setLoading(true);
     setError(null);
+    setNotice(null);
     setResult(null);
     try {
       const endpoint = isEnhance ? "/api/ai-tool/enhance" : "/api/ai-tool/upscale";
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageUrl }),
+        body: JSON.stringify(isEnhance ? { imageUrl, mode: enhanceMode } : { imageUrl }),
       });
       const data = await res.json();
       if (data.url) {
         setResult(data.url);
+        setNotice(data.notice || (isEnhance && enhanceMode === "preserve" ? t("已按保真模式处理，产品结构、文字与透明材质不会被 AI 重绘。", "Processed in preservation mode. Product structure, text, and transparent materials were not redrawn by AI.") : null));
         await saveAiToolGeneration({
           thumbnailUrl: data.url,
           mediaType: "image",
-          promptPreview: isEnhance ? "AI超清" : "无损放大",
+          promptPreview: isEnhance ? (enhanceMode === "preserve" ? "AI超清 · 保真" : "AI超清 · 质感增强") : "无损放大",
           images: [data.url],
           context: JSON.stringify({
             surface: isEnhance ? "agent-aiTool-enhance" : "agent-aiTool-upscale",
             sourceImageUrl: imageUrl,
-            mode: isEnhance ? "enhance" : "upscale",
+            mode: isEnhance ? enhanceMode : "upscale",
           }),
         });
       } else setError(data.error || t("处理失败", "Processing failed"));
@@ -184,6 +189,24 @@ function UpscaleContent() {
             {isEnhance ? (
               <>
                 <p style={{ fontSize: 11, color: tokens.textAlpha(0.35), marginBottom: 8 }}>{t("处理模式", "Processing mode")}</p>
+                <div style={{ display: "grid", gap: 8, marginBottom: 10 }}>
+                  <button
+                    type="button"
+                    onClick={() => setEnhanceMode("preserve")}
+                    style={{ padding: "9px 10px", borderRadius: 8, textAlign: "left", cursor: "pointer", fontFamily: "inherit", border: `1px solid ${enhanceMode === "preserve" ? "var(--et-accent)" : tokens.borderAlpha(0.1)}`, background: enhanceMode === "preserve" ? "var(--et-accent-soft)" : tokens.textAlpha(0.03), color: tokens.text }}
+                  >
+                    <strong style={{ display: "block", fontSize: 12 }}>{t("保真超清 · 推荐", "Preservation Enhance · Recommended")}</strong>
+                    <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.45), marginTop: 3 }}>{t("锐化、降噪、放大，不重绘产品轮廓、Logo、文字或透明材质。", "Sharpens, denoises, and upscales without redrawing product outlines, logos, text, or transparent materials.")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnhanceMode("creative")}
+                    style={{ padding: "9px 10px", borderRadius: 8, textAlign: "left", cursor: "pointer", fontFamily: "inherit", border: `1px solid ${enhanceMode === "creative" ? "var(--et-accent)" : tokens.borderAlpha(0.1)}`, background: enhanceMode === "creative" ? "var(--et-accent-soft)" : tokens.textAlpha(0.03), color: tokens.text }}
+                  >
+                    <strong style={{ display: "block", fontSize: 12 }}>{t("质感增强 Beta", "Creative Enhance Beta")}</strong>
+                    <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.45), marginTop: 3 }}>{t("可调用生成模型增强质感；若结构变化过大，系统会自动回退到保真结果。", "May use a generative model for texture; automatically falls back when structural change is too large.")}</span>
+                  </button>
+                </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "var(--et-accent-soft)", border: "1px solid var(--et-accent)", borderRadius: 8 }}>
                   <svg width="14" height="14" fill="none" stroke={tokens.accentSoft} strokeWidth="2" viewBox="0 0 24 24"><path d="M12 2l2 7h7l-5.5 4 2 7L12 16l-5.5 4 2-7L3 9h7z" /></svg>
                   <div>
@@ -210,6 +233,12 @@ function UpscaleContent() {
           {error && (
             <div style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: 8, padding: "8px 12px" }}>
               {error}
+            </div>
+          )}
+
+          {notice && (
+            <div style={{ fontSize: 12, color: tokens.textAlpha(0.68), background: "var(--et-accent-soft)", border: "1px solid var(--et-accent)", borderRadius: 8, padding: "8px 12px" }}>
+              {notice}
             </div>
           )}
 

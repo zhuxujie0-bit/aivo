@@ -9,25 +9,35 @@ import { editImages } from "@/lib/openai-image";
 fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 180;
 
-const SEEDREAM_ENHANCE_PROMPT = [
-  "AI 超清增强：在不改变原图的构图、产品外形、比例、颜色、Logo、文字、标签和材质的前提下，",
-  "提升清晰度与细节，轻度去除压缩噪点和模糊。",
-  "保持真实电商产品摄影质感，不新增或删除任何物体，不改写任何可见文字。",
+type EnhanceMode = "preserve" | "creative";
+
+type CreativeValidation = {
+  accepted: boolean;
+  reason?: "aspect" | "structure" | "unreadable";
+};
+
+const SEEDREAM_CREATIVE_PROMPT = [
+  "AI 超清增强（创意质感模式）：以输入图作为唯一产品参考，保留构图、产品外形、比例、颜色、Logo、文字、标签和材质。",
+  "仅优化光影、降噪和摄影质感，不新增或删除物体，不改写任何可见文字。",
+  "若图中有透明、反光、金属、玻璃或小型结构，宁可保持原样，也不要重绘、变形或虚构细节。",
 ].join("");
+
+function parseEnhanceMode(value: unknown): EnhanceMode {
+  return value === "creative" ? "creative" : "preserve";
+}
 
 async function enhanceWithSeedream(imageUrl: string): Promise<string> {
   const urls = await editImages({
-    prompt: SEEDREAM_ENHANCE_PROMPT,
+    prompt: SEEDREAM_CREATIVE_PROMPT,
     imageUrl,
     size: "auto",
     quality: "high",
     n: 1,
     outputFormat: "png",
-    inputFidelity: "high",
     providerScope: "ai-tool",
   });
   const url = urls[0];
-  if (!url) throw new Error("No result from Seedream enhance");
+  if (!url) throw new Error("No result from Seedream creative enhance");
   return url;
 }
 
@@ -50,11 +60,8 @@ async function enhanceImageSafely(imageUrl: string): Promise<string> {
   const targetWidth = width > 0 ? Math.min(Math.round(width * upscaleRatio), 2400) : undefined;
   const targetHeight = height > 0 ? Math.min(Math.round(height * upscaleRatio), 2400) : undefined;
 
-  // Product shots, especially transparent / reflective items, break when a
-  // generative model "enhances" by repainting them. Keep this path fully
-  // deterministic: mild upscale for small inputs, then denoise + local contrast
-  // + sharpen. This makes AI超清 meaningfully different from 4x 无损放大 while
-  // preserving the exact product structure.
+  // This is the default route. It only runs deterministic image operations, so
+  // product geometry, labels, logos and transparent materials cannot be redrawn.
   let pipeline = input
     .resize(targetWidth, targetHeight, {
       fit: "inside",
@@ -78,35 +85,123 @@ async function enhanceImageSafely(imageUrl: string): Promise<string> {
   return fal.storage.upload(blob);
 }
 
+async function detectHighRiskProduct(imageUrl: string): Promise<string | null> {
+  try {
+    const ref = await fetch(imageUrl);
+    if (!ref.ok) return null;
+    const metadata = await sharp(Buffer.from(await ref.arrayBuffer()), { limitInputPixels: false }).rotate().metadata();
+    if (metadata.hasAlpha) return "透明背景素材";
+    if ((metadata.width || 0) < 360 || (metadata.height || 0) < 360) return "低分辨率小图";
+  } catch {
+    // The creative path still has its output gate below if metadata cannot be read.
+  }
+  return null;
+}
+
+function meanEdgeDifference(source: Buffer, candidate: Buffer, width: number, height: number): number {
+  let total = 0;
+  let samples = 0;
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      const index = y * width + x;
+      const sourceEdge = Math.abs(source[index + 1] - source[index - 1]) + Math.abs(source[index + width] - source[index - width]);
+      const candidateEdge = Math.abs(candidate[index + 1] - candidate[index - 1]) + Math.abs(candidate[index + width] - candidate[index - width]);
+      total += Math.abs(sourceEdge - candidateEdge);
+      samples += 1;
+    }
+  }
+  return samples === 0 ? 1 : total / (samples * 510);
+}
+
+async function validateCreativeEnhancement(sourceUrl: string, candidateUrl: string): Promise<CreativeValidation> {
+  try {
+    const [sourceResponse, candidateResponse] = await Promise.all([fetch(sourceUrl), fetch(candidateUrl)]);
+    if (!sourceResponse.ok || !candidateResponse.ok) return { accepted: false, reason: "unreadable" };
+
+    const [sourceBytes, candidateBytes] = await Promise.all([
+      sourceResponse.arrayBuffer().then(Buffer.from),
+      candidateResponse.arrayBuffer().then(Buffer.from),
+    ]);
+    const [sourceMeta, candidateMeta] = await Promise.all([
+      sharp(sourceBytes, { limitInputPixels: false }).rotate().metadata(),
+      sharp(candidateBytes, { limitInputPixels: false }).rotate().metadata(),
+    ]);
+    const sourceAspect = (sourceMeta.width || 1) / (sourceMeta.height || 1);
+    const candidateAspect = (candidateMeta.width || 1) / (candidateMeta.height || 1);
+    if (Math.abs(sourceAspect - candidateAspect) / sourceAspect > 0.015) return { accepted: false, reason: "aspect" };
+
+    const previewSize = 128;
+    const [sourcePreview, candidatePreview] = await Promise.all([
+      sharp(sourceBytes, { limitInputPixels: false }).rotate().resize(previewSize, previewSize, { fit: "fill" }).greyscale().raw().toBuffer(),
+      sharp(candidateBytes, { limitInputPixels: false }).rotate().resize(previewSize, previewSize, { fit: "fill" }).greyscale().raw().toBuffer(),
+    ]);
+    if (meanEdgeDifference(sourcePreview, candidatePreview, previewSize, previewSize) > 0.16) {
+      return { accepted: false, reason: "structure" };
+    }
+    return { accepted: true };
+  } catch {
+    return { accepted: false, reason: "unreadable" };
+  }
+}
+
+async function preserveResponse(imageUrl: string, options: { autoFallback?: boolean; notice?: string } = {}) {
+  try {
+    const safeEnhancedUrl = await enhanceImageSafely(imageUrl);
+    return NextResponse.json({
+      url: proxify(safeEnhancedUrl),
+      mode: "preserve",
+      autoFallback: !!options.autoFallback,
+      notice: options.notice || "已使用保真超清：产品轮廓、Logo 和文字保持锁定。",
+    });
+  } catch (err) {
+    console.error("[ai-tool/enhance] preserve enhancement failed; refusing generative fallback:", String(err));
+    return NextResponse.json(
+      { error: "保真超清处理失败，请稍后重试。为避免改变产品结构，系统没有改用生成式模型。" },
+      { status: 502 },
+    );
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     return await runAiToolCharge(req, "enhance", async () => {
-      const { imageUrl: rawImageUrl } = await req.json();
-      // Unseal a proxied /api/m/… url back to the REAL provider url before the provider call.
+      const { imageUrl: rawImageUrl, mode } = await req.json();
       const imageUrl = resolveInput(rawImageUrl);
       if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
 
+      const requestedMode = parseEnhanceMode(mode);
+      if (requestedMode === "preserve") return preserveResponse(imageUrl);
+
+      const highRiskReason = await detectHighRiskProduct(imageUrl);
+      if (highRiskReason) {
+        return preserveResponse(imageUrl, {
+          autoFallback: true,
+          notice: `检测到${highRiskReason}，已自动切换为保真超清，避免产品结构被重绘。`,
+        });
+      }
+
       try {
         const seedreamUrl = await enhanceWithSeedream(imageUrl);
-        return NextResponse.json({ url: proxify(seedreamUrl) });
+        const validation = await validateCreativeEnhancement(imageUrl, seedreamUrl);
+        if (validation.accepted) {
+          return NextResponse.json({
+            url: proxify(seedreamUrl),
+            mode: "creative",
+            autoFallback: false,
+            notice: "质感增强已通过结构校验。",
+          });
+        }
+        return preserveResponse(imageUrl, {
+          autoFallback: true,
+          notice: "质感增强结果与原图结构差异过大，已自动回退为保真超清。",
+        });
       } catch (err) {
-        console.warn("[ai-tool/enhance] Seedream enhance failed, falling back to local enhance:", String(err));
+        console.warn("[ai-tool/enhance] Seedream creative enhance failed, preserving source structure instead:", String(err));
+        return preserveResponse(imageUrl, {
+          autoFallback: true,
+          notice: "质感增强暂不可用，已自动回退为保真超清。",
+        });
       }
-
-      try {
-        const safeEnhancedUrl = await enhanceImageSafely(imageUrl);
-        return NextResponse.json({ url: proxify(safeEnhancedUrl) });
-      } catch (err) {
-        console.warn("[ai-tool/enhance] local enhance failed, falling back to aura-sr:", String(err));
-      }
-
-      const fallback = await fal.subscribe("fal-ai/aura-sr", {
-        input: { image_url: imageUrl, upscale_factor: 2, overlapping_tiles: true },
-      });
-      const fallbackData = fallback.data as { image?: { url: string }; images?: Array<{ url: string }> };
-      const fallbackUrl = fallbackData?.image?.url ?? fallbackData?.images?.[0]?.url;
-      if (!fallbackUrl) throw new Error("No result from enhance fallback");
-      return NextResponse.json({ url: proxify(fallbackUrl) });
     });
   } catch (err) {
     return safeErrorResponse(err);

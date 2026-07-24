@@ -125,15 +125,24 @@ test("ai toolbox image edits can route to Seedream without changing non-toolbox 
   }
 });
 
-test("AI enhance prioritizes the Seedream-backed toolbox edit provider before local fallbacks", async () => {
+test("AI enhance defaults to structure-preserving processing and makes Seedream opt-in", async () => {
   const enhance = await read("src/app/api/ai-tool/enhance/route.ts");
 
   assert.match(enhance, /import \{ editImages \} from "@\/lib\/openai-image"/);
+  assert.match(enhance, /parseEnhanceMode/);
+  assert.match(enhance, /requestedMode === "preserve"/);
+  assert.match(enhance, /validateCreativeEnhancement/);
+  assert.match(enhance, /autoFallback/);
+  assert.match(enhance, /保真超清/);
   assert.match(enhance, /providerScope:\s*"ai-tool"/);
-  assert.match(enhance, /inputFidelity:\s*"high"/);
+  assert.doesNotMatch(enhance, /inputFidelity:\s*"high"/, "Seedream does not receive this unsupported setting through the Fal adapter");
   assert.match(enhance, /AI 超清增强/);
   assert.match(enhance, /enhanceImageSafely/);
-  assert.match(enhance, /fal-ai\/aura-sr/);
+  assert.doesNotMatch(enhance, /fal-ai\/aura-sr/, "Preserve mode must not fall through to a generative super-resolution model");
+  assert.ok(
+    enhance.indexOf("const safeEnhancedUrl = await enhanceImageSafely") < enhance.indexOf("await enhanceWithSeedream"),
+    "The default preserve route must run before the optional generative route",
+  );
 });
 
 test("viral video provider reads the configurable Kling motion provider", async () => {

@@ -21,6 +21,10 @@ import { pushProject, newProjectId } from "@/lib/projects";
 import GenerationProgress from "@/components/GenerationProgress";
 import GuidedTour, { type TourStep } from "@/components/GuidedTour";
 import { useI18n } from "@/components/uiPrefs";
+import {
+  parseSpokespersonComposition,
+  type SpokespersonComposition,
+} from "@/lib/spokesperson-composition";
 import { downloadGeneratedVideo } from "@/lib/generated-media-download";
 
 // ── brand tokens (locked) ────────────────────────────────────────────────────
@@ -58,6 +62,10 @@ const HAIRLINE = "inset 0 1px 0 rgba(var(--et-ink-rgb),0.06)";
 // captured into the persist() payload on submit.
 const RENDER_CREDIT_COST = 120; // HeyGen lipsync / talkingAvatar per render
 const VOICE_CLONE_SURCHARGE = 15; // charged at the clone step, not the render
+// Mirrors SPOKESPERSON_BACKGROUND_COST (=15) on the server. Keep this client
+// value display-only so the server remains the source of truth for charging.
+const AI_BACKGROUND_CREDIT_COST = 15;
+const RENDER_POLL_TIMEOUT_MS = 30 * 60 * 1000;
 
 type LipsyncFitAction =
   | null
@@ -110,7 +118,14 @@ interface Uploaded {
   url: string;
   kind: UploadKind;
   name: string;
+  cloneAudioUrl?: string;
 }
+
+type BackgroundChoice =
+  | { mode: "original" }
+  | { mode: "color"; color: string }
+  | { mode: "image"; url: string }
+  | { mode: "video"; url: string };
 
 interface VoiceCloneResponse {
   status: "processing" | "completed";
@@ -120,17 +135,49 @@ interface VoiceCloneResponse {
   cost?: number;
 }
 
+interface AiBackgroundResponse {
+  url?: string;
+  assetId?: string | null;
+  cost?: number;
+}
+
 // upload one or more files → fal CDN urls (reuses /api/upload).
-async function uploadFiles(files: File[]): Promise<Uploaded[]> {
+async function uploadFiles(
+  files: File[],
+  options?: {
+    extractAudio?: boolean;
+    spokespersonJobId?: string;
+    spokespersonRole?: "clip" | "sample";
+  },
+): Promise<Uploaded[]> {
   const fd = new FormData();
   files.forEach((f) => fd.append("files", f));
-  const res = await fetch("/api/upload", { method: "POST", body: fd });
+  const query = new URLSearchParams();
+  if (options?.extractAudio) query.set("extractAudio", "1");
+  if (options?.spokespersonJobId) query.set("spokespersonJobId", options.spokespersonJobId);
+  if (options?.spokespersonRole) query.set("spokespersonRole", options.spokespersonRole);
+  const endpoint = `/api/upload${query.size ? `?${query.toString()}` : ""}`;
+  const res = await fetch(endpoint, { method: "POST", body: fd });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     throw new Error(j?.error || `上传失败 (${res.status})`);
   }
   const j = (await res.json()) as { files?: Uploaded[] };
   return j.files || [];
+}
+
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  timeoutMs = 20_000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Read a video File's duration in the browser (reliable — the browser decodes it
@@ -193,6 +240,23 @@ async function postJSON<T>(url: string, body: unknown): Promise<T> {
   return j as T;
 }
 
+type SpokespersonStageResponse = { status?: string; requestId?: string };
+
+async function postSpokespersonStageUntilReady<T extends object>(
+  url: string,
+  body: unknown,
+): Promise<T> {
+  const deadline = Date.now() + 10 * 60 * 1000;
+  while (true) {
+    const response = await postJSON<T>(url, body);
+    if ((response as SpokespersonStageResponse).status !== "processing") return response;
+    if (Date.now() >= deadline) {
+      throw new Error("任务仍在处理中，请稍后回来查看结果");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+  }
+}
+
 export default function SpokespersonPage() {
   const isMobile = useIsMobile();
   const { t } = useI18n();
@@ -222,7 +286,7 @@ export default function SpokespersonPage() {
     { target: null, title: t("👋 3 步做一条口播数字人视频", "Make a spokesperson video in 3 steps"), body: t("跟着做就行,很简单。", "Just follow along — it's easy.") },
     { target: "spk-clip", title: t("① 上传你的片段", "① Upload your clip"), body: t("先上传一段你出镜说话的视频(5–15 秒)。这段就是你的数字人形象。", "Upload a 5–15s clip of you talking — this becomes your avatar.") },
     { target: "spk-source", title: t("② 文案来源", "② Script source"), body: t("贴上你的文案,或让 AI 从视频里识别。AI 会改写成原创口播。", "Paste a script, or let AI transcribe it from the clip — then it gets rewritten.") },
-    { target: "spk-render", title: t("③ 挑音色 → 生成", "③ Pick a voice → generate"), body: t("挑好音色就点生成。大约 1–2 分钟出片,会消耗算力(见按钮旁估算)。", "Pick a voice and hit generate. ~1–2 min, costs credits (see the estimate by the button).") },
+    { target: "spk-render", title: t("③ 挑音色 → 生成", "③ Pick a voice → generate"), body: t("挑好音色就点生成。通常需要 5–15 分钟，排队时可以稍后去“我的资产”查看结果。", "Pick a voice and generate. It usually takes 5–15 minutes; queued results can be checked later in My Assets.") },
     { target: null, title: t("🎉 完成", "🎉 Done"), body: t("完成后能下载或一键再做一条。", "Download when done, or make another in one click.") },
   ];
 
@@ -241,6 +305,7 @@ export default function SpokespersonPage() {
   const [product, setProduct] = useState("");
   const [platform, setPlatform] = useState("抖音");
   const [sourceScript, setSourceScript] = useState(""); // resolved original script (pasted or ASR)
+  const [sourceScriptIsMediaTranscript, setSourceScriptIsMediaTranscript] = useState(false);
 
   // ② rewrite
   const [rewritten, setRewritten] = useState("");
@@ -250,6 +315,7 @@ export default function SpokespersonPage() {
   const [voiceMode, setVoiceMode] = useState<"preset" | "clone">("preset");
   const [voiceId, setVoiceId] = useState<string>(DEFAULT_VOICE_ID);
   const [clonedVoiceId, setClonedVoiceId] = useState<string>("");
+  const [clonedVoiceReferenceText, setClonedVoiceReferenceText] = useState("");
   const [speed, setSpeed] = useState(1.2); // 正常 preset (默认)
   const [ttsLang, setTtsLang] = useState<string>("中文"); // 配音语言 → sent as targetLang
   const [ttsAudioUrl, setTtsAudioUrl] = useState("");
@@ -261,51 +327,365 @@ export default function SpokespersonPage() {
   // ④ avatar — MVP primary path uses the user's own clip (lipsync). preset grid
   //   is empty until fal-hosted licensed portraits exist (see avatar-library.ts).
   const [avatarMode] = useState<"clip">("clip");
+  const [backgroundChoice, setBackgroundChoice] = useState<BackgroundChoice>({ mode: "original" });
+  const [backgroundUploading, setBackgroundUploading] = useState(false);
+  const [showAiBackgroundDialog, setShowAiBackgroundDialog] = useState(false);
+  const [aiBackgroundPrompt, setAiBackgroundPrompt] = useState("");
+  const [aiBackgroundPreviewUrl, setAiBackgroundPreviewUrl] = useState("");
+  const [aiBackgroundGenerating, setAiBackgroundGenerating] = useState(false);
+  const [aiBackgroundRequestKey, setAiBackgroundRequestKey] = useState("");
 
   // confirm-before-spend gate for the (≈120-credit) render step
   const [showRenderConfirm, setShowRenderConfirm] = useState(false);
 
   // ⑤ render
   const [renderStatus, setRenderStatus] = useState("");
+  const [renderStage, setRenderStage] = useState<"lipsync" | "cutout" | "compositing">("lipsync");
   // Wall-clock ms when the render was submitted — sole time origin for the
   // step-⑤ elapsed clock / simulated progress (backend gives no %/ETA).
   const [renderStartedAt, setRenderStartedAt] = useState(0);
-  // Soft, non-blocking notice when we auto-fit video to the cloned/TTS voice.
+  // Soft, non-blocking notice when we auto-fit the source video to the full voiceover.
   const [trimNotice, setTrimNotice] = useState("");
 
   // ⑥ result
   const [resultUrl, setResultUrl] = useState("");
-  const [downloadingResult, setDownloadingResult] = useState(false);
+  const [downloadingVideo, setDownloadingVideo] = useState<"result" | "chroma" | null>(null);
+  const [resultAssetId, setResultAssetId] = useState("");
+  const [composition, setComposition] = useState<SpokespersonComposition | null>(null);
+  const [autoComposition, setAutoComposition] = useState<SpokespersonComposition | null>(null);
+  const [chromaKeyUrl, setChromaKeyUrl] = useState("");
+  const [recomposing, setRecomposing] = useState(false);
 
   // shared
   const [busy, setBusy] = useState(false);
   const [busyMsg, setBusyMsg] = useState("");
   const [error, setError] = useState("");
   const jobIdRef = useRef<string>("");
+  const jobCreatePromiseRef = useRef<Promise<string> | null>(null);
+  const restoreGenerationRef = useRef(0);
+  const cloneGenerationRef = useRef(0);
+  const ttsGenerationRef = useRef(0);
+  const renderGenerationRef = useRef(0);
+  const ttsInFlightRef = useRef(false);
+  const renderInFlightRef = useRef(false);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // create a persisted job on mount (fail-soft — null if table/Supabase absent)
+  const ensureJobId = useCallback(async (): Promise<string> => {
+    if (jobIdRef.current) return jobIdRef.current;
+    if (!jobCreatePromiseRef.current) {
+      restoreGenerationRef.current += 1;
+      jobCreatePromiseRef.current = postJSON<{ job?: { id?: string } | null }>(
+        "/api/spokesperson/jobs",
+        {},
+      ).then((result) => {
+        const id = result?.job?.id || "";
+        if (!id) throw new Error(t("任务暂时无法保存，请稍后重试", "The job cannot be saved right now. Please retry."));
+        jobIdRef.current = id;
+        return id;
+      }).finally(() => {
+        jobCreatePromiseRef.current = null;
+      });
+    }
+    return jobCreatePromiseRef.current;
+  }, [t]);
+
   useEffect(() => {
     let cancelled = false;
-    postJSON<{ job?: { id?: string } | null }>("/api/spokesperson/jobs", {})
-      .then((j) => {
-        if (!cancelled && j?.job?.id) jobIdRef.current = j.job.id;
-      })
-      .catch(() => {}); // in-memory flow if it fails
+    async function restoreLatestJob() {
+      const restoreGeneration = restoreGenerationRef.current;
+      try {
+        const response = await fetchWithTimeout("/api/spokesperson/jobs", {}, 15_000);
+        const payload = await response.json().catch(() => ({})) as {
+          jobs?: Array<{
+            id: string;
+            status: string;
+            stage?: string | null;
+            inputs?: Record<string, unknown>;
+            outputs?: Record<string, unknown>;
+          }>;
+        };
+        if (
+          !response.ok
+          || cancelled
+          || restoreGeneration !== restoreGenerationRef.current
+          || Boolean(jobIdRef.current)
+        ) return false;
+        const job = payload.jobs?.find((candidate) =>
+          candidate.status !== "draft"
+          || Boolean(candidate.inputs?.clipUrl)
+          || Boolean(candidate.outputs?.rewritten)
+        );
+        if (!job) return false;
+        jobIdRef.current = job.id;
+        const inputs = job.inputs || {};
+        const outputs = job.outputs || {};
+        if (typeof inputs.clipUrl === "string" && inputs.clipUrl) {
+          setClip({ url: inputs.clipUrl, kind: "video", name: t("已恢复的口播片段", "Restored talking clip") });
+        }
+        if (typeof inputs.sampleAudioUrl === "string" && inputs.sampleAudioUrl) {
+          setSampleAudio({ url: inputs.sampleAudioUrl, kind: "audio", name: t("已恢复的声音样本", "Restored voice sample") });
+        }
+        let restoredStep = 1;
+        if (typeof inputs.sourceScript === "string") {
+          setSourceScript(inputs.sourceScript);
+          setPastedScript(inputs.sourceScript);
+          restoredStep = 2;
+        }
+        if (typeof inputs.product === "string") setProduct(inputs.product);
+        if (typeof inputs.platform === "string") setPlatform(inputs.platform);
+        if (typeof outputs.rewritten === "string") {
+          setRewritten(outputs.rewritten);
+          restoredStep = Math.max(restoredStep, 3);
+        }
+        if (typeof outputs.voiceId === "string") {
+          setVoiceId(outputs.voiceId);
+          if (outputs.voiceId.startsWith("fal-qwen:")) {
+            setClonedVoiceId(outputs.voiceId);
+            setVoiceMode("clone");
+          }
+        }
+        if (
+          typeof outputs.voiceCloneId === "string"
+          && outputs.voiceCloneId
+          && (job.stage === "voice-cloning" || job.stage === "voice-clone-submitting")
+        ) {
+          const runId = ++cloneGenerationRef.current;
+          setVoiceMode("clone");
+          setVoiceClonePending(true);
+          setBusy(true);
+          setBusyMsg(t(
+            "正在恢复音色克隆，通常需要 1–3 分钟…",
+            "Resuming voice cloning, usually 1–3 minutes…",
+          ));
+          setStep(3);
+          setMaxStepReached((current) => Math.max(current, 3));
+          void pollVoiceClone(job.id, outputs.voiceCloneId, runId)
+            .then((result) => {
+              if (!result || runId !== cloneGenerationRef.current || cancelled) return;
+              if (!result.voiceId) {
+                throw new Error(t(
+                  "音色克隆完成但未返回 voiceId",
+                  "Voice clone completed without a voice id",
+                ));
+              }
+              setClonedVoiceId(result.voiceId);
+              setVoiceId(result.voiceId);
+              if (result.previewUrl) setVoicePreviewUrl(result.previewUrl);
+            })
+            .catch((restoreError) => {
+              if (runId === cloneGenerationRef.current && !cancelled) fail(restoreError);
+            })
+            .finally(() => {
+              if (runId === cloneGenerationRef.current && !cancelled) {
+                setVoiceClonePending(false);
+                setBusy(false);
+                setBusyMsg("");
+              }
+            });
+        }
+        if (typeof outputs.audioUrl === "string") {
+          setTtsAudioUrl(outputs.audioUrl);
+          restoredStep = Math.max(restoredStep, 4);
+        }
+        if (typeof outputs.ttsDurationMs === "number") setTtsDurationMs(outputs.ttsDurationMs);
+        if (typeof outputs.ttsTranslatedText === "string") setTtsTranslatedText(outputs.ttsTranslatedText);
+        setStep(restoredStep);
+        setMaxStepReached((current) => Math.max(current, restoredStep));
+        if (typeof outputs.resultUrl === "string" && outputs.resultUrl) {
+          setResultUrl(outputs.resultUrl);
+          setResultAssetId(typeof outputs.renderAssetId === "string" ? outputs.renderAssetId : "");
+          setStep(6);
+          setMaxStepReached(6);
+          return true;
+        }
+        if (
+          job.status === "rendering"
+          && typeof outputs.falRequestId === "string"
+          && typeof outputs.falModel === "string"
+        ) {
+          const runId = ++renderGenerationRef.current;
+          renderInFlightRef.current = true;
+          setRenderStatus("IN_PROGRESS");
+          setRenderStartedAt(Date.now());
+          setResultAssetId(typeof outputs.renderAssetId === "string" ? outputs.renderAssetId : "");
+          setStep(5);
+          setMaxStepReached(5);
+          startPolling(
+            outputs.falRequestId,
+            outputs.falModel,
+            typeof outputs.renderAssetId === "string" ? outputs.renderAssetId : undefined,
+            runId,
+          );
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    void restoreLatestJob().then((restored) => {
+      if (!cancelled && !restored) void ensureJobId().catch(() => {});
+    });
     return () => {
       cancelled = true;
+      restoreGenerationRef.current += 1;
     };
-  }, []);
+  }, [ensureJobId]);
 
-  // best-effort persist (never blocks the UI)
-  const persist = useCallback((patch: Record<string, unknown>) => {
-    const id = jobIdRef.current;
-    if (!id) return;
-    fetch(`/api/spokesperson/jobs/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ patch }),
-    }).catch(() => {});
-  }, []);
+  const persist = useCallback(async (patch: Record<string, unknown>): Promise<boolean> => {
+    try {
+      const id = await ensureJobId();
+      const response = await fetch(`/api/spokesperson/jobs/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ patch }),
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }, [ensureJobId]);
+
+  function invalidateRender() {
+    renderGenerationRef.current += 1;
+    renderInFlightRef.current = false;
+    if (pollRef.current) clearTimeout(pollRef.current);
+    if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
+    setRenderStatus("");
+    setRenderStartedAt(0);
+    setResultUrl("");
+    setResultAssetId("");
+    setComposition(null);
+    setAutoComposition(null);
+    setChromaKeyUrl("");
+  }
+
+  function invalidateTts() {
+    ttsGenerationRef.current += 1;
+    ttsInFlightRef.current = false;
+    setTtsAudioUrl("");
+    setTtsDurationMs(undefined);
+    setTtsTranslatedText("");
+    invalidateRender();
+  }
+
+  function invalidateVoiceClone() {
+    cloneGenerationRef.current += 1;
+    setClonedVoiceId("");
+    setClonedVoiceReferenceText("");
+    setVoicePreviewUrl("");
+    invalidateTts();
+  }
+
+  function selectVoiceMode(nextMode: typeof voiceMode) {
+    if (nextMode !== voiceMode) invalidateTts();
+    setVoiceMode(nextMode);
+    setError("");
+  }
+
+  function selectPresetVoice(nextVoiceId: string) {
+    if (nextVoiceId !== voiceId) invalidateTts();
+    setVoiceId(nextVoiceId);
+  }
+
+  function selectTtsLanguage(nextLanguage: string) {
+    if (nextLanguage !== ttsLang) invalidateTts();
+    setTtsLang(nextLanguage);
+  }
+
+  function selectSpeechSpeed(nextSpeed: number) {
+    if (nextSpeed !== speed) invalidateTts();
+    setSpeed(nextSpeed);
+  }
+
+  function updateRewritten(nextText: string) {
+    if (nextText !== rewritten) invalidateTts();
+    setRewritten(nextText);
+  }
+
+  function updateSourceScript(nextText: string, isMediaTranscript: boolean) {
+    if (nextText !== sourceScript) invalidateVoiceClone();
+    setSourceScript(nextText);
+    setSourceScriptIsMediaTranscript(isMediaTranscript);
+  }
+
+  function setBackgroundMode(mode: BackgroundChoice["mode"]) {
+    invalidateRender();
+    if (mode === "original") setBackgroundChoice({ mode });
+    else if (mode === "color") setBackgroundChoice({ mode, color: "#F4F1FF" });
+    else setBackgroundChoice({ mode, url: "" });
+  }
+
+  async function uploadBackground(file: File, mode: "image" | "video") {
+    setError("");
+    setBackgroundUploading(true);
+    try {
+      const [uploaded] = await uploadFiles([file]);
+      if (!uploaded || uploaded.kind !== mode) {
+        throw new Error(mode === "image" ? t("请上传图片背景", "Please upload an image background") : t("请上传视频背景", "Please upload a video background"));
+      }
+      invalidateRender();
+      setBackgroundChoice({ mode, url: uploaded.url });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("背景上传失败，请重试", "Background upload failed. Please retry."));
+    } finally {
+      setBackgroundUploading(false);
+    }
+  }
+
+  function newAiBackgroundRequestKey() {
+    const requestKey = crypto.randomUUID();
+    setAiBackgroundRequestKey(requestKey);
+    return requestKey;
+  }
+
+  function openAiBackgroundDialog() {
+    setError("");
+    setShowAiBackgroundDialog(true);
+    if (!aiBackgroundRequestKey) newAiBackgroundRequestKey();
+  }
+
+  function updateAiBackgroundPrompt(nextPrompt: string) {
+    setAiBackgroundPrompt(nextPrompt);
+    // A changed description must never accidentally apply an old preview.
+    if (aiBackgroundPreviewUrl) setAiBackgroundPreviewUrl("");
+    newAiBackgroundRequestKey();
+  }
+
+  async function generateAiBackground(forceNewRequest = false) {
+    const prompt = aiBackgroundPrompt.trim();
+    if (!prompt) {
+      setError(t("请先描述你想要的背景", "Describe the background you want first"));
+      return;
+    }
+
+    const requestKey = forceNewRequest
+      ? newAiBackgroundRequestKey()
+      : aiBackgroundRequestKey || newAiBackgroundRequestKey();
+    setError("");
+    setAiBackgroundGenerating(true);
+    try {
+      const result = await postJSON<AiBackgroundResponse>("/api/spokesperson/background/generate", {
+        prompt,
+        requestKey,
+      });
+      if (!result.url) throw new Error(t("背景生成成功但没有返回图片", "Background generation completed without an image"));
+      setAiBackgroundPreviewUrl(result.url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("AI 背景生成失败，请重试", "AI background generation failed. Please retry."));
+      // A failed server request is terminal for its idempotency key.
+      newAiBackgroundRequestKey();
+    } finally {
+      setAiBackgroundGenerating(false);
+    }
+  }
+
+  function useAiBackground() {
+    if (!aiBackgroundPreviewUrl) return;
+    invalidateRender();
+    setBackgroundChoice({ mode: "image", url: aiBackgroundPreviewUrl });
+    setShowAiBackgroundDialog(false);
+  }
 
   function goStep(n: number) {
     setError("");
@@ -326,11 +706,17 @@ export default function SpokespersonPage() {
     }
   }
 
-  async function pollVoiceClone(jobId: string, cloneId: string) {
-    const deadline = Date.now() + 90_000;
+  async function pollVoiceClone(jobId: string, cloneId: string, runId: number) {
+    const deadline = Date.now() + 10 * 60_000;
     while (Date.now() < deadline) {
-      const res = await fetch(`/api/voice-clone?cloneId=${encodeURIComponent(cloneId)}&jobId=${encodeURIComponent(jobId)}`);
+      if (runId !== cloneGenerationRef.current) return null;
+      const res = await fetchWithTimeout(
+        `/api/voice-clone?cloneId=${encodeURIComponent(cloneId)}&jobId=${encodeURIComponent(jobId)}`,
+        {},
+        25_000,
+      );
       const j = await res.json().catch(() => ({}));
+      if (runId !== cloneGenerationRef.current) return null;
       if (!res.ok) {
         const msg = (j as { message?: string; error?: string })?.message ||
           (j as { error?: string })?.error || `请求失败 (${res.status})`;
@@ -354,8 +740,15 @@ export default function SpokespersonPage() {
       setBusyMsg(t("上传中…", "Uploading…"));
       try {
         const file = fileList[0];
-        const [u] = await uploadFiles([file]);
+        const jobId = await ensureJobId();
+        const [u] = await uploadFiles([file], {
+          extractAudio: as === "clip",
+          spokespersonJobId: jobId,
+          spokespersonRole: as,
+        });
         if (!u) throw new Error(t("上传失败", "Upload failed"));
+        invalidateVoiceClone();
+        setSourceScriptIsMediaTranscript(false);
         if (as === "clip") {
           setClip(u);
           // Probe the clip's duration locally so the server can auto-fit lipsync
@@ -367,10 +760,12 @@ export default function SpokespersonPage() {
           if (u.kind === "video") captureVideoThumbnail(file).then(setClipThumb).catch(() => {});
           else setClipThumb(undefined);
           const durSec = durMs != null ? Math.round(durMs / 1000) : undefined;
-          persist({ inputs: { clipUrl: u.url, clipDurationSec: durSec } });
+          const saved = await persist({ inputs: { clipDurationSec: durSec } });
+          if (!saved) {
+            throw new Error(t("素材暂时无法绑定到任务，请重新上传", "The media could not be attached to the job. Please upload it again."));
+          }
         } else {
           setSampleAudio(u);
-          persist({ inputs: { sampleAudioUrl: u.url } });
         }
       } catch (e) {
         fail(e);
@@ -393,10 +788,13 @@ export default function SpokespersonPage() {
     setBusy(true);
     setBusyMsg(t("正在识别语音…", "Transcribing speech…"));
     try {
-      const body =
-        media.kind === "audio" ? { audioUrl: media.url } : { videoUrl: media.url };
-      const j = await postJSON<{ script: string }>("/api/extract-script", body);
-      setSourceScript(j.script);
+      const jobId = await ensureJobId();
+      const asrRequestKey = crypto.randomUUID();
+      const body = media.kind === "audio"
+        ? { audioUrl: media.url, jobId, requestKey: asrRequestKey }
+        : { videoUrl: media.url, jobId, requestKey: asrRequestKey };
+      const j = await postSpokespersonStageUntilReady<{ script: string }>("/api/extract-script", body);
+      updateSourceScript(j.script, true);
       persist({ inputs: { sourceScript: j.script }, stage: "extracted" });
       goStep(2);
     } catch (e) {
@@ -416,13 +814,8 @@ export default function SpokespersonPage() {
     setBusy(true);
     setBusyMsg(t("正在解析链接…", "Parsing link…"));
     try {
-      const j = await postJSON<{ videoUrl: string }>("/api/extract-video", { url: link.trim() });
-      // got media → ASR it
-      setBusyMsg(t("正在识别语音…", "Transcribing speech…"));
-      const asr = await postJSON<{ script: string }>("/api/extract-script", { videoUrl: j.videoUrl });
-      setSourceScript(asr.script);
-      persist({ inputs: { sourceUrl: link.trim(), sourceScript: asr.script }, stage: "extracted" });
-      goStep(2);
+      await postJSON<{ videoUrl: string }>("/api/extract-video", { url: link.trim() });
+      throw new Error(t("链接解析后的素材暂不支持直接识别，请先下载后上传。", "Please download the linked media and upload it before transcription."));
     } catch (e) {
       fail(e);
     } finally {
@@ -436,7 +829,7 @@ export default function SpokespersonPage() {
       setError(t("请粘贴文案", "Please paste a script"));
       return;
     }
-    setSourceScript(pastedScript.trim());
+    updateSourceScript(pastedScript.trim(), false);
     persist({ inputs: { sourceScript: pastedScript.trim() }, stage: "extracted" });
     goStep(2);
   }
@@ -460,6 +853,7 @@ export default function SpokespersonPage() {
         tone,
         targetSeconds: clipDurationSec ?? estSeconds ?? undefined,
       });
+      invalidateTts();
       setRewritten(j.rewritten);
       setEstSeconds(j.estSeconds);
       persist({ outputs: { rewritten: j.rewritten }, status: "rewriting", stage: "rewritten" });
@@ -478,34 +872,72 @@ export default function SpokespersonPage() {
       setError(t("请先上传一段含清晰人声的视频或音频用于克隆", "Please upload a video or audio clip with clear speech for cloning"));
       return;
     }
+    const runId = ++cloneGenerationRef.current;
     setError("");
+    invalidateTts();
     setBusy(true);
     setVoiceClonePending(true);
     setClonedVoiceId("");
+    setClonedVoiceReferenceText("");
     setVoicePreviewUrl("");
     setBusyMsg(t("正在克隆音色…", "Cloning voice…"));
     try {
-      const body =
-        src.kind === "audio"
-          ? { audioUrl: src.url, previewText: "这是用克隆音色生成的试听。", jobId: jobIdRef.current }
-          : { videoUrl: src.url, previewText: "这是用克隆音色生成的试听。", jobId: jobIdRef.current };
+      const jobId = await ensureJobId();
+      if (runId !== cloneGenerationRef.current) return;
+      const referenceText = sourceScriptIsMediaTranscript
+        ? sourceScript.trim()
+        : undefined;
+      const preparedAudioUrl = sampleAudio?.url || clip?.cloneAudioUrl;
+      const body = preparedAudioUrl
+        ? {
+            audioUrl: preparedAudioUrl,
+            referenceText,
+            jobId,
+            consent: true,
+            requestKey: crypto.randomUUID(),
+          }
+        : {
+            videoUrl: src.url,
+            referenceText,
+            jobId,
+            consent: true,
+            requestKey: crypto.randomUUID(),
+          };
       const submitted = await postJSON<VoiceCloneResponse>("/api/voice-clone", body);
+      if (runId !== cloneGenerationRef.current) return;
+      if (submitted.status === "completed" && submitted.voiceId) {
+        setClonedVoiceId(submitted.voiceId);
+        setVoiceId(submitted.voiceId);
+        setClonedVoiceReferenceText(referenceText || "");
+        if (submitted.previewUrl) setVoicePreviewUrl(submitted.previewUrl);
+        return;
+      }
       const cloneId = submitted.cloneId;
       if (!cloneId) throw new Error(t("音色克隆任务创建失败", "Failed to start voice clone"));
-      setBusyMsg(t("音色克隆中，通常需要 10–60 秒…", "Voice clone in progress, usually 10–60 seconds…"));
-      const j = await pollVoiceClone(jobIdRef.current, cloneId);
+      setBusyMsg(t("音色克隆中，通常需要 1–3 分钟…", "Voice clone in progress, usually 1–3 minutes…"));
+      const j = await pollVoiceClone(jobId, cloneId, runId);
+      if (!j || runId !== cloneGenerationRef.current) return;
       const nextVoiceId = j.voiceId;
       if (!nextVoiceId) throw new Error(t("音色克隆完成但未返回 voiceId", "Voice clone completed without a voice id"));
       setClonedVoiceId(nextVoiceId);
       setVoiceId(nextVoiceId);
+      setClonedVoiceReferenceText(referenceText || "");
       if (j.previewUrl) setVoicePreviewUrl(j.previewUrl);
-      persist({ outputs: { voiceId: nextVoiceId, voicePreviewUrl: j.previewUrl } });
+      persist({
+        outputs: {
+          voiceId: nextVoiceId,
+          voicePreviewUrl: j.previewUrl,
+          voiceReferenceText: referenceText,
+        },
+      });
     } catch (e) {
-      fail(e);
+      if (runId === cloneGenerationRef.current) fail(e);
     } finally {
-      setVoiceClonePending(false);
-      setBusy(false);
-      setBusyMsg("");
+      if (runId === cloneGenerationRef.current) {
+        setVoiceClonePending(false);
+        setBusy(false);
+        setBusyMsg("");
+      }
     }
   }
 
@@ -519,16 +951,29 @@ export default function SpokespersonPage() {
       setError(t("请先克隆音色，或切换到预置音色", "Please clone a voice first, or switch to a preset voice"));
       return;
     }
+    if (ttsInFlightRef.current) return;
+    ttsInFlightRef.current = true;
+    const runId = ++ttsGenerationRef.current;
     setError("");
     setBusy(true);
     setBusyMsg(t("正在生成配音…", "Generating voice…"));
     try {
-      const j = await postJSON<{ audioUrl: string; durationMs?: number; translatedText?: string; cost?: number }>("/api/tts", {
+      const jobId = await ensureJobId();
+      if (runId !== ttsGenerationRef.current) return;
+      const ttsRequestKey = crypto.randomUUID();
+      const ttsBody = {
         text: rewritten,
         voiceId: useVoice,
         speed,
         targetLang: ttsLang,
-      });
+        referenceText: voiceMode === "clone"
+          ? clonedVoiceReferenceText || undefined
+          : undefined,
+        jobId,
+        requestKey: ttsRequestKey,
+      };
+      const j = await postSpokespersonStageUntilReady<{ audioUrl: string; durationMs?: number; translatedText?: string; cost?: number }>("/api/tts", ttsBody);
+      if (runId !== ttsGenerationRef.current) return;
       setTtsAudioUrl(j.audioUrl);
       setTtsDurationMs(j.durationMs);
       // When dubbing in another language the backend returns the spoken
@@ -536,20 +981,25 @@ export default function SpokespersonPage() {
       setTtsTranslatedText(j.translatedText || "");
       persist({ outputs: { audioUrl: j.audioUrl, voiceId: useVoice, ttsLang }, status: "tts", stage: "tts" });
     } catch (e) {
-      fail(e);
+      if (runId === ttsGenerationRef.current) fail(e);
     } finally {
-      setBusy(false);
-      setBusyMsg("");
+      if (runId === ttsGenerationRef.current) {
+        ttsInFlightRef.current = false;
+        setBusy(false);
+        setBusyMsg("");
+      }
     }
   }
 
   // ── ⑤ render (lipsync onto the user's clip) + poll ─────────────────────────
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Brief hold after COMPLETED so the 100%-snap + checkmark in GenerationProgress
   // can paint before we advance to step 6 (otherwise step 5 unmounts instantly).
-  const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
-    if (pollRef.current) clearInterval(pollRef.current);
+    restoreGenerationRef.current += 1;
+    cloneGenerationRef.current += 1;
+    ttsGenerationRef.current += 1;
+    renderGenerationRef.current += 1;
+    if (pollRef.current) clearTimeout(pollRef.current);
     if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
   }, []);
 
@@ -563,68 +1013,158 @@ export default function SpokespersonPage() {
       setError(t("请先上传你的口播片段（数字人形象来源）", "Please upload your talking-head clip (avatar source) first"));
       return;
     }
+    if (renderInFlightRef.current) return;
+    renderInFlightRef.current = true;
+    const runId = ++renderGenerationRef.current;
     setError("");
     setTrimNotice("");
     setBusy(true);
     setBusyMsg(t("正在提交渲染…", "Submitting render…"));
     setRenderStatus("");
     setResultUrl("");
+    setResultAssetId("");
+    setComposition(null);
+    setAutoComposition(null);
+    setChromaKeyUrl("");
     try {
-      // video + audio → lipsync. We send both durations so the server can fit the
-      // video to the cloned/TTS voice before HeyGen rejects mismatched lengths.
+      const jobId = await ensureJobId();
+      if (runId !== renderGenerationRef.current) return;
+      const renderAttemptId = crypto.randomUUID();
+      // Video + audio → lipsync. The server preserves the complete TTS audio and
+      // auto-fits only the source video instead of hard-failing.
       const j = await postJSON<{
         requestId: string;
         model: string;
         kind: string;
         cost: number;
-        trimmed?: "audio" | "video" | null;
+        assetId?: string;
         fitAction?: LipsyncFitAction;
       }>(
         "/api/generate-video",
-        { videoUrl: clip.url, audioUrl: ttsAudioUrl, ratio: "9:16", audioDurationMs: ttsDurationMs, videoDurationMs: clipDurationMs },
+        {
+          videoUrl: clip.url,
+          audioUrl: ttsAudioUrl,
+          ratio: "9:16",
+          audioDurationMs: ttsDurationMs,
+          videoDurationMs: clipDurationMs,
+          background: backgroundChoice,
+          jobId: jobId,
+          renderAttemptId,
+        },
       );
+      if (runId !== renderGenerationRef.current) return;
       if (j.fitAction === "video_extended_freeze") {
         setTrimNotice(t("配音略长，已自动补齐片段尾帧，保留完整配音。", "The voice was slightly longer, so the clip tail was extended to keep the full voice."));
       } else if (j.fitAction === "video_slowed") {
         setTrimNotice(t("配音比片段稍长，已轻微慢放原片段，保留完整配音。", "The voice was moderately longer, so the clip was gently slowed to keep the full voice."));
       } else if (j.fitAction === "video_extended_loop") {
-        setTrimNotice(t("配音明显长于片段，已循环延长片段，保留完整配音。更自然的效果建议上传更长的口播片段。", "The voice was much longer, so the clip was loop-extended to keep the full voice. For a more natural result, upload a longer talking-head clip."));
-      } else if (j.fitAction === "video_trimmed" || j.trimmed === "video") {
-        setTrimNotice(t("你的片段比配音长，已自动裁剪片段末尾以匹配配音时长。", "Your clip was longer than the voice, so the clip tail was trimmed to match the voice."));
-      } else if (j.trimmed === "audio") {
-        setTrimNotice(t("配音比你的片段长，旧版服务已裁剪配音末尾；请稍后重试以使用保留完整配音的新逻辑。", "The voice was longer than your clip and an older service trimmed the voice tail. Please retry shortly to use the full-voice fitting logic."));
+        setTrimNotice(t("配音明显长于片段，已循环延长片段，保留完整配音。", "The voice was much longer, so the clip was loop-extended to keep the full voice."));
+      } else if (j.fitAction === "video_trimmed") {
+        setTrimNotice(t("原片段比配音长，已自动裁剪片段末尾以匹配完整配音。", "The source clip was longer than the voice, so its tail was trimmed to match the full voice."));
       }
+      setResultAssetId(j.assetId || "");
       setRenderStatus("IN_QUEUE");
+      setRenderStage("lipsync");
       setRenderStartedAt(Date.now()); // time origin for the step-⑤ elapsed clock
-      persist({
-        outputs: { falRequestId: j.requestId, falModel: j.model },
-        status: "rendering",
-        stage: "rendering",
-        creditsDelta: j.cost,
+      void persist({
+        inputs: { background: backgroundChoice },
       });
       goStep(5);
-      startPolling(j.requestId, j.model);
+      startPolling(j.requestId, j.model, j.assetId, runId);
     } catch (e) {
-      fail(e);
+      if (runId === renderGenerationRef.current) {
+        renderInFlightRef.current = false;
+        fail(e);
+      }
     } finally {
-      setBusy(false);
-      setBusyMsg("");
+      if (runId === renderGenerationRef.current) {
+        setBusy(false);
+        setBusyMsg("");
+      }
     }
   }
 
-  function startPolling(rid: string, model: string) {
-    if (pollRef.current) clearInterval(pollRef.current);
-    pollRef.current = setInterval(async () => {
+  function startPolling(
+    rid: string,
+    model: string,
+    submittedAssetId: string | undefined,
+    runId: number,
+  ) {
+    if (pollRef.current) clearTimeout(pollRef.current);
+    const startedAt = Date.now();
+    let consecutiveErrors = 0;
+
+    const stop = () => {
+      if (pollRef.current) clearTimeout(pollRef.current);
+      pollRef.current = null;
+    };
+
+    const failPolling = (message: string) => {
+      if (runId !== renderGenerationRef.current) return;
+      stop();
+      renderInFlightRef.current = false;
+      setRenderStatus("FAILED");
+      setError(`${message} ${t(
+        "服务端任务不会因此中止，稍后可在“我的资产”查看结果。",
+        "The server task is still running; check My Assets later.",
+      )}`);
+    };
+
+    const schedule = () => {
+      if (runId !== renderGenerationRef.current) return;
+      pollRef.current = setTimeout(() => {
+        void poll();
+      }, 4000);
+    };
+
+    const poll = async () => {
+      if (runId !== renderGenerationRef.current) return;
+      if (Date.now() - startedAt >= RENDER_POLL_TIMEOUT_MS) {
+        failPolling(t("渲染等待超时，请稍后在“我的资产”查看结果或重试。", "Render timed out. Check My Assets later or retry."));
+        return;
+      }
       try {
-        const res = await fetch(
-          `/api/video-status?requestId=${encodeURIComponent(rid)}&model=${encodeURIComponent(model)}`,
+        const query = new URLSearchParams({
+          requestId: rid,
+          model,
+        });
+        if (submittedAssetId) query.set("assetId", submittedAssetId);
+        const res = await fetchWithTimeout(
+          `/api/video-status?${query.toString()}`,
+          {},
+          25_000,
         );
-        const j = (await res.json()) as { status?: string; videoUrl?: string; error?: string };
+        const j = (await res.json().catch(() => ({}))) as {
+          status?: string;
+          videoUrl?: string;
+          error?: string;
+          stage?: "lipsync" | "cutout" | "compositing";
+          assetId?: string;
+          composition?: unknown;
+          chromaKeyUrl?: string;
+        };
+        if (!res.ok) {
+          throw new Error(j.error || `${t("状态查询失败", "Status check failed")} (${res.status})`);
+        }
+        if (runId !== renderGenerationRef.current) return;
+        consecutiveErrors = 0;
         if (j.status) setRenderStatus(j.status);
-        if (j.status === "COMPLETED" && j.videoUrl) {
-          if (pollRef.current) clearInterval(pollRef.current);
+        if (j.stage) setRenderStage(j.stage);
+        if (j.status === "COMPLETED") {
+          if (!j.videoUrl) {
+            throw new Error(t("视频已完成，但结果地址缺失，请稍后在“我的资产”查看。", "The video completed without a result URL. Check My Assets shortly."));
+          }
+          stop();
+          renderInFlightRef.current = false;
           const videoUrl = j.videoUrl;
           setResultUrl(videoUrl);
+          setResultAssetId(j.assetId || submittedAssetId || "");
+          if (j.composition && typeof j.composition === "object") {
+            const nextComposition = parseSpokespersonComposition(j.composition);
+            setComposition(nextComposition);
+            setAutoComposition(nextComposition);
+          }
+          setChromaKeyUrl(j.chromaKeyUrl || "");
           persist({ outputs: { resultUrl: videoUrl }, status: "done", stage: "done" });
           // 写入「我的资产」—— 该页列的是 projects(我的项目),不是 generations。把成片存成
           // 一条项目:一条 user 消息(给标题)+ 一条 video 消息(带 clip 首帧当封面)。best-effort。
@@ -645,20 +1185,67 @@ export default function SpokespersonPage() {
           // 100% bar + checkmark; hold ~800ms so it paints before step 6.
           completeTimerRef.current = setTimeout(() => goStep(6), 800);
         } else if (j.status === "FAILED") {
-          if (pollRef.current) clearInterval(pollRef.current);
+          stop();
+          renderInFlightRef.current = false;
           // No-refund policy (mirrors HeyGen): a failed render does NOT auto-refund.
           // Be honest — point the user at a retry, never promise credits back.
-          setError(j.error || t("渲染失败，请检查片段与配音后重试（失败不退还算力）。", "Render failed. Please check your clip and voice, then retry (credits are not refunded on failure)."));
-          persist({ status: "failed", error: j.error || "render failed" });
+          const message = j.error || t("渲染失败，请检查片段与配音后重试（失败不退还算力）。", "Render failed. Please check your clip and voice, then retry (credits are not refunded on failure).");
+          setError(message);
+        } else {
+          schedule();
         }
-      } catch {
-        // transient — keep polling
+      } catch (pollError) {
+        if (runId !== renderGenerationRef.current) return;
+        consecutiveErrors += 1;
+        const message = pollError instanceof Error
+          ? pollError.message
+          : t("状态查询失败", "Status check failed");
+        if (consecutiveErrors >= 5 || /结果地址缺失|result URL/i.test(message)) {
+          failPolling(message);
+          return;
+        }
+        schedule();
       }
-    }, 4000);
+    };
+
+    void poll();
+  }
+
+  async function handleRecompose() {
+    if (!resultAssetId || !composition) return;
+    setError("");
+    setRecomposing(true);
+    try {
+      const result = await postJSON<{
+        videoUrl: string;
+        chromaKeyUrl?: string;
+        composition?: unknown;
+      }>("/api/spokesperson/recompose", {
+        assetId: resultAssetId,
+        composition: { ...composition, mode: "manual" },
+      });
+      setResultUrl(result.videoUrl);
+      setChromaKeyUrl(result.chromaKeyUrl || "");
+      if (result.composition && typeof result.composition === "object") {
+        setComposition(parseSpokespersonComposition(result.composition));
+      }
+      persist({ outputs: { resultUrl: result.videoUrl }, stage: "recomposed" });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setRecomposing(false);
+    }
   }
 
   function resetAll() {
-    if (pollRef.current) clearInterval(pollRef.current);
+    cloneGenerationRef.current += 1;
+    ttsGenerationRef.current += 1;
+    renderGenerationRef.current += 1;
+    jobIdRef.current = "";
+    jobCreatePromiseRef.current = null;
+    ttsInFlightRef.current = false;
+    renderInFlightRef.current = false;
+    if (pollRef.current) clearTimeout(pollRef.current);
     if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
     setStep(1);
     setMaxStepReached(1);
@@ -667,6 +1254,7 @@ export default function SpokespersonPage() {
     setLink("");
     setPastedScript("");
     setSourceScript("");
+    setSourceScriptIsMediaTranscript(false);
     setRewritten("");
     setEstSeconds(null);
     setClipDurationMs(undefined);
@@ -677,14 +1265,36 @@ export default function SpokespersonPage() {
     setTtsLang("中文");
     setVoicePreviewUrl("");
     setClonedVoiceId("");
+    setClonedVoiceReferenceText("");
     setVoiceMode("preset");
     setVoiceId(DEFAULT_VOICE_ID);
     setRenderStatus("");
+    setRenderStage("lipsync");
     setRenderStartedAt(0);
     setTrimNotice("");
     setResultUrl("");
+    setResultAssetId("");
+    setComposition(null);
+    setAutoComposition(null);
+    setChromaKeyUrl("");
+    setRecomposing(false);
     setShowRenderConfirm(false);
     setError("");
+  }
+
+  async function handleVideoDownload(url: string, kind: "result" | "chroma") {
+    setDownloadingVideo(kind);
+    setError("");
+    try {
+      await downloadGeneratedVideo({
+        url,
+        filename: kind === "chroma" ? "aivo-spokesperson-green-screen" : "aivo-spokesperson",
+      });
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));
+    } finally {
+      setDownloadingVideo(null);
+    }
   }
 
   // ── render helpers ──────────────────────────────────────────────────────────
@@ -972,7 +1582,7 @@ export default function SpokespersonPage() {
               <textarea
                 className="spk-focus"
                 value={rewritten}
-                onChange={(e) => setRewritten(e.target.value)}
+                onChange={(e) => updateRewritten(e.target.value)}
                 placeholder={t("点击下方「开始改写」生成，或手动编辑…", 'Click "Start rewrite" below, or type manually…')}
                 style={taStyle(160)}
               />
@@ -1006,8 +1616,7 @@ export default function SpokespersonPage() {
                 ]}
                 active={voiceMode}
                 onChange={(id) => {
-                  setVoiceMode(id as typeof voiceMode);
-                  setError("");
+                  selectVoiceMode(id as typeof voiceMode);
                 }}
               />
 
@@ -1021,7 +1630,7 @@ export default function SpokespersonPage() {
                         label={v.label}
                         gender={v.gender}
                         selected={voiceId === v.id}
-                        onClick={() => setVoiceId(v.id)}
+                        onClick={() => selectPresetVoice(v.id)}
                       />
                     ))}
                   </div>
@@ -1062,7 +1671,7 @@ export default function SpokespersonPage() {
                 {TTS_LANGS.map((l) => (
                   <button
                     key={l.id}
-                    onClick={() => setTtsLang(l.id)}
+                    onClick={() => selectTtsLanguage(l.id)}
                     style={{
                       padding: "8px 14px",
                       borderRadius: 999,
@@ -1093,7 +1702,7 @@ export default function SpokespersonPage() {
                 {SPEED_PRESETS.map((p) => (
                   <button
                     key={p.label}
-                    onClick={() => setSpeed(p.value)}
+                    onClick={() => selectSpeechSpeed(p.value)}
                     style={{
                       padding: "8px 18px",
                       borderRadius: 999,
@@ -1231,6 +1840,103 @@ export default function SpokespersonPage() {
                 {t("更多预置形象即将上线。", "More preset avatars coming soon.")}
               </p>
 
+              <div style={{ marginTop: 22, borderTop: `1px solid ${C.border}`, paddingTop: 18 }}>
+                <div style={{ fontWeight: 800, fontSize: 15 }}>{t("背景设置", "Background")}</div>
+                <p style={{ color: C.sub, fontSize: 12, lineHeight: 1.6, margin: "6px 0 12px" }}>
+                  {t("保留原片人物动作和口型，可上传图片或视频，也可用 AI 生成静态图片背景。", "Keep the original motion and lip-sync. Upload an image or video, or generate a static image background with AI.")}
+                </p>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {([
+                    ["original", t("保留原背景", "Original background")],
+                    ["color", t("纯色背景", "Solid color")],
+                    ["image", t("图片背景", "Image background")],
+                    ["video", t("视频背景", "Video background")],
+                  ] as const).map(([mode, label]) => {
+                    const selected = backgroundChoice.mode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setBackgroundMode(mode)}
+                        style={{
+                          border: `1px solid ${selected ? C.primary : C.border}`,
+                          background: selected ? "rgba(var(--et-accent-rgb),0.14)" : C.card,
+                          color: selected ? C.text : C.sub,
+                          padding: "9px 12px",
+                          borderRadius: 9,
+                          fontFamily: FONT,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={openAiBackgroundDialog}
+                    style={{
+                      border: `1px solid ${C.primary}`,
+                      background: "rgba(var(--et-accent-rgb),0.10)",
+                      color: C.text,
+                      padding: "9px 12px",
+                      borderRadius: 9,
+                      fontFamily: FONT,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {t("AI 生成背景", "AI background")}
+                  </button>
+                </div>
+
+                {backgroundChoice.mode === "color" && (
+                  <label style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, color: C.sub, fontSize: 12 }}>
+                    {t("选择颜色", "Choose color")}
+                    <input
+                      type="color"
+                      value={backgroundChoice.color}
+                      onChange={(event) => setBackgroundChoice({ mode: "color", color: event.target.value.toUpperCase() })}
+                      style={{ width: 44, height: 32, padding: 2, border: `1px solid ${C.border}`, borderRadius: 7, background: C.card, cursor: "pointer" }}
+                    />
+                    <span>{backgroundChoice.color}</span>
+                  </label>
+                )}
+
+                {(backgroundChoice.mode === "image" || backgroundChoice.mode === "video") && (
+                  <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", cursor: backgroundUploading ? "wait" : "pointer" }}>
+                      <input
+                        type="file"
+                        accept={backgroundChoice.mode === "image" ? "image/jpeg,image/png,image/webp" : "video/mp4,video/quicktime,video/webm"}
+                        disabled={backgroundUploading}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) uploadBackground(file, backgroundChoice.mode);
+                          event.currentTarget.value = "";
+                        }}
+                        style={{ display: "none" }}
+                      />
+                      <span style={{ border: `1px solid ${C.primary}`, color: C.text, padding: "9px 12px", borderRadius: 9, fontSize: 12, fontWeight: 700 }}>
+                        {backgroundUploading ? t("上传中…", "Uploading…") : backgroundChoice.url ? t("更换素材", "Replace media") : t("上传素材", "Upload media")}
+                      </span>
+                    </label>
+                    {backgroundChoice.url && backgroundChoice.mode === "image" && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={backgroundChoice.url} alt={t("背景预览", "Background preview")} style={{ width: 88, height: 54, objectFit: "cover", borderRadius: 8, border: `1px solid ${C.border}` }} />
+                    )}
+                    {backgroundChoice.url && backgroundChoice.mode === "video" && (
+                      <video src={backgroundChoice.url} muted playsInline style={{ width: 88, height: 54, objectFit: "cover", borderRadius: 8, border: `1px solid ${C.border}` }} />
+                    )}
+                    {!backgroundChoice.url && <span style={{ fontSize: 12, color: C.faint }}>{t("请先上传背景素材", "Upload a background file first")}</span>}
+                  </div>
+                )}
+              </div>
+
               {/* running credit estimate (wired to the real render cost) */}
               <div data-tour="spk-credit" style={{ marginTop: 16 }}>
                 <span
@@ -1279,7 +1985,11 @@ export default function SpokespersonPage() {
                 previewUrl={clip?.url}
               />
               <p style={{ color: C.faint, fontSize: 12, marginTop: 18 }}>
-                {t("生成大约 1–2 分钟，请勿关闭页面。", "This takes about 1–2 minutes. Please don't close this page.")}
+                {renderStage === "cutout"
+                  ? t("正在抠像人物，请勿关闭页面。", "Removing the background around the person. Please keep this page open.")
+                  : renderStage === "compositing"
+                    ? t("正在合成新背景，请勿关闭页面。", "Compositing the new background. Please keep this page open.")
+                    : t("正在生成口型，请勿关闭页面。", "Generating lip-sync. Please keep this page open.")}
               </p>
               {trimNotice && (
                 <div style={{
@@ -1308,22 +2018,115 @@ export default function SpokespersonPage() {
                     <video src={resultUrl} controls style={{ width: "100%", display: "block", background: "#000" }} />
                   </PhoneFrame>
                   <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16, flexWrap: "wrap" }}>
-                    <PrimaryBtn
-                      onClick={() => {
-                        if (downloadingResult) return;
-                        setDownloadingResult(true);
-                        setError("");
-                        void downloadGeneratedVideo({ url: resultUrl, filename: `aivo-spokesperson-${Date.now()}.mp4` })
-                          .catch((downloadError) => setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again.")))
-                          .finally(() => setDownloadingResult(false));
-                      }}
-                      disabled={downloadingResult}
-                    >
-                      {downloadingResult ? t("下载中...", "Downloading...") : t("下载视频", "Download Video")}
-                    </PrimaryBtn>
+                    <PrimaryBtn onClick={() => void handleVideoDownload(resultUrl, "result")} disabled={downloadingVideo !== null}>{downloadingVideo === "result" ? t("下载中...", "Downloading...") : t("下载视频", "Download Video")}</PrimaryBtn>
+                    {chromaKeyUrl && (
+                      <GhostBtn onClick={() => void handleVideoDownload(chromaKeyUrl, "chroma")} disabled={downloadingVideo !== null}>{downloadingVideo === "chroma" ? t("下载中...", "Downloading...") : t("下载色键绿素材", "Download green-screen asset")}</GhostBtn>
+                    )}
                     <GhostBtn onClick={resetAll}>{t("再做一条", "Make another")}</GhostBtn>
                     <GhostBtn onClick={() => goStep(2)}>{t("微调文案重做", "Tweak script & redo")}</GhostBtn>
                   </div>
+
+                  {composition && resultAssetId && (
+                    <div style={{
+                      maxWidth: 700,
+                      margin: "24px auto 0",
+                      padding: isMobile ? 16 : 22,
+                      textAlign: "left",
+                      borderRadius: 16,
+                      border: `1px solid ${C.border}`,
+                      background: C.card,
+                      boxShadow: HAIRLINE,
+                    }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+                        <div>
+                          <h3 style={{ margin: 0, color: C.text, fontSize: 17 }}>
+                            {t("调整人物与背景", "Adjust person and background")}
+                          </h3>
+                          <p style={{ margin: "6px 0 0", color: C.faint, fontSize: 12.5, lineHeight: 1.6 }}>
+                            {t("只重新合成画面，不会再次调用 HeyGen、Bria 或扣除算力。", "This only recomposes the saved layers. It does not call HeyGen or Bria again, or charge credits.")}
+                          </p>
+                        </div>
+                        <GhostBtn
+                          disabled={!autoComposition || recomposing}
+                          onClick={() => autoComposition && setComposition(autoComposition)}
+                        >
+                          {t("恢复智能构图", "Restore smart layout")}
+                        </GhostBtn>
+                      </div>
+
+                      <div style={{
+                        display: "grid",
+                        gridTemplateColumns: isMobile ? "1fr" : "repeat(2, minmax(0, 1fr))",
+                        gap: "16px 22px",
+                        marginTop: 20,
+                      }}>
+                        <CompositionSlider
+                          label={t("人物大小", "Person size")}
+                          value={composition.scale}
+                          min={0.45}
+                          max={1.05}
+                          step={0.01}
+                          disabled={recomposing}
+                          onChange={(value) => setComposition({ ...composition, mode: "manual", scale: value })}
+                        />
+                        <CompositionSlider
+                          label={t("左右位置", "Horizontal position")}
+                          value={composition.x}
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          disabled={recomposing}
+                          onChange={(value) => setComposition({ ...composition, mode: "manual", x: value })}
+                        />
+                        <CompositionSlider
+                          label={t("上下位置", "Vertical position")}
+                          value={composition.y}
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          disabled={recomposing}
+                          onChange={(value) => setComposition({ ...composition, mode: "manual", y: value })}
+                        />
+                        <CompositionSlider
+                          label={t("边缘柔化", "Edge feather")}
+                          value={composition.edgeFeather}
+                          min={0}
+                          max={2}
+                          step={0.1}
+                          disabled={recomposing}
+                          onChange={(value) => setComposition({ ...composition, mode: "manual", edgeFeather: value })}
+                        />
+                      </div>
+
+                      <div style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap", alignItems: "center" }}>
+                        <GhostBtn
+                          disabled={recomposing}
+                          onClick={() => setComposition({ ...composition, mode: "manual", flipX: !composition.flipX })}
+                        >
+                          {t("左右翻转", "Flip horizontally")}：{composition.flipX ? t("已开启", "On") : t("未开启", "Off")}
+                        </GhostBtn>
+                        <button
+                          type="button"
+                          onClick={handleRecompose}
+                          disabled={recomposing}
+                          style={{
+                            padding: "11px 20px",
+                            border: "none",
+                            borderRadius: 12,
+                            background: recomposing ? "rgba(var(--et-accent-rgb),0.3)" : C.primary,
+                            color: "#fff",
+                            fontFamily: FONT,
+                            fontSize: 13,
+                            fontWeight: 700,
+                            cursor: recomposing ? "wait" : "pointer",
+                            boxShadow: recomposing ? "none" : GLOW.btn,
+                          }}
+                        >
+                          {recomposing ? t("重新合成中…", "Recomposing…") : t("应用调整", "Apply adjustments")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p style={{ color: C.sub, marginTop: 16 }}>{t("结果生成中…", "Generating result…")}</p>
@@ -1332,6 +2135,135 @@ export default function SpokespersonPage() {
           )}
         </div>
       </div>
+
+      {showAiBackgroundDialog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("AI 生成背景", "AI background")}
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !aiBackgroundGenerating) {
+              setShowAiBackgroundDialog(false);
+            }
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1400,
+            background: "rgba(8,8,18,0.68)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 20,
+            fontFamily: FONT,
+          }}
+        >
+          <div
+            style={{
+              width: "min(620px, 100%)",
+              maxHeight: "calc(100vh - 40px)",
+              overflowY: "auto",
+              background: C.panel,
+              border: `1px solid ${C.border}`,
+              borderRadius: 18,
+              padding: 22,
+              boxShadow: `${GLOW.panel}, ${HAIRLINE}`,
+              color: C.text,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 18 }}>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 800 }}>{t("AI 生成背景", "AI background")}</div>
+                <p style={{ margin: "7px 0 0", color: C.sub, fontSize: 13, lineHeight: 1.65 }}>
+                  {t("描述你想要的背景，先生成预览，确认后再应用到数字人视频。", "Describe the background, preview it, then apply it to the spokesperson video.")}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label={t("关闭", "Close")}
+                disabled={aiBackgroundGenerating}
+                onClick={() => setShowAiBackgroundDialog(false)}
+                style={{
+                  width: 30,
+                  height: 30,
+                  border: `1px solid ${C.border}`,
+                  borderRadius: "50%",
+                  background: C.card,
+                  color: C.sub,
+                  cursor: aiBackgroundGenerating ? "wait" : "pointer",
+                  fontSize: 17,
+                  lineHeight: 1,
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <label style={{ display: "block", marginTop: 20, color: C.text, fontSize: 13, fontWeight: 700 }}>
+              {t("描述你想要的背景", "Describe the background you want")}
+              <textarea
+                value={aiBackgroundPrompt}
+                maxLength={600}
+                disabled={aiBackgroundGenerating}
+                placeholder={t("例如：温暖通透的咖啡馆落地窗，浅木色桌面，留出中下方人物出镜区域", "Example: a warm cafe window with a light wood table and open space for the speaker")}
+                onChange={(event) => updateAiBackgroundPrompt(event.target.value)}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  minHeight: 108,
+                  marginTop: 8,
+                  resize: "vertical",
+                  boxSizing: "border-box",
+                  border: `1px solid ${C.border}`,
+                  borderRadius: 12,
+                  background: C.card,
+                  color: C.text,
+                  padding: 12,
+                  fontFamily: FONT,
+                  fontSize: 13,
+                  lineHeight: 1.6,
+                  outline: "none",
+                }}
+              />
+            </label>
+            <div style={{ marginTop: 6, color: C.faint, fontSize: 11, textAlign: "right" }}>{aiBackgroundPrompt.length}/600</div>
+            <div style={{ marginTop: 12, border: `1px solid rgba(var(--et-accent-rgb),0.32)`, background: "rgba(var(--et-accent-rgb),0.08)", borderRadius: 11, padding: "10px 12px", color: C.sub, fontSize: 12, lineHeight: 1.6 }}>
+              {t("将生成 9:16 静态背景，不生成或修改人物、口型或产品主体。", "Creates a static 9:16 background only. It does not generate or modify people, lip-sync, or the product subject.")}
+            </div>
+
+            {aiBackgroundPreviewUrl && (
+              <div style={{ marginTop: 18 }}>
+                <div style={{ marginBottom: 8, color: C.sub, fontSize: 12, fontWeight: 700 }}>{t("背景预览", "Background preview")}</div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={aiBackgroundPreviewUrl}
+                  alt={t("AI 生成的背景预览", "AI-generated background preview")}
+                  style={{ display: "block", width: "min(260px, 100%)", aspectRatio: "9 / 16", objectFit: "cover", borderRadius: 12, border: `1px solid ${C.border}`, background: C.card }}
+                />
+              </div>
+            )}
+
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 22, flexWrap: "wrap", alignItems: "center" }}>
+              <div style={{ color: C.faint, fontSize: 12 }}>{t(`本次生成约 ${AI_BACKGROUND_CREDIT_COST} 算力`, `About ${AI_BACKGROUND_CREDIT_COST} credits`)}</div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                <GhostBtn disabled={aiBackgroundGenerating} onClick={() => setShowAiBackgroundDialog(false)}>{t("取消", "Cancel")}</GhostBtn>
+                <PrimaryBtn
+                  disabled={aiBackgroundGenerating || !aiBackgroundPrompt.trim()}
+                  onClick={() => void generateAiBackground(Boolean(aiBackgroundPreviewUrl))}
+                >
+                  {aiBackgroundGenerating
+                    ? t("生成中…", "Generating…")
+                    : aiBackgroundPreviewUrl ? t("重新生成", "Regenerate") : t("生成背景", "Generate background")}
+                </PrimaryBtn>
+                {aiBackgroundPreviewUrl && (
+                  <PrimaryBtn disabled={aiBackgroundGenerating} onClick={useAiBackground}>{t("使用此背景", "Use this background")}</PrimaryBtn>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* confirm-before-spend dialog — honest no-refund copy (mirrors HeyGen) */}
       {showRenderConfirm && (
@@ -1947,6 +2879,43 @@ function NavRow({
         )}
       </div>
     </div>
+  );
+}
+
+function CompositionSlider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label style={{ display: "grid", gap: 8, color: C.sub, fontSize: 12.5 }}>
+      <span style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+        <span>{label}</span>
+        <strong style={{ color: C.text }}>{value.toFixed(step < 0.1 ? 2 : 1)}</strong>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(Number(event.target.value))}
+        style={{ width: "100%", accentColor: C.primary, cursor: disabled ? "wait" : "pointer" }}
+      />
+    </label>
   );
 }
 

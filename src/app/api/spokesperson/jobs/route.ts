@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveUserId } from "@/lib/credit-guard";
-import { createJob, listJobs, type SpokespersonInputs } from "@/lib/spokesperson-jobs";
+import { createJob, listJobs } from "@/lib/spokesperson-jobs";
 import { safeErrorResponse } from "@/lib/client-error";
+import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
 
 export const maxDuration = 30;
 
@@ -13,18 +13,11 @@ export const maxDuration = 30;
 // POST /api/spokesperson/jobs  { inputs? } → { job }
 export async function POST(req: NextRequest) {
   try {
-    const userId = resolveUserId(req);
-    if (!userId) {
-      return NextResponse.json({ error: "no user" }, { status: 401 });
-    }
-    let inputs: SpokespersonInputs = {};
-    try {
-      const body = (await req.json()) as { inputs?: SpokespersonInputs };
-      if (body?.inputs && typeof body.inputs === "object") inputs = body.inputs;
-    } catch {
-      // empty body is fine
-    }
-    const job = await createJob(userId, inputs);
+    const session = await resolveActiveUserSession(req);
+    if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+    const userId = session.userId;
+    await req.json().catch(() => ({}));
+    const job = await createJob(userId);
     return NextResponse.json({ job });
   } catch (err) {
     console.error("[spokesperson/jobs POST] error:", err);
@@ -35,10 +28,9 @@ export async function POST(req: NextRequest) {
 // GET /api/spokesperson/jobs → { jobs }
 export async function GET(req: NextRequest) {
   try {
-    const userId = resolveUserId(req);
-    if (!userId) {
-      return NextResponse.json({ error: "no user" }, { status: 401 });
-    }
+    const session = await resolveActiveUserSession(req);
+    if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+    const userId = session.userId;
     const jobs = await listJobs(userId);
     return NextResponse.json({ jobs });
   } catch (err) {

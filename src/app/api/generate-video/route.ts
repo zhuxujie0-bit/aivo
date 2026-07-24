@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { fal } from "@fal-ai/client";
 import { isAllowedImageHost, selectVideoModel } from "@/lib/fal-media";
 import {
@@ -10,16 +11,31 @@ import {
   type HeyGenKind,
 } from "@/lib/heygen";
 import {
-  resolveUserId,
   chargeForGeneration,
   GuardInsufficient,
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
-import { createPending } from "@/lib/generated-assets";
+import {
+  bindPendingRequest,
+  createOrFindPending,
+  failReservedAssetAndReleaseRenderClaim,
+  markFailed,
+  type GeneratedAsset,
+} from "@/lib/generated-assets";
+import { parseSpokespersonBackground } from "@/lib/spokesperson-background";
 import { fitForLipsync, type FitAction } from "@/lib/media-fit";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput, resolveInputs } from "@/lib/media-proxy";
 import { sealVideoToken } from "@/lib/video-token";
+import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
+import {
+  claimRenderJob,
+  getJob,
+  patchJob,
+  releaseRenderClaim,
+} from "@/lib/spokesperson-jobs";
+import { persistProviderResultWithRetry } from "@/lib/provider-persistence";
+import { buildVideoProviderCallbackUrl } from "@/lib/video-provider-callback";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -38,10 +54,77 @@ interface GenerateVideoBody {
   duration?: number;
   audioDurationMs?: number; // hint from TTS so lipsync auto-fit can skip an audio probe
   videoDurationMs?: number; // hint from the client's in-browser clip probe (server can't read fal mp4 reliably)
+  background?: unknown;
+  jobId?: string;
+  renderAttemptId?: string;
+  requestKey?: string;
+  promptPreview?: string;
+  context?: string;
+}
+
+function renderChargeRef(userId: string, jobId: string, renderAttemptId: string): string {
+  const digest = createHash("sha256")
+    .update(`${userId}:${jobId}:${renderAttemptId}`)
+    .digest("hex")
+    .slice(0, 48);
+  return `spokesperson-render:${digest}`;
+}
+
+function videoChargeRef(userId: string, requestKey: string, kind: string): string {
+  const digest = createHash("sha256")
+    .update(`${userId}:${requestKey}:${kind}`)
+    .digest("hex")
+    .slice(0, 48);
+  return `video:${kind}:${digest}`;
+}
+
+async function reserveVideoAsset(args: {
+  userId: string;
+  cost: number;
+  chargeRef: string;
+  chargeReason: string;
+  promptPreview: string;
+  context?: string;
+  meta?: Record<string, unknown>;
+}): Promise<{ asset: GeneratedAsset; created: boolean } | null> {
+  return createOrFindPending({
+    userId: args.userId,
+    kind: "video",
+    provider: null,
+    requestId: null,
+    model: null,
+    cost: args.cost,
+    chargeRef: args.chargeRef,
+    chargeReason: args.chargeReason,
+    promptPreview: args.promptPreview,
+    context: args.context ?? "",
+    meta: args.meta,
+  });
+}
+
+async function bindVideoAssetWithRetry(
+  assetId: string,
+  userId: string,
+  patch: Parameters<typeof bindPendingRequest>[2],
+  attempts?: number,
+): Promise<GeneratedAsset | null> {
+  return persistProviderResultWithRetry(
+    () => bindPendingRequest(assetId, userId, patch),
+    attempts,
+  );
+}
+
+function resolveBackgroundInput(input: unknown): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const value = input as Record<string, unknown>;
+  return typeof value.url === "string" ? { ...value, url: resolveInput(value.url) } : value;
 }
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await resolveActiveUserSession(req);
+    if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+    const userId = session.userId;
     const body = (await req.json()) as GenerateVideoBody;
     const { prompt, images = [], model = "auto", ratio, duration = 5, audioDurationMs, videoDurationMs } = body;
     // Client may send back proxied /api/m/… urls → unseal to REAL provider urls
@@ -91,29 +174,204 @@ export async function POST(req: NextRequest) {
       selected.kind === "talkingAvatar" ? "image" : selected.kind === "lipsync" ? "lipsync" : null;
 
     if (heygenKind) {
-      const userId = resolveUserId(req);
+      const spokespersonBackground = heygenKind === "lipsync"
+        ? parseSpokespersonBackground(resolveBackgroundInput(body.background))
+        : { mode: "original" } as const;
       const cost = heygenKind === "lipsync" ? HEYGEN_LIPSYNC_COST : HEYGEN_TALKING_AVATAR_COST;
+      const jobId = body.jobId?.trim() || "";
+      const renderAttemptId = body.renderAttemptId?.trim() || "";
+      const requestKey = heygenKind === "lipsync"
+        ? renderAttemptId
+        : body.requestKey?.trim() || "";
+      let chargeRef = "";
+
+      if (heygenKind === "lipsync") {
+        if (!jobId || !renderAttemptId) {
+          return NextResponse.json(
+            { error: "jobId and renderAttemptId are required" },
+            { status: 400 },
+          );
+        }
+        const existingJob = await getJob(jobId, userId);
+        if (!existingJob) {
+          return NextResponse.json({ error: "spokesperson job not found" }, { status: 404 });
+        }
+        if (
+          existingJob.status === "rendering"
+          && existingJob.outputs.falRequestId
+          && existingJob.outputs.falModel
+        ) {
+          const existingRequestId = String(existingJob.outputs.falRequestId);
+          const existingModel = String(existingJob.outputs.falModel);
+          const existingAssetId = typeof existingJob.outputs.renderAssetId === "string"
+            ? existingJob.outputs.renderAssetId
+            : "";
+          if (existingAssetId) {
+            await bindVideoAssetWithRetry(existingAssetId, userId, {
+              requestId: existingRequestId,
+              model: existingModel,
+              provider: "heygen",
+              chargeReason: `video-heygen-${heygenKind}`,
+              meta: {
+                spokespersonBackground,
+                backgroundStage: "lipsync",
+                renderAttemptId: typeof existingJob.outputs.renderAttemptId === "string"
+                  ? existingJob.outputs.renderAttemptId
+                  : renderAttemptId,
+              },
+            });
+          }
+          return NextResponse.json({
+            requestId: existingRequestId,
+            model: sealVideoToken(existingModel, "heygen", {
+              spokespersonBackground,
+              requestId: existingRequestId,
+              userId,
+              assetId: existingAssetId || undefined,
+            }),
+            kind: selected.kind,
+            cost: 0,
+            assetId: existingAssetId || undefined,
+            fitAction: null,
+          });
+        }
+
+        const ownedClip = resolveInput(
+          typeof existingJob.inputs.clipUrl === "string"
+            ? existingJob.inputs.clipUrl
+            : undefined,
+        );
+        const ownedAudio = resolveInput(
+          typeof existingJob.outputs.audioUrl === "string"
+            ? existingJob.outputs.audioUrl
+            : undefined,
+        );
+        if (ownedClip !== videoUrl || ownedAudio !== audioUrl) {
+          return NextResponse.json(
+            { error: "render inputs do not belong to this spokesperson job" },
+            { status: 403 },
+          );
+        }
+
+        const claimed = await claimRenderJob(jobId, userId, renderAttemptId);
+        if (!claimed) {
+          return NextResponse.json(
+            { error: "render is already being submitted" },
+            { status: 409 },
+          );
+        }
+        chargeRef = renderChargeRef(userId, jobId, renderAttemptId);
+      } else {
+        if (!requestKey) {
+          return NextResponse.json({ error: "requestKey is required" }, { status: 400 });
+        }
+        chargeRef = videoChargeRef(userId, requestKey, `heygen-${heygenKind}`);
+      }
+
+      const reservation = await reserveVideoAsset({
+        userId,
+        cost,
+        chargeRef,
+        chargeReason: `video-heygen-${heygenKind}`,
+        promptPreview: (prompt?.trim() || (heygenKind === "lipsync" ? "口播对口型" : "图片数字人")).slice(0, 280),
+        meta: {
+          spokespersonBackground,
+          backgroundStage: "lipsync",
+          ...(renderAttemptId ? { renderAttemptId } : {}),
+        },
+      });
+      if (!reservation) {
+        if (heygenKind === "lipsync") {
+          await releaseRenderClaim(jobId, userId, renderAttemptId, "render asset reservation failed");
+        }
+        return NextResponse.json(
+          { error: "render persistence is temporarily unavailable" },
+          { status: 503 },
+        );
+      }
+      const reservedAsset = reservation.asset;
+      if (!reservation.created) {
+        if (reservedAsset.request_id && reservedAsset.model) {
+          return NextResponse.json({
+            requestId: reservedAsset.request_id,
+            model: sealVideoToken(reservedAsset.model, reservedAsset.provider, {
+              spokespersonBackground,
+              requestId: reservedAsset.request_id,
+              userId,
+              assetId: reservedAsset.id,
+            }),
+            kind: selected.kind,
+            cost: 0,
+            assetId: reservedAsset.id,
+            fitAction: null,
+          });
+        }
+        return NextResponse.json(
+          { error: "render is already being submitted" },
+          { status: 409 },
+        );
+      }
+
+      if (heygenKind === "lipsync") {
+        const linked = await persistProviderResultWithRetry(() =>
+          patchJob(jobId, userId, {
+            outputs: { renderAssetId: reservedAsset.id, renderAttemptId },
+          }),
+        );
+        if (!linked) {
+          await persistProviderResultWithRetry(() =>
+            failReservedAssetAndReleaseRenderClaim(
+              reservedAsset.id,
+              userId,
+              jobId,
+              renderAttemptId,
+              "render job link failed",
+            ),
+          );
+          return NextResponse.json(
+            { error: "render persistence is temporarily unavailable" },
+            { status: 503 },
+          );
+        }
+      }
+
       let charge;
       try {
-        charge = await chargeForGeneration(userId, cost, `video-heygen-${heygenKind}`);
+        charge = await chargeForGeneration(
+          userId,
+          cost,
+          `video-heygen-${heygenKind}`,
+          chargeRef,
+        );
       } catch (e) {
+        if (heygenKind === "lipsync") {
+          await persistProviderResultWithRetry(() =>
+            failReservedAssetAndReleaseRenderClaim(
+              reservedAsset.id,
+              userId,
+              jobId,
+              renderAttemptId,
+              String(e),
+            ),
+          );
+        } else {
+          await markFailed(reservedAsset.id, String(e));
+        }
         if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
         throw e;
       }
 
-      // Lipsync auto-fit: preserve full cloned/TTS speech. If speech is shorter,
-      // trim video; if speech is longer, extend video via freeze/slow/loop before
-      // HeyGen sees it. Best-effort: on any ffmpeg error we fall back to originals.
+      // Lipsync auto-fit: HeyGen rejects audio/video durations that differ by >15%.
+      // The TTS audio is authoritative: loop a short clip or trim only a long clip
+      // (ffmpeg, re-hosted). Best-effort: on failure use the original URLs.
       let lipVideoUrl = videoUrl as string;
       let lipAudioUrl = audioUrl as string;
-      let fitTrimmed: "audio" | "video" | null = null;
       let fitAction: FitAction = null;
       if (heygenKind === "lipsync") {
         try {
           const fit = await fitForLipsync({ videoUrl: lipVideoUrl, audioUrl: lipAudioUrl, audioDurationMs, videoDurationMs });
           lipVideoUrl = fit.videoUrl;
           lipAudioUrl = fit.audioUrl;
-          fitTrimmed = fit.trimmed;
           fitAction = fit.fitAction;
           console.log(
             "[generate-video] lipsync fit:",
@@ -137,49 +395,136 @@ export async function POST(req: NextRequest) {
               });
       } catch (err) {
         await charge.refund();
+        if (heygenKind === "lipsync") {
+          await persistProviderResultWithRetry(() =>
+            failReservedAssetAndReleaseRenderClaim(
+              reservedAsset.id,
+              userId,
+              jobId,
+              renderAttemptId,
+              String(err),
+            ),
+          );
+        } else if (reservedAsset) {
+          await markFailed(reservedAsset.id, String(err));
+        }
         throw err;
       }
 
       const heygenModel = HEYGEN_MODEL[heygenKind];
       console.log("[generate-video] heygen submitted:", heygenModel, "id:", heygenId);
-
-      // Persist a pending row so the COMPLETED render is captured + re-hosted into
-      // the user's asset library — the raw HeyGen url is short-lived, and without a
-      // row /api/video-status → captureVideoAsset has nothing to markDone. Mirrors
-      // the fal video routes. NOTE: store the RAW model string ("heygen-image" /
-      // "heygen-lipsync"), NOT the sealed token — heygenKindFromModel(asset.model)
-      // routes the poll, and the no-refund guard reads the same field. provider is
-      // null (HeyGen ≠ fal/ark; the poller keys off the model). chargeRef is left
-      // null: per the mirror-the-provider policy a FAILED HeyGen render must NOT
-      // refund the user (HeyGen doesn't refund us) — the guard lives in
-      // refundForAsset; chargeRef:null is a second backstop. createPending is
-      // fail-soft: null (DB down) just degrades to the pre-fix no-persistence flow,
-      // never throws and never refunds.
-      const asset = await createPending({
-        userId,
-        kind: "video",
-        provider: null,
+      const asset = await bindVideoAssetWithRetry(reservedAsset.id, userId, {
         requestId: heygenId,
         model: heygenModel,
+        provider: "heygen",
         cost: charge.charged ? cost : 0,
-        chargeRef: null,
+        chargeRef,
         chargeReason: `video-heygen-${heygenKind}`,
-        promptPreview: (prompt?.trim() || (heygenKind === "lipsync" ? "口播对口型" : "图片数字人")).slice(0, 280),
-        context: "",
-      });
+        meta: {
+          spokespersonBackground,
+          backgroundStage: "lipsync",
+          ...(renderAttemptId ? { renderAttemptId } : {}),
+        },
+      }, 8);
 
+      const renderJob = heygenKind === "lipsync"
+        ? await persistProviderResultWithRetry(
+            () => patchJob(jobId, userId, {
+              status: "rendering",
+              stage: "rendering",
+              error: null,
+              outputs: {
+                falRequestId: heygenId,
+                falModel: heygenModel,
+                renderAttemptId,
+                renderAssetId: reservedAsset.id,
+              },
+              creditsDelta: charge.charged ? cost : 0,
+              creditsRef: chargeRef,
+            }),
+            8,
+          )
+        : null;
+      const persisted = Boolean(asset) || Boolean(renderJob);
+      if (!persisted) {
+        await charge.refund();
+        if (heygenKind === "lipsync") {
+          await persistProviderResultWithRetry(() =>
+            failReservedAssetAndReleaseRenderClaim(
+              reservedAsset.id,
+              userId,
+              jobId,
+              renderAttemptId,
+              "HeyGen accepted the render but the task could not be persisted",
+            ),
+          );
+        } else {
+          await markFailed(
+            reservedAsset.id,
+            "HeyGen accepted the render but the task could not be persisted",
+          );
+        }
+        return NextResponse.json(
+          { error: "render was accepted but could not be saved; credits have been restored" },
+          { status: 503 },
+        );
+      }
       return NextResponse.json({
         requestId: heygenId,
-        model: sealVideoToken(heygenModel, "fal"),
+        model: sealVideoToken(heygenModel, "heygen", {
+          spokespersonBackground,
+          requestId: heygenId,
+          userId,
+          assetId: reservedAsset.id,
+        }),
         kind: selected.kind,
-        cost,
-        assetId: asset?.id,
-        trimmed: fitTrimmed, // legacy: "video" | null; "audio" kept only for old clients
-        fitAction, // client shows a soft notice for freeze / slow / loop / trim
+        cost: charge.charged ? cost : 0,
+        assetId: reservedAsset.id,
+        fitAction, // client shows a soft duration notice
       });
     }
 
     const input = selected.buildInput();
+    const requestKey = body.requestKey?.trim() || "";
+    if (!requestKey) {
+      return NextResponse.json({ error: "requestKey is required" }, { status: 400 });
+    }
+    const chargeRef = videoChargeRef(userId, requestKey, selected.kind);
+    const chargeReason = `video-${selected.kind}`;
+    const reservation = await reserveVideoAsset({
+      userId,
+      cost: selected.cost,
+      chargeRef,
+      chargeReason,
+      promptPreview: (body.promptPreview || prompt?.trim() || selected.kind).slice(0, 280),
+      context: body.context?.slice(0, 500) || "",
+    });
+    if (!reservation) {
+      return NextResponse.json(
+        { error: "render persistence is temporarily unavailable" },
+        { status: 503 },
+      );
+    }
+    const reservedAsset = reservation.asset;
+    if (!reservation.created) {
+      if (reservedAsset.request_id && reservedAsset.model) {
+        return NextResponse.json({
+          requestId: reservedAsset.request_id,
+          model: sealVideoToken(reservedAsset.model, reservedAsset.provider, {
+            requestId: reservedAsset.request_id,
+            userId,
+            assetId: reservedAsset.id,
+          }),
+          kind: selected.kind,
+          cost: 0,
+          assetId: reservedAsset.id,
+        });
+      }
+      return NextResponse.json(
+        { error: "render is already being submitted" },
+        { status: 409 },
+      );
+    }
 
     console.log(
       "[generate-video] submitting:",
@@ -196,11 +541,11 @@ export async function POST(req: NextRequest) {
 
     // 扣费（提交前）。成本由 selectVideoModel 决定（与路由档位一致）。
     // 余额不足 → 402；提交失败（含 fallback 也失败）→ 退款。
-    const userId = resolveUserId(req);
     let charge;
     try {
-      charge = await chargeForGeneration(userId, selected.cost, `video-${selected.kind}`);
+      charge = await chargeForGeneration(userId, selected.cost, chargeReason, chargeRef);
     } catch (e) {
+      await markFailed(reservedAsset.id, String(e));
       if (e instanceof GuardInsufficient) return insufficientCreditsResponse(e.balance, e.needed);
       throw e;
     }
@@ -209,9 +554,18 @@ export async function POST(req: NextRequest) {
     let request_id: string;
     try {
       try {
+        const webhookUrl = buildVideoProviderCallbackUrl({
+          assetId: reservedAsset.id,
+          userId,
+          model: submitModel,
+          cost: charge.charged ? selected.cost : 0,
+          chargeRef,
+          chargeReason,
+        });
         const res = await fal.queue.submit(submitModel, {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           input: input as any,
+          webhookUrl,
         });
         request_id = res.request_id;
       } catch (err) {
@@ -223,9 +577,18 @@ export async function POST(req: NextRequest) {
             String(err)
           );
           submitModel = selected.fallbackModel;
+          const webhookUrl = buildVideoProviderCallbackUrl({
+            assetId: reservedAsset.id,
+            userId,
+            model: submitModel,
+            cost: charge.charged ? selected.cost : 0,
+            chargeRef,
+            chargeReason,
+          });
           const res = await fal.queue.submit(submitModel, {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             input: input as any,
+            webhookUrl,
           });
           request_id = res.request_id;
         } else {
@@ -234,16 +597,30 @@ export async function POST(req: NextRequest) {
       }
     } catch (err) {
       await charge.refund();
+      await markFailed(reservedAsset.id, String(err));
       throw err;
     }
 
     console.log("[generate-video] submitted, request_id:", request_id, "model:", submitModel);
-
+    const asset = await bindVideoAssetWithRetry(reservedAsset.id, userId, {
+      requestId: request_id,
+      model: submitModel,
+      provider: "fal",
+      cost: charge.charged ? selected.cost : 0,
+      chargeRef,
+      chargeReason,
+    });
     return NextResponse.json({
       requestId: request_id,
-      model: sealVideoToken(submitModel, "fal"),
+      model: sealVideoToken(submitModel, "fal", {
+        requestId: request_id,
+        userId,
+        assetId: reservedAsset.id,
+      }),
       kind: selected.kind,
-      cost: selected.cost,
+      cost: charge.charged ? selected.cost : 0,
+      assetId: reservedAsset.id,
+      persistencePending: !asset,
     });
   } catch (err) {
     console.error("[generate-video] error:", err);

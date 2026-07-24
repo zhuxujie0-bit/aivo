@@ -108,8 +108,8 @@ export async function downloadHighDefinitionImage(
   await downloadGeneratedImage({
     ...options,
     url: highDefinitionUrl,
-    format: "png",
-    quality: 100,
+    format: "webp",
+    quality: 92,
   });
 }
 

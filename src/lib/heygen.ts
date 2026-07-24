@@ -29,6 +29,9 @@ export {
 } from "@/lib/heygen-constants";
 
 const HEYGEN_BASE = process.env.HEYGEN_BASE_URL || "https://api.heygen.com";
+// A status request is allowed to be transiently unavailable, but it must return
+// control to our durable polling loop before the browser's own polling timeout.
+const HEYGEN_REQUEST_TIMEOUT_MS = 15_000;
 
 type HeyGenUseCase =
   | "digital-human-image"
@@ -71,8 +74,13 @@ async function resolveHeyGenProvider(useCase: HeyGenUseCase): Promise<{
 async function heygenFetch(path: string, init: RequestInit, useCase: HeyGenUseCase): Promise<any> {
   const provider = await resolveHeyGenProvider(useCase);
   const baseURL = provider.baseURL.replace(/\/+$/, "");
+  const timeoutSignal = AbortSignal.timeout(HEYGEN_REQUEST_TIMEOUT_MS);
+  const signal = init.signal
+    ? AbortSignal.any([init.signal, timeoutSignal])
+    : timeoutSignal;
   const res = await fetch(`${baseURL}${path}`, {
     ...init,
+    signal,
     headers: {
       "x-api-key": provider.apiKey,
       "content-type": "application/json",
@@ -147,6 +155,7 @@ export interface SubmitLipsyncArgs {
   videoUrl: string;
   audioUrl: string;
   mode?: "speed" | "precision";
+  enableDynamicDuration?: boolean;
 }
 
 // POST /v3/lipsyncs (replace a clip's audio + re-animate lips) → data.lipsync_id.
@@ -156,6 +165,9 @@ export async function submitLipsync(args: SubmitLipsyncArgs): Promise<string> {
     video: { type: "url", url: args.videoUrl },
     audio: { type: "url", url: args.audioUrl },
     mode: args.mode || "speed",
+    // Match the result to the replacement voice in HeyGen's async render. This
+    // avoids locally downloading, re-encoding, and re-uploading the source clip.
+    enable_dynamic_duration: args.enableDynamicDuration ?? true,
   };
   const json = await heygenFetch("/v3/lipsyncs", {
     method: "POST",

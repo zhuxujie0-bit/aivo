@@ -172,7 +172,7 @@ test("changing clone or TTS inputs invalidates stale generated audio", async () 
 
   assert.match(
     source,
-    /function invalidateTts\(\)[\s\S]*?setTtsAudioUrl\(""\)[\s\S]*?setTtsDurationMs\(undefined\)[\s\S]*?setTtsTranslatedText\(""\)/,
+    /function invalidateTts\(\)[\s\S]*?setTtsAudioUrl\(""\)[\s\S]*?setTtsTranslatedText\(""\)/,
   );
   assert.match(source, /async function handleCloneVoice\(\)[\s\S]*?invalidateTts\(\)/);
   assert.match(source, /function selectVoiceMode\([\s\S]*?invalidateTts\(\)/);

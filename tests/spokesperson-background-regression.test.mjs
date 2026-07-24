@@ -65,13 +65,23 @@ test("default replacement restores the HeyGen source frame when Bria changes its
   assert.match(source, /recomposeForeground\(foregroundUrl, background, undefined, heygenVideoUrl\)/);
 });
 
-test("new background replacements default to source-frame preservation while explicit edits retain smart composition", async () => {
+test("new background replacements use the original video frame", async () => {
   const source = await read("src/lib/spokesperson-background.ts");
 
   assert.match(source, /const preserveSourceFrame = requestedComposition == null/);
   assert.match(source, /buildPreserveFrameImageCompositeArgs/);
   assert.match(source, /buildPreserveFrameColorCompositeArgs/);
   assert.match(source, /buildPreserveFrameVideoCompositeArgs/);
+});
+
+test("recomposing a saved background replacement keeps the original video frame", async () => {
+  const route = await read("src/app/api/spokesperson/recompose/route.ts");
+
+  assert.match(
+    route,
+    /recomposeForeground\(\s*loaded\.meta\.foregroundUrl!,\s*loaded\.background,\s*undefined,\s*loaded\.meta\.lipsyncVideoUrl,\s*\)/,
+  );
+  assert.doesNotMatch(route, /\{\s*\.\.\.composition,\s*mode:\s*"manual"\s*\}/);
 });
 
 test("HeyGen lipsync persists background metadata and delays completion until it is composed", async () => {
@@ -94,6 +104,14 @@ test("spokesperson wizard exposes all background choices and sends the selected 
   assert.match(source, /视频背景/);
   assert.match(source, /setBackgroundChoice\(\{ mode: "image", url:/);
   assert.match(source, /background:\s*backgroundChoice/);
+});
+
+test("spokesperson wizard promises to retain the source orientation", async () => {
+  const source = await read("src/app/agent/spokesperson/page.tsx");
+
+  assert.match(source, /成片跟随原片横竖比例/);
+  assert.doesNotMatch(source, /ratio:\s*"9:16"/);
+  assert.doesNotMatch(source, /生成你自己产品的竖版口播视频/);
 });
 
 test("Seedream background generation has a dedicated configurable provider", async () => {
@@ -455,17 +473,12 @@ test("video status returns saved smart composition metadata", async () => {
   assert.match(status, /chromaKeyUrl/);
 });
 
-test("result page can tune and recompose the person layer", async () => {
+test("result page keeps the person anchored to the source frame when replacing a background", async () => {
   const page = await read("src/app/agent/spokesperson/page.tsx");
 
-  assert.match(page, /调整人物与背景/);
-  assert.match(page, /人物大小/);
-  assert.match(page, /上下位置/);
-  assert.match(page, /左右位置/);
-  assert.match(page, /左右翻转/);
-  assert.match(page, /边缘柔化/);
-  assert.match(page, /恢复智能构图/);
-  assert.match(page, /应用调整/);
+  assert.match(page, /人物的大小、位置和原视频横竖比例都会保留/);
+  assert.match(page, /按原视频画面重新合成/);
+  assert.doesNotMatch(page, /调整人物与背景|人物大小|左右位置|上下位置|左右翻转|边缘柔化|恢复智能构图|应用调整/);
   assert.match(page, /\/api\/spokesperson\/recompose/);
   assert.match(page, /下载色键绿素材/);
 });

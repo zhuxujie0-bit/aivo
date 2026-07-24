@@ -11,6 +11,7 @@ import { stitchVideos } from "@/lib/video-stitch";
 import type { PresenterMode } from "@/lib/video-genres";
 import { safeClientMessage } from "@/lib/client-error";
 import { proxify, resolveInput } from "@/lib/media-proxy";
+import { publicBaseUrlFromHeaders, toPublicUrl } from "@/lib/public-url";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -38,6 +39,14 @@ interface ShotIn {
 
 const asStr = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const shortUrl = (url: string) => {
+  try {
+    const u = new URL(url);
+    return `${u.origin}${u.pathname.slice(0, 24)}${u.pathname.length > 24 ? "..." : ""}`;
+  } catch {
+    return url.slice(0, 48);
+  }
+};
 
 // 单镜「图生视频」提示词:首帧已定画面,这里驱动运动 + 口播。
 function buildClipPrompt(shot: ShotIn, presenter: PresenterMode | ""): string {
@@ -94,10 +103,11 @@ export async function POST(req: NextRequest) {
   let body: Record<string, unknown> = {};
   try { body = (await req.json()) as Record<string, unknown>; } catch { /* 空 body → 400 */ }
 
+  const publicBaseUrl = publicBaseUrlFromHeaders(req.headers, req.url);
   const rawShots = Array.isArray(body.shots) ? (body.shots as ShotIn[]) : [];
   const shots = rawShots
     .slice(0, MAX_SHOTS)
-    .map((s, i) => ({ ...s, index: typeof s.index === "number" ? s.index : i }));
+    .map((s, i) => ({ ...s, index: typeof s.index === "number" ? s.index : i, frameUrl: toPublicUrl(s.frameUrl, publicBaseUrl) }));
   if (!shots.length) {
     return new Response(JSON.stringify({ error: "没有分镜" }), { status: 400, headers: { "Content-Type": "application/json" } });
   }
@@ -113,6 +123,7 @@ export async function POST(req: NextRequest) {
   const presenter = asStr(body.presenter) as PresenterMode | "";
   const ratio = asStr(body.ratio) || "9:16";
   const resolution = asStr(body.resolution) || "720p";
+  const requestId = Math.random().toString(36).slice(2, 9);
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -126,6 +137,7 @@ export async function POST(req: NextRequest) {
         try { controller.enqueue(encoder.encode(`: hb\n\n`)); } catch { /* closed */ }
       }, 10000);
       try {
+        console.info(`[storyboard-video:${requestId}] start shots=${shots.length} ratio=${ratio} resolution=${resolution}`);
         // ── ≤15s:一次 SeedDance 直出整条(单次最长15s),不逐镜、不拼接 ──────────────
         const totalDur = shots.reduce((a, s) => a + (s.durationS || 4), 0);
         if (totalDur <= SINGLE_CALL_MAX_S) {
@@ -136,6 +148,7 @@ export async function POST(req: NextRequest) {
           const provider: "fal" | "ark" = useFal ? "fal" : "ark";
           send({ event: "single", durationS: totalDur, mode: refImg ? "i2v" : "t2v" });
           try {
+            console.info(`[storyboard-video:${requestId}] single provider=${provider} duration=${totalDur} ref=${refImg ? shortUrl(refImg) : "none"}`);
             if (useFal && !falOn) throw new Error("需 fal(FAL_KEY 未配置)");
             if (!useFal && !arkOn) throw new Error("需火山(ARK_API_KEY/ARK_VIDEO_ENABLED 未配置)");
             const prompt = buildSingleClipPrompt(shots, presenter);
@@ -176,9 +189,15 @@ export async function POST(req: NextRequest) {
                 }
               } catch { /* 瞬时错误,下轮再查 */ }
             }
-            if (url) send({ event: "done", videoUrl: proxify(url), clips: 1, total: 1, single: true });
-            else send({ event: "error", message: safeClientMessage(err || "直出超时未完成") });
+            if (url) {
+              console.info(`[storyboard-video:${requestId}] single done url=${shortUrl(url)}`);
+              send({ event: "done", videoUrl: proxify(url), clips: 1, total: 1, single: true });
+            } else {
+              console.error(`[storyboard-video:${requestId}] single failed:`, err || "直出超时未完成");
+              send({ event: "error", message: safeClientMessage(err || "直出超时未完成") });
+            }
           } catch (e) {
+            console.error(`[storyboard-video:${requestId}] single error:`, e instanceof Error ? e.message : String(e));
             send({ event: "error", message: safeClientMessage(e) });
           }
           return; // 直出完成,不走逐镜+拼接
@@ -187,9 +206,11 @@ export async function POST(req: NextRequest) {
         // ── >15s:逐镜出片 + 拼接(必须有逐镜首帧)──────────────────────────────────
         const framed = shots.filter((s) => asStr(s.frameUrl));
         if (!framed.length) {
+          console.error(`[storyboard-video:${requestId}] no framed shots for multi-shot`);
           send({ event: "error", message: "多镜成片(>15s)需先逐镜出首帧" });
           return;
         }
+        console.info(`[storyboard-video:${requestId}] multi framed=${framed.length}/${shots.length}`);
         send({ event: "start", count: framed.length });
 
         // ① 逐镜提交:含写实真人的镜 → fal(火山拒真人参考图);纯产品/空镜 → 火山。
@@ -201,6 +222,7 @@ export async function POST(req: NextRequest) {
             const useFal = shotHasRealPerson(shot, presenter);
             const provider: "fal" | "ark" = useFal ? "fal" : "ark";
             try {
+              console.info(`[storyboard-video:${requestId}] submit shot=${shot.index + 1} provider=${provider} frame=${shortUrl(resolveInput(asStr(shot.frameUrl)))}`);
               if (useFal && !falOn) throw new Error("真人镜需 fal(FAL_KEY 未配置)");
               if (!useFal && !arkOn) throw new Error("产品镜需火山(ARK_API_KEY/ARK_VIDEO_ENABLED 未配置)");
               let id: string;
@@ -227,12 +249,15 @@ export async function POST(req: NextRequest) {
                 });
               }
               tasks.set(id, { provider, index: shot.index });
+              console.info(`[storyboard-video:${requestId}] submitted shot=${shot.index + 1} provider=${provider} task=${id}`);
               send({ event: "clip", index: shot.index, status: "submitted" });
             } catch (e) {
+              console.error(`[storyboard-video:${requestId}] submit failed shot=${shot.index + 1}:`, safeClientMessage(e));
               send({ event: "clip", index: shot.index, status: "failed", message: safeClientMessage(e) });
             }
           }),
         );
+        console.info(`[storyboard-video:${requestId}] submitted tasks=${tasks.size}/${framed.length}`);
 
         // ② 轮询(火山 / fal 各自查)直到全部完成/失败或超时
         const t0 = Date.now();
@@ -255,24 +280,42 @@ export async function POST(req: NextRequest) {
                   if (url) done = true; else { failed = true; errMsg = "完成但无视频 url"; }
                 } else if (s.status === "FAILED") { failed = true; errMsg = s.error || "生成失败"; }
               }
-            } catch { continue; /* 瞬时错误,下轮再查 */ }
-            if (done) { clips[task.index] = url; pending.delete(id); send({ event: "clip", index: task.index, status: "done", url: url ? proxify(url) : null }); }
-            else if (failed) { pending.delete(id); send({ event: "clip", index: task.index, status: "failed", message: safeClientMessage(errMsg) }); }
+            } catch (e) {
+              console.warn(`[storyboard-video:${requestId}] poll error provider=${task.provider} task=${id}:`, e instanceof Error ? e.message : String(e));
+              continue; /* 瞬时错误,下轮再查 */
+            }
+            if (done) {
+              clips[task.index] = url;
+              pending.delete(id);
+              console.info(`[storyboard-video:${requestId}] done shot=${task.index + 1}`);
+              send({ event: "clip", index: task.index, status: "done", url: url ? proxify(url) : null });
+            }
+            else if (failed) {
+              pending.delete(id);
+              console.error(`[storyboard-video:${requestId}] failed shot=${task.index + 1}:`, errMsg);
+              send({ event: "clip", index: task.index, status: "failed", message: safeClientMessage(errMsg) });
+            }
           }
         }
+        if (pending.size) console.error(`[storyboard-video:${requestId}] poll timeout pending=${pending.size}`);
 
         // ③ 拼接(保序、跳过失败镜)
         const ordered = clips.filter((u): u is string => !!u);
         if (ordered.length === 0) {
+          console.error(`[storyboard-video:${requestId}] no clips succeeded`);
           send({ event: "error", message: "所有镜头片段都没生成成功" });
         } else {
+          console.info(`[storyboard-video:${requestId}] stitching clips=${ordered.length}/${shots.length}`);
           send({ event: "stitching", clips: ordered.length });
           const final = await stitchVideos(ordered);
+          console.info(`[storyboard-video:${requestId}] done final=${shortUrl(final)}`);
           send({ event: "done", videoUrl: proxify(final), clips: ordered.length, total: shots.length });
         }
       } catch (err) {
+        console.error(`[storyboard-video:${requestId}] error:`, err instanceof Error ? err.message : String(err));
         send({ event: "error", message: safeClientMessage(err) });
       } finally {
+        console.info(`[storyboard-video:${requestId}] close`);
         clearInterval(heartbeat);
         try { controller.close(); } catch { /* already closed */ }
       }

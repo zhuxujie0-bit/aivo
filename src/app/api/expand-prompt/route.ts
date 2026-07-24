@@ -11,6 +11,8 @@ import { runImageDeepThinkPipeline } from "@/lib/image-deepthink-pipeline";
 import { safeErrorResponse } from "@/lib/client-error";
 import { unaliasModel } from "@/lib/model-alias";
 import { detectLang, normalizeOutputLang, promptLangLabel } from "@/lib/lang";
+import { resolveInput } from "@/lib/media-proxy";
+import { publicBaseUrlFromHeaders, toPublicUrl } from "@/lib/public-url";
 import {
   resolveUserId,
   chargeForGeneration,
@@ -215,6 +217,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "userInput is required" }, { status: 400 });
     }
 
+    const publicBaseUrl = publicBaseUrlFromHeaders(req.headers, req.url);
+    const publicInputUrl = (url: unknown) => toPublicUrl(resolveInput(typeof url === "string" ? url : ""), publicBaseUrl);
+
     const shouldChargePromptOptimize = billPromptOptimize === true && !variantNote;
     if (shouldChargePromptOptimize) {
       try {
@@ -230,6 +235,10 @@ export async function POST(req: NextRequest) {
     const historyTurns: HistoryTurn[] = Array.isArray(history)
       ? (history as HistoryTurn[]).filter(
           (t) => t && (t.role === "user" || t.role === "assistant"),
+        ).map((t) =>
+          t.role === "assistant"
+            ? { ...t, imageRefs: t.imageRefs?.map((r) => ({ ...r, url: publicInputUrl(r.url) })) }
+            : t,
         )
       : [];
     const isContinuation = historyTurns.length > 0;
@@ -237,6 +246,7 @@ export async function POST(req: NextRequest) {
     // history carries, so resolution still works for older clients.
     const assetList: AssetEntry[] = Array.isArray(assetListIn)
       ? (assetListIn as AssetEntry[]).filter((a) => a && a.label && a.url)
+          .map((a) => ({ ...a, url: publicInputUrl(a.url) }))
       : flattenAssets(historyTurns);
     const assetManifest =
       (typeof assetManifestIn === "string" && assetManifestIn.trim())
@@ -262,7 +272,8 @@ export async function POST(req: NextRequest) {
     if (mood)           parts.push(`Mood: ${mood}`);
     if (audience)       parts.push(`Target audience: ${audience}`);
     parts.push(`In-image text language: any text, headlines, labels, or copy that appears visually in the generated image must be in ${imageTextLangLabel}. Write this prompt in ${promptLang}.`);
-    if (imageUrl && !hasReferenceImage) parts.push("(Reference product image uploaded)");
+    const referenceImageUrl = publicInputUrl(imageUrl);
+    if (referenceImageUrl && !hasReferenceImage) parts.push("(Reference product image uploaded)");
     if (variantNote)    parts.push(`Variant direction: ${variantNote}`);
     if (ratio)          parts.push(`Aspect ratio: ${ratio}`);
 
@@ -336,9 +347,9 @@ export async function POST(req: NextRequest) {
     // ContentPart / ChatMessage are declared at module scope (shared with the
     // history builder).
     const userContent: string | ContentPart[] =
-      hasReferenceImage && imageUrl
+      hasReferenceImage && referenceImageUrl
         ? [
-            { type: "image_url", image_url: { url: imageUrl } },
+            { type: "image_url", image_url: { url: referenceImageUrl } },
             { type: "text", text: userText },
           ]
         : userText;

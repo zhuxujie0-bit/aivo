@@ -18,6 +18,22 @@
 
 const DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
 const DEFAULT_MODEL_ID = "doubao-seedance-2-0-260128";
+const ARK_FETCH_TIMEOUT_MS = Number(process.env.ARK_FETCH_TIMEOUT_MS) || 60_000;
+
+async function fetchArk(url: string, init: RequestInit, label: string): Promise<Response> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), ARK_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: ac.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(`${label} timed out after ${ARK_FETCH_TIMEOUT_MS}ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Base URL (trailing slashes trimmed). Override with ARK_BASE_URL. */
 export function arkBaseUrl(): string {
@@ -126,11 +142,11 @@ export async function submitArkTask(args: SubmitArkArgs): Promise<string> {
     watermark: false,
   };
 
-  const res = await fetch(`${arkBaseUrl()}/contents/generations/tasks`, {
+  const res = await fetchArk(`${arkBaseUrl()}/contents/generations/tasks`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify(body),
-  });
+  }, "Ark create");
   const text = await res.text();
   if (!res.ok) throw new Error(`Ark create failed (${res.status}): ${text.slice(0, 500)}`);
 
@@ -163,10 +179,10 @@ export async function getArkTask(id: string): Promise<ArkTaskResult> {
   const key = process.env.ARK_API_KEY;
   if (!key) throw new Error("ARK_API_KEY not configured");
 
-  const res = await fetch(`${arkBaseUrl()}/contents/generations/tasks/${encodeURIComponent(id)}`, {
+  const res = await fetchArk(`${arkBaseUrl()}/contents/generations/tasks/${encodeURIComponent(id)}`, {
     method: "GET",
     headers: { Authorization: `Bearer ${key}` },
-  });
+  }, "Ark poll");
   const text = await res.text();
   if (!res.ok) throw new Error(`Ark poll failed (${res.status}): ${text.slice(0, 500)}`);
 

@@ -23,7 +23,6 @@ import {
   type GeneratedAsset,
 } from "@/lib/generated-assets";
 import { parseSpokespersonBackground } from "@/lib/spokesperson-background";
-import { fitForLipsync, type FitAction } from "@/lib/media-fit";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput, resolveInputs } from "@/lib/media-proxy";
 import { sealVideoToken } from "@/lib/video-token";
@@ -40,8 +39,7 @@ import { buildVideoProviderCallbackUrl } from "@/lib/video-provider-callback";
 fal.config({ credentials: process.env.FAL_KEY });
 
 // We only submit to the queue here (returns a requestId; polling is via
-// /api/video-status). The lipsync path may first auto-fit durations with ffmpeg
-// (trim + re-host), so allow extra headroom — Contabo has no 60s function cap.
+// /api/video-status). HeyGen handles duration matching asynchronously.
 export const maxDuration = 120;
 
 interface GenerateVideoBody {
@@ -52,8 +50,6 @@ interface GenerateVideoBody {
   model?: string; // 'auto' | explicit fal id | 'kling-elements'
   ratio?: string;
   duration?: number;
-  audioDurationMs?: number; // hint from TTS so lipsync auto-fit can skip an audio probe
-  videoDurationMs?: number; // hint from the client's in-browser clip probe (server can't read fal mp4 reliably)
   background?: unknown;
   jobId?: string;
   renderAttemptId?: string;
@@ -126,7 +122,7 @@ export async function POST(req: NextRequest) {
     if (!session.ok || !session.userId) return inactiveSessionResponse(session);
     const userId = session.userId;
     const body = (await req.json()) as GenerateVideoBody;
-    const { prompt, images = [], model = "auto", ratio, duration = 5, audioDurationMs, videoDurationMs } = body;
+    const { prompt, images = [], model = "auto", ratio, duration = 5 } = body;
     // Client may send back proxied /api/m/… urls → unseal to REAL provider urls
     // BEFORE the SSRF allowlist check + provider submit below.
     const audioUrl = resolveInput(body.audioUrl) || undefined;
@@ -232,7 +228,6 @@ export async function POST(req: NextRequest) {
             kind: selected.kind,
             cost: 0,
             assetId: existingAssetId || undefined,
-            fitAction: null,
           });
         }
 
@@ -303,7 +298,6 @@ export async function POST(req: NextRequest) {
             kind: selected.kind,
             cost: 0,
             assetId: reservedAsset.id,
-            fitAction: null,
           });
         }
         return NextResponse.json(
@@ -361,33 +355,15 @@ export async function POST(req: NextRequest) {
         throw e;
       }
 
-      // Lipsync auto-fit: HeyGen rejects audio/video durations that differ by >15%.
-      // The TTS audio is authoritative: loop a short clip or trim only a long clip
-      // (ffmpeg, re-hosted). Best-effort: on failure use the original URLs.
-      let lipVideoUrl = videoUrl as string;
-      let lipAudioUrl = audioUrl as string;
-      let fitAction: FitAction = null;
-      if (heygenKind === "lipsync") {
-        try {
-          const fit = await fitForLipsync({ videoUrl: lipVideoUrl, audioUrl: lipAudioUrl, audioDurationMs, videoDurationMs });
-          lipVideoUrl = fit.videoUrl;
-          lipAudioUrl = fit.audioUrl;
-          fitAction = fit.fitAction;
-          console.log(
-            "[generate-video] lipsync fit:",
-            `audio=${fit.audioSec?.toFixed(2) ?? "?"}s video=${fit.videoSec?.toFixed(2) ?? "?"}s`,
-            fit.fitAction ? `→ ${fit.fitAction} to ${fit.targetSec?.toFixed(2)}s` : "→ already matched / unread, no fit",
-          );
-        } catch (e) {
-          console.error("[generate-video] lipsync auto-fit failed, using originals:", String(e));
-        }
-      }
-
       let heygenId: string;
       try {
         heygenId =
           heygenKind === "lipsync"
-            ? await submitLipsync({ videoUrl: lipVideoUrl, audioUrl: lipAudioUrl })
+            ? await submitLipsync({
+                videoUrl: videoUrl as string,
+                audioUrl: audioUrl as string,
+                enableDynamicDuration: true,
+              })
             : await submitImageToVideo({
                 imageUrl: cleanImages[0],
                 audioUrl: audioUrl as string,
@@ -480,7 +456,6 @@ export async function POST(req: NextRequest) {
         kind: selected.kind,
         cost: charge.charged ? cost : 0,
         assetId: reservedAsset.id,
-        fitAction, // client shows a soft duration notice
       });
     }
 

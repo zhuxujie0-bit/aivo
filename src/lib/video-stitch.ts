@@ -1,6 +1,6 @@
 // ── 视频拼接(多镜成片 · 第⑥步)──────────────────────────────────────────────────
 // 把 N 段火山 seedance 片段按顺序硬切拼成一条,保留每段自带音轨(含口播声)。
-// 用捆绑的 ffmpeg-static(与 media-fit.ts 同款解析),服务端跑,不依赖系统 ffmpeg。
+// 用捆绑的 ffmpeg-static，服务端跑，不依赖系统 ffmpeg。
 // v1:concat 滤镜单遍 —— 每段统一缩放/补边到目标尺寸再拼,稳健应对个别段尺寸差异。
 
 import { spawn } from "node:child_process";

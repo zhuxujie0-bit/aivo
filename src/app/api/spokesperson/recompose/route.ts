@@ -11,7 +11,6 @@ import {
   recomposeForeground,
   type BackgroundProcessingMeta,
 } from "@/lib/spokesperson-background";
-import { parseSpokespersonComposition } from "@/lib/spokesperson-composition";
 
 export const maxDuration = 120;
 
@@ -55,18 +54,21 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json() as { assetId?: unknown; composition?: unknown };
+    const body = await req.json() as { assetId?: unknown };
     if (typeof body.assetId !== "string" || !body.assetId.trim()) {
       return NextResponse.json({ error: "缺少 assetId" }, { status: 400 });
     }
     const loaded = await loadOwnerAsset(req, body.assetId.trim());
     if ("error" in loaded) return loaded.error;
 
-    const composition = parseSpokespersonComposition(body.composition, loaded.meta.composition);
+    // A background replacement must stay faithful to the source clip: retain its
+    // canvas, subject scale, and subject position.  In particular, never route a
+    // saved result back through the legacy 720×1280 smart-layout compositor.
     const result = await recomposeForeground(
       loaded.meta.foregroundUrl!,
       loaded.background,
-      { ...composition, mode: "manual" },
+      undefined,
+      loaded.meta.lipsyncVideoUrl,
     );
     const updated = await updateDoneAssetForUser(
       loaded.asset.id,

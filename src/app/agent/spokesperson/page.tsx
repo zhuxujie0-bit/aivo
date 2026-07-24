@@ -67,13 +67,6 @@ const VOICE_CLONE_SURCHARGE = 15; // charged at the clone step, not the render
 const AI_BACKGROUND_CREDIT_COST = 15;
 const RENDER_POLL_TIMEOUT_MS = 30 * 60 * 1000;
 
-type LipsyncFitAction =
-  | null
-  | "video_trimmed"
-  | "video_extended_freeze"
-  | "video_slowed"
-  | "video_extended_loop";
-
 // One injected stylesheet — extends the existing keyframe-injection pattern.
 // Pure depth/light/motion built on tokens; no new colors, fonts, or gradient
 // fills. All looping animations are CLASSES (not inline) so the
@@ -319,7 +312,6 @@ export default function SpokespersonPage() {
   const [speed, setSpeed] = useState(1.2); // 正常 preset (默认)
   const [ttsLang, setTtsLang] = useState<string>("中文"); // 配音语言 → sent as targetLang
   const [ttsAudioUrl, setTtsAudioUrl] = useState("");
-  const [ttsDurationMs, setTtsDurationMs] = useState<number | undefined>(undefined);
   const [ttsTranslatedText, setTtsTranslatedText] = useState(""); // spoken text when translated
   const [voicePreviewUrl, setVoicePreviewUrl] = useState("");
   const [voiceClonePending, setVoiceClonePending] = useState(false);
@@ -352,7 +344,6 @@ export default function SpokespersonPage() {
   const [downloadingVideo, setDownloadingVideo] = useState<"result" | "chroma" | null>(null);
   const [resultAssetId, setResultAssetId] = useState("");
   const [composition, setComposition] = useState<SpokespersonComposition | null>(null);
-  const [autoComposition, setAutoComposition] = useState<SpokespersonComposition | null>(null);
   const [chromaKeyUrl, setChromaKeyUrl] = useState("");
   const [recomposing, setRecomposing] = useState(false);
 
@@ -488,7 +479,6 @@ export default function SpokespersonPage() {
           setTtsAudioUrl(outputs.audioUrl);
           restoredStep = Math.max(restoredStep, 4);
         }
-        if (typeof outputs.ttsDurationMs === "number") setTtsDurationMs(outputs.ttsDurationMs);
         if (typeof outputs.ttsTranslatedText === "string") setTtsTranslatedText(outputs.ttsTranslatedText);
         setStep(restoredStep);
         setMaxStepReached((current) => Math.max(current, restoredStep));
@@ -556,7 +546,6 @@ export default function SpokespersonPage() {
     setResultUrl("");
     setResultAssetId("");
     setComposition(null);
-    setAutoComposition(null);
     setChromaKeyUrl("");
   }
 
@@ -564,7 +553,6 @@ export default function SpokespersonPage() {
     ttsGenerationRef.current += 1;
     ttsInFlightRef.current = false;
     setTtsAudioUrl("");
-    setTtsDurationMs(undefined);
     setTtsTranslatedText("");
     invalidateRender();
   }
@@ -975,7 +963,6 @@ export default function SpokespersonPage() {
       const j = await postSpokespersonStageUntilReady<{ audioUrl: string; durationMs?: number; translatedText?: string; cost?: number }>("/api/tts", ttsBody);
       if (runId !== ttsGenerationRef.current) return;
       setTtsAudioUrl(j.audioUrl);
-      setTtsDurationMs(j.durationMs);
       // When dubbing in another language the backend returns the spoken
       // (translated) text — surface it so the user can see what was said.
       setTtsTranslatedText(j.translatedText || "");
@@ -1024,44 +1011,30 @@ export default function SpokespersonPage() {
     setResultUrl("");
     setResultAssetId("");
     setComposition(null);
-    setAutoComposition(null);
     setChromaKeyUrl("");
     try {
       const jobId = await ensureJobId();
       if (runId !== renderGenerationRef.current) return;
       const renderAttemptId = crypto.randomUUID();
-      // Video + audio → lipsync. The server preserves the complete TTS audio and
-      // auto-fits only the source video instead of hard-failing.
+      // Video + audio → HeyGen lipsync. HeyGen matches the output duration to
+      // the replacement speech without modifying the uploaded source clip first.
       const j = await postJSON<{
         requestId: string;
         model: string;
         kind: string;
         cost: number;
         assetId?: string;
-        fitAction?: LipsyncFitAction;
       }>(
         "/api/generate-video",
         {
           videoUrl: clip.url,
           audioUrl: ttsAudioUrl,
-          ratio: "9:16",
-          audioDurationMs: ttsDurationMs,
-          videoDurationMs: clipDurationMs,
           background: backgroundChoice,
           jobId: jobId,
           renderAttemptId,
         },
       );
       if (runId !== renderGenerationRef.current) return;
-      if (j.fitAction === "video_extended_freeze") {
-        setTrimNotice(t("配音略长，已自动补齐片段尾帧，保留完整配音。", "The voice was slightly longer, so the clip tail was extended to keep the full voice."));
-      } else if (j.fitAction === "video_slowed") {
-        setTrimNotice(t("配音比片段稍长，已轻微慢放原片段，保留完整配音。", "The voice was moderately longer, so the clip was gently slowed to keep the full voice."));
-      } else if (j.fitAction === "video_extended_loop") {
-        setTrimNotice(t("配音明显长于片段，已循环延长片段，保留完整配音。", "The voice was much longer, so the clip was loop-extended to keep the full voice."));
-      } else if (j.fitAction === "video_trimmed") {
-        setTrimNotice(t("原片段比配音长，已自动裁剪片段末尾以匹配完整配音。", "The source clip was longer than the voice, so its tail was trimmed to match the full voice."));
-      }
       setResultAssetId(j.assetId || "");
       setRenderStatus("IN_QUEUE");
       setRenderStage("lipsync");
@@ -1132,7 +1105,7 @@ export default function SpokespersonPage() {
         const res = await fetchWithTimeout(
           `/api/video-status?${query.toString()}`,
           {},
-          25_000,
+          45_000,
         );
         const j = (await res.json().catch(() => ({}))) as {
           status?: string;
@@ -1162,7 +1135,6 @@ export default function SpokespersonPage() {
           if (j.composition && typeof j.composition === "object") {
             const nextComposition = parseSpokespersonComposition(j.composition);
             setComposition(nextComposition);
-            setAutoComposition(nextComposition);
           }
           setChromaKeyUrl(j.chromaKeyUrl || "");
           persist({ outputs: { resultUrl: videoUrl }, status: "done", stage: "done" });
@@ -1173,7 +1145,7 @@ export default function SpokespersonPage() {
             const ctx = t("口播数字人", "Spokesperson");
             pushProject(newProjectId(), {
               messages: [
-                { type: "user", text: titleText, context: ctx, ratio: "9:16" },
+                { type: "user", text: titleText, context: ctx },
                 { type: "video", videoUrl, context: ctx, thumbnail: clipThumb || "" },
               ],
               selectedImage: null,
@@ -1222,7 +1194,6 @@ export default function SpokespersonPage() {
         composition?: unknown;
       }>("/api/spokesperson/recompose", {
         assetId: resultAssetId,
-        composition: { ...composition, mode: "manual" },
       });
       setResultUrl(result.videoUrl);
       setChromaKeyUrl(result.chromaKeyUrl || "");
@@ -1260,7 +1231,6 @@ export default function SpokespersonPage() {
     setClipDurationMs(undefined);
     setClipThumb(undefined);
     setTtsAudioUrl("");
-    setTtsDurationMs(undefined);
     setTtsTranslatedText("");
     setTtsLang("中文");
     setVoicePreviewUrl("");
@@ -1275,7 +1245,6 @@ export default function SpokespersonPage() {
     setResultUrl("");
     setResultAssetId("");
     setComposition(null);
-    setAutoComposition(null);
     setChromaKeyUrl("");
     setRecomposing(false);
     setShowRenderConfirm(false);
@@ -1352,8 +1321,8 @@ export default function SpokespersonPage() {
             </h1>
             <p style={{ color: C.sub, fontSize: 13.5, marginTop: 8, lineHeight: 1.6, maxWidth: 560 }}>
               {t(
-                "上传一段 5–15 秒口播片段，AI 帮你改写文案、配音、对口型，生成你自己产品的竖版口播视频。",
-                "Upload a 5–15s talking clip — AI rewrites your script, dubs it, and lip-syncs a vertical spokesperson video for your own product."
+                "上传一段 5–15 秒口播片段，AI 帮你改写文案、配音、对口型；成片跟随原片横竖比例，并保留人物在画面中的位置。",
+                "Upload a 5–15s talking clip — AI rewrites your script, dubs it, and lip-syncs it while preserving the source orientation and presenter placement."
               )}
             </p>
           </div>
@@ -1526,7 +1495,7 @@ export default function SpokespersonPage() {
                   onChange={setPlatform}
                 />
                 <div style={{ display: "flex", alignItems: "center", gap: 6, color: C.faint, fontSize: 12 }}>
-                  {t("比例 9:16", "Ratio 9:16")}
+                  {t("跟随原片比例", "Matches source ratio")}
                 </div>
               </div>
 
@@ -2040,71 +2009,14 @@ export default function SpokespersonPage() {
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
                         <div>
                           <h3 style={{ margin: 0, color: C.text, fontSize: 17 }}>
-                            {t("调整人物与背景", "Adjust person and background")}
+                            {t("背景替换", "Background replacement")}
                           </h3>
                           <p style={{ margin: "6px 0 0", color: C.faint, fontSize: 12.5, lineHeight: 1.6 }}>
-                            {t("只重新合成画面，不会再次调用 HeyGen、Bria 或扣除算力。", "This only recomposes the saved layers. It does not call HeyGen or Bria again, or charge credits.")}
+                            {t("只替换背景：人物的大小、位置和原视频横竖比例都会保留。可为旧成片按原视频画面重新合成，不会再次调用 HeyGen、Bria 或扣除算力。", "Only the background is replaced. The source orientation and the presenter's size and position are preserved. You can also repair an older result without calling HeyGen or Bria again, or using credits.")}
                           </p>
                         </div>
-                        <GhostBtn
-                          disabled={!autoComposition || recomposing}
-                          onClick={() => autoComposition && setComposition(autoComposition)}
-                        >
-                          {t("恢复智能构图", "Restore smart layout")}
-                        </GhostBtn>
                       </div>
-
-                      <div style={{
-                        display: "grid",
-                        gridTemplateColumns: isMobile ? "1fr" : "repeat(2, minmax(0, 1fr))",
-                        gap: "16px 22px",
-                        marginTop: 20,
-                      }}>
-                        <CompositionSlider
-                          label={t("人物大小", "Person size")}
-                          value={composition.scale}
-                          min={0.45}
-                          max={1.05}
-                          step={0.01}
-                          disabled={recomposing}
-                          onChange={(value) => setComposition({ ...composition, mode: "manual", scale: value })}
-                        />
-                        <CompositionSlider
-                          label={t("左右位置", "Horizontal position")}
-                          value={composition.x}
-                          min={0}
-                          max={1}
-                          step={0.01}
-                          disabled={recomposing}
-                          onChange={(value) => setComposition({ ...composition, mode: "manual", x: value })}
-                        />
-                        <CompositionSlider
-                          label={t("上下位置", "Vertical position")}
-                          value={composition.y}
-                          min={0}
-                          max={1}
-                          step={0.01}
-                          disabled={recomposing}
-                          onChange={(value) => setComposition({ ...composition, mode: "manual", y: value })}
-                        />
-                        <CompositionSlider
-                          label={t("边缘柔化", "Edge feather")}
-                          value={composition.edgeFeather}
-                          min={0}
-                          max={2}
-                          step={0.1}
-                          disabled={recomposing}
-                          onChange={(value) => setComposition({ ...composition, mode: "manual", edgeFeather: value })}
-                        />
-                      </div>
-
                       <div style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap", alignItems: "center" }}>
-                        <GhostBtn
-                          disabled={recomposing}
-                          onClick={() => setComposition({ ...composition, mode: "manual", flipX: !composition.flipX })}
-                        >
-                          {t("左右翻转", "Flip horizontally")}：{composition.flipX ? t("已开启", "On") : t("未开启", "Off")}
-                        </GhostBtn>
                         <button
                           type="button"
                           onClick={handleRecompose}
@@ -2122,7 +2034,7 @@ export default function SpokespersonPage() {
                             boxShadow: recomposing ? "none" : GLOW.btn,
                           }}
                         >
-                          {recomposing ? t("重新合成中…", "Recomposing…") : t("应用调整", "Apply adjustments")}
+                          {recomposing ? t("重新合成中…", "Recomposing…") : t("按原视频画面重新合成", "Recompose from the source frame")}
                         </button>
                       </div>
                     </div>
@@ -2229,7 +2141,7 @@ export default function SpokespersonPage() {
             </label>
             <div style={{ marginTop: 6, color: C.faint, fontSize: 11, textAlign: "right" }}>{aiBackgroundPrompt.length}/600</div>
             <div style={{ marginTop: 12, border: `1px solid rgba(var(--et-accent-rgb),0.32)`, background: "rgba(var(--et-accent-rgb),0.08)", borderRadius: 11, padding: "10px 12px", color: C.sub, fontSize: 12, lineHeight: 1.6 }}>
-              {t("将生成 9:16 静态背景，不生成或修改人物、口型或产品主体。", "Creates a static 9:16 background only. It does not generate or modify people, lip-sync, or the product subject.")}
+              {t("只生成静态背景，不生成或修改人物、口型或产品主体；成片会按原视频画幅裁切背景。", "Creates a static background only. It does not modify people, lip-sync, or the product subject; the background is cropped to the source video frame.")}
             </div>
 
             {aiBackgroundPreviewUrl && (
@@ -2270,8 +2182,8 @@ export default function SpokespersonPage() {
         <ConfirmDialog
           title={t("确认生成？", "Generate now?")}
           body={t(
-            `将消耗约 ${RENDER_CREDIT_COST} 算力生成一条 9:16 口播视频。生成失败不退还算力，请确认片段与配音无误后再生成。`,
-            `This will use ~${RENDER_CREDIT_COST} credits for one 9:16 video. Credits are NOT refunded if a render fails — please double-check your clip and voice before generating.`
+            `将消耗约 ${RENDER_CREDIT_COST} 算力生成一条跟随原片比例的口播视频。生成失败不退还算力，请确认片段与配音无误后再生成。`,
+            `This will use ~${RENDER_CREDIT_COST} credits for one video that keeps the source orientation. Credits are NOT refunded if a render fails — please double-check your clip and voice before generating.`
           )}
           confirmLabel={t("确认生成", "Confirm")}
           cancelLabel={t("取消", "Cancel")}
@@ -2695,7 +2607,7 @@ function VoiceCard({
   );
 }
 
-// ── 9:16 device frame for the result video + the header demo ──────────────────
+// ── responsive video frame for the result video + header demo ─────────────────
 function PhoneFrame({ children, isMobile, width }: { children: React.ReactNode; isMobile: boolean; width?: number }) {
   const innerWidth = width ?? (isMobile ? "min(78vw, 280px)" : 280);
   return (
@@ -2879,43 +2791,6 @@ function NavRow({
         )}
       </div>
     </div>
-  );
-}
-
-function CompositionSlider({
-  label,
-  value,
-  min,
-  max,
-  step,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  disabled?: boolean;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <label style={{ display: "grid", gap: 8, color: C.sub, fontSize: 12.5 }}>
-      <span style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-        <span>{label}</span>
-        <strong style={{ color: C.text }}>{value.toFixed(step < 0.1 ? 2 : 1)}</strong>
-      </span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(Number(event.target.value))}
-        style={{ width: "100%", accentColor: C.primary, cursor: disabled ? "wait" : "pointer" }}
-      />
-    </label>
   );
 }
 

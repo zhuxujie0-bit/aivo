@@ -57,6 +57,12 @@ export function classifyError(err: unknown, opts?: ClassifyOpts): SafeError {
   if (opts?.kind === "host" && (/\b422\b/.test(t) || /unprocessable/.test(t))) {
     result = { status: 400, code: "E_FACE", message: "无法识别清晰人脸,请换一张正脸、单人、光线充足的照片。" };
   }
+  // A lip-sync source must contain a visible person who is speaking. Keep the
+  // upstream provider name out of the message, but tell the creator exactly
+  // what to change instead of showing an opaque E500.
+  else if (/no speaker is detected|speaker.*not.*detected|active speaker.*not.*detected/.test(t)) {
+    result = { status: 400, code: "E_SPEAKER", message: "未检测到清晰的口播人脸，请换一段单人正脸、嘴部可见且有人说话的原始片段后重试。" };
+  }
   // Content / compliance moderation — the user can adjust the prompt or image.
   else if (/content|moderation|safety|sensitive|policy|blocked|合规|敏感|违规|审核/.test(t)) {
     result = { status: 400, code: "E_CONTENT", message: "内容存在合规风险,请调整后重试。" };

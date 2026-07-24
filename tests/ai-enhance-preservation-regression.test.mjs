@@ -8,28 +8,29 @@ async function read(relativePath) {
   return readFile(new URL(relativePath, root), "utf8");
 }
 
-test("AI enhance workspace exposes preserve mode as the recommended default and labels Seedream as creative beta", async () => {
+test("AI enhance workspace exposes one Seedream-only enhancement flow", async () => {
   const page = await read("src/app/agent/aiTool/upscale/page.tsx");
 
-  assert.match(page, /enhanceMode/);
-  assert.match(page, /保真超清/);
-  assert.match(page, /质感增强 Beta/);
-  assert.match(page, /mode:\s*enhanceMode/);
-  assert.match(page, /产品轮廓.*Logo.*文字/);
+  assert.match(page, /Seedream 5\.0 Pro/);
+  assert.match(page, /body:\s*JSON\.stringify\(\{ imageUrl \}\)/);
+  assert.doesNotMatch(page, /enhanceMode/);
+  assert.doesNotMatch(page, /保真超清/);
 });
 
-test("canvas AI enhance remains preserve-first while creative enhancement is explicitly named", async () => {
+test("canvas AI enhance submits the Seedream enhancement route without a preserve mode", async () => {
   const page = await read("src/app/agent/inspiration/page.tsx");
 
-  assert.match(page, /label: "AI超清"[\s\S]{0,500}mode: "preserve"/);
-  assert.match(page, /label: "质感增强"[\s\S]{0,500}mode: "creative"/);
+  assert.match(page, /label: "AI超清"[\s\S]{0,500}\{ imageUrl: img\.url \}/);
+  assert.doesNotMatch(page, /label: "质感增强"/);
 });
 
-test("creative enhancement prepares alpha images for Seedream instead of silently bypassing the model", async () => {
+test("AI enhance prepares alpha images for Seedream instead of silently bypassing the model", async () => {
   const route = await read("src/app/api/ai-tool/enhance/route.ts");
 
   assert.match(route, /prepareSeedreamReference/);
   assert.match(route, /flatten\(\{ background: "#ffffff" \}\)/);
   assert.doesNotMatch(route, /detectHighRiskProduct/);
   assert.match(route, /await enhanceWithSeedream\(seedreamReferenceUrl\)/);
+  assert.doesNotMatch(route, /parseEnhanceMode/);
+  assert.doesNotMatch(route, /preserveResponse/);
 });

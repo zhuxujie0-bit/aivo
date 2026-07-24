@@ -25,7 +25,6 @@ function UpscaleContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [enhanceMode, setEnhanceMode] = useState<"preserve" | "creative">("preserve");
   const [fileMeta, setFileMeta] = useState<{ name: string; size: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -72,21 +71,21 @@ function UpscaleContent() {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(isEnhance ? { imageUrl, mode: enhanceMode } : { imageUrl }),
+        body: JSON.stringify({ imageUrl }),
       });
       const data = await res.json();
       if (data.url) {
         setResult(data.url);
-        setNotice(data.notice || (isEnhance && enhanceMode === "preserve" ? t("已按保真模式处理，产品结构、文字与透明材质不会被 AI 重绘。", "Processed in preservation mode. Product structure, text, and transparent materials were not redrawn by AI.") : null));
+        setNotice(data.notice || null);
         await saveAiToolGeneration({
           thumbnailUrl: data.url,
           mediaType: "image",
-          promptPreview: isEnhance ? (enhanceMode === "preserve" ? "AI超清 · 保真" : "AI超清 · 质感增强") : "无损放大",
+          promptPreview: isEnhance ? "AI超清 · Seedream" : "无损放大",
           images: [data.url],
           context: JSON.stringify({
             surface: isEnhance ? "agent-aiTool-enhance" : "agent-aiTool-upscale",
             sourceImageUrl: imageUrl,
-            mode: isEnhance ? enhanceMode : "upscale",
+            mode: isEnhance ? "seedream" : "upscale",
           }),
         });
       } else setError(data.error || t("处理失败", "Processing failed"));
@@ -105,7 +104,7 @@ function UpscaleContent() {
   };
 
   const title = isEnhance ? t("AI 超清", "AI Enhance") : t("无损放大", "Lossless Upscale");
-  const headerDesc = isEnhance ? t("智能提升画质，让模糊变清晰", "Smart quality boost that turns blur into clarity") : t("4× 无损放大，保持原图清晰度", "4× lossless upscaling, keeps original sharpness");
+  const headerDesc = isEnhance ? t("由 Seedream 5.0 Pro 提升画质与商品质感", "Seedream 5.0 Pro enhances image quality and product texture") : t("4× 无损放大，保持原图清晰度", "4× lossless upscaling, keeps original sharpness");
   const btnLabel = loading ? t("处理中...", "Processing...") : isEnhance ? t("开始超清处理", "Start Enhancement") : t("开始放大", "Start Upscale");
   const emptyTitle = isEnhance ? t("上传图片后开始超清处理", "Upload an image to start enhancing") : t("上传图片后开始放大", "Upload an image to start upscaling");
   const emptyDesc = isEnhance ? t("AI 智能增强画质细节，去除噪点和模糊", "AI enhances detail, removes noise and blur") : t("输出分辨率自动提升 4 倍", "Output resolution automatically increased 4×");
@@ -189,23 +188,9 @@ function UpscaleContent() {
             {isEnhance ? (
               <>
                 <p style={{ fontSize: 11, color: tokens.textAlpha(0.35), marginBottom: 8 }}>{t("处理模式", "Processing mode")}</p>
-                <div style={{ display: "grid", gap: 8, marginBottom: 10 }}>
-                  <button
-                    type="button"
-                    onClick={() => setEnhanceMode("preserve")}
-                    style={{ padding: "9px 10px", borderRadius: 8, textAlign: "left", cursor: "pointer", fontFamily: "inherit", border: `1px solid ${enhanceMode === "preserve" ? "var(--et-accent)" : tokens.borderAlpha(0.1)}`, background: enhanceMode === "preserve" ? "var(--et-accent-soft)" : tokens.textAlpha(0.03), color: tokens.text }}
-                  >
-                    <strong style={{ display: "block", fontSize: 12 }}>{t("保真超清 · 推荐", "Preservation Enhance · Recommended")}</strong>
-                    <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.45), marginTop: 3 }}>{t("锐化、降噪、放大，不重绘产品轮廓、Logo、文字或透明材质。", "Sharpens, denoises, and upscales without redrawing product outlines, logos, text, or transparent materials.")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEnhanceMode("creative")}
-                    style={{ padding: "9px 10px", borderRadius: 8, textAlign: "left", cursor: "pointer", fontFamily: "inherit", border: `1px solid ${enhanceMode === "creative" ? "var(--et-accent)" : tokens.borderAlpha(0.1)}`, background: enhanceMode === "creative" ? "var(--et-accent-soft)" : tokens.textAlpha(0.03), color: tokens.text }}
-                  >
-                    <strong style={{ display: "block", fontSize: 12 }}>{t("质感增强 Beta · Seedream", "Creative Enhance Beta · Seedream")}</strong>
-                    <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.45), marginTop: 3 }}>{t("始终调用 Seedream 5.0 Pro；透明图会先转为白底参考，结果生成后请确认产品细节。", "Always calls Seedream 5.0 Pro. Transparent images are flattened to a white reference; review product details after generation.")}</span>
-                  </button>
+                <div style={{ padding: "10px 12px", marginBottom: 10, borderRadius: 8, border: "1px solid var(--et-accent)", background: "var(--et-accent-soft)" }}>
+                  <strong style={{ display: "block", fontSize: 12, color: tokens.text }}>{t("Seedream 5.0 Pro 超清增强", "Seedream 5.0 Pro Enhancement")}</strong>
+                  <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.55), marginTop: 4 }}>{t("每次处理均调用 Seedream；透明图会先转为白底参考，生成后请确认产品细节。", "Every request calls Seedream. Transparent images are flattened to a white reference; review product details after generation.")}</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "var(--et-accent-soft)", border: "1px solid var(--et-accent)", borderRadius: 8 }}>
                   <svg width="14" height="14" fill="none" stroke={tokens.accentSoft} strokeWidth="2" viewBox="0 0 24 24"><path d="M12 2l2 7h7l-5.5 4 2 7L12 16l-5.5 4 2-7L3 9h7z" /></svg>

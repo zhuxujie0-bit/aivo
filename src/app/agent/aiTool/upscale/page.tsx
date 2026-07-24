@@ -249,7 +249,13 @@ function UpscaleContent() {
               <img
                 src={result}
                 alt="result"
-                style={{ maxWidth: "100%", maxHeight: "calc(100% - 64px)", objectFit: "contain", borderRadius: 8, boxShadow: "0 8px 48px rgba(0,0,0,0.6)" }}
+                style={{
+                  maxWidth: isMobile ? "90%" : "75%",
+                  maxHeight: isMobile ? "90%" : "75%",
+                  objectFit: "contain",
+                  borderRadius: 8,
+                  boxShadow: "0 8px 48px rgba(0,0,0,0.6)",
+                }}
               />
               <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
                 <button

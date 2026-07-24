@@ -125,15 +125,18 @@ test("ai toolbox image edits can route to Seedream without changing non-toolbox 
   }
 });
 
-test("AI enhance prioritizes the Seedream-backed toolbox edit provider before local fallbacks", async () => {
+test("AI enhance uses the Seedream provider without a preservation fallback", async () => {
   const enhance = await read("src/app/api/ai-tool/enhance/route.ts");
 
   assert.match(enhance, /import \{ editImages \} from "@\/lib\/openai-image"/);
+  assert.match(enhance, /validateCreativeEnhancement/);
   assert.match(enhance, /providerScope:\s*"ai-tool"/);
-  assert.match(enhance, /inputFidelity:\s*"high"/);
+  assert.doesNotMatch(enhance, /inputFidelity:\s*"high"/, "Seedream does not receive this unsupported setting through the Fal adapter");
   assert.match(enhance, /AI 超清增强/);
-  assert.match(enhance, /enhanceImageSafely/);
-  assert.match(enhance, /fal-ai\/aura-sr/);
+  assert.match(enhance, /prepareSeedreamReference/);
+  assert.match(enhance, /await enhanceWithSeedream\(seedreamReferenceUrl\)/);
+  assert.doesNotMatch(enhance, /preserveResponse/);
+  assert.doesNotMatch(enhance, /enhanceImageSafely/);
 });
 
 test("viral video provider reads the configurable Kling motion provider", async () => {

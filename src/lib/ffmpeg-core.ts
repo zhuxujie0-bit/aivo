@@ -1,9 +1,7 @@
 // ── Shared ffmpeg plumbing ───────────────────────────────────────────────────
 //
-// Extracted from media-fit.ts so multiple callers (lip-sync auto-fit, clip
-// multi-platform reframe, …) reuse ONE copy of the binary resolution + spawn +
-// download + fal-upload logic. media-fit.ts keeps its own domain logic and just
-// imports these primitives; behavior there is unchanged.
+// Shared bundled-ffmpeg primitives for server-side media analysis. Keeping the
+// binary lookup in one module avoids depending on a system ffmpeg install.
 //
 // Key gotchas preserved from the original:
 //   · `ffmpeg-static`'s exported path is computed from its module __dirname; if

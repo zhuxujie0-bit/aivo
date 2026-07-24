@@ -11,14 +11,91 @@
 // ──────────────────────────────────────────────────────────────────────────
 import { seal, open } from "@/lib/seal";
 
-/** Seal {model, provider} into the opaque token returned as the `model` field. */
-export function sealVideoToken(model: string | null, provider?: string | null): string {
+export const UNSEALED_VIDEO_TOKEN_PREFIX = "aivo-video:";
+
+export interface VideoTokenOptions {
+  // Used only when the database persistence layer is unavailable locally. The
+  // value has already been validated by the submit route before it is sealed.
+  spokespersonBackground?: unknown;
+  requestId?: string;
+  userId?: string;
+  assetId?: string;
+}
+
+interface VideoTokenPayload {
+  m: string | null;
+  p: string | null;
+  b?: unknown;
+  r?: string;
+  u?: string;
+  a?: string;
+}
+
+function makePayload(
+  model: string | null,
+  provider?: string | null,
+  options?: VideoTokenOptions,
+): VideoTokenPayload {
+  return {
+    m: model ?? null,
+    p: provider ?? null,
+    b: options?.spokespersonBackground,
+    r: options?.requestId,
+    u: options?.userId,
+    a: options?.assetId,
+  };
+}
+
+function parsePayload(raw: string): VideoTokenPayload | null {
   try {
-    return seal(JSON.stringify({ m: model ?? null, p: provider ?? null }));
+    const o = JSON.parse(raw) as {
+      m?: string | null;
+      p?: string | null;
+      b?: unknown;
+      r?: string;
+      u?: string;
+      a?: string;
+    };
+    return {
+      m: o.m ?? null,
+      p: o.p ?? null,
+      b: o.b,
+      r: typeof o.r === "string" ? o.r : undefined,
+      u: typeof o.u === "string" ? o.u : undefined,
+      a: typeof o.a === "string" ? o.a : undefined,
+    };
   } catch {
-    // No secret configured (shouldn't happen in prod) — degrade to raw so polling
-    // still works rather than breaking generation.
-    return model ?? "";
+    return null;
+  }
+}
+
+function sealFallback(payload: string): string {
+  return `${UNSEALED_VIDEO_TOKEN_PREFIX}${Buffer.from(payload, "utf8").toString("base64url")}`;
+}
+
+function openFallback(rawModel: string): VideoTokenPayload | null {
+  if (!rawModel.startsWith(UNSEALED_VIDEO_TOKEN_PREFIX)) return null;
+  try {
+    const encoded = rawModel.slice(UNSEALED_VIDEO_TOKEN_PREFIX.length);
+    return parsePayload(Buffer.from(encoded, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** Seal poll metadata into the opaque token returned as the `model` field. */
+export function sealVideoToken(
+  model: string | null,
+  provider?: string | null,
+  options?: VideoTokenOptions,
+): string {
+  const payload = JSON.stringify(makePayload(model, provider, options));
+  try {
+    return seal(payload);
+  } catch {
+    // Local/dev can run without MEDIA_PROXY_SECRET. Preserve the fallback poll
+    // contract so background post-processing does not silently become "original".
+    return sealFallback(payload);
   }
 }
 
@@ -30,17 +107,48 @@ export function sealVideoToken(model: string | null, provider?: string | null): 
 export function openVideoToken(
   rawModel: string | null,
   rawProvider?: string | null,
-): { model: string | null; provider: string | null } {
+): {
+  model: string | null;
+  provider: string | null;
+  spokespersonBackground?: unknown;
+  requestId?: string;
+  userId?: string;
+  assetId?: string;
+  trusted: boolean;
+} {
   if (rawModel) {
+    const fallback = openFallback(rawModel);
+    if (fallback) {
+      return {
+        model: fallback.m,
+        provider: fallback.p,
+        spokespersonBackground: fallback.b,
+        requestId: fallback.r,
+        userId: fallback.u,
+        assetId: fallback.a,
+        trusted: false,
+      };
+    }
+
     const dec = open(rawModel);
     if (dec) {
-      try {
-        const o = JSON.parse(dec) as { m?: string | null; p?: string | null };
-        return { model: o.m ?? null, provider: o.p ?? null };
-      } catch {
-        /* not our JSON — fall through to literal */
+      const payload = parsePayload(dec);
+      if (payload) {
+        return {
+          model: payload.m,
+          provider: payload.p,
+          spokespersonBackground: payload.b,
+          requestId: payload.r,
+          userId: payload.u,
+          assetId: payload.a,
+          trusted: true,
+        };
       }
     }
   }
-  return { model: rawModel ?? null, provider: rawProvider ?? null };
+  return {
+    model: rawModel ?? null,
+    provider: rawProvider ?? null,
+    trusted: false,
+  };
 }

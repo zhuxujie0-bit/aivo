@@ -84,7 +84,7 @@ export async function downloadGeneratedImage(options: GeneratedImageDownloadOpti
   await requestDownload("/api/download", { imageUrl: options.url, format, quality }, withExtension(options.filename, format, `aivo-image.${format}`), "image");
 }
 
-/** Request the existing 4x AuraSR pipeline and return its trusted media URL. */
+/** Request the existing 4× AuraSR pipeline and return its trusted media URL. */
 export async function requestHighDefinitionImageUrl(imageUrl: string): Promise<string> {
   const response = await fetch("/api/ai-tool/upscale", {
     method: "POST",
@@ -103,7 +103,7 @@ export async function requestHighDefinitionImageUrl(imageUrl: string): Promise<s
   return data.url;
 }
 
-/** Generate a true 4x image before saving it as a lossless PNG. */
+/** Generate a 4× result before passing it through the trusted download route. */
 export async function downloadHighDefinitionImage(
   options: GeneratedImageDownloadOptions,
 ): Promise<void> {
@@ -111,8 +111,8 @@ export async function downloadHighDefinitionImage(
   await downloadGeneratedImage({
     ...options,
     url: highDefinitionUrl,
-    format: "png",
-    quality: 100,
+    format: "webp",
+    quality: 92,
   });
 }
 

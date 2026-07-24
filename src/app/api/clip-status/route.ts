@@ -618,8 +618,6 @@ export async function GET(req: NextRequest) {
     }
 
     if (result.status === "completed") {
-      // Persist one "clip pack" row: all completed clip urls + the highest-virality
-      // clip's thumbnail. Best-effort — never fail the status response on a DB error.
       let completed = result.clips
         .filter((c) => c.status === "completed" && c.videoUrl)
         .slice(0, requestedClipCount);
@@ -697,10 +695,6 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      // Fail the job row. The refundForAsset call below is now a NO-OP for clips:
-      // it returns early on the "heygen-" model prefix (mirror-the-provider policy
-      // — HeyGen doesn't refund us, so a failed clip isn't refunded). The call is
-      // kept (idempotent, status-guarded) so non-HeyGen jobs would still refund.
       try {
         if (jobRow) {
           const failed = await markFailed(
@@ -718,7 +712,6 @@ export async function GET(req: NextRequest) {
       status: result.status,
       progress: result.progress,
       failureMessage: result.failureMessage,
-      // proxify the client-facing copy only — markDone above already consumed the raw urls.
       clips: proxifyClips(result.clips),
     });
   } catch (err) {

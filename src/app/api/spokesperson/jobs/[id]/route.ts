@@ -1,9 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveUserId } from "@/lib/credit-guard";
 import { getJob, patchJob, type JobPatch } from "@/lib/spokesperson-jobs";
 import { safeErrorResponse } from "@/lib/client-error";
+import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
 
 export const maxDuration = 30;
+
+function sanitizeClientJobPatch(raw: JobPatch): JobPatch {
+  const inputKeys = [
+    "sourceUrl",
+    "sourceScript",
+    "product",
+    "platform",
+    "ratio",
+    "background",
+    "clipDurationSec",
+  ] as const;
+  const inputs = Object.fromEntries(
+    inputKeys
+      .filter((key) => raw.inputs?.[key] !== undefined)
+      .map((key) => [key, raw.inputs?.[key]]),
+  );
+  const rewritten = typeof raw.outputs?.rewritten === "string"
+    ? raw.outputs.rewritten.slice(0, 10000)
+    : undefined;
+  return {
+    inputs: Object.keys(inputs).length > 0 ? inputs : undefined,
+    outputs: rewritten !== undefined ? { rewritten } : undefined,
+  };
+}
 
 // GET  /api/spokesperson/jobs/[id]            → { job }   (poll / resume)
 // PATCH /api/spokesperson/jobs/[id]  { patch } → { job }   (advance a stage)
@@ -15,8 +39,9 @@ export const maxDuration = 30;
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const userId = resolveUserId(req);
-    if (!userId) return NextResponse.json({ error: "no user" }, { status: 401 });
+    const session = await resolveActiveUserSession(req);
+    if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+    const userId = session.userId;
     const { id } = await ctx.params;
     const job = await getJob(id, userId);
     if (!job) return NextResponse.json({ job: null }, { status: 200 });
@@ -29,8 +54,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const userId = resolveUserId(req);
-    if (!userId) return NextResponse.json({ error: "no user" }, { status: 401 });
+    const session = await resolveActiveUserSession(req);
+    if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+    const userId = session.userId;
     const { id } = await ctx.params;
 
     let patch: JobPatch = {};
@@ -42,7 +68,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       return NextResponse.json({ error: "bad json" }, { status: 400 });
     }
 
-    const job = await patchJob(id, userId, patch);
+    const safePatch = sanitizeClientJobPatch(patch);
+    const job = await patchJob(id, userId, safePatch);
     if (!job) return NextResponse.json({ job: null }, { status: 200 });
     return NextResponse.json({ job });
   } catch (err) {

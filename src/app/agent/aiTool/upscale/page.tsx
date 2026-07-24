@@ -24,11 +24,13 @@ function UpscaleContent() {
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [fileMeta, setFileMeta] = useState<{ name: string; size: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = useCallback(async (file: File) => {
     setError(null);
+    setNotice(null);
     setResult(null);
     setFileMeta({ name: file.name, size: `${(file.size / 1024 / 1024).toFixed(1)} MB` });
     setPreview(URL.createObjectURL(file));
@@ -37,11 +39,20 @@ function UpscaleContent() {
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
+      let data: { url?: string; error?: string };
+      try {
+        data = await res.json();
+      } catch {
+        setError(t("上传服务返回异常，请重新上传。", "The upload service returned an invalid response. Upload again."));
+        return;
+      }
       if (data.url) setImageUrl(data.url);
       else setError(t("上传失败", "Upload failed"));
-    } catch { setError(t("上传失败", "Upload failed")); }
-    setUploading(false);
+    } catch {
+      setError(t("上传失败", "Upload failed"));
+    } finally {
+      setUploading(false);
+    }
   }, [t]);
 
   const openFilePicker = useCallback(async () => {
@@ -62,6 +73,7 @@ function UpscaleContent() {
     if (!imageUrl || loading) return;
     setLoading(true);
     setError(null);
+    setNotice(null);
     setResult(null);
     try {
       const endpoint = isEnhance ? "/api/ai-tool/enhance" : "/api/ai-tool/upscale";
@@ -70,23 +82,33 @@ function UpscaleContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageUrl }),
       });
-      const data = await res.json();
+      let data: { url?: string; notice?: string; error?: string };
+      try {
+        data = await res.json();
+      } catch {
+        setError(t("处理服务返回异常，请刷新页面后重试。", "The service returned an invalid response. Refresh and try again."));
+        return;
+      }
       if (data.url) {
         setResult(data.url);
+        setNotice(data.notice || null);
         await saveAiToolGeneration({
           thumbnailUrl: data.url,
           mediaType: "image",
-          promptPreview: isEnhance ? "AI超清" : "无损放大",
+          promptPreview: isEnhance ? "AI超清 · Aivo 3.0 Pro" : "无损放大",
           images: [data.url],
           context: JSON.stringify({
             surface: isEnhance ? "agent-aiTool-enhance" : "agent-aiTool-upscale",
             sourceImageUrl: imageUrl,
-            mode: isEnhance ? "enhance" : "upscale",
+            mode: isEnhance ? "aivo-3.0-pro" : "upscale",
           }),
         });
       } else setError(data.error || t("处理失败", "Processing failed"));
-    } catch (e) { setError(String(e)); }
-    setLoading(false);
+    } catch {
+      setError(t("处理请求异常，请检查网络后重试。", "The request could not be completed. Check your network and try again."));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDownload = async () => {
@@ -100,7 +122,7 @@ function UpscaleContent() {
   };
 
   const title = isEnhance ? t("AI 超清", "AI Enhance") : t("无损放大", "Lossless Upscale");
-  const headerDesc = isEnhance ? t("智能提升画质，让模糊变清晰", "Smart quality boost that turns blur into clarity") : t("4× 无损放大，保持原图清晰度", "4× lossless upscaling, keeps original sharpness");
+  const headerDesc = isEnhance ? t("由 Aivo 3.0 Pro 提升画质与商品质感", "Aivo 3.0 Pro enhances image quality and product texture") : t("4× 无损放大，保持原图清晰度", "4× lossless upscaling, keeps original sharpness");
   const btnLabel = loading ? t("处理中...", "Processing...") : isEnhance ? t("开始超清处理", "Start Enhancement") : t("开始放大", "Start Upscale");
   const emptyTitle = isEnhance ? t("上传图片后开始超清处理", "Upload an image to start enhancing") : t("上传图片后开始放大", "Upload an image to start upscaling");
   const emptyDesc = isEnhance ? t("AI 智能增强画质细节，去除噪点和模糊", "AI enhances detail, removes noise and blur") : t("输出分辨率自动提升 4 倍", "Output resolution automatically increased 4×");
@@ -184,12 +206,9 @@ function UpscaleContent() {
             {isEnhance ? (
               <>
                 <p style={{ fontSize: 11, color: tokens.textAlpha(0.35), marginBottom: 8 }}>{t("处理模式", "Processing mode")}</p>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "var(--et-accent-soft)", border: "1px solid var(--et-accent)", borderRadius: 8 }}>
-                  <svg width="14" height="14" fill="none" stroke={tokens.accentSoft} strokeWidth="2" viewBox="0 0 24 24"><path d="M12 2l2 7h7l-5.5 4 2 7L12 16l-5.5 4 2-7L3 9h7z" /></svg>
-                  <div>
-                    <p style={{ fontSize: 12, fontWeight: 600, color: tokens.accentSoft }}>{t("AI 画质增强", "AI Quality Enhancement")}</p>
-                    <p style={{ fontSize: 10, color: "var(--et-text-muted)", marginTop: 2 }}>{t("去噪 · 锐化 · 细节还原 · 色彩增强", "Denoise · Sharpen · Detail Recovery · Color Boost")}</p>
-                  </div>
+                <div style={{ padding: "10px 12px", marginBottom: 10, borderRadius: 8, border: "1px solid var(--et-accent)", background: "var(--et-accent-soft)" }}>
+                  <strong style={{ display: "block", fontSize: 12, color: tokens.text }}>{t("Aivo 3.0 Pro 超清增强", "Aivo 3.0 Pro Enhancement")}</strong>
+                  <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.55), marginTop: 4 }}>{t("每次处理均调用 Aivo 3.0 Pro；透明图会先转为白底参考，生成后请确认产品细节。", "Every request calls Aivo 3.0 Pro. Transparent images are flattened to a white reference; review product details after generation.")}</span>
                 </div>
               </>
             ) : (
@@ -210,6 +229,12 @@ function UpscaleContent() {
           {error && (
             <div style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: 8, padding: "8px 12px" }}>
               {error}
+            </div>
+          )}
+
+          {notice && (
+            <div style={{ fontSize: 12, color: tokens.textAlpha(0.68), background: "var(--et-accent-soft)", border: "1px solid var(--et-accent)", borderRadius: 8, padding: "8px 12px" }}>
+              {notice}
             </div>
           )}
 

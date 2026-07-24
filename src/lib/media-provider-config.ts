@@ -8,6 +8,7 @@ export const MEDIA_PROVIDER_USE_CASES = [
   "digital-human-image",
   "digital-human-lipsync",
   "digital-human-voice",
+  "digital-human-background",
   "ai-clipping",
 ] as const;
 
@@ -90,13 +91,24 @@ const SEED_MEDIA_PROVIDERS: MediaProviderRecord[] = [
     order: 10,
   },
   {
-    id: "heygen-voice",
-    label: "HeyGen 声音克隆 / TTS",
+    id: "fal-qwen-voice",
+    label: "Fal Qwen 声音克隆 / TTS",
     useCase: "digital-human-voice",
-    provider: "heygen",
-    model: "heygen-voice",
-    baseURL: "https://api.heygen.com",
-    apiKeyEnv: "HEYGEN_API_KEY",
+    provider: "fal",
+    model: "fal-ai/qwen-3-tts/clone-voice/1.7b",
+    baseURL: "",
+    apiKeyEnv: "FAL_KEY",
+    enabled: true,
+    order: 10,
+  },
+  {
+    id: "fal-seedream-v5-pro-spokesperson-background",
+    label: "Seedream 5.0 Pro 数字人静态背景（fal）",
+    useCase: "digital-human-background",
+    provider: "fal",
+    model: "bytedance/seedream/v5/pro/text-to-image",
+    baseURL: "",
+    apiKeyEnv: "FAL_KEY",
     enabled: true,
     order: 10,
   },
@@ -201,6 +213,31 @@ async function writeFileStore(rows: MediaProviderRecord[]): Promise<void> {
   await fs.rename(tmp, STORE_PATH);
 }
 
+function upgradeLegacySeedProviders(rows: MediaProviderRecord[]): MediaProviderRecord[] {
+  const qwenVoice = SEED_MEDIA_PROVIDERS.find((row) => row.id === "fal-qwen-voice");
+  if (!qwenVoice) return rows;
+  return rows.map((row) => {
+    const isLegacyVoiceSeed = row.id === "heygen-voice"
+      && row.useCase === "digital-human-voice"
+      && row.provider === "heygen"
+      && row.model === "heygen-voice"
+      && row.apiKeyEnv === "HEYGEN_API_KEY";
+    return isLegacyVoiceSeed ? { ...qwenVoice } : row;
+  });
+}
+
+// Older databases predate later capabilities such as the Seedream background
+// generator and the Qwen voice migration. Keep custom rows authoritative, then
+// upgrade only the known legacy seed and append defaults for missing use cases.
+function mergeMissingSeedProviders(rows: MediaProviderRecord[]): MediaProviderRecord[] {
+  const upgradedRows = upgradeLegacySeedProviders(rows);
+  const configuredUseCases = new Set(upgradedRows.map((row) => row.useCase));
+  return [
+    ...upgradedRows,
+    ...SEED_MEDIA_PROVIDERS.filter((seed) => !configuredUseCases.has(seed.useCase)),
+  ];
+}
+
 async function loadAll(force = false): Promise<MediaProviderRecord[]> {
   if (!force && cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.rows;
 
@@ -212,8 +249,9 @@ async function loadAll(force = false): Promise<MediaProviderRecord[]> {
            FROM media_provider_configs ORDER BY use_case ASC, sort_order ASC`,
       );
       const list = (rows as Record<string, unknown>[]).map(fromDbRow);
-      cache = { at: Date.now(), rows: list };
-      return list;
+      const merged = mergeMissingSeedProviders(list);
+      cache = { at: Date.now(), rows: merged };
+      return merged;
     } catch (err) {
       console.error("[media-provider-config] DB load failed, falling back to file:", (err as Error).message);
     }
@@ -223,8 +261,9 @@ async function loadAll(force = false): Promise<MediaProviderRecord[]> {
   const rows = (file ?? SEED_MEDIA_PROVIDERS).map((row, idx) =>
     normalize(row as unknown as Record<string, unknown>, idx),
   );
-  cache = { at: Date.now(), rows };
-  return rows;
+  const merged = mergeMissingSeedProviders(rows);
+  cache = { at: Date.now(), rows: merged };
+  return merged;
 }
 
 export function invalidateMediaProviderCache(): void {

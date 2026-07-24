@@ -84,6 +84,11 @@ export interface CreatePendingArgs {
   // image sync path can pass urls straight in via markDone instead; optional here.
 }
 
+export interface PendingReservation {
+  asset: GeneratedAsset;
+  created: boolean;
+}
+
 /**
  * Insert a row in `pending` state at submit time. Returns the row (with its id)
  * so the caller can markDone/markFailed it later, or null if the DB is down.
@@ -119,6 +124,439 @@ export async function createPending(args: CreatePendingArgs): Promise<GeneratedA
 }
 
 /**
+ * Atomically reserve one asset for a stable charge reference. The advisory lock
+ * prevents two HTTP retries from both seeing "no row" and submitting duplicate
+ * provider work before either insert commits.
+ */
+export async function createOrFindPending(
+  args: CreatePendingArgs & { chargeRef: string },
+): Promise<PendingReservation | null> {
+  const pool = getPool();
+  if (!pool || !args.userId || !args.chargeRef) return null;
+  const client = await pool.connect().catch(() => null);
+  if (!client) return null;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [args.chargeRef]);
+    const existing = await client.query(
+      `SELECT ${COLUMNS}
+         FROM generated_assets
+        WHERE user_id = $1 AND charge_ref = $2
+        ORDER BY created_at DESC
+        LIMIT 1`,
+      [args.userId, args.chargeRef],
+    );
+    const found = normalize(existing.rows[0] as Record<string, unknown> | undefined);
+    if (found) {
+      await client.query("COMMIT");
+      return { asset: found, created: false };
+    }
+
+    const { rows } = await client.query(
+      `INSERT INTO generated_assets
+         (user_id, kind, provider, status, request_id, model, cost, charge_ref, charge_reason, prompt_preview, context, meta)
+       VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+       RETURNING ${COLUMNS}`,
+      [
+        args.userId,
+        args.kind,
+        args.provider ?? null,
+        args.requestId ?? null,
+        args.model ?? null,
+        Math.max(0, Math.floor(args.cost ?? 0)),
+        args.chargeRef,
+        args.chargeReason ?? null,
+        args.promptPreview ?? null,
+        args.context ?? null,
+        JSON.stringify(args.meta ?? {}),
+      ],
+    );
+    await client.query("COMMIT");
+    const asset = normalize(rows[0] as Record<string, unknown> | undefined);
+    return asset ? { asset, created: true } : null;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("[generated_assets] createOrFindPending failed:", String(error));
+    return null;
+  } finally {
+    client.release();
+  }
+}
+
+/** Attach the provider request to a pre-created pending reservation. */
+export async function bindPendingRequest(
+  id: string,
+  userId: string,
+  patch: {
+    requestId: string;
+    model: string;
+    provider?: AssetProvider | string | null;
+    cost?: number;
+    chargeRef?: string | null;
+    chargeReason?: string | null;
+    meta?: Record<string, unknown>;
+  },
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id || !userId || !patch.requestId || !patch.model) return null;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE generated_assets
+          SET request_id = $3,
+              model = $4,
+              provider = $5,
+              cost = COALESCE($6, cost),
+              charge_ref = COALESCE($7, charge_ref),
+              charge_reason = COALESCE($8, charge_reason),
+              meta = COALESCE(meta, '{}'::jsonb) || $9::jsonb,
+              updated_at = now()
+        WHERE id = $1 AND user_id = $2 AND status = 'pending'
+        RETURNING ${COLUMNS}`,
+      [
+        id,
+        userId,
+        patch.requestId,
+        patch.model,
+        patch.provider ?? null,
+        patch.cost === undefined ? null : Math.max(0, Math.floor(patch.cost)),
+        patch.chargeRef ?? null,
+        patch.chargeReason ?? null,
+        JSON.stringify(patch.meta ?? {}),
+      ],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (error) {
+    console.error("[generated_assets] bindPendingRequest failed:", String(error));
+    return null;
+  }
+}
+
+export async function claimPendingAssetLease(
+  id: string,
+  leaseId: string,
+  ttlMs = 30 * 60_000,
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id || !leaseId) return null;
+  const now = Date.now();
+  const expiresAt = now + Math.max(30_000, Math.floor(ttlMs));
+  try {
+    const { rows } = await pool.query(
+      `UPDATE generated_assets
+          SET meta = COALESCE(meta, '{}'::jsonb)
+                || jsonb_build_object(
+                  'processingLease',
+                  jsonb_build_object('id', $2::text, 'expiresAt', $3::bigint)
+                ),
+              updated_at = now()
+        WHERE id = $1
+          AND status = 'pending'
+          AND (
+            meta->'processingLease' IS NULL
+            OR CASE
+              WHEN COALESCE(meta->'processingLease'->>'expiresAt', '') ~ '^[0-9]+$'
+                THEN (meta->'processingLease'->>'expiresAt')::bigint
+              ELSE 0
+            END < $4::bigint
+          )
+        RETURNING ${COLUMNS}`,
+      [id, leaseId, expiresAt, now],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (error) {
+    console.error("[generated_assets] claimPendingAssetLease failed:", String(error));
+    return null;
+  }
+}
+
+export async function releasePendingAssetLease(
+  id: string,
+  leaseId: string,
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id || !leaseId) return null;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE generated_assets
+          SET meta = COALESCE(meta, '{}'::jsonb) - 'processingLease',
+              updated_at = now()
+        WHERE id = $1
+          AND status = 'pending'
+          AND meta->'processingLease'->>'id' = $2
+        RETURNING ${COLUMNS}`,
+      [id, leaseId],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (error) {
+    console.error("[generated_assets] releasePendingAssetLease failed:", String(error));
+    return null;
+  }
+}
+
+export async function updatePendingMetaWithLease(
+  id: string,
+  leaseId: string,
+  meta: Record<string, unknown>,
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id || !leaseId) return null;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE generated_assets
+          SET meta = COALESCE(meta, '{}'::jsonb) || $3::jsonb,
+              updated_at = now()
+        WHERE id = $1
+          AND status = 'pending'
+          AND meta->'processingLease'->>'id' = $2
+        RETURNING ${COLUMNS}`,
+      [id, leaseId, JSON.stringify(meta)],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (error) {
+    console.error("[generated_assets] updatePendingMetaWithLease failed:", String(error));
+    return null;
+  }
+}
+
+export async function markDoneWithLease(
+  id: string,
+  leaseId: string,
+  urls: string[],
+  meta: Record<string, unknown> = {},
+  opts?: { thumbnailUrl?: string },
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id || !leaseId) return null;
+  const filtered = (urls || []).filter((url): url is string => typeof url === "string" && !!url);
+  const chromaKeyUrl = typeof meta.chromaKeyUrl === "string" && meta.chromaKeyUrl
+    ? meta.chromaKeyUrl
+    : null;
+  const candidates = chromaKeyUrl ? [...filtered, chromaKeyUrl] : filtered;
+  const { urls: hosted, thumbnailUrl: thumb } = await rehostAssetUrls(id, candidates, opts?.thumbnailUrl);
+  const clean = hosted.slice(0, filtered.length);
+  const persistedMeta = chromaKeyUrl
+    ? { ...meta, chromaKeyUrl: hosted[filtered.length] ?? chromaKeyUrl }
+    : meta;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE generated_assets
+          SET status = 'done',
+              urls = $3::jsonb,
+              thumbnail_url = $4,
+              meta = (COALESCE(meta, '{}'::jsonb) - 'processingLease') || $5::jsonb,
+              error = NULL,
+              updated_at = now()
+        WHERE id = $1
+          AND status = 'pending'
+          AND meta->'processingLease'->>'id' = $2
+          -- background completion pending: a selected backdrop may never expose
+          -- the raw HeyGen clip before its composed final URL has been saved.
+          AND (
+            COALESCE(meta->'spokespersonBackground'->>'mode', 'original') = 'original'
+            OR COALESCE($5::jsonb->>'finalUrl', '') <> ''
+          )
+        RETURNING ${COLUMNS}`,
+      [id, leaseId, JSON.stringify(clean), thumb, JSON.stringify(persistedMeta)],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (error) {
+    console.error("[generated_assets] markDoneWithLease failed:", String(error));
+    return null;
+  }
+}
+
+export async function markFailedWithLease(
+  id: string,
+  leaseId: string,
+  error: string,
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id || !leaseId) return null;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE generated_assets
+          SET status = 'failed',
+              error = $3,
+              meta = COALESCE(meta, '{}'::jsonb) - 'processingLease',
+              updated_at = now()
+        WHERE id = $1
+          AND status = 'pending'
+          AND meta->'processingLease'->>'id' = $2
+        RETURNING ${COLUMNS}`,
+      [id, leaseId, String(error).slice(0, 2000)],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (failure) {
+    console.error("[generated_assets] markFailedWithLease failed:", String(failure));
+    return null;
+  }
+}
+
+export async function completeAssetAndRenderJobWithLease(
+  id: string,
+  leaseId: string,
+  urls: string[],
+  meta: Record<string, unknown> = {},
+  opts?: { thumbnailUrl?: string },
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id || !leaseId) return null;
+  const filtered = (urls || []).filter((url): url is string => typeof url === "string" && !!url);
+  const chromaKeyUrl = typeof meta.chromaKeyUrl === "string" && meta.chromaKeyUrl
+    ? meta.chromaKeyUrl
+    : null;
+  const candidates = chromaKeyUrl ? [...filtered, chromaKeyUrl] : filtered;
+  const { urls: hosted, thumbnailUrl: thumb } = await rehostAssetUrls(id, candidates, opts?.thumbnailUrl);
+  const clean = hosted.slice(0, filtered.length);
+  const persistedMeta = chromaKeyUrl
+    ? { ...meta, chromaKeyUrl: hosted[filtered.length] ?? chromaKeyUrl }
+    : meta;
+  const client = await pool.connect().catch(() => null);
+  if (!client) return null;
+  try {
+    await client.query("BEGIN");
+    const assetResult = await client.query(
+      `UPDATE generated_assets
+          SET status = 'done',
+              urls = $3::jsonb,
+              thumbnail_url = $4,
+              meta = (COALESCE(meta, '{}'::jsonb) - 'processingLease') || $5::jsonb,
+              error = NULL,
+              updated_at = now()
+        WHERE id = $1
+          AND status = 'pending'
+          AND meta->'processingLease'->>'id' = $2
+          -- background completion pending: a selected backdrop may never expose
+          -- the raw HeyGen clip before its composed final URL has been saved.
+          AND (
+            COALESCE(meta->'spokespersonBackground'->>'mode', 'original') = 'original'
+            OR COALESCE($5::jsonb->>'finalUrl', '') <> ''
+          )
+        RETURNING ${COLUMNS}`,
+      [id, leaseId, JSON.stringify(clean), thumb, JSON.stringify(persistedMeta)],
+    );
+    const asset = normalize(assetResult.rows[0] as Record<string, unknown> | undefined);
+    if (!asset) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+
+    if (asset.user_id && typeof asset.meta.renderAttemptId === "string") {
+      const jobResult = await client.query(
+        `UPDATE spokesperson_jobs
+            SET status = 'done',
+                stage = 'done',
+                error = NULL,
+                outputs = COALESCE(outputs, '{}'::jsonb) || $3::jsonb,
+                updated_at = now()
+          WHERE outputs->>'renderAssetId' = $1
+            AND user_id = $2
+            AND status IN ('rendering', 'done')
+          RETURNING id`,
+        [
+          id,
+          asset.user_id,
+          JSON.stringify({ resultUrl: asset.urls[0], resultAssetId: id }),
+        ],
+      );
+      if (jobResult.rowCount !== 1) {
+        throw new Error("linked spokesperson job could not be completed");
+      }
+    }
+
+    await client.query("COMMIT");
+    return asset;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("[generated_assets] completeAssetAndRenderJobWithLease failed:", String(error));
+    return null;
+  } finally {
+    client.release();
+  }
+}
+
+export async function failAssetAndRenderJobWithLease(
+  id: string,
+  leaseId: string,
+  error: string,
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id || !leaseId) return null;
+  const failure = String(error).slice(0, 2000);
+  const client = await pool.connect().catch(() => null);
+  if (!client) return null;
+  try {
+    await client.query("BEGIN");
+    const assetResult = await client.query(
+      `UPDATE generated_assets
+          SET status = 'failed',
+              error = $3,
+              meta = COALESCE(meta, '{}'::jsonb) - 'processingLease',
+              updated_at = now()
+        WHERE id = $1
+          AND status = 'pending'
+          AND meta->'processingLease'->>'id' = $2
+        RETURNING ${COLUMNS}`,
+      [id, leaseId, failure],
+    );
+    const asset = normalize(assetResult.rows[0] as Record<string, unknown> | undefined);
+    if (!asset) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+
+    if (asset.user_id && typeof asset.meta.renderAttemptId === "string") {
+      const jobResult = await client.query(
+        `UPDATE spokesperson_jobs
+            SET status = 'failed',
+                stage = 'render-failed',
+                error = $3,
+                updated_at = now()
+          WHERE outputs->>'renderAssetId' = $1
+            AND user_id = $2
+            AND status IN ('rendering', 'failed')
+          RETURNING id`,
+        [id, asset.user_id, failure],
+      );
+      if (jobResult.rowCount !== 1) {
+        throw new Error("linked spokesperson job could not be failed");
+      }
+    }
+
+    await client.query("COMMIT");
+    return asset;
+  } catch (failureError) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("[generated_assets] failAssetAndRenderJobWithLease failed:", String(failureError));
+    return null;
+  } finally {
+    client.release();
+  }
+}
+
+/** Merge workflow metadata while an asset is pending. */
+export async function updatePendingMeta(
+  id: string,
+  meta: Record<string, unknown>,
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id) return null;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE generated_assets
+          SET meta = COALESCE(meta, '{}'::jsonb) || $2::jsonb, updated_at = now()
+        WHERE id = $1 AND status = 'pending'
+        RETURNING ${COLUMNS}`,
+      [id, JSON.stringify(meta)],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (error) {
+    console.error("[generated_assets] updatePendingMeta failed:", String(error));
+    return null;
+  }
+}
+
+/**
  * Transition pending → done with the result urls + a thumbnail. Status-guarded
  * (`WHERE status = 'pending'`) so the client poll and the background sweeper can
  * race safely: only the first one flips it, the loser's UPDATE matches 0 rows
@@ -140,7 +578,11 @@ export async function markDone(
     const { rows } = await pool.query(
       `UPDATE generated_assets
           SET status = 'done', urls = $2::jsonb, thumbnail_url = $3, error = NULL, updated_at = now()
-        WHERE id = $1 AND status = 'pending'
+        WHERE id = $1
+          AND status = 'pending'
+          -- background completion pending: generic paths do not carry
+          -- composition metadata, so never expose a raw lip-sync result.
+          AND COALESCE(meta->'spokespersonBackground'->>'mode', 'original') = 'original'
         RETURNING ${COLUMNS}`,
       [id, JSON.stringify(clean), thumb],
     );
@@ -171,13 +613,56 @@ export async function markDoneForUser(
     const { rows } = await pool.query(
       `UPDATE generated_assets
           SET status = 'done', urls = $2::jsonb, thumbnail_url = $3, error = NULL, updated_at = now()
-        WHERE id = $1 AND status = 'pending' AND user_id = $4
+        WHERE id = $1
+          AND status = 'pending'
+          AND user_id = $4
+          -- background completion pending: generic paths do not carry
+          -- composition metadata, so never expose a raw lip-sync result.
+          AND COALESCE(meta->'spokespersonBackground'->>'mode', 'original') = 'original'
         RETURNING ${COLUMNS}`,
       [id, JSON.stringify(clean), thumb, userId],
     );
     return normalize(rows[0] as Record<string, unknown> | undefined);
   } catch (err) {
     console.error("[generated_assets] markDoneForUser failed:", String(err));
+    return null;
+  }
+}
+
+/** Replace an already-completed asset after an owner-scoped local recomposition. */
+export async function updateDoneAssetForUser(
+  id: string,
+  userId: string,
+  urls: string[],
+  meta: Record<string, unknown>,
+  opts?: { thumbnailUrl?: string },
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !id || !userId) return null;
+  const filtered = (urls || []).filter((url): url is string => typeof url === "string" && !!url);
+  const chromaKeyUrl = typeof meta.chromaKeyUrl === "string" && meta.chromaKeyUrl
+    ? meta.chromaKeyUrl
+    : null;
+  const rehostCandidates = chromaKeyUrl ? [...filtered, chromaKeyUrl] : filtered;
+  const { urls: hosted, thumbnailUrl: thumb } = await rehostAssetUrls(id, rehostCandidates, opts?.thumbnailUrl);
+  const clean = hosted.slice(0, filtered.length);
+  const persistedMeta = chromaKeyUrl
+    ? { ...meta, chromaKeyUrl: hosted[filtered.length] ?? chromaKeyUrl }
+    : meta;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE generated_assets
+          SET urls = $3::jsonb,
+              thumbnail_url = COALESCE($4, thumbnail_url),
+              meta = COALESCE(meta, '{}'::jsonb) || $5::jsonb,
+              updated_at = now()
+        WHERE id = $1 AND user_id = $2 AND status = 'done'
+        RETURNING ${COLUMNS}`,
+      [id, userId, JSON.stringify(clean), thumb, JSON.stringify(persistedMeta ?? {})],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (error) {
+    console.error("[generated_assets] updateDoneAssetForUser failed:", String(error));
     return null;
   }
 }
@@ -202,6 +687,110 @@ export async function markFailed(id: string, err: string): Promise<GeneratedAsse
   } catch (e) {
     console.error("[generated_assets] markFailed failed:", String(e));
     return null;
+  }
+}
+
+/**
+ * Before a spokesperson render reaches HeyGen, fail its reserved asset and
+ * release the matching render claim in one transaction. This prevents a DB
+ * interruption between two independent writes from leaving the job locked in
+ * `rendering` while its asset is already terminal.
+ */
+export async function failReservedAssetAndReleaseRenderClaim(
+  assetId: string,
+  userId: string,
+  jobId: string,
+  renderAttemptId: string,
+  error: string,
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !assetId || !userId || !jobId || !renderAttemptId) return null;
+  const failure = String(error).slice(0, 2000);
+  const client = await pool.connect().catch(() => null);
+  if (!client) return null;
+  try {
+    await client.query("BEGIN");
+    const assetResult = await client.query(
+      `UPDATE generated_assets
+          SET status = 'failed', error = $3, updated_at = now()
+        WHERE id = $1
+          AND user_id = $2
+          AND status = 'pending'
+          AND request_id IS NULL
+        RETURNING ${COLUMNS}`,
+      [assetId, userId, failure],
+    );
+    const asset = normalize(assetResult.rows[0] as Record<string, unknown> | undefined);
+    if (!asset) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+
+    const jobResult = await client.query(
+      `UPDATE spokesperson_jobs
+          SET status = 'tts',
+              stage = 'render-submit-failed',
+              error = $4,
+              outputs = COALESCE(outputs, '{}'::jsonb)
+                - 'renderAssetId',
+              updated_at = now()
+        WHERE id = $1
+          AND user_id = $2
+          AND outputs->>'renderAttemptId' = $3
+          AND COALESCE(outputs->>'falRequestId', '') = ''
+        RETURNING id`,
+      [jobId, userId, renderAttemptId, failure],
+    );
+    if (jobResult.rowCount !== 1) {
+      throw new Error("matching render claim could not be released");
+    }
+
+    await client.query("COMMIT");
+    return asset;
+  } catch (failureError) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error(
+      "[generated_assets] failReservedAssetAndReleaseRenderClaim failed:",
+      String(failureError),
+    );
+    return null;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Repair the narrow failure window where HeyGen accepted a spokesperson render
+ * and the job row saved its request id, but the generated_assets bind write did
+ * not. The two records are deliberately redundant so the sweeper can reconnect
+ * them without the browser response.
+ */
+export async function reconcilePendingSpokespersonAssets(): Promise<number> {
+  const pool = getPool();
+  if (!pool) return 0;
+  try {
+    const result = await pool.query(
+      `UPDATE generated_assets AS asset
+          SET request_id = job.outputs->>'falRequestId',
+              model = job.outputs->>'falModel',
+              provider = CASE
+                WHEN job.outputs->>'falModel' LIKE 'heygen-%' THEN 'heygen'
+                ELSE asset.provider
+              END,
+              updated_at = now()
+         FROM spokesperson_jobs AS job
+        WHERE asset.status = 'pending'
+          AND asset.kind = 'video'
+          AND asset.request_id IS NULL
+          AND asset.user_id = job.user_id
+          AND asset.id::text = job.outputs->>'renderAssetId'
+          AND COALESCE(job.outputs->>'falRequestId', '') <> ''
+          AND COALESCE(job.outputs->>'falModel', '') <> ''`,
+    );
+    return result.rowCount ?? 0;
+  } catch (error) {
+    console.error("[generated_assets] reconcilePendingSpokespersonAssets failed:", String(error));
+    return 0;
   }
 }
 
@@ -247,6 +836,29 @@ export async function findByRequestId(requestId: string): Promise<GeneratedAsset
     return normalize(rows[0] as Record<string, unknown> | undefined);
   } catch (err) {
     console.error("[generated_assets] findByRequestId failed:", String(err));
+    return null;
+  }
+}
+
+/** Owner-scoped request lookup for authenticated status polling. */
+export async function findByRequestIdForUser(
+  requestId: string,
+  userId: string,
+): Promise<GeneratedAsset | null> {
+  const pool = getPool();
+  if (!pool || !requestId || !userId) return null;
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${COLUMNS}
+         FROM generated_assets
+        WHERE request_id = $1 AND user_id = $2
+        ORDER BY created_at DESC
+        LIMIT 1`,
+      [requestId, userId],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (error) {
+    console.error("[generated_assets] findByRequestIdForUser failed:", String(error));
     return null;
   }
 }

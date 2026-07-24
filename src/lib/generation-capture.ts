@@ -12,16 +12,35 @@
 // (`refund:<charge_ref>`), so even a reconstructed ref is safe to replay.
 
 import { fal } from "@fal-ai/client";
+import { randomUUID } from "node:crypto";
 import { getArkTask, type NormalizedStatus } from "@/lib/ark-video";
-import { markDone, markFailed, type GeneratedAsset } from "@/lib/generated-assets";
+import {
+  claimPendingAssetLease,
+  completeAssetAndRenderJobWithLease,
+  failAssetAndRenderJobWithLease,
+  releasePendingAssetLease,
+  updatePendingMetaWithLease,
+  type GeneratedAsset,
+} from "@/lib/generated-assets";
 import { getHeyGenStatus, heygenKindFromModel, HEYGEN_CLIP_MODEL } from "@/lib/heygen";
-import { LOCAL_OPENAI_CLIP_MODEL } from "@/lib/local-openai-clip";
-import { refundEffectiveCredits } from "@/lib/enterprise-credits";
+import { refundCredits } from "@/lib/credits";
+import { advanceBackgroundProcessing, type BackgroundProcessingMeta } from "@/lib/spokesperson-background";
 
 export interface CaptureOutcome {
   status: NormalizedStatus; // IN_PROGRESS | COMPLETED | FAILED
   videoUrl?: string;
   error?: string;
+  stage?: "lipsync" | "cutout" | "compositing";
+  assetId?: string;
+  composition?: BackgroundProcessingMeta["composition"];
+  chromaKeyUrl?: string;
+}
+
+const captureInFlight = new Map<string, Promise<CaptureOutcome>>();
+
+function backgroundMeta(asset: GeneratedAsset): BackgroundProcessingMeta | null {
+  const meta = asset.meta as BackgroundProcessingMeta;
+  return meta?.spokespersonBackground && meta.spokespersonBackground.mode !== "original" ? meta : null;
 }
 
 /**
@@ -95,38 +114,165 @@ function inferProvider(provider: string | null | undefined, requestId: string): 
  * the next poll/sweep retries (a transient error must not strand the job).
  */
 export async function captureVideoAsset(asset: GeneratedAsset): Promise<CaptureOutcome> {
+  const existing = captureInFlight.get(asset.id);
+  if (existing) return existing;
+
+  const current = captureVideoAssetInternal(asset).finally(() => {
+    captureInFlight.delete(asset.id);
+  });
+  captureInFlight.set(asset.id, current);
+  return current;
+}
+
+async function captureVideoAssetInternal(asset: GeneratedAsset): Promise<CaptureOutcome> {
   // AI-clipping job rows are captured by /api/heygen/clip-status, NOT this sweeper:
   // the clip job lives at a different HeyGen endpoint (getAiClippingStatus), so
   // routing it through getHeyGenStatus here would mis-handle it. Stay pending.
-  if (asset.model === HEYGEN_CLIP_MODEL || asset.model === LOCAL_OPENAI_CLIP_MODEL) {
-    return { status: "IN_PROGRESS" };
+  if (asset.model === HEYGEN_CLIP_MODEL) {
+    return { status: "IN_PROGRESS", assetId: asset.id };
   }
-  if (!asset.request_id) return { status: "IN_PROGRESS" };
+  if (!asset.request_id) return { status: "IN_PROGRESS", assetId: asset.id };
+  const leaseId = randomUUID();
+  const leasedAsset = await claimPendingAssetLease(asset.id, leaseId);
+  if (!leasedAsset) {
+    return { status: "IN_PROGRESS", assetId: asset.id };
+  }
   try {
-    const outcome = await pollVideoProvider({
-      requestId: asset.request_id,
-      model: asset.model,
-      provider: asset.provider,
-    });
+    const postProcessing = heygenKindFromModel(leasedAsset.model) === "lipsync"
+      ? backgroundMeta(leasedAsset)
+      : null;
+    // Once HeyGen returns a raw clip, background retries must resume from that
+    // known source rather than submit or poll another paid HeyGen request.
+    const savedLipsyncVideoUrl = typeof postProcessing?.lipsyncVideoUrl === "string"
+      ? postProcessing.lipsyncVideoUrl
+      : null;
+    const outcome = savedLipsyncVideoUrl
+      ? { status: "COMPLETED" as const, videoUrl: savedLipsyncVideoUrl }
+      : await pollVideoProvider({
+          requestId: leasedAsset.request_id!,
+          model: leasedAsset.model,
+          provider: leasedAsset.provider,
+        });
+    if (outcome.status === "COMPLETED" && outcome.videoUrl && postProcessing) {
+      const processed = await advanceBackgroundProcessing(
+        { ...postProcessing, lipsyncVideoUrl: outcome.videoUrl },
+        outcome.videoUrl,
+      );
+      const metadataSaved = await updatePendingMetaWithLease(
+        leasedAsset.id,
+        leaseId,
+        { ...processed.meta },
+      );
+      if (!metadataSaved) {
+        await releasePendingAssetLease(leasedAsset.id, leaseId);
+        return { status: "IN_PROGRESS", stage: processed.stage, assetId: leasedAsset.id };
+      }
+      if (processed.status === "COMPLETED" && processed.videoUrl) {
+        const completed = await completeAssetAndRenderJobWithLease(
+          leasedAsset.id,
+          leaseId,
+          [processed.videoUrl],
+          { ...processed.meta },
+        );
+        if (!completed) {
+          await releasePendingAssetLease(leasedAsset.id, leaseId);
+          return { status: "IN_PROGRESS", stage: processed.stage, assetId: leasedAsset.id };
+        }
+        return {
+          status: "COMPLETED",
+          videoUrl: completed.urls[0] || processed.videoUrl,
+          stage: processed.stage,
+          assetId: leasedAsset.id,
+          composition: completed.meta.composition as BackgroundProcessingMeta["composition"],
+          chromaKeyUrl: typeof completed.meta.chromaKeyUrl === "string"
+            ? completed.meta.chromaKeyUrl
+            : processed.meta.chromaKeyUrl,
+        };
+      }
+      if (processed.status === "FAILED") {
+        const failure = processed.error || "背景处理失败";
+        if (!await refundForAsset(leasedAsset)) {
+          await releasePendingAssetLease(leasedAsset.id, leaseId);
+          return {
+            status: "IN_PROGRESS",
+            error: "refund pending",
+            stage: processed.stage,
+            assetId: leasedAsset.id,
+          };
+        }
+        const failed = await failAssetAndRenderJobWithLease(leasedAsset.id, leaseId, failure);
+        if (!failed) {
+          await releasePendingAssetLease(leasedAsset.id, leaseId);
+          return {
+            status: "IN_PROGRESS",
+            error: "failure persistence pending",
+            stage: processed.stage,
+            assetId: leasedAsset.id,
+          };
+        }
+        return {
+          status: "FAILED",
+          error: failure,
+          stage: processed.stage,
+          assetId: leasedAsset.id,
+        };
+      }
+      await releasePendingAssetLease(leasedAsset.id, leaseId);
+      return { status: "IN_PROGRESS", stage: processed.stage, assetId: leasedAsset.id };
+    }
 
     if (outcome.status === "COMPLETED" && outcome.videoUrl) {
-      await markDone(asset.id, [outcome.videoUrl]);
-      return outcome;
+      const completed = await completeAssetAndRenderJobWithLease(
+        leasedAsset.id,
+        leaseId,
+        [outcome.videoUrl],
+      );
+      if (!completed) {
+        await releasePendingAssetLease(leasedAsset.id, leaseId);
+        return { status: "IN_PROGRESS", assetId: leasedAsset.id };
+      }
+      return { ...outcome, videoUrl: completed.urls[0] || outcome.videoUrl, assetId: leasedAsset.id };
+    }
+
+    if (outcome.status === "COMPLETED" && !outcome.videoUrl) {
+      const failure = outcome.error || "Video completed but no URL found";
+      if (!await refundForAsset(leasedAsset)) {
+        await releasePendingAssetLease(leasedAsset.id, leaseId);
+        return { status: "IN_PROGRESS", error: "refund pending", assetId: leasedAsset.id };
+      }
+      const failed = await failAssetAndRenderJobWithLease(leasedAsset.id, leaseId, failure);
+      if (!failed) {
+        await releasePendingAssetLease(leasedAsset.id, leaseId);
+        return { status: "IN_PROGRESS", error: "failure persistence pending", assetId: leasedAsset.id };
+      }
+      return { status: "FAILED", error: failure, assetId: leasedAsset.id };
     }
 
     if (outcome.status === "FAILED") {
-      // Persist failure first; refund ONLY if this row actually flips (so the
-      // client-poll and the sweeper can't both refund the same job).
-      const flipped = await markFailed(asset.id, outcome.error || "Video generation failed");
-      if (flipped) await refundForAsset(asset);
-      return outcome;
+      // Refund first while the row remains retryable. The ledger refund is
+      // idempotent, so concurrent capture attempts cannot double-credit.
+      if (!await refundForAsset(leasedAsset)) {
+        await releasePendingAssetLease(leasedAsset.id, leaseId);
+        return { status: "IN_PROGRESS", error: "refund pending", assetId: leasedAsset.id };
+      }
+      const flipped = await failAssetAndRenderJobWithLease(
+        leasedAsset.id,
+        leaseId,
+        outcome.error || "Video generation failed",
+      );
+      if (!flipped) {
+        await releasePendingAssetLease(leasedAsset.id, leaseId);
+        return { status: "IN_PROGRESS", error: "failure persistence pending", assetId: leasedAsset.id };
+      }
+      return { ...outcome, assetId: leasedAsset.id };
     }
 
-    // COMPLETED-but-no-url, or still IN_PROGRESS → leave pending, retry later.
-    return outcome;
+    await releasePendingAssetLease(leasedAsset.id, leaseId);
+    return { ...outcome, assetId: leasedAsset.id };
   } catch (err) {
     console.error("[generation-capture] captureVideoAsset error:", String(err));
-    return { status: "IN_PROGRESS", error: String(err) };
+    await releasePendingAssetLease(leasedAsset.id, leaseId);
+    return { status: "IN_PROGRESS", error: String(err), assetId: leasedAsset.id };
   }
 }
 
@@ -139,7 +285,7 @@ export async function captureVideoAsset(asset: GeneratedAsset): Promise<CaptureO
  * No-op when nothing was charged (cost 0, no user, or no ref — the credit-guard
  * degraded path).
  */
-export async function refundForAsset(asset: GeneratedAsset): Promise<void> {
+export async function refundForAsset(asset: GeneratedAsset): Promise<boolean> {
   // Refund MIRRORS the provider (Winston's decision). HeyGen — 口播数字人 image /
   // lipsync AND AI-clipping ("heygen-*") — does NOT refund us on a failed render,
   // so we must NOT credit the user back on a terminal-FAILED HeyGen job. Only the
@@ -148,14 +294,13 @@ export async function refundForAsset(asset: GeneratedAsset): Promise<void> {
   // single chokepoint for terminal refunds (captureVideoAsset + /api/clip-status),
   // so the guard can't be bypassed. fal/ark are unaffected (no fal/ark model starts
   // with "heygen-") and keep refunding exactly as before.
-  if ((asset.model || "").startsWith("heygen-")) return;
-  if (!asset.user_id || !asset.charge_ref || !asset.cost || asset.cost <= 0) return;
+  if ((asset.model || "").startsWith("heygen-")) return true;
+  if (!asset.user_id || !asset.charge_ref || !asset.cost || asset.cost <= 0) return true;
   const reason = asset.charge_reason || "video";
-  await refundEffectiveCredits(
+  return (await refundCredits(
     asset.user_id,
     asset.cost,
     `refund:${reason}`,
     `refund:${asset.charge_ref}`,
-    asset.charge_ref,
-  );
+  )) !== null;
 }

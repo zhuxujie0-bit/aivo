@@ -94,32 +94,6 @@ test("shared client downloader owns image and video Blob saves", async () => {
   assert.match(source, /content-type/);
 });
 
-test("high-definition image download upscales before saving a PNG", async () => {
-  const source = await read("src/lib/generated-media-download.ts");
-
-  assert.match(source, /export async function downloadHighDefinitionImage/);
-  assert.match(source, /export async function requestHighDefinitionImageUrl/);
-  assert.match(source, /\/api\/ai-tool\/upscale/);
-  assert.match(source, /format:\s*"png"/);
-  assert.match(source, /quality:\s*100/);
-});
-
-test("main single-image download uses the high-definition downloader", async () => {
-  const source = await read("src/app/agent/inspiration/page.tsx");
-
-  assert.match(source, /downloadHighDefinitionImage/);
-  assert.match(source, /正在生成高清图/);
-});
-
-test("canvas export upgrades every image layer before exporting PNG files", async () => {
-  const source = await read("src/app/agent/inspiration/page.tsx");
-
-  assert.match(source, /requestHighDefinitionImageUrl/);
-  assert.match(source, /正在生成\s*\$\{imageLayerCount\}\s*张高清图/);
-  assert.match(source, /format:\s*"png",\s*quality:\s*100/);
-  assert.match(source, /canvas-hd\.zip/);
-});
-
 test("video download keeps the final container and filename aligned", async () => {
   const route = await read("src/app/api/download-video/route.ts");
   const helper = await read("src/lib/generated-media-download.ts");
@@ -130,14 +104,14 @@ test("video download keeps the final container and filename aligned", async () =
   assert.match(helper, /extensionForVideoType/);
 });
 
-test("high-definition image download upscales before saving a lossless PNG", async () => {
+test("high-definition image download upscales before saving an efficient WebP", async () => {
   const source = await read("src/lib/generated-media-download.ts");
 
   assert.match(source, /export async function downloadHighDefinitionImage/);
   assert.match(source, /export async function requestHighDefinitionImageUrl/);
   assert.match(source, /"\/api\/ai-tool\/upscale"/);
-  assert.match(source, /format:\s*"png"/);
-  assert.match(source, /quality:\s*100/);
+  assert.match(source, /format:\s*"webp"/);
+  assert.match(source, /quality:\s*92/);
 });
 
 test("main single-image download uses the high-definition downloader", async () => {
@@ -147,14 +121,14 @@ test("main single-image download uses the high-definition downloader", async () 
   assert.match(source, /正在生成高清图/);
 });
 
-test("canvas export upgrades every image layer before exporting PNG files", async () => {
+test("canvas export upgrades every image layer before exporting efficient WebP files", async () => {
   const source = await read("src/app/agent/inspiration/page.tsx");
 
   assert.match(source, /requestHighDefinitionImageUrl/);
   assert.match(source, /正在生成\s*\$\{imageLayerCount\}\s*张高清图/);
-  assert.match(source, /format:\s*"png",\s*quality:\s*100/);
+  assert.match(source, /format:\s*"webp",\s*quality:\s*92/);
   assert.match(source, /canvas-hd\.zip/);
-  assert.match(source, /canvas-hd\.png/);
+  assert.match(source, /canvas-hd\.webp/);
 });
 
 test("asset project export upgrades images before producing an efficient WebP ZIP", async () => {

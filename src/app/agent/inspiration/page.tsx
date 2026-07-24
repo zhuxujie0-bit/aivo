@@ -631,7 +631,7 @@ const EN_LABELS: Record<string, string> = {
   // canvas AI-tool labels (also used as loading-state keys)
   "AI抠图": "AI Cutout", "无损放大": "Upscale", "换背景": "Scene Swap", "换色": "Recolor",
   "合并图层": "Merge Layers", "重新生成": "Regenerate", "裁剪": "Crop", "局部重绘": "Inpaint",
-  "智能延展": "Expand", "图片翻译": "Translate", "AI超清": "AI HD", "图文分离": "Split Text",
+  "智能延展": "Expand", "图片翻译": "Translate", "AI超清": "AI HD", "质感增强": "Creative Enhance", "图文分离": "Split Text",
   // alignment
   "左对齐": "Align left", "右对齐": "Align right", "水平居中": "Center H",
   "顶对齐": "Align top", "底对齐": "Align bottom", "垂直居中": "Center V",
@@ -4553,8 +4553,8 @@ export default function InspirationPage() {
           url: selectedImage,
           filename: "aivo-image-hd",
         });
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : t("高清下载失败，请稍后重试", "HD download failed. Please try again."));
+      } catch (downloadError) {
+        showToast(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));
       } finally {
         setIsHighDefinitionDownloading(false);
         setPendingDownload(null);
@@ -4591,8 +4591,8 @@ export default function InspirationPage() {
     if (exportable.length === 0) { showToast("画布上没有可导出的素材"); return; }
     // A video on the canvas can only be packaged per-item, never flattened.
     if (canvasItems.some((ci) => ci.kind === "video" && !ci.hidden)) setExportMode("zip");
-    setDownloadFormat("png");
-    setDownloadQuality(100);
+    setDownloadFormat("webp");
+    setDownloadQuality(92);
     setPendingDownload("canvas");
     setShowDownloadModal(true);
   };
@@ -4641,7 +4641,7 @@ export default function InspirationPage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           layers, outW: maxX - minX, outH: maxY - minY,
-          format: "png", quality: 100,
+          format: "webp", quality: 92,
           mode,
           background: exportBg,
         }),
@@ -4651,7 +4651,7 @@ export default function InspirationPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = mode === "items" ? "canvas-hd.zip" : "canvas-hd.png";
+      a.download = mode === "items" ? "canvas-hd.zip" : "canvas-hd.webp";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -7404,7 +7404,7 @@ export default function InspirationPage() {
           const rightX = canvasOffset.x + (img.x + img.width) * canvasZoom;
           const leftX = canvasOffset.x + img.x * canvasZoom;
           const topY = canvasOffset.y + img.y * canvasZoom;
-          const MENU_W = 178, GAP = 12, ROWS = 11, ROW_H = 34;
+          const MENU_W = 178, GAP = 12, ROWS = 12, ROW_H = 34;
           const vpW = canvasRef.current?.clientWidth ?? window.innerWidth;
           const vpH = canvasRef.current?.clientHeight ?? window.innerHeight;
           const flipLeft = rightX + GAP + MENU_W > vpW;
@@ -8117,7 +8117,7 @@ export default function InspirationPage() {
             {pendingDownload === "single" || pendingDownload === "canvas" ? (
               <div style={{ marginBottom: 24, borderRadius: 10, padding: "14px 14px 13px", background: "rgba(var(--et-accent-rgb),0.10)", border: "1px solid rgba(var(--et-accent-rgb),0.22)" }}>
                 <div style={{ color: tokens.text, fontSize: 13, fontWeight: 600, marginBottom: 5 }}>{pendingDownload === "canvas" ? "所有图片自动生成 4× 高清图" : "自动生成 4× 高清图"}</div>
-                <div style={{ color: tokens.textAlpha(0.5), fontSize: 11, lineHeight: 1.6 }}>AI 会先提升图片真实像素，再以 PNG 高清格式下载。</div>
+                <div style={{ color: tokens.textAlpha(0.5), fontSize: 11, lineHeight: 1.6 }}>AI 会先提升图片真实像素，再以 WebP 高清格式下载，兼顾清晰度与文件大小。</div>
               </div>
             ) : (
               <>

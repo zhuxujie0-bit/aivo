@@ -46,7 +46,10 @@ export async function registerNodeInstrumentation(): Promise<void> {
     console.error("[uncaughtException]", msg);
   });
 
-  const { findPending } = await import("@/lib/generated-assets");
+  const {
+    findPending,
+    reconcilePendingSpokespersonAssets,
+  } = await import("@/lib/generated-assets");
   const { captureVideoAsset } = await import("@/lib/generation-capture");
 
   let running = false;
@@ -55,6 +58,10 @@ export async function registerNodeInstrumentation(): Promise<void> {
     if (running) return;
     running = true;
     try {
+      const rebound = await reconcilePendingSpokespersonAssets();
+      if (rebound > 0) {
+        console.log(`[sweeper] repaired ${rebound} spokesperson video asset bind(s)`);
+      }
       const pending = await findPending("video", STALE_AFTER_SECS, BATCH);
       if (pending.length === 0) return;
       console.log(`[sweeper] capturing ${pending.length} pending video job(s)`);
@@ -81,6 +88,8 @@ export async function registerNodeInstrumentation(): Promise<void> {
     void sweep();
   }, SWEEP_INTERVAL_MS);
   if (typeof timer.unref === "function") timer.unref();
+
+  void sweep();
 
   console.log(`[sweeper] started — every ${SWEEP_INTERVAL_MS / 1000}s`);
 }

@@ -1,4 +1,4 @@
-// POST /api/clip — create a deployable local smart-clipping job.
+// POST /api/clip - create a deployable local smart-clipping job.
 //
 // The old provider submit step is intentionally skipped here. We only persist a
 // pending asset row with enough source metadata for /api/clip-status to generate
@@ -37,13 +37,11 @@ export async function POST(req: NextRequest) {
       clipCount,
     } = body as Record<string, unknown>;
 
-    // Resolve a client-supplied proxied url back to the REAL provider url BEFORE the
-    // SSRF/host validation below, so the check (and HeyGen) see the genuine host.
+    // Resolve a client-supplied proxied url back to the real provider url before
+    // validation, so the check sees the genuine host.
     const videoUrl = typeof rawVideoUrl === "string" ? resolveInput(rawVideoUrl) : rawVideoUrl;
     const videoUrls = Array.isArray(rawVideoUrls)
-      ? rawVideoUrls
-          .map((url) => (typeof url === "string" ? resolveInput(url).trim() : ""))
-          .filter((url) => url.length > 0)
+      ? videoUrlsFromBody(rawVideoUrls)
       : [];
 
     const hasUrl = typeof videoUrl === "string" && videoUrl.trim().length > 0;
@@ -51,7 +49,6 @@ export async function POST(req: NextRequest) {
     const hasMultiUrls = videoUrls.length > 0;
     const sourceCount = Number(hasUrl) + Number(hasAsset) + Number(hasMultiUrls);
 
-    // Exactly one source required.
     if (sourceCount === 0) {
       return NextResponse.json(
         { error: "Provide a source video: videoUrl, videoUrls or assetId is required" },
@@ -110,7 +107,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 扣费（提交前）。余额不足 → 402；提交失败 → 退款。
     const userId = resolveUserId(req);
     const REASON = "local-smart-clip";
     const chargeRef = randomUUID();
@@ -144,6 +140,8 @@ export async function POST(req: NextRequest) {
             durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
             aspectRatio: normalizedAspectRatio || "portrait",
             title: typeof title === "string" ? title : "",
+            prompt: typeof prompt === "string" ? prompt : "",
+            captions: typeof captions === "boolean" ? captions : undefined,
           }),
         });
       } catch (e) {
@@ -182,6 +180,8 @@ export async function POST(req: NextRequest) {
           durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
           aspectRatio: normalizedAspectRatio || "portrait",
           title: titleStr,
+          prompt: typeof prompt === "string" ? prompt : "",
+          captions: typeof captions === "boolean" ? captions : undefined,
         }),
       });
     } catch (e) {
@@ -194,4 +194,10 @@ export async function POST(req: NextRequest) {
     console.error("[clip] error:", err);
     return safeErrorResponse(err);
   }
+}
+
+function videoUrlsFromBody(rawVideoUrls: unknown[]): string[] {
+  return rawVideoUrls
+    .map((url) => (typeof url === "string" ? resolveInput(url).trim() : ""))
+    .filter((url) => url.length > 0);
 }

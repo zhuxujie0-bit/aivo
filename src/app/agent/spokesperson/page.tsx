@@ -346,6 +346,7 @@ export default function SpokespersonPage() {
   const [composition, setComposition] = useState<SpokespersonComposition | null>(null);
   const [chromaKeyUrl, setChromaKeyUrl] = useState("");
   const [recomposing, setRecomposing] = useState(false);
+  const hasCompletedResult = Boolean(resultUrl);
 
   // shared
   const [busy, setBusy] = useState(false);
@@ -482,15 +483,18 @@ export default function SpokespersonPage() {
         if (typeof outputs.ttsTranslatedText === "string") setTtsTranslatedText(outputs.ttsTranslatedText);
         setStep(restoredStep);
         setMaxStepReached((current) => Math.max(current, restoredStep));
-        if (typeof outputs.resultUrl === "string" && outputs.resultUrl) {
-          setResultUrl(outputs.resultUrl);
+        const savedResultUrl = typeof outputs.resultUrl === "string" ? outputs.resultUrl : "";
+        const hasSavedResult = Boolean(savedResultUrl);
+        if (hasSavedResult) {
+          setResultUrl(savedResultUrl);
           setResultAssetId(typeof outputs.renderAssetId === "string" ? outputs.renderAssetId : "");
           setStep(6);
           setMaxStepReached(6);
           return true;
         }
         if (
-          job.status === "rendering"
+          !hasSavedResult
+          && job.status === "rendering"
           && typeof outputs.falRequestId === "string"
           && typeof outputs.falModel === "string"
         ) {
@@ -1345,7 +1349,7 @@ export default function SpokespersonPage() {
         </div>
 
         {/* stepper */}
-        <Stepper steps={STEPS} step={step} maxStep={maxStepReached} onJump={goStep} isMobile={isMobile} />
+        <Stepper steps={STEPS} step={step} maxStep={maxStepReached} onJump={goStep} isMobile={isMobile} completedResult={hasCompletedResult} />
 
         {/* error banner */}
         {error && (
@@ -2207,12 +2211,14 @@ function Stepper({
   maxStep,
   onJump,
   isMobile,
+  completedResult,
 }: {
   steps: readonly { n: number; label: string }[];
   step: number;
   maxStep: number;
   onJump: (n: number) => void;
   isMobile: boolean;
+  completedResult: boolean;
 }) {
   return (
     <div style={{ display: "flex", alignItems: "center", marginTop: 22, gap: isMobile ? 2 : 6 }}>
@@ -2223,8 +2229,8 @@ function Stepper({
         return (
           <div key={s.n} style={{ display: "flex", alignItems: "center", flex: i < steps.length - 1 ? 1 : "0 0 auto" }}>
             <button
-              onClick={() => reached && onJump(s.n)}
-              disabled={!reached}
+              onClick={() => reached && !(completedResult && s.n === 5) && onJump(s.n)}
+              disabled={!reached || (completedResult && s.n === 5)}
               style={{
                 display: "flex",
                 alignItems: "center",

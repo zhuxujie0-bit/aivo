@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -44,6 +44,160 @@ type AiToolFilter =
   | "poster"
   | "logo"
   | "translate";
+
+const MAX_CONCURRENT_VIDEO_PREVIEW_LOADS = 2;
+
+type VideoPreviewTask = {
+  run: () => Promise<void>;
+};
+
+const lazyVideoPreviewQueue: VideoPreviewTask[] = [];
+let activeVideoPreviewLoads = 0;
+
+function flushVideoPreviewQueue() {
+  while (activeVideoPreviewLoads < MAX_CONCURRENT_VIDEO_PREVIEW_LOADS && lazyVideoPreviewQueue.length > 0) {
+    const task = lazyVideoPreviewQueue.shift();
+    if (!task) return;
+    activeVideoPreviewLoads++;
+    void task.run().finally(() => {
+      activeVideoPreviewLoads--;
+      flushVideoPreviewQueue();
+    });
+  }
+}
+
+function scheduleVideoPreview(task: VideoPreviewTask, priority: boolean) {
+  const queuedIndex = lazyVideoPreviewQueue.indexOf(task);
+  if (queuedIndex >= 0) {
+    if (priority && queuedIndex > 0) {
+      lazyVideoPreviewQueue.splice(queuedIndex, 1);
+      lazyVideoPreviewQueue.unshift(task);
+    }
+  } else if (priority) lazyVideoPreviewQueue.unshift(task);
+  else lazyVideoPreviewQueue.push(task);
+  flushVideoPreviewQueue();
+}
+
+function LazyVideoPreview({ src, label }: { src: string; label: string }) {
+  const [isActive, setIsActive] = useState(false);
+  const [playRequested, setPlayRequested] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const mountedRef = useRef(false);
+  const previewLoadPendingRef = useRef(false);
+  const taskRef = useRef<VideoPreviewTask | null>(null);
+  const pendingLoadRef = useRef<(() => void) | null>(null);
+
+  const settleLoad = useCallback(() => {
+    previewLoadPendingRef.current = false;
+    taskRef.current = null;
+    const resolve = pendingLoadRef.current;
+    pendingLoadRef.current = null;
+    resolve?.();
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const task = taskRef.current;
+      const queuedIndex = task ? lazyVideoPreviewQueue.indexOf(task) : -1;
+      if (queuedIndex >= 0) lazyVideoPreviewQueue.splice(queuedIndex, 1);
+      settleLoad();
+    };
+  }, [settleLoad]);
+
+  const requestActivation = useCallback((priority: boolean) => {
+    if (isActive) return;
+    if (previewLoadPendingRef.current) {
+      const task = taskRef.current;
+      if (priority && task && lazyVideoPreviewQueue.includes(task)) scheduleVideoPreview(task, true);
+      return;
+    }
+    previewLoadPendingRef.current = true;
+    const task: VideoPreviewTask = {
+      run: () => new Promise<void>((resolve) => {
+        if (!mountedRef.current) {
+          previewLoadPendingRef.current = false;
+          taskRef.current = null;
+          resolve();
+          return;
+        }
+        pendingLoadRef.current = resolve;
+        setIsActive(true);
+      }),
+    };
+    taskRef.current = task;
+    scheduleVideoPreview(task, priority);
+  }, [isActive]);
+
+  useEffect(() => {
+    if (isActive || typeof IntersectionObserver === "undefined") return;
+    const element = previewRef.current;
+    if (!element) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) requestActivation(false);
+    }, { rootMargin: "320px 0px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [isActive, requestActivation]);
+
+  useEffect(() => {
+    if (!isActive || !playRequested) return;
+    const video = videoRef.current;
+    if (!video) return;
+    let cancelled = false;
+    const play = () => {
+      if (!cancelled) void video.play().catch(() => undefined);
+    };
+    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) play();
+    else video.addEventListener("loadedmetadata", play, { once: true });
+    return () => {
+      cancelled = true;
+      video.removeEventListener("loadedmetadata", play);
+    };
+  }, [isActive, playRequested]);
+
+  const handlePlay = (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    setPlayRequested(true);
+    requestActivation(true);
+  };
+
+  return (
+    <div
+      ref={previewRef}
+      onMouseEnter={() => requestActivation(true)}
+      onFocus={() => requestActivation(true)}
+      onClick={() => requestActivation(true)}
+      style={{ position: "relative", width: "100%", height: "100%", background: "var(--et-surface-2)", display: "grid", placeItems: "center" }}
+    >
+      {isActive ? (
+        <video
+          ref={videoRef}
+          src={src}
+          aria-label={label}
+          controls
+          playsInline
+          preload="metadata"
+          onLoadedMetadata={settleLoad}
+          onError={settleLoad}
+          onClick={(event) => event.stopPropagation()}
+          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        />
+      ) : (
+        <button
+          type="button"
+          aria-label={`播放 ${label}`}
+          onClick={handlePlay}
+          style={{ position: "absolute", width: 42, height: 42, borderRadius: "50%", border: "none", display: "grid", placeItems: "center", background: "rgba(0,0,0,0.58)", color: "#fff", fontSize: 18, paddingLeft: 2, cursor: "pointer" }}
+        >
+          ▶
+        </button>
+      )}
+    </div>
+  );
+}
 
 const LOCAL_CLIP_GENERATIONS_KEY = "engintel:local-clip-generations:v1";
 
@@ -476,17 +630,12 @@ export default function AssetPage() {
       >
         <div style={{ position: "relative", height: 178, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
           {isVideo && cover ? (
-            <video src={cover} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <LazyVideoPreview src={cover} label={project.title} />
           ) : cover ? (
             <img src={cover} alt={project.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           ) : (
             <span style={{ color: "var(--et-text-subtle)", fontSize: 12 }}>{t("暂无预览", "No preview")}</span>
           )}
-          {isVideo && cover ? (
-            <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
-              <span style={{ width: 42, height: 42, borderRadius: "50%", display: "grid", placeItems: "center", background: "rgba(0,0,0,0.58)", color: "#fff", fontSize: 18, paddingLeft: 2 }}>▶</span>
-            </span>
-          ) : null}
           <span style={{ position: "absolute", left: 10, top: 10, padding: "4px 8px", borderRadius: 999, background: "rgba(16,16,24,0.72)", color: "#fff", fontSize: 10, backdropFilter: "blur(8px)" }}>
             {isVideo ? t("视频项目", "Video project") : t("图片项目", "Image project")}
           </span>
@@ -560,14 +709,9 @@ export default function AssetPage() {
       >
         <div style={{ position: "relative", height: 178, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
           {isVideo && mediaUrl ? (
-            <video src={mediaUrl} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <LazyVideoPreview src={mediaUrl} label={generation.prompt_preview} />
           ) : mediaUrl ? (
             <img src={mediaUrl} alt={generation.prompt_preview} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-          ) : null}
-          {isVideo && mediaUrl ? (
-            <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
-              <span style={{ width: 42, height: 42, borderRadius: "50%", display: "grid", placeItems: "center", background: "rgba(0,0,0,0.58)", color: "#fff", fontSize: 18, paddingLeft: 2 }}>▶</span>
-            </span>
           ) : null}
           <span style={{ position: "absolute", left: 10, top: 10, padding: "4px 8px", borderRadius: 999, background: "rgba(16,16,24,0.72)", color: "#fff", fontSize: 10 }}>
             {t("历史生成", "Legacy creation")}
@@ -611,7 +755,7 @@ export default function AssetPage() {
       >
         <div style={{ height: 178, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
           {isVideo && mediaUrl ? (
-            <video src={mediaUrl} muted playsInline controls style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <LazyVideoPreview src={mediaUrl} label={g.prompt_preview} />
           ) : mediaUrl ? (
             <img src={mediaUrl} alt={g.prompt_preview} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           ) : (

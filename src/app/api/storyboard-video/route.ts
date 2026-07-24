@@ -48,6 +48,25 @@ const shortUrl = (url: string) => {
   }
 };
 
+type FalClipPoll =
+  | { status: "IN_PROGRESS" }
+  | { status: "COMPLETED"; url: string }
+  | { status: "FAILED"; error: string };
+
+async function pollFalClip(model: string, requestId: string): Promise<FalClipPoll> {
+  const s = (await fal.queue.status(model, { requestId, logs: false })) as { status: string; error?: string };
+  if (s.status === "FAILED") return { status: "FAILED", error: s.error || "生成失败" };
+  if (s.status !== "COMPLETED") return { status: "IN_PROGRESS" };
+
+  try {
+    const result = (await fal.queue.result(model, { requestId })) as { data: { video?: { url: string }; videos?: Array<{ url: string }> } };
+    const url = result?.data?.video?.url || result?.data?.videos?.[0]?.url || "";
+    return url ? { status: "COMPLETED", url } : { status: "FAILED", error: "完成但无视频 url" };
+  } catch (e) {
+    return { status: "FAILED", error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 // 单镜「图生视频」提示词:首帧已定画面,这里驱动运动 + 口播。
 function buildClipPrompt(shot: ShotIn, presenter: PresenterMode | ""): string {
   const talking = presenter === "real-host" || presenter === "digital-host";
@@ -179,13 +198,9 @@ export async function POST(req: NextRequest) {
                   if (r.status === "COMPLETED") { url = r.videoUrl ?? null; break; }
                   if (r.status === "FAILED") { err = r.error || "生成失败"; break; }
                 } else {
-                  const s = (await fal.queue.status(FAL_SEEDANCE_MODEL, { requestId: id, logs: false })) as { status: string; error?: string };
-                  if (s.status === "COMPLETED") {
-                    const result = (await fal.queue.result(FAL_SEEDANCE_MODEL, { requestId: id })) as { data: { video?: { url: string }; videos?: Array<{ url: string }> } };
-                    url = result?.data?.video?.url || result?.data?.videos?.[0]?.url || null;
-                    break;
-                  }
-                  if (s.status === "FAILED") { err = s.error || "生成失败"; break; }
+                  const r = await pollFalClip(FAL_SEEDANCE_MODEL, id);
+                  if (r.status === "COMPLETED") { url = r.url; break; }
+                  if (r.status === "FAILED") { err = r.error; break; }
                 }
               } catch { /* 瞬时错误,下轮再查 */ }
             }
@@ -273,12 +288,9 @@ export async function POST(req: NextRequest) {
                 if (r.status === "COMPLETED") { done = true; url = r.videoUrl ?? null; }
                 else if (r.status === "FAILED") { failed = true; errMsg = r.error || "生成失败"; }
               } else {
-                const s = (await fal.queue.status(FAL_SEEDANCE_MODEL, { requestId: id, logs: false })) as { status: string; error?: string };
-                if (s.status === "COMPLETED") {
-                  const result = (await fal.queue.result(FAL_SEEDANCE_MODEL, { requestId: id })) as { data: { video?: { url: string }; videos?: Array<{ url: string }> } };
-                  url = result?.data?.video?.url || result?.data?.videos?.[0]?.url || null;
-                  if (url) done = true; else { failed = true; errMsg = "完成但无视频 url"; }
-                } else if (s.status === "FAILED") { failed = true; errMsg = s.error || "生成失败"; }
+                const r = await pollFalClip(FAL_SEEDANCE_MODEL, id);
+                if (r.status === "COMPLETED") { done = true; url = r.url; }
+                else if (r.status === "FAILED") { failed = true; errMsg = r.error; }
               }
             } catch (e) {
               console.warn(`[storyboard-video:${requestId}] poll error provider=${task.provider} task=${id}:`, e instanceof Error ? e.message : String(e));

@@ -11,7 +11,7 @@ async function read(relativePath) {
 test("AI enhance workspace exposes one Seedream-only enhancement flow", async () => {
   const page = await read("src/app/agent/aiTool/upscale/page.tsx");
 
-  assert.match(page, /Seedream 5\.0 Pro/);
+  assert.match(page, /Aivo 3\.0 Pro/);
   assert.match(page, /body:\s*JSON\.stringify\(\{ imageUrl \}\)/);
   assert.doesNotMatch(page, /enhanceMode/);
   assert.doesNotMatch(page, /保真超清/);

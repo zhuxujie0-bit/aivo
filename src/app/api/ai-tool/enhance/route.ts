@@ -119,13 +119,13 @@ export async function POST(req: NextRequest) {
           mode: "seedream",
           provider: "seedream",
           notice: validation.accepted
-            ? `已使用 Seedream 5.0 Pro 超清增强${flattened ? "（透明通道已转为白底参考图）" : ""}。`
-            : "已使用 Seedream 5.0 Pro 生成增强结果；系统检测到细节差异，请先确认产品结构后使用。",
+            ? `已使用 Aivo 3.0 Pro 超清增强${flattened ? "（透明通道已转为白底参考图）" : ""}。`
+            : "已使用 Aivo 3.0 Pro 生成增强结果；系统检测到细节差异，请先确认产品结构后使用。",
         });
       } catch (err) {
         console.error("[ai-tool/enhance] Seedream creative enhancement failed:", String(err));
         return NextResponse.json(
-          { error: "Seedream 5.0 Pro 超清增强未完成，请稍后重试。" },
+          { error: "Aivo 3.0 Pro 超清增强未完成，请稍后重试。" },
           { status: 502 },
         );
       }

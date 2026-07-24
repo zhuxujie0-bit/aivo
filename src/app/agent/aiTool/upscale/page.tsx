@@ -80,12 +80,12 @@ function UpscaleContent() {
         await saveAiToolGeneration({
           thumbnailUrl: data.url,
           mediaType: "image",
-          promptPreview: isEnhance ? "AI超清 · Seedream" : "无损放大",
+          promptPreview: isEnhance ? "AI超清 · Aivo 3.0 Pro" : "无损放大",
           images: [data.url],
           context: JSON.stringify({
             surface: isEnhance ? "agent-aiTool-enhance" : "agent-aiTool-upscale",
             sourceImageUrl: imageUrl,
-            mode: isEnhance ? "seedream" : "upscale",
+            mode: isEnhance ? "aivo-3.0-pro" : "upscale",
           }),
         });
       } else setError(data.error || t("处理失败", "Processing failed"));
@@ -104,7 +104,7 @@ function UpscaleContent() {
   };
 
   const title = isEnhance ? t("AI 超清", "AI Enhance") : t("无损放大", "Lossless Upscale");
-  const headerDesc = isEnhance ? t("由 Seedream 5.0 Pro 提升画质与商品质感", "Seedream 5.0 Pro enhances image quality and product texture") : t("4× 无损放大，保持原图清晰度", "4× lossless upscaling, keeps original sharpness");
+  const headerDesc = isEnhance ? t("由 Aivo 3.0 Pro 提升画质与商品质感", "Aivo 3.0 Pro enhances image quality and product texture") : t("4× 无损放大，保持原图清晰度", "4× lossless upscaling, keeps original sharpness");
   const btnLabel = loading ? t("处理中...", "Processing...") : isEnhance ? t("开始超清处理", "Start Enhancement") : t("开始放大", "Start Upscale");
   const emptyTitle = isEnhance ? t("上传图片后开始超清处理", "Upload an image to start enhancing") : t("上传图片后开始放大", "Upload an image to start upscaling");
   const emptyDesc = isEnhance ? t("AI 智能增强画质细节，去除噪点和模糊", "AI enhances detail, removes noise and blur") : t("输出分辨率自动提升 4 倍", "Output resolution automatically increased 4×");
@@ -189,8 +189,8 @@ function UpscaleContent() {
               <>
                 <p style={{ fontSize: 11, color: tokens.textAlpha(0.35), marginBottom: 8 }}>{t("处理模式", "Processing mode")}</p>
                 <div style={{ padding: "10px 12px", marginBottom: 10, borderRadius: 8, border: "1px solid var(--et-accent)", background: "var(--et-accent-soft)" }}>
-                  <strong style={{ display: "block", fontSize: 12, color: tokens.text }}>{t("Seedream 5.0 Pro 超清增强", "Seedream 5.0 Pro Enhancement")}</strong>
-                  <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.55), marginTop: 4 }}>{t("每次处理均调用 Seedream；透明图会先转为白底参考，生成后请确认产品细节。", "Every request calls Seedream. Transparent images are flattened to a white reference; review product details after generation.")}</span>
+                  <strong style={{ display: "block", fontSize: 12, color: tokens.text }}>{t("Aivo 3.0 Pro 超清增强", "Aivo 3.0 Pro Enhancement")}</strong>
+                  <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.55), marginTop: 4 }}>{t("每次处理均调用 Aivo 3.0 Pro；透明图会先转为白底参考，生成后请确认产品细节。", "Every request calls Aivo 3.0 Pro. Transparent images are flattened to a white reference; review product details after generation.")}</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "var(--et-accent-soft)", border: "1px solid var(--et-accent)", borderRadius: 8 }}>
                   <svg width="14" height="14" fill="none" stroke={tokens.accentSoft} strokeWidth="2" viewBox="0 0 24 24"><path d="M12 2l2 7h7l-5.5 4 2 7L12 16l-5.5 4 2-7L3 9h7z" /></svg>

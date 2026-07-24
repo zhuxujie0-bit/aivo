@@ -17,9 +17,9 @@ type CreativeValidation = {
 };
 
 const SEEDREAM_CREATIVE_PROMPT = [
-  "AI 超清增强（创意质感模式）：以输入图作为唯一产品参考，保留构图、产品外形、比例、颜色、Logo、文字、标签和材质。",
-  "仅优化光影、降噪和摄影质感，不新增或删除物体，不改写任何可见文字。",
-  "若图中有透明、反光、金属、玻璃或小型结构，宁可保持原样，也不要重绘、变形或虚构细节。",
+  "AI 超清增强（Seedream 5.0 Pro 商品图模式）：以输入图作为唯一产品参考，输出同一主体、同一视角、同一裁切和同一白色背景。",
+  "严格保留产品外形、比例、颜色、Logo、文字、标签、瓶盖、挂扣和所有可见结构；不新增、删除、移动或改写任何物体与文字。",
+  "仅提升分辨率、清晰度、降噪、光影和摄影质感。对透明、反光、金属或玻璃材质，必须沿用输入图边缘与内部结构，不能重绘、变形或虚构细节。",
 ].join("");
 
 function parseEnhanceMode(value: unknown): EnhanceMode {
@@ -85,17 +85,23 @@ async function enhanceImageSafely(imageUrl: string): Promise<string> {
   return fal.storage.upload(blob);
 }
 
-async function detectHighRiskProduct(imageUrl: string): Promise<string | null> {
-  try {
-    const ref = await fetch(imageUrl);
-    if (!ref.ok) return null;
-    const metadata = await sharp(Buffer.from(await ref.arrayBuffer()), { limitInputPixels: false }).rotate().metadata();
-    if (metadata.hasAlpha) return "透明背景素材";
-    if ((metadata.width || 0) < 360 || (metadata.height || 0) < 360) return "低分辨率小图";
-  } catch {
-    // The creative path still has its output gate below if metadata cannot be read.
-  }
-  return null;
+async function prepareSeedreamReference(imageUrl: string): Promise<{ url: string; flattened: boolean }> {
+  const ref = await fetch(imageUrl);
+  if (!ref.ok) throw new Error(`Failed to fetch Seedream reference: ${ref.status}`);
+
+  const sourceBytes = Buffer.from(await ref.arrayBuffer());
+  const input = sharp(sourceBytes, { limitInputPixels: false }).rotate();
+  const metadata = await input.metadata();
+  if (!metadata.hasAlpha) return { url: imageUrl, flattened: false };
+
+  // Seedream receives a solid reference frame for PNG/WebP inputs. This prevents
+  // the alpha channel from being interpreted as a missing product area to redraw.
+  const outputBuffer = await input
+    .flatten({ background: "#ffffff" })
+    .jpeg({ quality: 100, mozjpeg: true })
+    .toBuffer();
+  const blob = new Blob([new Uint8Array(outputBuffer)], { type: "image/jpeg" });
+  return { url: await fal.storage.upload(blob), flattened: true };
 }
 
 function meanEdgeDifference(source: Buffer, candidate: Buffer, width: number, height: number): number {
@@ -172,35 +178,28 @@ export async function POST(req: NextRequest) {
       const requestedMode = parseEnhanceMode(mode);
       if (requestedMode === "preserve") return preserveResponse(imageUrl);
 
-      const highRiskReason = await detectHighRiskProduct(imageUrl);
-      if (highRiskReason) {
-        return preserveResponse(imageUrl, {
-          autoFallback: true,
-          notice: `检测到${highRiskReason}，已自动切换为保真超清，避免产品结构被重绘。`,
-        });
-      }
-
       try {
-        const seedreamUrl = await enhanceWithSeedream(imageUrl);
+        const { url: seedreamReferenceUrl, flattened } = await prepareSeedreamReference(imageUrl);
+        const seedreamUrl = await enhanceWithSeedream(seedreamReferenceUrl);
         const validation = await validateCreativeEnhancement(imageUrl, seedreamUrl);
-        if (validation.accepted) {
-          return NextResponse.json({
-            url: proxify(seedreamUrl),
-            mode: "creative",
-            autoFallback: false,
-            notice: "质感增强已通过结构校验。",
-          });
+        if (!validation.accepted) {
+          console.warn("[ai-tool/enhance] Seedream output needs visual review:", validation.reason);
         }
-        return preserveResponse(imageUrl, {
-          autoFallback: true,
-          notice: "质感增强结果与原图结构差异过大，已自动回退为保真超清。",
+        return NextResponse.json({
+          url: proxify(seedreamUrl),
+          mode: "creative",
+          provider: "seedream",
+          autoFallback: false,
+          notice: validation.accepted
+            ? `已使用 Seedream 5.0 Pro 质感增强${flattened ? "（透明通道已转为白底参考图）" : ""}。`
+            : "已使用 Seedream 5.0 Pro 生成增强结果；系统检测到细节差异，请先确认产品结构后使用。",
         });
       } catch (err) {
-        console.warn("[ai-tool/enhance] Seedream creative enhance failed, preserving source structure instead:", String(err));
-        return preserveResponse(imageUrl, {
-          autoFallback: true,
-          notice: "质感增强暂不可用，已自动回退为保真超清。",
-        });
+        console.error("[ai-tool/enhance] Seedream creative enhancement failed:", String(err));
+        return NextResponse.json(
+          { error: "Seedream 质感增强未完成，请稍后重试。系统没有回退到基础放大。" },
+          { status: 502 },
+        );
       }
     });
   } catch (err) {

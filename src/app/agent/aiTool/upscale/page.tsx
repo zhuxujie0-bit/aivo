@@ -203,8 +203,8 @@ function UpscaleContent() {
                     onClick={() => setEnhanceMode("creative")}
                     style={{ padding: "9px 10px", borderRadius: 8, textAlign: "left", cursor: "pointer", fontFamily: "inherit", border: `1px solid ${enhanceMode === "creative" ? "var(--et-accent)" : tokens.borderAlpha(0.1)}`, background: enhanceMode === "creative" ? "var(--et-accent-soft)" : tokens.textAlpha(0.03), color: tokens.text }}
                   >
-                    <strong style={{ display: "block", fontSize: 12 }}>{t("质感增强 Beta", "Creative Enhance Beta")}</strong>
-                    <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.45), marginTop: 3 }}>{t("可调用生成模型增强质感；若结构变化过大，系统会自动回退到保真结果。", "May use a generative model for texture; automatically falls back when structural change is too large.")}</span>
+                    <strong style={{ display: "block", fontSize: 12 }}>{t("质感增强 Beta · Seedream", "Creative Enhance Beta · Seedream")}</strong>
+                    <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.45), marginTop: 3 }}>{t("始终调用 Seedream 5.0 Pro；透明图会先转为白底参考，结果生成后请确认产品细节。", "Always calls Seedream 5.0 Pro. Transparent images are flattened to a white reference; review product details after generation.")}</span>
                   </button>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "var(--et-accent-soft)", border: "1px solid var(--et-accent)", borderRadius: 8 }}>

@@ -24,3 +24,12 @@ test("canvas AI enhance remains preserve-first while creative enhancement is exp
   assert.match(page, /label: "AI超清"[\s\S]{0,500}mode: "preserve"/);
   assert.match(page, /label: "质感增强"[\s\S]{0,500}mode: "creative"/);
 });
+
+test("creative enhancement prepares alpha images for Seedream instead of silently bypassing the model", async () => {
+  const route = await read("src/app/api/ai-tool/enhance/route.ts");
+
+  assert.match(route, /prepareSeedreamReference/);
+  assert.match(route, /flatten\(\{ background: "#ffffff" \}\)/);
+  assert.doesNotMatch(route, /detectHighRiskProduct/);
+  assert.match(route, /await enhanceWithSeedream\(seedreamReferenceUrl\)/);
+});

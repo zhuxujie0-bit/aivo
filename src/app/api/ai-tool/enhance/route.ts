@@ -4,9 +4,32 @@ import sharp from "sharp";
 import { runAiToolCharge } from "@/lib/credit-guard";
 import { safeErrorResponse } from "@/lib/client-error";
 import { proxify, resolveInput } from "@/lib/media-proxy";
+import { editImages } from "@/lib/openai-image";
 
 fal.config({ credentials: process.env.FAL_KEY });
 export const maxDuration = 180;
+
+const SEEDREAM_ENHANCE_PROMPT = [
+  "AI 超清增强：在不改变原图的构图、产品外形、比例、颜色、Logo、文字、标签和材质的前提下，",
+  "提升清晰度与细节，轻度去除压缩噪点和模糊。",
+  "保持真实电商产品摄影质感，不新增或删除任何物体，不改写任何可见文字。",
+].join("");
+
+async function enhanceWithSeedream(imageUrl: string): Promise<string> {
+  const urls = await editImages({
+    prompt: SEEDREAM_ENHANCE_PROMPT,
+    imageUrl,
+    size: "auto",
+    quality: "high",
+    n: 1,
+    outputFormat: "png",
+    inputFidelity: "high",
+    providerScope: "ai-tool",
+  });
+  const url = urls[0];
+  if (!url) throw new Error("No result from Seedream enhance");
+  return url;
+}
 
 async function enhanceImageSafely(imageUrl: string): Promise<string> {
   const ref = await fetch(imageUrl);
@@ -62,6 +85,13 @@ export async function POST(req: NextRequest) {
       // Unseal a proxied /api/m/… url back to the REAL provider url before the provider call.
       const imageUrl = resolveInput(rawImageUrl);
       if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
+
+      try {
+        const seedreamUrl = await enhanceWithSeedream(imageUrl);
+        return NextResponse.json({ url: proxify(seedreamUrl) });
+      } catch (err) {
+        console.warn("[ai-tool/enhance] Seedream enhance failed, falling back to local enhance:", String(err));
+      }
 
       try {
         const safeEnhancedUrl = await enhanceImageSafely(imageUrl);

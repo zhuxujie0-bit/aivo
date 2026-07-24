@@ -59,6 +59,13 @@ const HAIRLINE = "inset 0 1px 0 rgba(var(--et-ink-rgb),0.06)";
 const RENDER_CREDIT_COST = 120; // HeyGen lipsync / talkingAvatar per render
 const VOICE_CLONE_SURCHARGE = 15; // charged at the clone step, not the render
 
+type LipsyncFitAction =
+  | null
+  | "video_trimmed"
+  | "video_extended_freeze"
+  | "video_slowed"
+  | "video_extended_loop";
+
 // One injected stylesheet — extends the existing keyframe-injection pattern.
 // Pure depth/light/motion built on tokens; no new colors, fonts, or gradient
 // fills. All looping animations are CLASSES (not inline) so the
@@ -263,7 +270,7 @@ export default function SpokespersonPage() {
   // Wall-clock ms when the render was submitted — sole time origin for the
   // step-⑤ elapsed clock / simulated progress (backend gives no %/ETA).
   const [renderStartedAt, setRenderStartedAt] = useState(0);
-  // Soft, non-blocking notice when we auto-trimmed audio/video to match durations.
+  // Soft, non-blocking notice when we auto-fit video to the cloned/TTS voice.
   const [trimNotice, setTrimNotice] = useState("");
 
   // ⑥ result
@@ -563,14 +570,30 @@ export default function SpokespersonPage() {
     setRenderStatus("");
     setResultUrl("");
     try {
-      // video + audio → lipsync. We send the TTS audio length so the server can
-      // auto-fit durations (trim the longer to match) instead of hard-failing.
-      const j = await postJSON<{ requestId: string; model: string; kind: string; cost: number; trimmed?: "audio" | "video" | null }>(
+      // video + audio → lipsync. We send both durations so the server can fit the
+      // video to the cloned/TTS voice before HeyGen rejects mismatched lengths.
+      const j = await postJSON<{
+        requestId: string;
+        model: string;
+        kind: string;
+        cost: number;
+        trimmed?: "audio" | "video" | null;
+        fitAction?: LipsyncFitAction;
+      }>(
         "/api/generate-video",
         { videoUrl: clip.url, audioUrl: ttsAudioUrl, ratio: "9:16", audioDurationMs: ttsDurationMs, videoDurationMs: clipDurationMs },
       );
-      if (j.trimmed === "audio") setTrimNotice(t("配音比你的片段长，已自动裁剪配音末尾以匹配片段时长。想保留完整文案？请上传更长的口播片段。", "The voice was longer than your clip — the voice tail was trimmed to match the clip. Want to keep the full script? Upload a longer clip."));
-      else if (j.trimmed === "video") setTrimNotice(t("你的片段比配音长，已自动裁剪片段末尾以匹配配音时长。", "Your clip was longer than the voice — the clip tail was trimmed to match the voice."));
+      if (j.fitAction === "video_extended_freeze") {
+        setTrimNotice(t("配音略长，已自动补齐片段尾帧，保留完整配音。", "The voice was slightly longer, so the clip tail was extended to keep the full voice."));
+      } else if (j.fitAction === "video_slowed") {
+        setTrimNotice(t("配音比片段稍长，已轻微慢放原片段，保留完整配音。", "The voice was moderately longer, so the clip was gently slowed to keep the full voice."));
+      } else if (j.fitAction === "video_extended_loop") {
+        setTrimNotice(t("配音明显长于片段，已循环延长片段，保留完整配音。更自然的效果建议上传更长的口播片段。", "The voice was much longer, so the clip was loop-extended to keep the full voice. For a more natural result, upload a longer talking-head clip."));
+      } else if (j.fitAction === "video_trimmed" || j.trimmed === "video") {
+        setTrimNotice(t("你的片段比配音长，已自动裁剪片段末尾以匹配配音时长。", "Your clip was longer than the voice, so the clip tail was trimmed to match the voice."));
+      } else if (j.trimmed === "audio") {
+        setTrimNotice(t("配音比你的片段长，旧版服务已裁剪配音末尾；请稍后重试以使用保留完整配音的新逻辑。", "The voice was longer than your clip and an older service trimmed the voice tail. Please retry shortly to use the full-voice fitting logic."));
+      }
       setRenderStatus("IN_QUEUE");
       setRenderStartedAt(Date.now()); // time origin for the step-⑤ elapsed clock
       persist({

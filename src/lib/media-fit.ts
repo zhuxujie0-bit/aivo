@@ -5,16 +5,17 @@
 // "The audio and video durations are too different …".
 //
 // In the 口播数字人 wizard the audio is TTS of the user's script and the video is
-// their uploaded clip, so a long script onto a short clip routinely trips this.
-// Rather than hard-stop the user, we AUTO-FIT before submitting: trim the LONGER
-// of the two down to the shorter one's length (from the end), re-host it, and let
-// HeyGen run. Never blocks; if a duration can't be read we pass through untouched.
+// their uploaded clip, so translated/cloned speech can easily run longer than the
+// source clip. We preserve the full speech: shorter speech trims video; longer
+// speech extends video by freezing tiny overruns, slowing moderate overruns, and
+// looping large overruns. Never blocks; if a duration can't be read we pass
+// through untouched.
 //
 // IMPORTANT: ffmpeg is NEVER pointed at a remote URL — the fal CDN rejects ffmpeg's
 // own HTTP fetch (no Duration is read), which silently defeated the fit. Instead we
 // download the file with Node's fetch (which works for fal.media everywhere else in
 // the app), then run ffmpeg on the LOCAL file. Bundled ffmpeg-static binary; no
-// system install. fal.storage is used purely for HOSTING the trimmed result (the
+// system install. fal.storage is used purely for HOSTING the fitted result (the
 // lip-sync MODEL stays HeyGen).
 
 import { promises as fs } from "fs";
@@ -26,7 +27,16 @@ import {
   tempPath,
 } from "@/lib/ffmpeg-core";
 
-const TOLERANCE = 0.15; // within this fraction → no trim needed (HeyGen's tolerance)
+const FIT_TOLERANCE_SEC = 0.08;
+const FREEZE_TAIL_SEC = 1;
+const SLOW_RATIO = 1.25;
+
+export type FitAction =
+  | null
+  | "video_trimmed"
+  | "video_extended_freeze"
+  | "video_slowed"
+  | "video_extended_loop";
 
 // Thin wrapper preserving this module's audio/video → mp3/mp4 mapping over the
 // generic ffmpeg-core downloader.
@@ -49,40 +59,166 @@ async function resolveDurationSec(url: string, hintMs: number | undefined, kind:
   }
 }
 
-// Trim a media url to `targetSec` from the start (download → re-encode for an exact
-// cut → upload to fal.storage). All ffmpeg work is on a LOCAL file.
-async function trimToFal(url: string, targetSec: number, kind: "audio" | "video"): Promise<string> {
-  const src = await downloadToTemp(url, kind);
-  const out = tempPath(kind === "audio" ? "mp3" : "mp4");
-  const t = targetSec.toFixed(3);
-  const args = kind === "audio"
-    ? ["-y", "-i", src, "-t", t, "-c:a", "libmp3lame", "-q:a", "2", out]
-    : ["-y", "-i", src, "-t", t, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", out];
+async function runVideoFitToFal(
+  url: string,
+  buildArgs: (src: string, out: string) => string[],
+  label: string,
+): Promise<string> {
+  const src = await downloadToTemp(url, "video");
+  const out = tempPath("mp4");
   try {
+    const args = buildArgs(src, out);
     const { code, stderr } = await runFfmpeg(args);
-    if (code !== 0) throw new Error(`ffmpeg trim exited ${code}: ${stderr.slice(-300)}`);
-    return await uploadFileToFal(out, kind === "audio" ? "audio/mpeg" : "video/mp4");
+    if (code !== 0) throw new Error(`ffmpeg ${label} exited ${code}: ${stderr.slice(-300)}`);
+    return await uploadFileToFal(out, "video/mp4");
   } finally {
     fs.unlink(src).catch(() => {});
     fs.unlink(out).catch(() => {});
   }
 }
 
+// Trim video to the speech duration. The original clip audio is irrelevant for
+// HeyGen lipsync, so we output video-only to avoid container duration drift.
+async function trimVideoToFal(url: string, targetSec: number): Promise<string> {
+  const t = targetSec.toFixed(3);
+  return await runVideoFitToFal(url, (src, out) => [
+    "-y",
+    "-i",
+    src,
+    "-t",
+    t,
+    "-map",
+    "0:v:0",
+    "-an",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+faststart",
+    out,
+  ], "trim video");
+}
+
+async function freezeExtendVideoToFal(url: string, videoSec: number, targetSec: number): Promise<string> {
+  const pad = Math.max(targetSec - videoSec, 0.001).toFixed(3);
+  const target = targetSec.toFixed(3);
+  return await runVideoFitToFal(url, (src, out) => [
+    "-y",
+    "-i",
+    src,
+    "-t",
+    target,
+    "-map",
+    "0:v:0",
+    "-an",
+    "-vf",
+    `tpad=stop_mode=clone:stop_duration=${pad},trim=duration=${target},setpts=PTS-STARTPTS`,
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+faststart",
+    out,
+  ], "freeze-extend video");
+}
+
+async function slowVideoToFal(url: string, videoSec: number, targetSec: number): Promise<string> {
+  const factor = targetSec / videoSec;
+  const target = targetSec.toFixed(3);
+  return await runVideoFitToFal(url, (src, out) => [
+    "-y",
+    "-i",
+    src,
+    "-t",
+    target,
+    "-map",
+    "0:v:0",
+    "-an",
+    "-vf",
+    `setpts=${factor.toFixed(6)}*PTS`,
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+faststart",
+    out,
+  ], "slow video");
+}
+
+async function loopExtendVideoToFal(url: string, targetSec: number): Promise<string> {
+  const target = targetSec.toFixed(3);
+  return await runVideoFitToFal(url, (src, out) => [
+    "-y",
+    "-stream_loop",
+    "-1",
+    "-i",
+    src,
+    "-t",
+    target,
+    "-map",
+    "0:v:0",
+    "-an",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+faststart",
+    out,
+  ], "loop-extend video");
+}
+
+async function extendVideoForAudioToFal(
+  url: string,
+  videoSec: number,
+  audioSec: number,
+): Promise<{ videoUrl: string; fitAction: Exclude<FitAction, null | "video_trimmed"> }> {
+  const extraSec = audioSec - videoSec;
+  const ratio = audioSec / videoSec;
+  if (extraSec <= FREEZE_TAIL_SEC) {
+    return {
+      videoUrl: await freezeExtendVideoToFal(url, videoSec, audioSec),
+      fitAction: "video_extended_freeze",
+    };
+  }
+  if (ratio <= SLOW_RATIO) {
+    return {
+      videoUrl: await slowVideoToFal(url, videoSec, audioSec),
+      fitAction: "video_slowed",
+    };
+  }
+  return {
+    videoUrl: await loopExtendVideoToFal(url, audioSec),
+    fitAction: "video_extended_loop",
+  };
+}
+
 export interface FitResult {
   videoUrl: string;
   audioUrl: string;
   trimmed: null | "audio" | "video";
+  fitAction: FitAction;
   videoSec?: number;
   audioSec?: number;
   targetSec?: number;
 }
 
 /**
- * Ensure audio & video are within HeyGen's 15% duration tolerance by trimming the
- * longer one's end to match the shorter. Pass `audioDurationMs` / `videoDurationMs`
- * (e.g. from TTS + the uploaded clip) to skip the probe download. Returns the
- * possibly-new urls + what was trimmed (for a soft UI notice). Pass-through
- * (trimmed:null) on any read failure.
+ * Fit video to cloned/TTS speech before HeyGen lipsync. Pass `audioDurationMs` /
+ * `videoDurationMs` (e.g. from TTS + the uploaded clip) to skip probe downloads.
+ * Returns possibly-new urls plus a fitAction for a soft UI notice. Pass-through
+ * on any read failure.
  */
 export async function fitForLipsync(opts: {
   videoUrl: string;
@@ -97,19 +233,25 @@ export async function fitForLipsync(opts: {
 
   // Can't read one of them → don't touch anything; let HeyGen handle it.
   if (!videoSec || !audioSec) {
-    return { videoUrl: opts.videoUrl, audioUrl: opts.audioUrl, trimmed: null, videoSec: videoSec ?? undefined, audioSec: audioSec ?? undefined };
+    return { videoUrl: opts.videoUrl, audioUrl: opts.audioUrl, trimmed: null, fitAction: null, videoSec: videoSec ?? undefined, audioSec: audioSec ?? undefined };
   }
 
-  const diff = Math.abs(audioSec - videoSec) / Math.max(audioSec, videoSec);
-  if (diff <= TOLERANCE) {
-    return { videoUrl: opts.videoUrl, audioUrl: opts.audioUrl, trimmed: null, videoSec, audioSec };
+  if (Math.abs(audioSec - videoSec) <= FIT_TOLERANCE_SEC) {
+    return { videoUrl: opts.videoUrl, audioUrl: opts.audioUrl, trimmed: null, fitAction: null, videoSec, audioSec };
   }
 
-  const target = Math.min(audioSec, videoSec);
   if (audioSec > videoSec) {
-    const audioUrl = await trimToFal(opts.audioUrl, target, "audio");
-    return { videoUrl: opts.videoUrl, audioUrl, trimmed: "audio", videoSec, audioSec, targetSec: target };
+    const fit = await extendVideoForAudioToFal(opts.videoUrl, videoSec, audioSec);
+    return {
+      videoUrl: fit.videoUrl,
+      audioUrl: opts.audioUrl,
+      trimmed: null,
+      fitAction: fit.fitAction,
+      videoSec,
+      audioSec,
+      targetSec: audioSec,
+    };
   }
-  const videoUrl = await trimToFal(opts.videoUrl, target, "video");
-  return { videoUrl, audioUrl: opts.audioUrl, trimmed: "video", videoSec, audioSec, targetSec: target };
+  const videoUrl = await trimVideoToFal(opts.videoUrl, audioSec);
+  return { videoUrl, audioUrl: opts.audioUrl, trimmed: "video", fitAction: "video_trimmed", videoSec, audioSec, targetSec: audioSec };
 }

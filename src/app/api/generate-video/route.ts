@@ -16,7 +16,7 @@ import {
   insufficientCreditsResponse,
 } from "@/lib/credit-guard";
 import { createPending } from "@/lib/generated-assets";
-import { fitForLipsync } from "@/lib/media-fit";
+import { fitForLipsync, type FitAction } from "@/lib/media-fit";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput, resolveInputs } from "@/lib/media-proxy";
 import { sealVideoToken } from "@/lib/video-token";
@@ -101,23 +101,24 @@ export async function POST(req: NextRequest) {
         throw e;
       }
 
-      // Lipsync auto-fit: HeyGen rejects audio/video durations that differ by >15%.
-      // Trim the longer one's end to match (ffmpeg, re-hosted) so the render never
-      // hard-fails on a long script + short clip. Best-effort: on any ffmpeg error
-      // we fall back to the original urls and let HeyGen decide.
+      // Lipsync auto-fit: preserve full cloned/TTS speech. If speech is shorter,
+      // trim video; if speech is longer, extend video via freeze/slow/loop before
+      // HeyGen sees it. Best-effort: on any ffmpeg error we fall back to originals.
       let lipVideoUrl = videoUrl as string;
       let lipAudioUrl = audioUrl as string;
       let fitTrimmed: "audio" | "video" | null = null;
+      let fitAction: FitAction = null;
       if (heygenKind === "lipsync") {
         try {
           const fit = await fitForLipsync({ videoUrl: lipVideoUrl, audioUrl: lipAudioUrl, audioDurationMs, videoDurationMs });
           lipVideoUrl = fit.videoUrl;
           lipAudioUrl = fit.audioUrl;
           fitTrimmed = fit.trimmed;
+          fitAction = fit.fitAction;
           console.log(
             "[generate-video] lipsync fit:",
             `audio=${fit.audioSec?.toFixed(2) ?? "?"}s video=${fit.videoSec?.toFixed(2) ?? "?"}s`,
-            fit.trimmed ? `→ trimmed ${fit.trimmed} to ${fit.targetSec?.toFixed(2)}s` : "→ within tolerance / unread, no trim",
+            fit.fitAction ? `→ ${fit.fitAction} to ${fit.targetSec?.toFixed(2)}s` : "→ already matched / unread, no fit",
           );
         } catch (e) {
           console.error("[generate-video] lipsync auto-fit failed, using originals:", String(e));
@@ -173,7 +174,8 @@ export async function POST(req: NextRequest) {
         kind: selected.kind,
         cost,
         assetId: asset?.id,
-        trimmed: fitTrimmed, // "audio" | "video" | null → client shows a soft notice
+        trimmed: fitTrimmed, // legacy: "video" | null; "audio" kept only for old clients
+        fitAction, // client shows a soft notice for freeze / slow / loop / trim
       });
     }
 

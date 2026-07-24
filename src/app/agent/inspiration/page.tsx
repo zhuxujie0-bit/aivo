@@ -1147,6 +1147,9 @@ export default function InspirationPage() {
   // default and image gen stays well under the Vercel function timeout.
   const [imageQuality, setImageQuality] = useState<"low" | "medium" | "high">("low");
   const [videoLang, setVideoLang] = useState("中文");
+  // 视频成片语言独立于分镜脚本语言：脚本始终由客户输入文本判定，
+  // 这里仅驱动最终视频的对白、字幕和画面文字。
+  const videoOutputLang = normalizeOutputLang(videoLang) ?? "中文";
   const [selectedPlatform, setSelectedPlatform] = useState("Amazon");
   // Single source of truth for picking a platform pill: keep the visual highlight
   // (selectedPlatform → also the agentMode platformHint) and the prompt driver
@@ -3006,7 +3009,7 @@ export default function InspirationPage() {
           subject: userText,
           platform: wf.platform || undefined,
           durationS: wf.videoDuration || 0,
-          language: outputLang,
+          language: detectLang(userText),
           presenter: wf.presenter ?? undefined, // 空 → 引擎按平台/题材默认
           // 对话历史 → 意图门:让「是/这个」确认能解析到上一轮主体、裸主体名结合上下文判生成。
           history: buildChatHistory(messages).history.map((h) => ({ role: h.role, text: h.text })),
@@ -3127,7 +3130,7 @@ export default function InspirationPage() {
           appearance: resolved?.appearance || undefined,
           platform: wf.platform || undefined,
           ecomType,
-          outputLanguage: outputLang,
+          outputLanguage: videoOutputLang,
           productImageUrl: uploadedImageUrl || undefined,
         }),
       });
@@ -3723,7 +3726,7 @@ export default function InspirationPage() {
             style: wf.style ?? "",
             mood: wf.mood ?? "",
             audience: wf.audience ?? "",
-            outputLanguage: outputLangFor(userText || chosenPrompt),
+            outputLanguage: isVideo ? videoOutputLang : outputLangFor(userText || chosenPrompt),
             imageModel: aliasModel(isVideo ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2"),
             ...(isVideo ? { videoDuration: wf.videoDuration } : {}),
             ...(isVideo && wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
@@ -3764,13 +3767,13 @@ export default function InspirationPage() {
         setMessages((prev) => prev.map((m) =>
           m.type === "loading" && m.id === loadingId
             ? { ...m, requestId, videoModel: falModel, videoProvider: provider, assetId, videoContext: context,
-                overlayCtaText: ctaText.trim(), overlayModel, overlayDuration: wf.videoDuration, overlayLang: outputLang }
+                overlayCtaText: ctaText.trim(), overlayModel, overlayDuration: wf.videoDuration, overlayLang: videoOutputLang }
             : m));
 
         // Step 2/3: poll → overlay → drop clip (Bug C: honest progress, no fake %).
         await pollVideoJob({
           loadingId, requestId, model: falModel, provider, assetId, context, applyOverlay: true,
-          overlay: { ctaText: ctaText.trim(), model: overlayModel, duration: wf.videoDuration, outputLang },
+          overlay: { ctaText: ctaText.trim(), model: overlayModel, duration: wf.videoDuration, outputLang: videoOutputLang },
           saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (lastUserTextRef.current || finalPrompt).slice(0, 280), videoUrl: url, context }).catch(() => {}),
         });
       } catch (err) {
@@ -3957,7 +3960,7 @@ export default function InspirationPage() {
           ecomType,
           imageModel: aliasModel(wf.videoModel === "veo3" ? "veo3" : "video"),
           hasReferenceImage: true,
-          outputLanguage: outputLangFor(baseText),
+          outputLanguage: videoOutputLang,
           imageUrl: imageToUse,
           videoDuration: wf.videoDuration,
           ...(wf.seedanceSkill ? { seedanceSkillContext: getSkillById(wf.seedanceSkill)?.promptInject ?? "" } : {}),
@@ -4003,13 +4006,13 @@ export default function InspirationPage() {
       setMessages((prev) => prev.map((m) =>
         m.type === "loading" && m.id === loadingId
           ? { ...m, requestId, videoModel: falModel, videoProvider: provider, assetId, videoContext: context,
-              overlayCtaText: ctaText.trim(), overlayModel, overlayDuration: wf.videoDuration, overlayLang: outputLang }
+              overlayCtaText: ctaText.trim(), overlayModel, overlayDuration: wf.videoDuration, overlayLang: videoOutputLang }
           : m));
 
       // Step 2/3: poll → overlay → drop clip (Bug C: honest progress, no fake %).
       await pollVideoJob({
         loadingId, requestId, model: falModel, provider, assetId, context, applyOverlay: true,
-        overlay: { ctaText: ctaText.trim(), model: overlayModel, duration: wf.videoDuration, outputLang },
+        overlay: { ctaText: ctaText.trim(), model: overlayModel, duration: wf.videoDuration, outputLang: videoOutputLang },
         saveFallback: (url) => saveGeneration({ thumbnailUrl: url, mediaType: "video", promptPreview: (lastUserTextRef.current || "").slice(0, 280), videoUrl: url, context }).catch(() => {}),
       });
     } catch (err) {
@@ -6796,8 +6799,6 @@ export default function InspirationPage() {
                         setVideoLangChosen(v !== null);
                         const val = v ?? "中文";
                         setVideoLang(val);
-                        const langMap: Record<string, string> = { "英文": "English", "中文": "中文", "日文": "日本語", "韩文": "한국어" };
-                        setOutputLang(langMap[val] ?? "中文");
                       }}
                       isOpen={openDropdown === "language"}
                       onToggle={() => toggleDropdown("language")}

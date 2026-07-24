@@ -71,3 +71,16 @@ test("interactive AI tools expose selected state and primary actions", () => {
     assert.match(read(file), /className="ai-tool-button-primary"/, file);
   }
 });
+
+test("creative settings panel follows the active light or dark theme", () => {
+  const page = read("src/app/agent/inspiration/page.tsx");
+  const start = page.indexOf("{/* ── Params panel ── */}");
+  const end = page.indexOf("{/* ── Console card ── */}", start);
+
+  assert.ok(start >= 0 && end > start, "creative settings panel must be present");
+  const panel = page.slice(start, end);
+
+  assert.match(panel, /background:\s*"var\(--et-surface\)"/);
+  assert.doesNotMatch(panel, /background:\s*"#111120"/);
+  assert.match(panel, /boxShadow:\s*mode === "light"/);
+});

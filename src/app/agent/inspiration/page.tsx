@@ -6043,11 +6043,11 @@ export default function InspirationPage() {
                 bottom: "100%",
                 left: 0,
                 right: 0,
-                background: "#111120",
+                background: "var(--et-surface)",
                 borderTop: "1px solid rgba(var(--et-ink-rgb),0.07)",
                 padding: "14px 16px",
                 zIndex: 200,
-                boxShadow: "0 -12px 40px rgba(0,0,0,0.6)",
+                boxShadow: mode === "light" ? "0 -12px 40px rgba(20,21,26,0.12)" : "0 -12px 40px rgba(0,0,0,0.6)",
                 // 面板 bottom:100% 向上长,72vh 会超过组合框上方的可用空间、顶部冒出视口外滚不到。
                 // 给底部组合框区留约 320px,面板就始终落在视口内、内部正常滚动。
                 maxHeight: "calc(100vh - 320px)",

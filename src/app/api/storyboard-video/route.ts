@@ -204,6 +204,21 @@ export async function POST(req: NextRequest) {
                 }
               } catch { /* 瞬时错误,下轮再查 */ }
             }
+            if (!url && provider === "fal" && arkOn && refImg) {
+              console.warn(`[storyboard-video:${requestId}] single fal failed, fallback to ark:`, err || "生成失败");
+              send({ event: "clip", index: 0, status: "submitted" });
+              id = await submitArkTask({ prompt, images: [refImg], duration: totalDur, ratio, resolution, generateAudio: true });
+              err = "";
+              const t1s = Date.now();
+              while (Date.now() - t1s < POLL_CAP_MS) {
+                await sleep(POLL_INTERVAL_MS);
+                try {
+                  const r = await getArkTask(id);
+                  if (r.status === "COMPLETED") { url = r.videoUrl ?? null; break; }
+                  if (r.status === "FAILED") { err = r.error || "生成失败"; break; }
+                } catch { /* 瞬时错误,下轮再查 */ }
+              }
+            }
             if (url) {
               console.info(`[storyboard-video:${requestId}] single done url=${shortUrl(url)}`);
               send({ event: "done", videoUrl: proxify(url), clips: 1, total: 1, single: true });
@@ -229,9 +244,17 @@ export async function POST(req: NextRequest) {
         send({ event: "start", count: framed.length });
 
         // ① 逐镜提交:含写实真人的镜 → fal(火山拒真人参考图);纯产品/空镜 → 火山。
-        type Task = { provider: "fal" | "ark"; index: number };
+        type Task = { provider: "fal" | "ark"; index: number; shot: ShotIn };
         const tasks = new Map<string, Task>();
         const clips: (string | null)[] = new Array(shots.length).fill(null);
+        const submitArkClip = (shot: ShotIn) => submitArkTask({
+          prompt: buildClipPrompt(shot, presenter),
+          images: [resolveInput(asStr(shot.frameUrl))],
+          duration: shot.durationS,
+          ratio,
+          resolution,
+          generateAudio: true,
+        });
         await Promise.all(
           framed.map(async (shot) => {
             const useFal = shotHasRealPerson(shot, presenter);
@@ -254,16 +277,9 @@ export async function POST(req: NextRequest) {
                 })) as { request_id: string };
                 id = sub.request_id;
               } else {
-                id = await submitArkTask({
-                  prompt: buildClipPrompt(shot, presenter),
-                  images: [resolveInput(asStr(shot.frameUrl))],
-                  duration: shot.durationS,
-                  ratio,
-                  resolution,
-                  generateAudio: true,
-                });
+                id = await submitArkClip(shot);
               }
-              tasks.set(id, { provider, index: shot.index });
+              tasks.set(id, { provider, index: shot.index, shot });
               console.info(`[storyboard-video:${requestId}] submitted shot=${shot.index + 1} provider=${provider} task=${id}`);
               send({ event: "clip", index: shot.index, status: "submitted" });
             } catch (e) {
@@ -304,6 +320,18 @@ export async function POST(req: NextRequest) {
             }
             else if (failed) {
               pending.delete(id);
+              if (task.provider === "fal" && arkOn) {
+                try {
+                  const fallbackId = await submitArkClip(task.shot);
+                  tasks.set(fallbackId, { provider: "ark", index: task.index, shot: task.shot });
+                  pending.add(fallbackId);
+                  console.warn(`[storyboard-video:${requestId}] fal failed shot=${task.index + 1}, fallback to ark task=${fallbackId}:`, errMsg);
+                  send({ event: "clip", index: task.index, status: "submitted" });
+                  continue;
+                } catch (e) {
+                  errMsg = `${errMsg || "fal 生成失败"}; Ark fallback failed: ${safeClientMessage(e)}`;
+                }
+              }
               console.error(`[storyboard-video:${requestId}] failed shot=${task.index + 1}:`, errMsg);
               send({ event: "clip", index: task.index, status: "failed", message: safeClientMessage(errMsg) });
             }

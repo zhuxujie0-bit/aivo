@@ -108,7 +108,6 @@ export async function downloadHighDefinitionImage(
   options: GeneratedImageDownloadOptions,
 ): Promise<void> {
   const highDefinitionUrl = await requestHighDefinitionImageUrl(options.url);
-
   await downloadGeneratedImage({
     ...options,
     url: highDefinitionUrl,

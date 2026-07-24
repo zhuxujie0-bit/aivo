@@ -12,6 +12,7 @@ import { understandVideoBrief } from "@/lib/video-understanding";
 import { groundProductFromWeb } from "@/lib/image-grounding";
 import type { ScreenwriterCtx, PresenterMode } from "@/lib/video-genres";
 import { safeClientMessage } from "@/lib/client-error";
+import { detectLang } from "@/lib/lang";
 
 const PRESENTER_MODES: PresenterMode[] = ["product", "real-host", "real-scene", "digital-host"];
 const asPresenter = (v: unknown): PresenterMode | undefined =>
@@ -51,6 +52,10 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // 分镜是给客户审阅、编辑的脚本，必须跟随客户写入对话框的语言。
+  // 成片语言由下游视频设置单独控制，不能通过请求参数反向改写分镜。
+  const scriptLanguage = detectLang(brief);
+
   const ctx: ScreenwriterCtx = {
     subject: asStr(body.subject) ?? brief,
     appearance: asStr(body.appearance),
@@ -58,7 +63,7 @@ export async function POST(req: NextRequest) {
     assetLabels: asStrArr(body.assetLabels),
     platform: asStr(body.platform),
     durationS: Number(body.durationS) || 0, // 0 → 引擎按题材默认时长
-    language: asStr(body.language) ?? "中文",
+    language: scriptLanguage,
     brief,
     presenter: asPresenter(body.presenter), // 空 → 引擎按平台/题材默认
     presenterDesc: asStr(body.presenterDesc),

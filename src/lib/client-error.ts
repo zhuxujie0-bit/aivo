@@ -57,8 +57,10 @@ export function classifyError(err: unknown, opts?: ClassifyOpts): SafeError {
   if (opts?.kind === "host" && (/\b422\b/.test(t) || /unprocessable/.test(t))) {
     result = { status: 400, code: "E_FACE", message: "无法识别清晰人脸,请换一张正脸、单人、光线充足的照片。" };
   }
-  // Content / compliance moderation — the user can adjust the prompt or image.
-  else if (/content|moderation|safety|sensitive|policy|blocked|合规|敏感|违规|审核/.test(t)) {
+  // Content / compliance moderation — only classify explicit moderation signals.
+  // Provider protocol errors often contain generic words such as "content" or
+  // "blocked"; treating those as a user-policy failure hides the real outage.
+  else if (/(content[\s_-]?(policy|filter)|moderation|safety(?:[\s_-]?(filter|check|violation))?|sensitive[\s_-]?(content|word)|policy[\s_-]?violation|violat(?:e|ion).*?(policy|content|safety)|合规|敏感(?:内容|词)|违规(?:内容|宣传)|审核(?:不通过|拒绝))/.test(t)) {
     result = { status: 400, code: "E_CONTENT", message: "内容存在合规风险,请调整后重试。" };
   }
   // Rate limited — transient, the user just waits.

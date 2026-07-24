@@ -39,11 +39,20 @@ function UpscaleContent() {
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
+      let data: { url?: string; error?: string };
+      try {
+        data = await res.json();
+      } catch {
+        setError(t("上传服务返回异常，请重新上传。", "The upload service returned an invalid response. Upload again."));
+        return;
+      }
       if (data.url) setImageUrl(data.url);
       else setError(t("上传失败", "Upload failed"));
-    } catch { setError(t("上传失败", "Upload failed")); }
-    setUploading(false);
+    } catch {
+      setError(t("上传失败", "Upload failed"));
+    } finally {
+      setUploading(false);
+    }
   }, [t]);
 
   const openFilePicker = useCallback(async () => {
@@ -73,7 +82,13 @@ function UpscaleContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageUrl }),
       });
-      const data = await res.json();
+      let data: { url?: string; notice?: string; error?: string };
+      try {
+        data = await res.json();
+      } catch {
+        setError(t("处理服务返回异常，请刷新页面后重试。", "The service returned an invalid response. Refresh and try again."));
+        return;
+      }
       if (data.url) {
         setResult(data.url);
         setNotice(data.notice || null);
@@ -89,8 +104,11 @@ function UpscaleContent() {
           }),
         });
       } else setError(data.error || t("处理失败", "Processing failed"));
-    } catch (e) { setError(String(e)); }
-    setLoading(false);
+    } catch {
+      setError(t("处理请求异常，请检查网络后重试。", "The request could not be completed. Check your network and try again."));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDownload = async () => {
@@ -191,13 +209,6 @@ function UpscaleContent() {
                 <div style={{ padding: "10px 12px", marginBottom: 10, borderRadius: 8, border: "1px solid var(--et-accent)", background: "var(--et-accent-soft)" }}>
                   <strong style={{ display: "block", fontSize: 12, color: tokens.text }}>{t("Aivo 3.0 Pro 超清增强", "Aivo 3.0 Pro Enhancement")}</strong>
                   <span style={{ display: "block", fontSize: 10, color: tokens.textAlpha(0.55), marginTop: 4 }}>{t("每次处理均调用 Aivo 3.0 Pro；透明图会先转为白底参考，生成后请确认产品细节。", "Every request calls Aivo 3.0 Pro. Transparent images are flattened to a white reference; review product details after generation.")}</span>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "var(--et-accent-soft)", border: "1px solid var(--et-accent)", borderRadius: 8 }}>
-                  <svg width="14" height="14" fill="none" stroke={tokens.accentSoft} strokeWidth="2" viewBox="0 0 24 24"><path d="M12 2l2 7h7l-5.5 4 2 7L12 16l-5.5 4 2-7L3 9h7z" /></svg>
-                  <div>
-                    <p style={{ fontSize: 12, fontWeight: 600, color: tokens.accentSoft }}>{t("AI 画质增强", "AI Quality Enhancement")}</p>
-                    <p style={{ fontSize: 10, color: "var(--et-text-muted)", marginTop: 2 }}>{t("去噪 · 锐化 · 细节还原 · 色彩增强", "Denoise · Sharpen · Detail Recovery · Color Boost")}</p>
-                  </div>
                 </div>
               </>
             ) : (

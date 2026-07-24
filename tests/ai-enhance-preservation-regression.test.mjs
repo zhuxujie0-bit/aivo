@@ -15,6 +15,15 @@ test("AI enhance workspace exposes one Seedream-only enhancement flow", async ()
   assert.match(page, /body:\s*JSON\.stringify\(\{ imageUrl \}\)/);
   assert.doesNotMatch(page, /enhanceMode/);
   assert.doesNotMatch(page, /保真超清/);
+  assert.doesNotMatch(page, /AI 画质增强/);
+});
+
+test("AI enhance hides malformed API response parser errors from users", async () => {
+  const page = await read("src/app/agent/aiTool/upscale/page.tsx");
+  const generateHandler = page.slice(page.indexOf("const handleGenerate"), page.indexOf("const handleDownload"));
+
+  assert.doesNotMatch(page, /setError\(String\(e\)\)/);
+  assert.match(generateHandler, /处理服务返回异常，请刷新页面后重试/);
 });
 
 test("canvas AI enhance submits the Seedream enhancement route without a preserve mode", async () => {

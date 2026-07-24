@@ -8,7 +8,7 @@
 // 路由侧只 import 这里的值来扣费；前端展示标签也应逐步统一引用此表（后续 FE 跟进）。
 
 import { COMPUTE_COST } from "@/lib/fal-media";
-import { HEYGEN_TALKING_AVATAR_COST, HEYGEN_LIPSYNC_COST } from "@/lib/heygen";
+import { HEYGEN_TALKING_AVATAR_COST, HEYGEN_LIPSYNC_COST } from "@/lib/heygen-constants";
 
 export {
   VIRAL_VIDEO_CREDITS_PER_SECOND,
@@ -69,6 +69,7 @@ export const EXTRACT_SCRIPT_COST = 5; // ASR 转写（wizper）
 export const REWRITE_SCRIPT_COST = 5; // 文案 AI 改写（1-2 次 LLM）
 export const TTS_COST = 10; // 一段配音（MiniMax 预置音色）
 export const VOICE_CLONE_SURCHARGE = 15; // 声音克隆附加（比预置音色更贵/更敏感）
+export const SPOKESPERSON_BACKGROUND_COST = 15; // Seedream 5 Pro 静态 9:16 背景
 
 // ── 酒店/空间宣传片（/api/hotel-promo/generate） ─────────────────────────────
 // 一条数字人宣传片 = N 段口播（HeyGen talkingAvatar 出片 + 每段一次 TTS 配音）

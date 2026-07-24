@@ -13,11 +13,23 @@ import {
   chargeForGeneration,
   GuardInsufficient,
   insufficientCreditsResponse,
+  type ChargeHandle,
 } from "@/lib/credit-guard";
 import { VOICE_CLONE_SURCHARGE } from "@/lib/credit-costs";
 import { safeErrorResponse } from "@/lib/client-error";
-import { getJob, patchJob } from "@/lib/spokesperson-jobs";
+import {
+  claimVoiceCloneJob,
+  completeVoiceCloneJob,
+  failVoiceCloneJob,
+  getJob,
+  markVoiceCloneProviderRequest,
+  releaseVoiceCloneClaim,
+  type SpokespersonJob,
+} from "@/lib/spokesperson-jobs";
 import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
+import { refundCredits } from "@/lib/credits";
+import { persistProviderResultWithRetry } from "@/lib/provider-persistence";
+import { buildSpokespersonProviderCallbackUrl } from "@/lib/spokesperson-provider-callback";
 
 // Fal Qwen cloning is asynchronous. The client polls GET until the queued clone
 // is ready; maxDuration only provides headroom for provider and storage calls.
@@ -38,20 +50,43 @@ interface VoiceCloneBody {
   audioUrl?: string;
   videoUrl?: string;
   jobId?: string;
-  previewText?: string; // optional — MiniMax returns a preview clip if present
+  referenceText?: string;
+  consent?: boolean;
+  requestKey?: string;
 }
 
 function isShortSampleError(msg: string): boolean {
   return /too short|too_short|duration|no speech|no_speech|too quiet/i.test(msg);
 }
 
-function voiceCloneChargeRef(userId: string, jobId: string, cloneId: string): string {
-  const taskId = jobId || cloneId;
+function voiceCloneChargeRef(
+  userId: string,
+  jobId: string,
+  inputHash: string,
+  requestKey: string,
+): string {
   const digest = createHash("sha256")
-    .update(`${userId}:${taskId}:${cloneId}`)
+    .update(`${userId}:${jobId}:${inputHash}:${requestKey}`)
     .digest("hex")
     .slice(0, 48);
   return `voice-clone:${digest}`;
+}
+
+function jobOwnsVoiceSample(
+  job: SpokespersonJob,
+  audioUrl: string | undefined,
+  videoUrl: string | undefined,
+): boolean {
+  const ownedAudio = resolveInput(
+    typeof job.inputs.sampleAudioUrl === "string" ? job.inputs.sampleAudioUrl : undefined,
+  );
+  const ownedVideo = resolveInput(
+    typeof job.inputs.clipUrl === "string" ? job.inputs.clipUrl : undefined,
+  );
+  return Boolean(
+    (audioUrl && ownedAudio && audioUrl === ownedAudio)
+    || (videoUrl && ownedVideo && videoUrl === ownedVideo),
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -59,12 +94,20 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as VoiceCloneBody;
     const audioUrl = resolveInput(body.audioUrl?.trim());
     const videoUrl = resolveInput(body.videoUrl?.trim());
+    const referenceText = (body.referenceText || "").trim().slice(0, 2000) || undefined;
+    const requestKey = (body.requestKey || "").trim();
 
     if (!audioUrl && !videoUrl) {
       return NextResponse.json(
         { error: "audioUrl or videoUrl is required" },
         { status: 400 },
       );
+    }
+    if (!body.consent) {
+      return NextResponse.json({ error: "voice clone consent is required" }, { status: 400 });
+    }
+    if (!body.jobId?.trim() || !requestKey) {
+      return NextResponse.json({ error: "jobId and requestKey are required" }, { status: 400 });
     }
     // SSRF — uploads may come back as same-origin /api/m/... proxy urls; resolve
     // those back to the real provider url BEFORE checking the host allowlist.
@@ -77,7 +120,29 @@ export async function POST(req: NextRequest) {
     const session = await resolveActiveUserSession(req);
     if (!session.ok || !session.userId) return inactiveSessionResponse(session);
     const userId = session.userId;
-
+    const job = await getJob(body.jobId, userId);
+    if (!job) {
+      return NextResponse.json({ error: "spokesperson job not found" }, { status: 404 });
+    }
+    if (!jobOwnsVoiceSample(job, audioUrl, videoUrl)) {
+      return NextResponse.json({ error: "voice sample does not belong to this job" }, { status: 403 });
+    }
+    if (job.outputs.voiceId && job.stage === "voice-cloned") {
+      return NextResponse.json({
+        status: "completed",
+        voiceId: String(job.outputs.voiceId),
+        previewUrl: typeof job.outputs.voicePreviewUrl === "string"
+          ? job.outputs.voicePreviewUrl
+          : undefined,
+        cost: 0,
+      });
+    }
+    if (job.outputs.voiceCloneId && job.stage !== "voice-clone-failed") {
+      return NextResponse.json({
+        cloneId: String(job.outputs.voiceCloneId),
+        status: "processing",
+      }, { status: 202 });
+    }
     // Resolve the audio to clone from. If only a video was given, attempt
     // extraction BEFORE charging — so an ffmpeg-unavailable bail is free.
     let cloneAudioUrl = audioUrl;
@@ -102,18 +167,80 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "no audio to clone" }, { status: 400 });
     }
 
+    const voiceCloneInputHash = createHash("sha256")
+      .update(JSON.stringify({ cloneAudioUrl, referenceText: referenceText || "" }))
+      .digest("hex");
+    const chargeRef = voiceCloneChargeRef(
+      userId,
+      body.jobId,
+      voiceCloneInputHash,
+      requestKey,
+    );
+    const claimed = await claimVoiceCloneJob(
+      body.jobId,
+      userId,
+      requestKey,
+      voiceCloneInputHash,
+      chargeRef,
+    );
+    if (!claimed) {
+      return NextResponse.json(
+        { error: "voice clone is already being submitted" },
+        { status: 409 },
+      );
+    }
+
+    let charge: ChargeHandle | undefined;
+    let providerAccepted = false;
     try {
-      const { cloneId } = await submitVoiceClone(cloneAudioUrl);
-      if (body.jobId) {
-        await patchJob(body.jobId, userId, {
-          status: "rewriting",
-          stage: "voice-cloning",
-          error: null,
-          outputs: { voiceCloneId: cloneId, voiceId: "", voicePreviewUrl: "" },
-        });
+      try {
+        charge = await chargeForGeneration(
+          userId,
+          VOICE_CLONE_SURCHARGE,
+          "voice-clone",
+          chargeRef,
+        );
+      } catch (error) {
+        await releaseVoiceCloneClaim(body.jobId, userId, requestKey, String(error));
+        if (error instanceof GuardInsufficient) {
+          return insufficientCreditsResponse(error.balance, error.needed);
+        }
+        throw error;
+      }
+
+      const webhookUrl = buildSpokespersonProviderCallbackUrl(req.url, {
+        stage: "voice-clone",
+        userId,
+        jobId: body.jobId,
+        attemptId: requestKey,
+        charged: charge.charged,
+      });
+      const { cloneId } = await submitVoiceClone(
+        cloneAudioUrl,
+        referenceText,
+        { webhookUrl },
+      );
+      providerAccepted = true;
+      const saved = await persistProviderResultWithRetry(() =>
+        markVoiceCloneProviderRequest(
+          body.jobId!,
+          userId,
+          requestKey,
+          cloneId,
+          charge?.charged === true,
+          chargeRef,
+          VOICE_CLONE_SURCHARGE,
+        ),
+      );
+      if (!saved) {
+        throw new Error("voice clone submitted but could not be saved");
       }
       return NextResponse.json({ cloneId, status: "processing" }, { status: 202 });
     } catch (err) {
+      if (!providerAccepted) {
+        await charge?.refund();
+        await releaseVoiceCloneClaim(body.jobId, userId, requestKey, String(err));
+      }
       const msg = String(err);
       if (isShortSampleError(msg)) {
         return NextResponse.json(
@@ -136,29 +263,50 @@ export async function GET(req: NextRequest) {
   try {
     const cloneId = (req.nextUrl.searchParams.get("cloneId") || "").trim();
     const jobId = (req.nextUrl.searchParams.get("jobId") || "").trim();
-    if (!cloneId) {
-      return NextResponse.json({ error: "cloneId is required" }, { status: 400 });
+    if (!cloneId || !jobId) {
+      return NextResponse.json({ error: "cloneId and jobId are required" }, { status: 400 });
     }
 
     const session = await resolveActiveUserSession(req);
     if (!session.ok || !session.userId) return inactiveSessionResponse(session);
     const userId = session.userId;
+    const job = await getJob(jobId, userId);
+    if (!job) {
+      return NextResponse.json({ error: "spokesperson job not found" }, { status: 404 });
+    }
+    if (job.outputs.voiceCloneId !== cloneId) {
+      return NextResponse.json({ error: "voice clone task does not belong to this job" }, { status: 403 });
+    }
 
-    const status = await getVoiceCloneStatus(cloneId);
+    const status = await getVoiceCloneStatus(cloneId, { userId, jobId });
     if (status.status === "processing") {
       return NextResponse.json({ status: "processing", cloneId });
     }
 
-    const job = jobId ? await getJob(jobId, userId) : null;
-
     if (status.status === "failed") {
-      if (jobId) {
-        await patchJob(jobId, userId, {
-          status: "failed",
-          stage: "voice-clone-failed",
-          error: status.error || "voice clone failed",
-        });
+      const chargeRef = typeof job.outputs.voiceCloneChargeRef === "string"
+        ? job.outputs.voiceCloneChargeRef
+        : "";
+      if (chargeRef && job.outputs.voiceCloneRefunded !== true) {
+        const refundedBalance = await refundCredits(
+          userId,
+          VOICE_CLONE_SURCHARGE,
+          "refund:voice-clone",
+          `refund:${chargeRef}`,
+        );
+        if (refundedBalance === null) {
+          return NextResponse.json(
+            { error: "voice clone failed; refund is pending retry" },
+            { status: 503 },
+          );
+        }
       }
+      await failVoiceCloneJob(
+        jobId,
+        userId,
+        cloneId,
+        status.error || "voice clone failed",
+      );
       const msg = String(status.error || "voice clone failed");
       if (isShortSampleError(msg)) {
         return NextResponse.json(
@@ -185,41 +333,33 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    let charged = false;
-    try {
-      await chargeForGeneration(
+    const attemptId = typeof job.outputs.voiceCloneAttemptId === "string"
+      ? job.outputs.voiceCloneAttemptId
+      : "";
+    const completed = await persistProviderResultWithRetry(() =>
+      completeVoiceCloneJob(
+        jobId,
         userId,
-        VOICE_CLONE_SURCHARGE,
-        "voice-clone",
-        voiceCloneChargeRef(userId, jobId, cloneId),
-      );
-      charged = true;
-    } catch (e) {
-      if (e instanceof GuardInsufficient) {
-        return insufficientCreditsResponse(e.balance, e.needed);
-      }
-      throw e;
-    }
-
-    if (jobId) {
-      await patchJob(jobId, userId, {
-        status: "rewriting",
-        stage: "voice-cloned",
-        error: null,
-        outputs: {
-          voiceCloneId: cloneId,
-          voiceId: status.voiceId,
-          voicePreviewUrl: status.previewUrl,
+        attemptId,
+        cloneId,
+        {
+          voiceId: status.voiceId!,
+          previewUrl: status.previewUrl,
         },
-        creditsDelta: charged ? VOICE_CLONE_SURCHARGE : 0,
-      });
+      ),
+    );
+    if (!completed) {
+      return NextResponse.json(
+        { error: "voice clone completed but persistence is pending" },
+        { status: 503 },
+      );
     }
 
     return NextResponse.json({
       status: "completed",
       voiceId: status.voiceId,
       previewUrl: status.previewUrl,
-      cost: charged ? VOICE_CLONE_SURCHARGE : 0,
+      cost: 0,
     });
   } catch (err) {
     console.error("[voice-clone GET] error:", err);

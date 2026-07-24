@@ -5,6 +5,11 @@ import {
   isAllowedConfiguredMediaUrl,
   isAllowedImageHost,
 } from "@/lib/url-allowlist";
+import {
+  FalQueueOutputError,
+  runFalQueueRequest,
+  type FalQueueRunOptions,
+} from "@/lib/fal-queue";
 
 export const FAL_QWEN_VOICE_PREFIX = "fal-qwen:";
 export const FAL_QWEN_VOICE_CLONE_MODEL =
@@ -24,6 +29,23 @@ export interface FalQwenTtsResult {
   durationMs?: number;
 }
 
+export interface FalQwenVoiceAccess {
+  userId: string;
+  jobId: string;
+}
+
+interface FalQwenVoiceHandlePayload {
+  embeddingUrl: string;
+  userId: string;
+  jobId: string;
+  expiresAt: number;
+}
+
+const FAL_QWEN_VOICE_HANDLE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+// Fal defaults to 200 codec tokens, which cuts cloned Chinese narration at
+// roughly 16 seconds. Keep enough headroom for the 20-30 second product clips.
+const QWEN_TTS_MAX_NEW_TOKENS = 360;
+
 function requireFalKey(): string {
   const key = process.env.FAL_KEY?.trim();
   if (!key) throw new Error("FAL_KEY is not configured");
@@ -39,25 +61,65 @@ export function isFalQwenVoiceId(id: string): boolean {
   return id.startsWith(FAL_QWEN_VOICE_PREFIX);
 }
 
-export function encodeFalQwenVoiceId(embeddingUrl: string): string {
+export function encodeFalQwenVoiceId(
+  embeddingUrl: string,
+  userId: string,
+  jobId: string,
+): string {
   if (!isTrustedEmbeddingUrl(embeddingUrl)) {
     throw new Error("untrusted qwen voice embedding url");
   }
-  return `${FAL_QWEN_VOICE_PREFIX}${seal(embeddingUrl)}`;
+  const payload: FalQwenVoiceHandlePayload = {
+    embeddingUrl,
+    userId,
+    jobId,
+    expiresAt: Date.now() + FAL_QWEN_VOICE_HANDLE_MAX_AGE_MS,
+  };
+  return `${FAL_QWEN_VOICE_PREFIX}${seal(JSON.stringify(payload))}`;
 }
 
-export function decodeFalQwenVoiceId(voiceId: string): string | null {
+export function decodeFalQwenVoiceId(
+  voiceId: string,
+  expectedUserId?: string,
+  expectedJobId?: string,
+): string | null {
   if (!isFalQwenVoiceId(voiceId)) return null;
   const token = voiceId.slice(FAL_QWEN_VOICE_PREFIX.length);
-  const embeddingUrl = open(token);
-  if (!embeddingUrl || !isTrustedEmbeddingUrl(embeddingUrl)) return null;
-  return embeddingUrl;
+  const opened = open(token);
+  if (!opened) return null;
+  try {
+    const payload = JSON.parse(opened) as FalQwenVoiceHandlePayload;
+    if (
+      !payload
+      || typeof payload.embeddingUrl !== "string"
+      || typeof payload.userId !== "string"
+      || typeof payload.jobId !== "string"
+      || typeof payload.expiresAt !== "number"
+      || payload.expiresAt < Date.now()
+      || (expectedUserId && payload.userId !== expectedUserId)
+      || (expectedJobId && payload.jobId !== expectedJobId)
+      || !isTrustedEmbeddingUrl(payload.embeddingUrl)
+    ) {
+      return null;
+    }
+    return payload.embeddingUrl;
+  } catch {
+    return null;
+  }
 }
 
-export async function submitFalQwenVoiceClone(audioUrl: string): Promise<string> {
+export async function submitFalQwenVoiceClone(
+  audioUrl: string,
+  referenceText?: string,
+  options?: { webhookUrl?: string },
+): Promise<string> {
   requireFalKey();
   const submitted = await fal.queue.submit(FAL_QWEN_VOICE_CLONE_MODEL, {
-    input: { audio_url: audioUrl },
+    input: {
+      audio_url: audioUrl,
+      ...(referenceText ? { reference_text: referenceText } : {}),
+    },
+    webhookUrl: options?.webhookUrl,
   });
   const requestId = submitted.request_id;
   if (!requestId) throw new Error("Fal Qwen voice clone did not return a request id");
@@ -92,6 +154,7 @@ async function ensureTrustedEmbeddingUrl(providerUrl: string, cloneId: string): 
 
 export async function getFalQwenVoiceCloneStatus(
   cloneId: string,
+  access: FalQwenVoiceAccess,
 ): Promise<VoiceCloneStatusResult> {
   requireFalKey();
   const queueStatus = await fal.queue.status(FAL_QWEN_VOICE_CLONE_MODEL, {
@@ -122,7 +185,7 @@ export async function getFalQwenVoiceCloneStatus(
   }
 
   const hostedUrl = await ensureTrustedEmbeddingUrl(providerUrl, cloneId);
-  const voiceId = encodeFalQwenVoiceId(hostedUrl);
+  const voiceId = encodeFalQwenVoiceId(hostedUrl, access.userId, access.jobId);
   console.info("[fal-qwen-voice] clone completed", {
     provider: "fal",
     model: FAL_QWEN_VOICE_CLONE_MODEL,
@@ -154,24 +217,32 @@ async function ensureFalHostedAudio(audioUrl: string): Promise<string> {
 export async function synthesizeFalQwenSpeech(
   text: string,
   voiceId: string,
+  referenceText?: string,
+  access?: FalQwenVoiceAccess,
+  queueOptions?: FalQueueRunOptions,
 ): Promise<FalQwenTtsResult> {
   const startedAt = Date.now();
   try {
     requireFalKey();
-    const embeddingUrl = decodeFalQwenVoiceId(voiceId);
+    const embeddingUrl = decodeFalQwenVoiceId(
+      voiceId,
+      access?.userId,
+      access?.jobId,
+    );
     if (!embeddingUrl) throw new Error("invalid or expired qwen voice id");
 
-    const result = await fal.subscribe(FAL_QWEN_VOICE_TTS_MODEL, {
-      input: {
+    const result = await runFalQueueRequest<{
+      audio?: { url?: string; duration?: number };
+    }>(FAL_QWEN_VOICE_TTS_MODEL, {
         text,
         speaker_voice_embedding_file_url: embeddingUrl,
         language: "Auto",
-      },
-      logs: false,
-    }) as { data?: { audio?: { url?: string; duration?: number } } };
+        max_new_tokens: QWEN_TTS_MAX_NEW_TOKENS,
+        ...(referenceText ? { reference_text: referenceText } : {}),
+      }, queueOptions);
 
     const providerAudioUrl = result.data?.audio?.url;
-    if (!providerAudioUrl) throw new Error("qwen tts returned no audio url");
+    if (!providerAudioUrl) throw new FalQueueOutputError("qwen tts returned no audio url");
     const audioUrl = await ensureFalHostedAudio(providerAudioUrl);
     const duration = result.data?.audio?.duration;
     console.info("[fal-qwen-voice] tts completed", {
@@ -196,4 +267,20 @@ export async function synthesizeFalQwenSpeech(
     });
     throw error;
   }
+}
+
+export async function resumeFalQwenSpeech(
+  requestId: string,
+  text: string,
+  voiceId: string,
+  referenceText?: string,
+  access?: FalQwenVoiceAccess,
+): Promise<FalQwenTtsResult> {
+  return synthesizeFalQwenSpeech(
+    text,
+    voiceId,
+    referenceText,
+    access,
+    { requestId },
+  );
 }

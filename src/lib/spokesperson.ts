@@ -14,22 +14,33 @@
 import { fal } from "@fal-ai/client";
 import { spawn } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
-import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import path from "node:path";
 import { synthesizeSpeechHeyGen } from "@/lib/heygen";
 import {
   decodeFalQwenVoiceId,
+  FAL_QWEN_VOICE_TTS_MODEL,
   getFalQwenVoiceCloneStatus,
   isFalQwenVoiceId,
   submitFalQwenVoiceClone,
   synthesizeFalQwenSpeech,
+  type FalQwenVoiceAccess,
   type VoiceCloneStatusResult,
 } from "@/lib/fal-qwen-voice";
 import { isPresetVoice } from "@/lib/tts-voices";
 import { chatCompletionWithFallback } from "@/lib/llm";
-import ffmpegPath from "ffmpeg-static";
+import {
+  extractCloneAudioBuffer,
+  FFMPEG_BIN,
+  FfmpegUnavailableError,
+} from "@/lib/audio-extraction";
+import {
+  FalQueueOutputError,
+  runFalQueueRequest,
+  type FalQueueRunOptions,
+} from "@/lib/fal-queue";
+
+export { FfmpegUnavailableError } from "@/lib/audio-extraction";
 
 // Configure once on import (every route that imports this gets a configured fal).
 fal.config({ credentials: process.env.FAL_KEY });
@@ -56,13 +67,20 @@ export interface VoiceCloneSubmitted {
   cloneId: string;
 }
 
-export async function submitVoiceClone(audioUrl: string): Promise<VoiceCloneSubmitted> {
-  const cloneId = await submitFalQwenVoiceClone(audioUrl);
+export async function submitVoiceClone(
+  audioUrl: string,
+  referenceText?: string,
+  options?: { webhookUrl?: string },
+): Promise<VoiceCloneSubmitted> {
+  const cloneId = await submitFalQwenVoiceClone(audioUrl, referenceText, options);
   return { cloneId };
 }
 
-export async function getVoiceCloneStatus(cloneId: string): Promise<VoiceCloneStatusResult> {
-  return getFalQwenVoiceCloneStatus(cloneId);
+export async function getVoiceCloneStatus(
+  cloneId: string,
+  access: FalQwenVoiceAccess,
+): Promise<VoiceCloneStatusResult> {
+  return getFalQwenVoiceCloneStatus(cloneId, access);
 }
 
 // ── Voiceover language / translation ──────────────────────────────────────────
@@ -169,7 +187,7 @@ const LEGACY_HEYGEN_VOICE_ID = /^[A-Za-z0-9 ()_一-龥-]{2,80}$/;
 
 export function isValidSpokespersonVoiceId(id: string): boolean {
   if (isPresetVoice(id)) return true;
-  if (isFalQwenVoiceId(id)) return decodeFalQwenVoiceId(id) !== null;
+  if (isFalQwenVoiceId(id)) return true;
   return LEGACY_HEYGEN_VOICE_ID.test(id);
 }
 
@@ -187,25 +205,34 @@ export async function synthesizeSpeech(
   text: string,
   voiceId: string,
   speed = 1.0,
+  referenceText?: string,
+  access?: FalQwenVoiceAccess,
+  queueOptions?: FalQueueRunOptions,
 ): Promise<TtsResult> {
   const clampedSpeed = Math.min(2, Math.max(0.5, Number(speed) || 1));
 
   if (isPresetVoice(voiceId)) {
-    const res = (await fal.subscribe(FAL_TTS_MODEL, {
-      input: {
+    const res = await runFalQueueRequest<{
+      audio?: { url?: string };
+      duration_ms?: number;
+    }>(FAL_TTS_MODEL, {
         text,
         voice_setting: { voice_id: voiceId, speed: clampedSpeed },
-      },
-      logs: false,
-    })) as { data?: { audio?: { url?: string }; duration_ms?: number } };
+      }, queueOptions);
 
     const audioUrl = res?.data?.audio?.url;
-    if (!audioUrl) throw new Error("tts returned no audio url");
+    if (!audioUrl) throw new FalQueueOutputError("tts returned no audio url");
     return { audioUrl, durationMs: res?.data?.duration_ms };
   }
 
   if (isFalQwenVoiceId(voiceId)) {
-    const qwen = await synthesizeFalQwenSpeech(text, voiceId);
+    const qwen = await synthesizeFalQwenSpeech(
+      text,
+      voiceId,
+      referenceText,
+      access,
+      queueOptions,
+    );
     return clampedSpeed === 1
       ? qwen
       : adjustAudioSpeed(qwen.audioUrl, clampedSpeed, qwen.durationMs);
@@ -216,6 +243,38 @@ export async function synthesizeSpeech(
     audioUrl: await rehostAudioToFal(legacy.audioUrl),
     durationMs: legacy.durationMs,
   };
+}
+
+export async function resumeSynthesizeSpeech(
+  requestId: string,
+  model: string,
+  text: string,
+  voiceId: string,
+  speed = 1.0,
+  referenceText?: string,
+  access?: FalQwenVoiceAccess,
+): Promise<TtsResult> {
+  if (model === FAL_QWEN_VOICE_TTS_MODEL && isFalQwenVoiceId(voiceId)) {
+    return synthesizeSpeech(
+      text,
+      voiceId,
+      speed,
+      referenceText,
+      access,
+      { requestId },
+    );
+  }
+  if (model !== FAL_TTS_MODEL || !isPresetVoice(voiceId)) {
+    throw new Error("unsupported persisted TTS provider request");
+  }
+  return synthesizeSpeech(
+    text,
+    voiceId,
+    speed,
+    referenceText,
+    access,
+    { requestId },
+  );
 }
 
 // Download an (external) audio url and re-upload to fal.storage, returning the
@@ -245,25 +304,21 @@ export interface AsrResult {
 export async function transcribe(
   mediaUrl: string,
   language?: string,
+  queueOptions?: FalQueueRunOptions,
 ): Promise<AsrResult> {
-  const res = (await fal.subscribe(FAL_ASR_MODEL, {
-    input: {
+  const res = await runFalQueueRequest<{
+    text?: string;
+    languages?: string[];
+    chunks?: Array<{ timestamp?: [number, number] }>;
+  }>(FAL_ASR_MODEL, {
       audio_url: mediaUrl,
       task: "transcribe",
       ...(language ? { language } : {}),
-    },
-    logs: false,
-  })) as {
-    data?: {
-      text?: string;
-      languages?: string[];
-      chunks?: Array<{ timestamp?: [number, number] }>;
-    };
-  };
+    }, queueOptions);
 
   const text = (res?.data?.text || "").trim();
   if (!text) {
-    throw new Error("asr returned empty transcript");
+    throw new FalQueueOutputError("asr returned empty transcript");
   }
   const chunks = res?.data?.chunks || [];
   const lastEnd = chunks.length ? chunks[chunks.length - 1]?.timestamp?.[1] : undefined;
@@ -272,6 +327,14 @@ export async function transcribe(
     language: res?.data?.languages?.[0],
     durationSecs: typeof lastEnd === "number" ? lastEnd : undefined,
   };
+}
+
+export async function resumeTranscription(
+  requestId: string,
+  model: string,
+): Promise<AsrResult> {
+  if (model !== FAL_ASR_MODEL) throw new Error("unsupported persisted ASR provider request");
+  return transcribe("", undefined, { requestId });
 }
 
 // ── Audio extraction from an uploaded VIDEO (the ffmpeg decision point) ───────
@@ -291,28 +354,6 @@ export async function transcribe(
 // Local/dev can use the bundled ffmpeg-static binary; production can still gate
 // the path with SPOKESPERSON_FFMPEG when the host shouldn't allow extraction.
 export const FFMPEG_ENABLED = process.env.SPOKESPERSON_FFMPEG !== "0";
-
-function resolveFfmpegBinary(): string {
-  const candidates = [
-    ffmpegPath as unknown as string,
-    path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
-    "/usr/bin/ffmpeg",
-    "/usr/local/bin/ffmpeg",
-  ].filter((p): p is string => typeof p === "string" && p.length > 0);
-  for (const c of candidates) {
-    try { if (existsSync(c)) return c; } catch { /* keep trying */ }
-  }
-  return "ffmpeg";
-}
-
-const FFMPEG_BIN = resolveFfmpegBinary();
-
-export class FfmpegUnavailableError extends Error {
-  constructor() {
-    super("ffmpeg_unavailable");
-    this.name = "FfmpegUnavailableError";
-  }
-}
 
 async function adjustAudioSpeed(
   audioUrl: string,
@@ -387,44 +428,8 @@ export async function extractAudioFromVideo(videoUrl: string): Promise<string> {
 
   // 2) ffmpeg 抽音轨为单声道 16k mp3（声音克隆/ASR 足够，也更小）。mp4 的 moov 可能在文件尾，
   //    管道输入不可 seek 容易失败，故先落临时文件再处理，最稳。
-  const mp3 = await ffmpegExtractAudio(videoBytes);
+  const mp3 = await extractCloneAudioBuffer(videoBytes);
 
   // 3) 上传到 fal.storage，返回 voice-clone 可直接消费的 https 链接。
   return await fal.storage.upload(new Blob([new Uint8Array(mp3)], { type: "audio/mpeg" }));
-}
-
-// 调系统 ffmpeg 把视频抽成 mp3。ffmpeg 未安装（ENOENT）→ 抛 FfmpegUnavailableError，
-// 让 /api/voice-clone 回到「请直接上传音频/用预置音色」的 422 提示（与未启用时表现一致，
-// 不会变成 500）。临时文件用完即删。
-async function ffmpegExtractAudio(input: Buffer): Promise<Buffer> {
-  const dir = await mkdtemp(join(tmpdir(), "voiceclone-"));
-  const inPath = join(dir, "in");
-  const outPath = join(dir, "out.mp3");
-  try {
-    await writeFile(inPath, input);
-    await new Promise<void>((resolve, reject) => {
-      const ff = spawn(
-        FFMPEG_BIN,
-        ["-y", "-i", inPath, "-vn", "-ac", "1", "-ar", "16000", "-f", "mp3", outPath],
-        { stdio: ["ignore", "ignore", "pipe"] },
-      );
-      let err = "";
-      ff.stderr.on("data", (d) => {
-        err += d.toString();
-      });
-      ff.on("error", (e: NodeJS.ErrnoException) => {
-        if (e.code === "ENOENT") reject(new FfmpegUnavailableError()); // ffmpeg 不在 PATH
-        else reject(new Error(`ffmpeg 启动失败: ${e.message}`));
-      });
-      ff.on("close", (code) => {
-        if (code === 0) resolve();
-        else reject(new Error(`ffmpeg 退出码 ${code}: ${err.slice(-400)}`));
-      });
-    });
-    const mp3 = await readFile(outPath);
-    if (!mp3.length) throw new Error("ffmpeg 抽取的音频为空（视频可能没有音轨）");
-    return mp3;
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
-  }
 }

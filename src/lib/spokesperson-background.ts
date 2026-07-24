@@ -10,10 +10,15 @@ import {
   uploadFileToFal,
 } from "@/lib/ffmpeg-core";
 import {
+  calculateAlphaFocus,
+  calculateForegroundLayout,
+  buildLowerBodyAlphaFade,
   chooseAutomaticComposition,
+  detectLowerBodyFadeStart,
   mergeAlphaBounds,
   parseSpokespersonComposition,
   scoreBackdropPixels,
+  shouldFadeLowerBody,
   type AlphaBounds,
   type BackdropRegionScores,
   type SpokespersonComposition,
@@ -23,9 +28,10 @@ const BRIA_BACKGROUND_REMOVAL_MODEL = "bria/video/background-removal/v3";
 const OUTPUT_WIDTH = 720;
 const OUTPUT_HEIGHT = 1280;
 const BRIA_ALPHA_DECODER_ARGS = ["-c:v", "libvpx-vp9"];
+// Bria can leave a faint low-alpha remnant around a truncated source frame.
+// Remove that leak before blurring the real subject edge.
+const ALPHA_BLEED_CUTOFF = 48;
 const NEUTRAL_REGION_SCORES: BackdropRegionScores = { left: 0, center: 0, right: 0 };
-const BOTTOM_ALPHA_FADE =
-  "geq=lum='lum(X\\,Y)*if(lt(Y\\,H*0.92)\\,1\\,(H-Y)/(H*0.08))'";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
@@ -37,6 +43,9 @@ export type SpokespersonBackground =
 
 export interface BackgroundProcessingMeta {
   spokespersonBackground?: SpokespersonBackground;
+  // Preserve the completed HeyGen source so retries resume background work
+  // instead of submitting another paid lip-sync request.
+  lipsyncVideoUrl?: string;
   backgroundStage?: "lipsync" | "cutout" | "compositing";
   briaRequestId?: string;
   foregroundUrl?: string;
@@ -84,10 +93,19 @@ export function parseSpokespersonBackground(input: unknown): SpokespersonBackgro
   return invalidBackground();
 }
 
-function parseVideoDimensions(stderr: string): { width: number; height: number } {
+function parseVideoFrame(stderr: string): { width: number; height: number } | null {
   const stream = stderr.match(/Stream #0:\d+(?:\[[^\]]+\])?(?:\([^)]*\))?: Video:.*?(\d{2,5})x(\d{2,5})/);
-  if (!stream) return { width: OUTPUT_WIDTH, height: OUTPUT_HEIGHT };
+  if (!stream) return null;
   return { width: Number(stream[1]), height: Number(stream[2]) };
+}
+
+function parseVideoDimensions(stderr: string): { width: number; height: number } {
+  return parseVideoFrame(stderr) ?? { width: OUTPUT_WIDTH, height: OUTPUT_HEIGHT };
+}
+
+async function probeVideoFrame(videoPath: string): Promise<{ width: number; height: number } | null> {
+  const probe = await runFfmpeg(["-hide_banner", "-i", videoPath]);
+  return parseVideoFrame(probe.stderr);
 }
 
 export async function analyzeForegroundBounds(foregroundPath: string): Promise<AlphaBounds> {
@@ -106,7 +124,39 @@ export async function analyzeForegroundBounds(foregroundPath: string): Promise<A
       width: Number(match[2]) - Number(match[1]) + 1,
       height: Number(match[4]) - Number(match[3]) + 1,
     }));
-  return mergeAlphaBounds(samples, dimensions.width, dimensions.height);
+  const bounds = mergeAlphaBounds(samples, dimensions.width, dimensions.height);
+  const alphaFrame = tempPath("png");
+  try {
+    const duration = parseDurationSec(probe.stderr) ?? 1;
+    const extracted = await runFfmpeg([
+      "-hide_banner", "-loglevel", "error",
+      ...BRIA_ALPHA_DECODER_ARGS,
+      "-ss", Math.max(0, duration * 0.5).toFixed(3),
+      "-i", foregroundPath,
+      "-vf", "alphaextract",
+      "-frames:v", "1",
+      "-update", "1",
+      "-y", alphaFrame,
+    ]);
+    if (extracted.code !== 0) return bounds;
+    const { data, info } = await sharp(alphaFrame)
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const pixels = normalizeRawPixels(data, info.width, info.height, info.channels);
+    const focus = calculateAlphaFocus(pixels, info.width, info.height);
+    const fadeStartRatio = detectLowerBodyFadeStart(pixels, info.width, info.height);
+    return {
+      ...bounds,
+      ...(focus ? {
+        focusX: focus.x * (dimensions.width / info.width),
+        focusY: focus.y * (dimensions.height / info.height),
+      } : {}),
+      ...(fadeStartRatio === null ? {} : { fadeStartRatio }),
+    };
+  } finally {
+    cleanup(alphaFrame);
+  }
 }
 
 function normalizeRawPixels(
@@ -168,34 +218,22 @@ export async function scoreVideoBackdrop(backgroundPath: string): Promise<Backdr
   }
 }
 
-function even(value: number): number {
-  const rounded = Math.max(2, Math.round(value));
-  return rounded % 2 === 0 ? rounded : rounded - 1;
-}
-
-function renderedSize(bounds: AlphaBounds, composition: SpokespersonComposition): { width: number; height: number } {
-  let height = even(OUTPUT_HEIGHT * composition.scale);
-  let width = even(height * (bounds.width / Math.max(1, bounds.height)));
-  if (width > OUTPUT_WIDTH) {
-    const ratio = OUTPUT_WIDTH / width;
-    width = even(OUTPUT_WIDTH);
-    height = even(height * ratio);
-  }
-  return { width, height };
-}
-
 function foregroundFilter(bounds: AlphaBounds, composition: SpokespersonComposition): {
   filter: string;
   width: number;
   height: number;
 } {
-  const size = renderedSize(bounds, composition);
+  const size = calculateForegroundLayout(bounds, composition, OUTPUT_WIDTH, OUTPUT_HEIGHT);
   const flip = composition.flipX ? ",hflip" : "";
   const scaled = `[0:v]crop=${bounds.width}:${bounds.height}:${bounds.x}:${bounds.y}${flip},` +
     `scale=${size.width}:${size.height}:flags=lanczos,format=yuva420p`;
+  const lowerBodyFade = shouldFadeLowerBody(bounds, composition)
+    ? `,${buildLowerBodyAlphaFade(bounds.fadeStartRatio)}`
+    : "";
+  const alphaBleedCleanup = `lut=y='if(lt(val,${ALPHA_BLEED_CUTOFF}),0,val)'`;
   const alphaFilter = composition.edgeFeather > 0
-    ? `alphaextract,gblur=sigma=${composition.edgeFeather.toFixed(2)},${BOTTOM_ALPHA_FADE}`
-    : `alphaextract,${BOTTOM_ALPHA_FADE}`;
+    ? `alphaextract,${alphaBleedCleanup},gblur=sigma=${composition.edgeFeather.toFixed(2)}${lowerBodyFade}`
+    : `alphaextract,${alphaBleedCleanup}${lowerBodyFade}`;
   return {
     filter: `${scaled},split[fgc][fga];` +
       `[fga]${alphaFilter}[mask];[fgc][mask]alphamerge[fg]`,
@@ -208,11 +246,10 @@ function overlayFilter(
   bounds: AlphaBounds,
   composition: SpokespersonComposition,
 ): string {
+  const layout = calculateForegroundLayout(bounds, composition, OUTPUT_WIDTH, OUTPUT_HEIGHT);
   const foreground = foregroundFilter(bounds, composition);
-  const x = Math.round((OUTPUT_WIDTH - foreground.width) * composition.x);
-  const y = Math.round((OUTPUT_HEIGHT - foreground.height) * composition.y);
   return `${backgroundFilter};${foreground.filter};` +
-    `[bg][fg]overlay=${x}:${y}:format=auto:shortest=1[v]`;
+    `[bg][fg]overlay=${layout.x}:${layout.y}:format=auto:shortest=1[v]`;
 }
 
 function outputArgs(output: string): string[] {
@@ -229,6 +266,69 @@ interface CompositeArgs {
   bounds: AlphaBounds;
   composition: SpokespersonComposition;
   output: string;
+}
+
+interface PreserveFrameCompositeArgs {
+  foreground: string;
+  frame: { width: number; height: number };
+  output: string;
+}
+
+/**
+ * The default replacement keeps the original video canvas and alpha layer intact.
+ * Background media is the only input that is scaled or cropped to the source frame.
+ */
+function preserveFrameOverlayFilter(
+  backgroundFilter: string,
+  frame: { width: number; height: number },
+): string {
+  const { width, height } = frame;
+  return `${backgroundFilter};[0:v]scale=${width}:${height}:flags=lanczos,format=yuva420p[fg];` +
+    `[bg][fg]overlay=0:0:format=auto:shortest=1[v]`;
+}
+
+export function buildPreserveFrameColorCompositeArgs(
+  args: PreserveFrameCompositeArgs & { color: string },
+): string[] {
+  const { width, height } = args.frame;
+  return [
+    ...BRIA_ALPHA_DECODER_ARGS, "-i", args.foreground,
+    "-f", "lavfi", "-i", `color=c=${args.color}:s=${width}x${height}:r=30`,
+    "-filter_complex", preserveFrameOverlayFilter("[1:v]format=yuv420p[bg]", args.frame),
+    ...outputArgs(args.output),
+  ];
+}
+
+export function buildPreserveFrameImageCompositeArgs(
+  args: PreserveFrameCompositeArgs & { background: string },
+): string[] {
+  const { width, height } = args.frame;
+  return [
+    ...BRIA_ALPHA_DECODER_ARGS, "-i", args.foreground,
+    "-loop", "1", "-i", args.background,
+    "-filter_complex", preserveFrameOverlayFilter(
+      `[1:v]scale=${width}:${height}:force_original_aspect_ratio=increase,` +
+        `crop=${width}:${height},format=yuv420p[bg]`,
+      args.frame,
+    ),
+    ...outputArgs(args.output),
+  ];
+}
+
+export function buildPreserveFrameVideoCompositeArgs(
+  args: PreserveFrameCompositeArgs & { background: string },
+): string[] {
+  const { width, height } = args.frame;
+  return [
+    ...BRIA_ALPHA_DECODER_ARGS, "-i", args.foreground,
+    "-stream_loop", "-1", "-i", args.background,
+    "-filter_complex", preserveFrameOverlayFilter(
+      `[1:v]scale=${width}:${height}:force_original_aspect_ratio=increase,` +
+        `crop=${width}:${height},format=yuv420p[bg]`,
+      args.frame,
+    ),
+    ...outputArgs(args.output),
+  ];
 }
 
 export function buildColorCompositeArgs(args: CompositeArgs & { color: string }): string[] {
@@ -294,9 +394,11 @@ export async function recomposeForeground(
   foregroundUrl: string,
   background: Exclude<SpokespersonBackground, { mode: "original" }>,
   requestedComposition?: unknown,
+  sourceVideoUrl?: string,
 ): Promise<RecompositionResult> {
   const foreground = await downloadToTemp(foregroundUrl, "webm");
   let backdrop: string | null = null;
+  let sourceVideo: string | null = null;
   const output = tempPath("mp4");
   const chromaOutput = tempPath("mp4");
   try {
@@ -305,29 +407,53 @@ export async function recomposeForeground(
     }
 
     const alphaBounds = await analyzeForegroundBounds(foreground);
-    const scores = await scoreBackdrop(background, backdrop);
+    const preserveSourceFrame = requestedComposition == null;
+    let sourceFrame: { width: number; height: number } | null = null;
+    if (preserveSourceFrame && sourceVideoUrl) {
+      try {
+        sourceVideo = await downloadToTemp(sourceVideoUrl, "mp4");
+        sourceFrame = await probeVideoFrame(sourceVideo);
+      } catch (error) {
+        console.warn("[spokesperson-background] source frame probe failed:", String(error));
+      }
+    }
+    const frame = sourceFrame ?? { width: alphaBounds.sourceWidth, height: alphaBounds.sourceHeight };
+    const scores = preserveSourceFrame ? NEUTRAL_REGION_SCORES : await scoreBackdrop(background, backdrop);
     const composition = requestedComposition
       ? parseSpokespersonComposition(requestedComposition)
       : chooseAutomaticComposition(alphaBounds, scores);
 
     const common = { foreground, bounds: alphaBounds, composition, output };
-    const compositeArgs = background.mode === "color"
-      ? buildColorCompositeArgs({ ...common, color: background.color })
-      : background.mode === "image"
-        ? buildImageCompositeArgs({ ...common, background: backdrop! })
-        : buildVideoCompositeArgs({ ...common, background: backdrop! });
+    const compositeArgs = preserveSourceFrame
+      ? background.mode === "color"
+        ? buildPreserveFrameColorCompositeArgs({ foreground, frame, output, color: background.color })
+        : background.mode === "image"
+          ? buildPreserveFrameImageCompositeArgs({ foreground, frame, output, background: backdrop! })
+          : buildPreserveFrameVideoCompositeArgs({ foreground, frame, output, background: backdrop! })
+      : background.mode === "color"
+        ? buildColorCompositeArgs({ ...common, color: background.color })
+        : background.mode === "image"
+          ? buildImageCompositeArgs({ ...common, background: backdrop! })
+          : buildVideoCompositeArgs({ ...common, background: backdrop! });
 
     const composited = await runFfmpeg(compositeArgs);
     if (composited.code !== 0) {
       throw new Error(`背景合成失败: ${composited.stderr.slice(-800)}`);
     }
 
-    const green = await runFfmpeg(buildGreenScreenArgs({
-      foreground,
-      bounds: alphaBounds,
-      composition,
-      output: chromaOutput,
-    }));
+    const green = await runFfmpeg(preserveSourceFrame
+      ? buildPreserveFrameColorCompositeArgs({
+        foreground,
+        frame,
+        color: "0x00FF00",
+        output: chromaOutput,
+      })
+      : buildGreenScreenArgs({
+        foreground,
+        bounds: alphaBounds,
+        composition,
+        output: chromaOutput,
+      }));
     if (green.code !== 0) {
       throw new Error(`色键绿素材生成失败: ${green.stderr.slice(-800)}`);
     }
@@ -338,7 +464,7 @@ export async function recomposeForeground(
     ]);
     return { videoUrl, chromaKeyUrl, alphaBounds, composition };
   } finally {
-    cleanup(foreground, backdrop, output, chromaOutput);
+    cleanup(foreground, backdrop, sourceVideo, output, chromaOutput);
   }
 }
 
@@ -387,7 +513,7 @@ export async function advanceBackgroundProcessing(
       return { status: "FAILED", stage: "cutout", meta, error: "人物抠像完成但未返回视频" };
     }
 
-    const recomposed = await recomposeForeground(foregroundUrl, background);
+    const recomposed = await recomposeForeground(foregroundUrl, background, undefined, heygenVideoUrl);
     return {
       status: "COMPLETED",
       stage: "compositing",

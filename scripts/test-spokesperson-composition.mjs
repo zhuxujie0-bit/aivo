@@ -7,7 +7,10 @@ const require = createRequire(import.meta.url);
 const ffmpegPath = require("ffmpeg-static");
 const sharp = require("sharp");
 const {
+  buildLowerBodyAlphaFade,
+  calculateAlphaFocus,
   chooseAutomaticComposition,
+  detectLowerBodyFadeStart,
   mergeAlphaBounds,
   parseSpokespersonComposition,
   scoreBackdropPixels,
@@ -15,8 +18,6 @@ const {
 
 const OUTPUT_WIDTH = 720;
 const OUTPUT_HEIGHT = 1280;
-const BOTTOM_ALPHA_FADE =
-  "geq=lum='lum(X\\,Y)*if(lt(Y\\,H*0.92)\\,1\\,(H-Y)/(H*0.08))'";
 
 function readArg(name) {
   const index = process.argv.indexOf(name);
@@ -82,7 +83,32 @@ async function analyzeBounds(file) {
       width: Number(match[2]) - Number(match[1]) + 1,
       height: Number(match[4]) - Number(match[3]) + 1,
     }));
-  return mergeAlphaBounds(samples, dimensions.width, dimensions.height);
+  const bounds = mergeAlphaBounds(samples, dimensions.width, dimensions.height);
+  const alphaFrame = path.join(outputDir, "analysis-alpha.png");
+  await runFfmpeg([
+    "-hide_banner", "-loglevel", "error",
+    "-c:v", "libvpx-vp9", "-ss", "1", "-i", file,
+    "-vf", "alphaextract", "-frames:v", "1", "-update", "1",
+    "-y", alphaFrame,
+  ]);
+  const { data, info } = await sharp(alphaFrame)
+    .greyscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const pixels = new Uint8Array(info.width * info.height);
+  for (let index = 0; index < pixels.length; index += 1) {
+    pixels[index] = data[index * info.channels];
+  }
+  const focus = calculateAlphaFocus(pixels, info.width, info.height);
+  const fadeStartRatio = detectLowerBodyFadeStart(pixels, info.width, info.height);
+  return {
+    ...bounds,
+    ...(focus ? {
+      focusX: focus.x * (dimensions.width / info.width),
+      focusY: focus.y * (dimensions.height / info.height),
+    } : {}),
+    ...(fadeStartRatio === null ? {} : { fadeStartRatio }),
+  };
 }
 
 async function scoreImage(file) {
@@ -119,9 +145,10 @@ function foregroundFilter(bounds, composition) {
   const flip = composition.flipX ? ",hflip" : "";
   const scaled = `[0:v]crop=${bounds.width}:${bounds.height}:${bounds.x}:${bounds.y}${flip},` +
     `scale=${size.width}:${size.height}:flags=lanczos,format=yuva420p`;
+  const lowerBodyFade = buildLowerBodyAlphaFade(bounds.fadeStartRatio);
   const alphaFilter = composition.edgeFeather > 0
-    ? `alphaextract,gblur=sigma=${composition.edgeFeather.toFixed(2)},${BOTTOM_ALPHA_FADE}`
-    : `alphaextract,${BOTTOM_ALPHA_FADE}`;
+    ? `alphaextract,gblur=sigma=${composition.edgeFeather.toFixed(2)},${lowerBodyFade}`
+    : `alphaextract,${lowerBodyFade}`;
   return {
     filter: `${scaled},split[fgc][fga];` +
       `[fga]${alphaFilter}[mask];` +

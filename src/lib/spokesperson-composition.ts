@@ -5,6 +5,9 @@ export interface AlphaBounds {
   height: number;
   sourceWidth: number;
   sourceHeight: number;
+  focusX?: number;
+  focusY?: number;
+  fadeStartRatio?: number;
 }
 
 export interface BackdropRegionScores {
@@ -22,6 +25,13 @@ export interface SpokespersonComposition {
   edgeFeather: number;
 }
 
+export interface ForegroundLayout {
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+}
+
 export function scoreBackdropPixels(
   pixels: Uint8Array,
   width: number,
@@ -33,6 +43,14 @@ export function scoreBackdropPixels(
     throw new Error("背景分析像素数据不足");
   }
 
+  const edgeSamples: number[] = [];
+  for (let y = 0; y < safeHeight; y += 1) {
+    edgeSamples.push(pixels[y * safeWidth]);
+    if (safeWidth > 1) edgeSamples.push(pixels[y * safeWidth + safeWidth - 1]);
+  }
+  edgeSamples.sort((a, b) => a - b);
+  const edgeBaseline = edgeSamples[Math.floor(edgeSamples.length / 2)] ?? 0;
+
   const regions: Array<keyof BackdropRegionScores> = ["left", "center", "right"];
   const scores = {} as BackdropRegionScores;
   for (let regionIndex = 0; regionIndex < regions.length; regionIndex += 1) {
@@ -40,9 +58,15 @@ export function scoreBackdropPixels(
     const endX = regionIndex === 2 ? safeWidth : Math.floor((safeWidth * (regionIndex + 1)) / 3);
     let difference = 0;
     let comparisons = 0;
+    let total = 0;
+    let totalSquared = 0;
+    let pixelCount = 0;
     for (let y = 0; y < safeHeight; y += 1) {
       for (let x = startX; x < endX; x += 1) {
         const current = pixels[y * safeWidth + x];
+        total += current;
+        totalSquared += current * current;
+        pixelCount += 1;
         if (x + 1 < endX) {
           difference += Math.abs(current - pixels[y * safeWidth + x + 1]);
           comparisons += 1;
@@ -53,7 +77,14 @@ export function scoreBackdropPixels(
         }
       }
     }
-    scores[regions[regionIndex]] = comparisons ? difference / comparisons : 0;
+    const mean = pixelCount ? total / pixelCount : 0;
+    const variance = pixelCount
+      ? Math.max(0, totalSquared / pixelCount - mean * mean)
+      : 0;
+    const internalEdges = comparisons ? difference / comparisons : 0;
+    const backgroundContrast = Math.abs(mean - edgeBaseline);
+    scores[regions[regionIndex]] =
+      internalEdges + backgroundContrast * 0.35 + Math.sqrt(variance) * 0.15;
   }
   return scores;
 }
@@ -62,12 +93,14 @@ type PartialComposition = Partial<SpokespersonComposition> | null | undefined;
 
 const DEFAULT_COMPOSITION: SpokespersonComposition = {
   mode: "auto",
-  scale: 0.72,
-  x: 0.5,
-  y: 0.56,
+  scale: 0.58,
+  x: 0.24,
+  y: 0.58,
   flipX: false,
-  edgeFeather: 0.7,
+  edgeFeather: 0.25,
 };
+const AUTO_HORIZONTAL_SAFE_MARGIN = 24;
+const LOWER_BODY_FADE_START = 0.92;
 
 function finiteNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -75,6 +108,136 @@ function finiteNumber(value: unknown, fallback: number): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function even(value: number): number {
+  const rounded = Math.max(2, Math.round(value));
+  return rounded % 2 === 0 ? rounded : rounded - 1;
+}
+
+/**
+ * Bria keeps a fully opaque alpha edge when the person touches the source
+ * frame's bottom. Fade the lower torso gradually so that edge does not become a
+ * visible rectangular video slab after placement on a new background.
+ */
+export function detectLowerBodyFadeStart(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+): number | null {
+  if (width <= 0 || height <= 0 || pixels.length < width * height) return null;
+  const coverage: number[] = [];
+  for (let y = 0; y < height; y += 1) {
+    let active = 0;
+    for (let x = 0; x < width; x += 1) {
+      if (pixels[y * width + x] > 16) active += 1;
+    }
+    coverage.push(active / width);
+  }
+
+  const bottomStart = Math.max(0, Math.floor(height * 0.8));
+  const bottomCoverage = coverage
+    .slice(bottomStart)
+    .reduce((total, value) => total + value, 0) / Math.max(1, height - bottomStart);
+  if (bottomCoverage < 0.85) return null;
+
+  const searchStart = Math.max(0, Math.floor(height * 0.45));
+  const slabStart = coverage.findIndex((value, y) => y >= searchStart && value >= 0.6);
+  if (slabStart < 0) return null;
+  // Do not dissolve a presenter's chest or arms into the new backdrop. The
+  // composition step can reposition a clip that ends at its bottom edge; here
+  // we only soften the final pixels that would otherwise reveal a hard slab.
+  return clamp(slabStart / height, 0.88, 0.92);
+}
+
+export function buildLowerBodyAlphaFade(fadeStartRatio = LOWER_BODY_FADE_START): string {
+  const safeStart = clamp(finiteNumber(fadeStartRatio, LOWER_BODY_FADE_START), 0.6, 0.92);
+  const start = safeStart.toFixed(2);
+  const height = (1 - safeStart).toFixed(2);
+  return `geq=lum='lum(X\\,Y)*if(lt(Y\\,H*${start})\\,1\\,(H-Y)/(H*${height}))'`;
+}
+
+/**
+ * Apply a lower-body fade only when the hard source edge is visible within the
+ * canvas. A presenter anchored to the canvas bottom should stay opaque because
+ * its source edge is already outside the exported frame.
+ */
+export function shouldFadeLowerBody(
+  bounds: AlphaBounds,
+  composition: Pick<SpokespersonComposition, "scale" | "y">,
+): boolean {
+  return typeof bounds.fadeStartRatio === "number"
+    && composition.scale > 0.18
+    && composition.y < 0.95;
+}
+
+function anchoredOffset(
+  canvasSize: number,
+  layerSize: number,
+  anchor: number,
+  focusRatio = 0.5,
+): number {
+  return layerSize <= canvasSize
+    ? Math.round((canvasSize - layerSize) * anchor)
+    : Math.round(canvasSize * anchor - layerSize * focusRatio);
+}
+
+export function calculateAlphaFocus(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+): { x: number; y: number } | null {
+  if (width <= 0 || height <= 0 || pixels.length < width * height) return null;
+  let total = 0;
+  let weightedX = 0;
+  let weightedY = 0;
+  for (let y = 0; y < height; y += 1) {
+    const verticalWeight = height > 1 ? 1 - y / (height - 1) : 1;
+    for (let x = 0; x < width; x += 1) {
+      const weight = (pixels[y * width + x] / 255) * verticalWeight;
+      total += weight;
+      weightedX += x * weight;
+      weightedY += y * weight;
+    }
+  }
+  if (total <= 0) return null;
+  return { x: weightedX / total, y: weightedY / total };
+}
+
+export function calculateForegroundLayout(
+  bounds: AlphaBounds,
+  composition: SpokespersonComposition,
+  canvasWidth = 720,
+  canvasHeight = 1280,
+): ForegroundLayout {
+  let height = even(canvasHeight * composition.scale);
+  let width = even(height * (bounds.width / Math.max(1, bounds.height)));
+  if (composition.mode === "auto") {
+    const safeWidth = Math.max(2, canvasWidth - AUTO_HORIZONTAL_SAFE_MARGIN * 2);
+    if (width > safeWidth) {
+      const shrink = safeWidth / width;
+      width = even(safeWidth);
+      height = even(height * shrink);
+    }
+  }
+  const focusX = finiteNumber(bounds.focusX, bounds.x + bounds.width / 2);
+  const focusY = finiteNumber(bounds.focusY, bounds.y + bounds.height / 2);
+  const focusRatioX = clamp((focusX - bounds.x) / Math.max(1, bounds.width), 0, 1);
+  const focusRatioY = clamp((focusY - bounds.y) / Math.max(1, bounds.height), 0, 1);
+  let x = anchoredOffset(canvasWidth, width, composition.x, focusRatioX);
+  if (composition.mode === "auto" && width <= canvasWidth - AUTO_HORIZONTAL_SAFE_MARGIN * 2) {
+    x = Math.round(clamp(
+      x,
+      AUTO_HORIZONTAL_SAFE_MARGIN,
+      canvasWidth - AUTO_HORIZONTAL_SAFE_MARGIN - width,
+    ));
+  }
+  return {
+    width,
+    height,
+    x,
+    y: anchoredOffset(canvasHeight, height, composition.y, focusRatioY),
+  };
 }
 
 export function mergeAlphaBounds(
@@ -134,7 +297,7 @@ export function parseSpokespersonComposition(
 
   return {
     mode,
-    scale: clamp(finiteNumber(value.scale, finiteNumber(fallbackValue.scale, DEFAULT_COMPOSITION.scale)), 0.45, 1.05),
+    scale: clamp(finiteNumber(value.scale, finiteNumber(fallbackValue.scale, DEFAULT_COMPOSITION.scale)), 0.12, 1.05),
     x: clamp(finiteNumber(value.x, finiteNumber(fallbackValue.x, DEFAULT_COMPOSITION.x)), 0, 1),
     y: clamp(finiteNumber(value.y, finiteNumber(fallbackValue.y, DEFAULT_COMPOSITION.y)), 0, 1),
     flipX: typeof value.flipX === "boolean" ? value.flipX : fallbackValue.flipX === true,
@@ -150,7 +313,7 @@ export function chooseAutomaticComposition(
   bounds: AlphaBounds,
   scores: BackdropRegionScores = { left: 1, center: 0, right: 1 },
 ): SpokespersonComposition {
-  const orderedRegions: Array<keyof BackdropRegionScores> = ["center", "left", "right"];
+  const orderedRegions: Array<keyof BackdropRegionScores> = ["left", "right", "center"];
   const region = orderedRegions.reduce((best, candidate) =>
     finiteNumber(scores[candidate], Number.POSITIVE_INFINITY)
       < finiteNumber(scores[best], Number.POSITIVE_INFINITY)
@@ -158,23 +321,29 @@ export function chooseAutomaticComposition(
       : best,
   );
   const xByRegion: Record<keyof BackdropRegionScores, number> = {
-    left: 0.22,
+    left: 0.24,
     center: 0.5,
-    right: 0.78,
+    right: 0.76,
   };
 
   const subjectAspect = Math.max(0.1, bounds.width / Math.max(1, bounds.height));
-  const regionWidthRatio = region === "center" ? 0.56 : 0.44;
+  const regionWidthRatio = region === "center" ? 0.48 : 0.34;
   const widthLimitedScale = (720 * regionWidthRatio) / (1280 * subjectAspect);
+  const safeCanvasScale = ((720 - AUTO_HORIZONTAL_SAFE_MARGIN * 2) / 1280) / subjectAspect;
   const motionCoverage = bounds.height / Math.max(1, bounds.sourceHeight);
-  const desiredScale = motionCoverage < 0.55 ? 0.7 : 0.82;
+  const desiredScale = motionCoverage < 0.55 ? 0.58 : 0.68;
+  const isBottomTruncated = typeof bounds.fadeStartRatio === "number";
+  const normalScale = Math.max(0.22, Math.min(desiredScale, widthLimitedScale, safeCanvasScale));
 
   return parseSpokespersonComposition({
     mode: "auto",
-    scale: Math.min(desiredScale, widthLimitedScale),
+    // The lower edge of this source is a real camera crop, not a clean body
+    // boundary. Keep it below the final canvas so it reads like a natural
+    // lower-third presenter instead of a floating horizontal cutout.
+    scale: isBottomTruncated ? 0.3 : normalScale,
     x: xByRegion[region],
-    y: 0.56,
+    y: isBottomTruncated ? 1 : 0.58,
     flipX: false,
-    edgeFeather: 0.7,
+    edgeFeather: 0.25,
   });
 }

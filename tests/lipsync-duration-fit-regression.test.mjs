@@ -31,6 +31,26 @@ test("lipsync fit implements freeze, slow-motion, and loop video extension strat
   assert.match(mediaFit, /"-stream_loop",\s*"-1"/, "loop extension should use ffmpeg stream_loop");
 });
 
+test("every fitted lipsync video keeps a valid AAC audio track for HeyGen", () => {
+  assert.doesNotMatch(
+    mediaFit,
+    /"-an"/,
+    "HeyGen validates the fitted MP4 audio stream, so auto-fit output cannot strip audio",
+  );
+  assert.match(
+    mediaFit,
+    /anullsrc=channel_layout=stereo:sample_rate=48000/,
+    "a silent fallback source guarantees audio even when the original upload has no track",
+  );
+  assert.match(mediaFit, /"-map",\s*"1:a:0"/, "the fallback audio stream must be mapped into the MP4");
+  assert.match(mediaFit, /"-c:a",\s*"aac"/, "HeyGen should receive a broadly compatible AAC audio track");
+  assert.equal(
+    (mediaFit.match(/\.\.\.lipsyncAacAudioArgs\(/g) || []).length,
+    4,
+    "trim, freeze, slow-motion, and loop fitting must all include the shared audio track",
+  );
+});
+
 test("generate-video returns the lipsync fit action so the UI can explain what happened", () => {
   assert.match(generateVideoRoute, /fitAction/, "API response should include fitAction");
   assert.match(spokespersonPage, /fitAction\?:/, "spokesperson client should type the returned fitAction");

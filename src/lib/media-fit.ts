@@ -77,19 +77,38 @@ async function runVideoFitToFal(
   }
 }
 
-// Trim video to the speech duration. The original clip audio is irrelevant for
-// HeyGen lipsync, so we output video-only to avoid container duration drift.
+// HeyGen validates the fitted MP4's audio stream even though it receives the
+// spoken track separately. Always synthesize a compatible silent AAC stream so
+// a source upload without audio cannot make the lipsync request fail.
+function lipsyncAacAudioArgs(targetSec: string): string[] {
+  return [
+    "-f",
+    "lavfi",
+    "-t",
+    targetSec,
+    "-i",
+    "anullsrc=channel_layout=stereo:sample_rate=48000",
+    "-map",
+    "0:v:0",
+    "-map",
+    "1:a:0",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+  ];
+}
+
+// Trim video to the speech duration and retain a valid audio track for HeyGen.
 async function trimVideoToFal(url: string, targetSec: number): Promise<string> {
   const t = targetSec.toFixed(3);
   return await runVideoFitToFal(url, (src, out) => [
     "-y",
     "-i",
     src,
+    ...lipsyncAacAudioArgs(t),
     "-t",
     t,
-    "-map",
-    "0:v:0",
-    "-an",
     "-c:v",
     "libx264",
     "-preset",
@@ -109,11 +128,9 @@ async function freezeExtendVideoToFal(url: string, videoSec: number, targetSec: 
     "-y",
     "-i",
     src,
+    ...lipsyncAacAudioArgs(target),
     "-t",
     target,
-    "-map",
-    "0:v:0",
-    "-an",
     "-vf",
     `tpad=stop_mode=clone:stop_duration=${pad},trim=duration=${target},setpts=PTS-STARTPTS`,
     "-c:v",
@@ -135,11 +152,9 @@ async function slowVideoToFal(url: string, videoSec: number, targetSec: number):
     "-y",
     "-i",
     src,
+    ...lipsyncAacAudioArgs(target),
     "-t",
     target,
-    "-map",
-    "0:v:0",
-    "-an",
     "-vf",
     `setpts=${factor.toFixed(6)}*PTS`,
     "-c:v",
@@ -162,11 +177,9 @@ async function loopExtendVideoToFal(url: string, targetSec: number): Promise<str
     "-1",
     "-i",
     src,
+    ...lipsyncAacAudioArgs(target),
     "-t",
     target,
-    "-map",
-    "0:v:0",
-    "-an",
     "-c:v",
     "libx264",
     "-preset",

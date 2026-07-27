@@ -146,16 +146,10 @@ function LazyVideoPreview({ src, label }: { src: string; label: string }) {
     if (!isActive || !playRequested) return;
     const video = videoRef.current;
     if (!video) return;
-    let cancelled = false;
-    const play = () => {
-      if (!cancelled) void video.play().catch(() => undefined);
-    };
-    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) play();
-    else video.addEventListener("loadedmetadata", play, { once: true });
-    return () => {
-      cancelled = true;
-      video.removeEventListener("loadedmetadata", play);
-    };
+    // This call is made directly from the user's play action. The browser keeps
+    // the request pending until enough media is buffered; waiting for a separate
+    // loadedmetadata event here only adds another turn before playback can begin.
+    void video.play().catch(() => undefined);
   }, [isActive, playRequested]);
 
   const handlePlay = (event: MouseEvent<HTMLButtonElement>) => {
@@ -179,11 +173,11 @@ function LazyVideoPreview({ src, label }: { src: string; label: string }) {
           aria-label={label}
           controls
           playsInline
-          preload="metadata"
+          preload={playRequested ? "auto" : "metadata"}
           onLoadedMetadata={settleLoad}
           onError={settleLoad}
           onClick={(event) => event.stopPropagation()}
-          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+          style={{ width: "100%", height: "100%", objectFit: "contain" }}
         />
       ) : (
         <button

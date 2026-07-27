@@ -26,7 +26,7 @@ test("asset video cards defer previews and prioritize direct interaction", async
   assert.match(assetPage, /onMouseEnter=\{\(\) => requestActivation\(true\)\}/);
   assert.match(assetPage, /onFocus=\{\(\) => requestActivation\(true\)\}/);
   assert.match(assetPage, /onClick=\{handlePlay\}/);
-  assert.match(assetPage, /preload="metadata"/);
+  assert.match(assetPage, /preload=\{playRequested \? "auto" : "metadata"\}/);
   assert.doesNotMatch(assetPage, /autoPlay/);
   assert.doesNotMatch(assetPage, /Video preview|Play \$\{label\}/);
   assert.doesNotMatch(assetPage, /pointerEvents: "none"/);
@@ -35,4 +35,30 @@ test("asset video cards defer previews and prioritize direct interaction", async
   assert.match(lazyPreview, /onClick=\{\(\) => requestActivation\(true\)\}/);
   assert.match(lazyPreview, /const handlePlay[\s\S]*?event\.stopPropagation\(\)/);
   assert.match(lazyPreview, /<video[\s\S]*?onClick=\{\(event\) => event\.stopPropagation\(\)\}/);
+
+  assert.match(
+    lazyPreview,
+    /objectFit: "contain"/,
+    "asset preview cards must show the complete source frame instead of cropping it to the card",
+  );
+  assert.doesNotMatch(
+    lazyPreview,
+    /objectFit: "cover"/,
+    "the preview video itself must not crop the source frame",
+  );
+  assert.match(
+    lazyPreview,
+    /preload=\{playRequested \? "auto" : "metadata"\}/,
+    "an explicit play action should promote its own preview from metadata warming to buffering",
+  );
+  assert.match(
+    lazyPreview,
+    /if \(!isActive \|\| !playRequested\) return;[\s\S]*?void video\.play\(\)\.catch\(\(\) => undefined\);/,
+    "a play-button action must request playback immediately instead of waiting for a metadata event",
+  );
+  assert.doesNotMatch(
+    lazyPreview,
+    /addEventListener\("loadedmetadata", play/,
+    "the preview must not defer an intentional play request until metadata fires",
+  );
 });

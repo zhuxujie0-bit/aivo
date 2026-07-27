@@ -164,6 +164,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   nav: {
     links: [
       { label: "关于我们", target: "/official/about" },
+      { label: "AIVOYA · 内容出海获客", target: "https://aivoya.szyqai.com/" },
       { label: "宸域GEO · AI搜索优化", target: "https://geoveris.szyqai.com" },
       { label: "AIGC & 数字人 · 电商内容生成", target: "https://aivo.szyqai.com" },
       { label: "AI赋能方案", target: "solutions" },

@@ -227,13 +227,17 @@
 /* 图片版品牌 logo（logo.jpg）——放大到接近导航栏高度。 */
 .official-root .nav-logo .nav-logo-img { height: 54px; width: auto; max-width: none; display: block; border-radius: 8px; }
 .official-root .nav-links {
-  display: flex;
+  display: grid;
   flex: 1;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   margin-left: 48px;
   list-style: none;
+}
+.official-root .nav-links li {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
 }
 .official-root .nav-links a {
   text-decoration: none;

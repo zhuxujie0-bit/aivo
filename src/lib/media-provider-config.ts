@@ -4,6 +4,7 @@ import { getPool } from "@/lib/pg";
 
 export const MEDIA_PROVIDER_USE_CASES = [
   "ai-tool-image-edit",
+  "media-poster",
   "video-motion-control",
   "digital-human-image",
   "digital-human-lipsync",
@@ -35,6 +36,17 @@ export type ResolvedMediaProvider = MediaProviderRecord & { apiKey: string };
 const STORE_PATH = path.join(process.cwd(), "src/lib/media-providers.json");
 
 const SEED_MEDIA_PROVIDERS: MediaProviderRecord[] = [
+  {
+    id: "fal-seedream-v5-pro-poster",
+    label: "Seedream 5.0 Pro 海报生成（fal）",
+    useCase: "media-poster",
+    provider: "fal",
+    model: "bytedance/seedream/v5/pro/text-to-image",
+    baseURL: "",
+    apiKeyEnv: "FAL_KEY",
+    enabled: true,
+    order: 10,
+  },
   {
     id: "fal-seedream-v5-edit",
     label: "火山 Seedream 5.0 Pro 图片编辑（fal）",

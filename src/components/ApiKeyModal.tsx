@@ -16,6 +16,20 @@ interface KeyMeta {
   createdAt: string | null;
 }
 
+interface GeneratedKey extends KeyMeta {
+  key: string;
+}
+
+async function readApiResponse<T>(res: Response): Promise<T & { error?: string }> {
+  const text = await res.text();
+  if (!text) return {} as T & { error?: string };
+  try {
+    return JSON.parse(text) as T & { error?: string };
+  } catch {
+    throw new Error(`AIVO API request failed (${res.status})`);
+  }
+}
+
 const MASK_DOTS = "••••••••••••";
 
 function formatDate(iso: string): string {
@@ -45,11 +59,23 @@ export default function ApiKeyModal({ onClose, onToast }: ApiKeyModalProps) {
     (async () => {
       try {
         const res = await fetch("/api/api-key");
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.error || "request failed");
-        if (!cancelled) setMeta(data as KeyMeta);
-      } catch {
-        if (!cancelled) setError(t("加载密钥信息失败，请重试", "Failed to load key info. Please retry."));
+        const data = await readApiResponse<KeyMeta>(res);
+        if (!res.ok) {
+          throw new Error(
+            typeof data?.error === "string"
+              ? data.error
+              : `AIVO API request failed (${res.status})`,
+          );
+        }
+        if (!cancelled) setMeta(data);
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : t("加载密钥信息失败，请重试", "Failed to load key info. Please retry."),
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -74,15 +100,25 @@ export default function ApiKeyModal({ onClose, onToast }: ApiKeyModalProps) {
     setError(null);
     try {
       const res = await fetch("/api/api-key/rotate", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "rotate failed");
+      const data = await readApiResponse<GeneratedKey>(res);
+      if (!res.ok) {
+        throw new Error(
+          typeof data?.error === "string"
+            ? data.error
+            : `AIVO API request failed (${res.status})`,
+        );
+      }
       setFullKey(data.key as string);
       setMeta({ exists: true, prefix: data.prefix, last4: data.last4, createdAt: data.createdAt });
       setConfirming(false);
       setCopied(false);
       onToast?.(t("新密钥已生成，请立即复制保存", "New key generated — copy and save it now"));
-    } catch {
-      setError(t("生成密钥失败，请重试", "Key generation failed. Please retry."));
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : t("生成密钥失败，请重试", "Key generation failed. Please retry."),
+      );
     } finally {
       setRotating(false);
     }
@@ -155,7 +191,10 @@ export default function ApiKeyModal({ onClose, onToast }: ApiKeyModalProps) {
             {t("API 密钥", "API Key")}
           </h2>
           <p style={{ fontSize: 12, color: tokens.textAlpha(0.45) }}>
-            {t("用于以编程方式调用 ENGINTEL 生成接口", "Used to call the ENGINTEL generation API programmatically")}
+            {t(
+              "用于从你自己的服务器调用 AIVO 图片生成接口",
+              "Used by your server to call the AIVO image generation API",
+            )}
           </p>
         </div>
 
@@ -338,8 +377,8 @@ export default function ApiKeyModal({ onClose, onToast }: ApiKeyModalProps) {
         {/* Footer hint */}
         <p style={{ fontSize: 11, color: tokens.textAlpha(0.35), lineHeight: 1.5 }}>
           {t(
-            "请妥善保管密钥，不要提交到代码仓库或分享给他人。完整密钥仅在复制时可见。",
-            "Keep your key safe — never commit it to a repository or share it. The full key is visible only when copied."
+            "请只保存在服务端环境变量中，不要写入网页前端、提交到代码仓库或分享给他人。完整密钥仅在生成时显示一次。",
+            "Store it only in a server-side environment variable. Never expose it in browser code, commit it, or share it. The full key is shown only once.",
           )}
         </p>
       </div>

@@ -33,6 +33,153 @@ export async function getEffectiveCreditBalance(userId: string): Promise<Effecti
   return { source: "personal", organizationId: null, balance: await getUserBalance(userId) };
 }
 
+export async function chargeCreditsFromSource(
+  userId: string,
+  amount: number,
+  reason: string,
+  ref: string,
+  source: EffectiveCreditBalance["source"],
+  organizationId: string | null,
+): Promise<number> {
+  if (source === "personal") {
+    return chargeCredits(userId, amount, reason, ref);
+  }
+  if (!organizationId) throw new Error("enterprise_credit_source_missing");
+
+  const pool = getPool();
+  if (!pool) throw new Error("database_unavailable");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const prior = await client.query(
+      `SELECT organization_id, balance_after
+         FROM enterprise_credit_ledger
+        WHERE ref = $1
+        LIMIT 1`,
+      [ref],
+    );
+    if (prior.rows[0]) {
+      if (String(prior.rows[0].organization_id) !== organizationId) {
+        throw new Error("enterprise_credit_ref_source_mismatch");
+      }
+      await client.query("COMMIT");
+      return Number(prior.rows[0].balance_after);
+    }
+    const locked = await client.query(
+      `SELECT shared_credits
+         FROM enterprise_organizations
+        WHERE id = $1
+          AND subscription_status = 'active'
+          AND expires_at > now()
+        FOR UPDATE`,
+      [organizationId],
+    );
+    const balance = Number(locked.rows[0]?.shared_credits ?? -1);
+    if (balance < amount) {
+      throw new InsufficientCreditsError(Math.max(0, balance), amount);
+    }
+    const next = balance - amount;
+    await client.query(
+      `UPDATE enterprise_organizations
+          SET shared_credits = $1, updated_at = now()
+        WHERE id = $2`,
+      [next, organizationId],
+    );
+    await client.query(
+      `INSERT INTO enterprise_credit_ledger
+         (organization_id, actor_user_id, delta, balance_after, reason, ref)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [organizationId, userId, -amount, next, reason, ref],
+    );
+    await client.query("COMMIT");
+    return next;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function refundCreditsToSource(
+  userId: string,
+  amount: number,
+  reason: string,
+  refundRef: string,
+  chargeRef: string,
+  source: EffectiveCreditBalance["source"],
+  organizationId: string | null,
+): Promise<number | null> {
+  if (source === "personal") {
+    return refundCredits(userId, amount, reason, refundRef);
+  }
+  if (!organizationId) return null;
+
+  const pool = getPool();
+  if (!pool) return null;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const original = await client.query(
+      `SELECT organization_id
+         FROM enterprise_credit_ledger
+        WHERE ref = $1 AND delta < 0
+        LIMIT 1`,
+      [chargeRef],
+    );
+    if (
+      !original.rows[0]
+      || String(original.rows[0].organization_id) !== organizationId
+    ) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    const prior = await client.query(
+      `SELECT organization_id, balance_after
+         FROM enterprise_credit_ledger
+        WHERE ref = $1
+        LIMIT 1`,
+      [refundRef],
+    );
+    if (prior.rows[0]) {
+      if (String(prior.rows[0].organization_id) !== organizationId) {
+        throw new Error("enterprise_refund_ref_source_mismatch");
+      }
+      await client.query("COMMIT");
+      return Number(prior.rows[0].balance_after);
+    }
+    const locked = await client.query(
+      `SELECT shared_credits
+         FROM enterprise_organizations
+        WHERE id = $1
+        FOR UPDATE`,
+      [organizationId],
+    );
+    if (!locked.rows[0]) throw new Error("enterprise_not_found");
+    const next = Number(locked.rows[0].shared_credits) + amount;
+    await client.query(
+      `UPDATE enterprise_organizations
+          SET shared_credits = $1, updated_at = now()
+        WHERE id = $2`,
+      [next, organizationId],
+    );
+    await client.query(
+      `INSERT INTO enterprise_credit_ledger
+         (organization_id, actor_user_id, delta, balance_after, reason, ref)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [organizationId, userId, amount, next, reason, refundRef],
+    );
+    await client.query("COMMIT");
+    return next;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    console.error("[enterprise-credits] exact-source refund failed:", error);
+    return null;
+  } finally {
+    client.release();
+  }
+}
+
 export async function chargeEffectiveCredits(
   userId: string, amount: number, reason: string, ref: string,
 ): Promise<EffectiveCreditBalance> {

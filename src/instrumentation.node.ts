@@ -27,6 +27,10 @@ export async function registerNodeInstrumentation(): Promise<void> {
   await ensureGeneratedAssetsSchema();
   const { ensureEnterpriseSchema } = await import("@/lib/enterprise-schema");
   await ensureEnterpriseSchema();
+  const { ensurePublicMediaSchema } = await import(
+    "@/lib/public-api/schema"
+  );
+  await ensurePublicMediaSchema();
   started = true;
 
   process.on("unhandledRejection", (reason) => {
@@ -51,6 +55,9 @@ export async function registerNodeInstrumentation(): Promise<void> {
     reconcilePendingSpokespersonAssets,
   } = await import("@/lib/generated-assets");
   const { captureVideoAsset } = await import("@/lib/generation-capture");
+  const { sweepPublicMediaJobs } = await import(
+    "@/lib/public-api/media-job-service"
+  );
 
   let running = false;
 
@@ -58,6 +65,10 @@ export async function registerNodeInstrumentation(): Promise<void> {
     if (running) return;
     running = true;
     try {
+      const publicJobs = await sweepPublicMediaJobs();
+      if (publicJobs > 0) {
+        console.log(`[sweeper] refreshed ${publicJobs} public media job(s)`);
+      }
       const rebound = await reconcilePendingSpokespersonAssets();
       if (rebound > 0) {
         console.log(`[sweeper] repaired ${rebound} spokesperson video asset bind(s)`);

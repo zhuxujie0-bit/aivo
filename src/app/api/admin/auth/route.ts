@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   verifyAdminCredentials,
+  createAdminSessionCookie,
   ADMIN_COOKIE,
-  ADMIN_COOKIE_VALUE,
   ADMIN_SESSION_MAX_AGE,
 } from "@/lib/admin-auth";
 import { writeAudit } from "@/lib/admin-audit";
@@ -23,8 +23,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "用户名或密码错误" }, { status: 401 });
   }
 
+  const sessionCookie = createAdminSessionCookie();
+  if (!sessionCookie) {
+    return NextResponse.json(
+      { error: "后台会话密钥未配置" },
+      { status: 503 },
+    );
+  }
+
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(ADMIN_COOKIE, ADMIN_COOKIE_VALUE, {
+  res.cookies.set(ADMIN_COOKIE, sessionCookie, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",

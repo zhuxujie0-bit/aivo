@@ -17,7 +17,57 @@ const PROTECTED_PREFIXES = ['/agent', '/api/enterprise', '/api/agent', '/api/gen
 // EXCEPT the login page (/admin/login) and the auth API (/api/admin/auth) which
 // must stay reachable to obtain that cookie in the first place.
 const ADMIN_COOKIE = 'engintel_admin'
-const ADMIN_COOKIE_VALUE = 'valid'
+const ADMIN_SESSION_VERSION = 'v1'
+
+function adminSessionSecret(): string | null {
+  return process.env.ADMIN_SESSION_SECRET
+    || process.env.SESSION_SECRET
+    || process.env.ADMIN_PASSWORD
+    || null
+}
+
+function adminSessionMessage(expiresAt: number): string {
+  return `aivo-admin:${ADMIN_SESSION_VERSION}:${expiresAt}`
+}
+
+function fromHex(value: string): ArrayBuffer {
+  return Uint8Array.from(
+    value.match(/.{2}/g) ?? [],
+    byte => Number.parseInt(byte, 16),
+  ).buffer as ArrayBuffer
+}
+
+async function hasValidAdminCookie(req: NextRequest): Promise<boolean> {
+  const value = req.cookies.get(ADMIN_COOKIE)?.value
+  const secret = adminSessionSecret()
+  if (!value || !secret) return false
+  const [version, rawExpiresAt, signature, ...rest] = value.split('.')
+  if (
+    rest.length > 0
+    || version !== ADMIN_SESSION_VERSION
+    || !/^\d+$/.test(rawExpiresAt ?? '')
+    || !/^[a-f0-9]{64}$/.test(signature ?? '')
+  ) {
+    return false
+  }
+  const expiresAt = Number(rawExpiresAt)
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) {
+    return false
+  }
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  return crypto.subtle.verify(
+    'HMAC',
+    key,
+    fromHex(signature),
+    new TextEncoder().encode(adminSessionMessage(expiresAt)),
+  )
+}
 
 function isAdminPath(pathname: string): boolean {
   return pathname === '/admin' || pathname.startsWith('/admin/') || pathname.startsWith('/api/admin')
@@ -43,8 +93,7 @@ export async function proxy(req: NextRequest) {
   if (isAdminPath(pathname)) {
     if (isAdminPublic(pathname)) return NextResponse.next()
 
-    const admin = req.cookies.get(ADMIN_COOKIE)
-    if (admin?.value === ADMIN_COOKIE_VALUE) return NextResponse.next()
+    if (await hasValidAdminCookie(req)) return NextResponse.next()
 
     // API → 401 JSON; pages → redirect to the admin login.
     if (pathname.startsWith('/api/admin')) {
@@ -89,8 +138,7 @@ export async function proxy(req: NextRequest) {
   // otherwise the upload is redirected to /login and fails. Scoped to /api/upload
   // so the admin gate stays otherwise independent of the user gate.
   if (pathname.startsWith('/api/upload')) {
-    const admin = req.cookies.get(ADMIN_COOKIE)
-    if (admin?.value === ADMIN_COOKIE_VALUE) return NextResponse.next()
+    if (await hasValidAdminCookie(req)) return NextResponse.next()
   }
 
   const auth = req.cookies.get('szyqai_auth')

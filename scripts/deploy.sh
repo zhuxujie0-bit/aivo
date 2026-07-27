@@ -23,9 +23,6 @@ echo "[deploy] installing production dependencies…"
 # Prefer a clean, lockfile-exact install; fall back to install if ci can't run.
 npm ci --omit=dev || npm install --omit=dev
 
-echo "[deploy] applying public API database schema…"
-AIVO_ENV_FILE="/opt/engintel/.env" node scripts/apply-public-media-api-migration.mjs
-
 echo "[deploy] reloading pm2 process '$PM2_NAME'…"
 if pm2 describe "$PM2_NAME" > /dev/null 2>&1; then
   # reload = zero-downtime restart; --update-env re-reads the process env

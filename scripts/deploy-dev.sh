@@ -21,9 +21,6 @@ cd "$APP_DIR"
 echo "[deploy-dev] installing production dependencies…"
 npm ci --omit=dev || npm install --omit=dev
 
-echo "[deploy-dev] applying public API database schema…"
-AIVO_ENV_FILE="/opt/engintel-dev/.env" node scripts/apply-public-media-api-migration.mjs
-
 echo "[deploy-dev] reloading pm2 process '$PM2_NAME'…"
 if pm2 describe "$PM2_NAME" > /dev/null 2>&1; then
   pm2 reload "$PM2_NAME" --update-env

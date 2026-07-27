@@ -87,27 +87,27 @@ test("the public poster endpoint is protected by the generated bearer key", asyn
   assert.match(modal, /err instanceof Error/);
 });
 
-test("dev and production deployments apply the public API schema before restart", async () => {
-  const [runner, productionWorkflow, devWorkflow, productionDeploy, devDeploy] =
-    await Promise.all([
-      read("scripts/apply-public-media-api-migration.mjs"),
-      read(".github/workflows/deploy.yml"),
-      read(".github/workflows/deploy-dev.yml"),
-      read("scripts/deploy.sh"),
-      read("scripts/deploy-dev.sh"),
-    ]);
+test("server startup ensures the public API schema before starting workers", async () => {
+  const [schema, instrumentation] = await Promise.all([
+    read("src/lib/public-api/schema.ts"),
+    read("src/instrumentation.node.ts"),
+  ]);
 
-  assert.match(runner, /DATABASE_URL/);
-  assert.match(runner, /0026_public_media_api\.sql/);
-  assert.match(runner, /client\.query\(migrationSql\)/);
+  assert.match(schema, /export const PUBLIC_MEDIA_SCHEMA_SQL/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS api_clients/i);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS public_api_keys/i);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS public_media_jobs/i);
+  assert.match(schema, /export async function ensurePublicMediaSchema/);
+  assert.match(schema, /pool\.query\(PUBLIC_MEDIA_SCHEMA_SQL\)/);
 
-  for (const workflow of [productionWorkflow, devWorkflow]) {
-    assert.match(workflow, /apply-public-media-api-migration\.mjs/);
-    assert.match(workflow, /0026_public_media_api\.sql/);
-  }
-
-  assert.match(productionDeploy, /AIVO_ENV_FILE="\/opt\/engintel\/\.env"/);
-  assert.match(productionDeploy, /apply-public-media-api-migration\.mjs/);
-  assert.match(devDeploy, /AIVO_ENV_FILE="\/opt\/engintel-dev\/\.env"/);
-  assert.match(devDeploy, /apply-public-media-api-migration\.mjs/);
+  assert.match(instrumentation, /ensureEnterpriseSchema/);
+  assert.match(instrumentation, /ensurePublicMediaSchema/);
+  assert.ok(
+    instrumentation.indexOf("await ensureEnterpriseSchema()") <
+      instrumentation.indexOf("await ensurePublicMediaSchema()"),
+  );
+  assert.ok(
+    instrumentation.indexOf("await ensurePublicMediaSchema()") <
+      instrumentation.indexOf("sweepPublicMediaJobs"),
+  );
 });

@@ -27,6 +27,10 @@ export async function registerNodeInstrumentation(): Promise<void> {
   await ensureGeneratedAssetsSchema();
   const { ensureEnterpriseSchema } = await import("@/lib/enterprise-schema");
   await ensureEnterpriseSchema();
+  const { ensurePublicMediaSchema } = await import(
+    "@/lib/public-api/schema"
+  );
+  await ensurePublicMediaSchema();
   started = true;
 
   process.on("unhandledRejection", (reason) => {

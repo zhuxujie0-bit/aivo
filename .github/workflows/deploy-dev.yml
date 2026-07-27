@@ -50,13 +50,11 @@ jobs:
       - name: Prepare deploy bundle
         run: |
           rm -rf deploy-bundle
-          mkdir -p deploy-bundle/scripts deploy-bundle/supabase/migrations
+          mkdir -p deploy-bundle
           cp -r .next deploy-bundle/
           cp -r public deploy-bundle/ 2>/dev/null || true
           cp package.json package-lock.json deploy-bundle/
           cp next.config.ts deploy-bundle/ 2>/dev/null || true
-          cp scripts/apply-public-media-api-migration.mjs deploy-bundle/scripts/
-          cp supabase/migrations/0026_public_media_api.sql deploy-bundle/supabase/migrations/
 
       - name: Configure SSH
         run: |

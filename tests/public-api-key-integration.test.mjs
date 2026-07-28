@@ -99,6 +99,8 @@ test("server startup ensures the public API schema before starting workers", asy
   assert.match(schema, /CREATE TABLE IF NOT EXISTS public_media_jobs/i);
   assert.match(schema, /export async function ensurePublicMediaSchema/);
   assert.match(schema, /pool\.query\(PUBLIC_MEDIA_SCHEMA_SQL\)/);
+  assert.doesNotMatch(schema, /SET credit_user_id = NULL/i);
+  assert.doesNotMatch(schema, /SET credit_state = CASE/i);
 
   assert.match(instrumentation, /ensureEnterpriseSchema/);
   assert.match(instrumentation, /ensurePublicMediaSchema/);

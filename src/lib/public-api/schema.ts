@@ -91,63 +91,6 @@ export const PUBLIC_MEDIA_SCHEMA_SQL = `
   ALTER TABLE public_media_jobs ADD COLUMN IF NOT EXISTS provider_credential_token TEXT;
   ALTER TABLE public_media_jobs ADD COLUMN IF NOT EXISTS provider_callback_expected BOOLEAN NOT NULL DEFAULT false;
 
-  UPDATE public_media_jobs j
-     SET credit_state = CASE
-       WHEN EXISTS (
-         SELECT 1 FROM credit_ledger l WHERE l.ref = 'refund:' || j.credit_ref
-       ) OR EXISTS (
-         SELECT 1 FROM enterprise_credit_ledger l WHERE l.ref = 'refund:' || j.credit_ref
-       ) THEN 'refunded'
-       WHEN EXISTS (
-         SELECT 1 FROM credit_ledger l WHERE l.ref = j.credit_ref AND l.delta < 0
-       ) OR EXISTS (
-         SELECT 1 FROM enterprise_credit_ledger l WHERE l.ref = j.credit_ref AND l.delta < 0
-       ) THEN 'charged'
-       ELSE 'none'
-     END
-   WHERE j.credit_ref IS NOT NULL
-     AND j.credit_amount > 0
-     AND j.credit_state <> 'refunded';
-
-  UPDATE public_media_jobs j
-     SET credit_user_id = NULL,
-         credit_amount = 0,
-         credit_ref = NULL,
-         credit_state = 'none',
-         credit_source = NULL,
-         credit_organization_id = NULL
-   WHERE j.credit_ref IS NOT NULL
-     AND NOT EXISTS (
-       SELECT 1 FROM credit_ledger l
-        WHERE l.ref = j.credit_ref AND l.delta < 0
-     )
-     AND NOT EXISTS (
-       SELECT 1 FROM enterprise_credit_ledger l
-        WHERE l.ref = j.credit_ref AND l.delta < 0
-     );
-
-  UPDATE public_media_jobs j
-     SET credit_source = 'personal',
-         credit_organization_id = NULL
-   WHERE j.credit_ref IS NOT NULL
-     AND j.credit_source IS NULL
-     AND EXISTS (
-       SELECT 1 FROM credit_ledger l
-        WHERE l.ref = j.credit_ref AND l.delta < 0
-     );
-
-  UPDATE public_media_jobs j
-     SET credit_source = 'enterprise',
-         credit_organization_id = source.organization_id::text
-    FROM (
-      SELECT DISTINCT ON (ref) ref, organization_id
-        FROM enterprise_credit_ledger
-       WHERE ref IS NOT NULL AND delta < 0
-       ORDER BY ref, created_at ASC
-    ) source
-   WHERE j.credit_ref = source.ref
-     AND j.credit_source IS NULL;
-
   CREATE INDEX IF NOT EXISTS idx_public_media_jobs_pending
     ON public_media_jobs(state, updated_at)
     WHERE state IN ('queued', 'running');

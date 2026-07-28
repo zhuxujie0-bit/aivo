@@ -102,6 +102,8 @@ test("public poster generation charges the key owner and refunds failed provider
   assert.match(migration, /credit_source/i);
   assert.match(migration, /credit_organization_id/i);
   assert.match(migration, /poll_attempts/i);
+  assert.doesNotMatch(migration, /SET credit_user_id = NULL/i);
+  assert.doesNotMatch(migration, /SET credit_state = CASE/i);
   assert.match(store, /setPublicMediaJobCharged/);
   assert.match(store, /setPublicMediaJobRefunded/);
   assert.match(service, /job\.creditState !== "charged"/);

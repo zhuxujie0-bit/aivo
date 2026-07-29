@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import test from "node:test";
+
+const page = readFileSync(new URL("../src/app/official/page.tsx", import.meta.url), "utf8");
+const client = readFileSync(new URL("../src/app/official/OfficialClient.tsx", import.meta.url), "utf8");
+const css = readFileSync(new URL("../src/app/official/site.css", import.meta.url), "utf8");
+
+test("official homepage adds the Aivoya external product card before the existing products", () => {
+  assert.match(page, /const aivoyaProduct = \{[\s\S]*?name: "Aivoya"[\s\S]*?href: "https:\/\/aivoya\.szyqai\.com"/);
+  assert.match(page, /const productEntries = \[aivoyaProduct, \.\.\.c\.products\.items\]/);
+  assert.match(page, /p\.theme === "aivoya"[\s\S]*?src="\/solutions\/aivoya-compass-logo\.png"/);
+  assert.match(page, /target="_blank"[\s\S]*?rel="noopener noreferrer"/);
+  assert.equal(existsSync(new URL("../public/solutions/aivoya-compass-logo.png", import.meta.url)), true);
+});
+
+test("official homepage keeps four readable card columns and applies the centered Aivoya logo theme", () => {
+  assert.match(css, /\.official-root \.product-cards-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(css, /@media \(max-width:\s*1260px\)\s*\{[\s\S]*?\.official-root \.product-cards-grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*1fr\)/);
+  assert.match(css, /\.official-root \.product-entry-card\.aivoya \.card-logo-icon\s*\{[^}]*background:\s*#063c31;[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s);
+});
+
+test("official solutions insert Aivoya at 02 and shift following section ids", () => {
+  assert.match(page, /\{\/\* 02 Aivoya[\s\S]*?id="sol-2"[\s\S]*?Aivoya 智能获客/);
+  assert.match(page, /id="sol-3"[\s\S]*?<span className="seg-num purple">03<\/span>/);
+  assert.match(page, /id="sol-4"[\s\S]*?<span className="seg-num teal">04<\/span>/);
+  assert.match(page, /id="sol-5"[\s\S]*?<span className="seg-num dark">05<\/span>/);
+  assert.match(client, /src\?: string[\s\S]*?imageSrc = src \?\?/);
+  assert.equal(existsSync(new URL("../public/solutions/aivoya-growth-dashboard.png", import.meta.url)), true);
+});

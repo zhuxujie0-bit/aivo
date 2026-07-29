@@ -529,20 +529,22 @@ export function SolutionImage({
   index,
   tone,
   label,
+  src,
 }: {
   index: number;
   tone: "blue" | "purple";
   label?: string;
+  src?: string;
 }) {
   const [ok, setOk] = useState(true);
   const [loaded, setLoaded] = useState(false);
-  const src = `https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/solution-${index + 1}.png`;
+  const imageSrc = src ?? `https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/solution-${index + 1}.png`;
   return (
     <div className={`solution-media ${tone}`}>
       {ok && (
         // eslint-disable-next-line @next/next/no-img-element -- 本地静态图，缺图需 onError 降级
         <img
-          src={src}
+          src={imageSrc}
           alt={label ?? ""}
           loading="lazy"
           className={loaded ? "loaded" : ""}

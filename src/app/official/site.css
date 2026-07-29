@@ -743,7 +743,7 @@
 .official-root .mac-body .tags { justify-content: center; margin-top: 18px; }
 
 /* ── Product Entry Cards ── */
-.official-root .product-cards-grid { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 22px; row-gap: 0; }
+.official-root .product-cards-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 22px; row-gap: 22px; }
 .official-root .product-entry-card {
   padding: 0 36px;
   border-radius: var(--radius-lg);
@@ -771,6 +771,7 @@
 }
 .official-root .product-entry-card.geo::before { background: var(--geo-gradient); }
 .official-root .product-entry-card.szyq::before { background: var(--szyq-gradient); }
+.official-root .product-entry-card.aivoya::before { background: linear-gradient(135deg, #063c31 0%, #0b9b84 100%); }
 .official-root .product-entry-card:hover {
   background: var(--glass-hover);
   border-color: rgba(14, 22, 38, 0.12);
@@ -792,6 +793,7 @@
 .official-root .product-entry-card .card-logo-img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
 .official-root .product-entry-card.geo .card-logo-icon { background: rgba(47, 111, 235, 0.12); color: var(--geo-blue); }
 .official-root .product-entry-card.szyq .card-logo-icon { background: rgba(107, 78, 255, 0.12); color: var(--szyq-purple); }
+.official-root .product-entry-card.aivoya .card-logo-icon { background: #063c31; color: #fff; align-items: center; justify-content: center; }
 .official-root .product-entry-card .card-logo h3 { font-family: var(--font-heading); font-size: 23px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
 .official-root .product-entry-card .card-logo .card-subtitle { font-size: 13px; color: var(--ink-mute); font-weight: 400; margin-top: 3px; }
 .official-root .product-entry-card .card-desc { color: var(--ink-soft); font-size: 15px; line-height: 1.75; margin-bottom: 26px; }
@@ -806,6 +808,7 @@
 .official-root .product-entry-card .card-metric .val { font-family: var(--font-heading); font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
 .official-root .product-entry-card.geo .card-metric .val { color: var(--geo-blue); }
 .official-root .product-entry-card.szyq .card-metric .val { color: var(--szyq-purple); }
+.official-root .product-entry-card.aivoya .card-metric .val { color: #087f6d; }
 .official-root .product-entry-card .card-metric .lbl { font-size: 11px; color: var(--ink-mute); margin-top: 3px; }
 .official-root .product-entry-card .card-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 30px; align-items: center; }
 .official-root .product-entry-card .card-tag { padding: 5px 11px; border-radius: var(--radius-pill); font-size: 11px; font-weight: 600; border: 1px solid; }
@@ -826,6 +829,7 @@
 .official-root .brand-chip img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .official-root .product-entry-card.geo .card-tag { border-color: rgba(47, 111, 235, 0.22); color: var(--geo-blue); background: rgba(47, 111, 235, 0.07); }
 .official-root .product-entry-card.szyq .card-tag { border-color: rgba(107, 78, 255, 0.22); color: var(--szyq-purple); background: rgba(107, 78, 255, 0.07); }
+.official-root .product-entry-card.aivoya .card-tag { border-color: rgba(8, 127, 109, 0.24); color: #087f6d; background: rgba(8, 127, 109, 0.07); }
 .official-root .product-entry-card .card-btn {
   display: inline-flex;
   align-items: center;
@@ -846,6 +850,8 @@
 .official-root .product-entry-card.geo .card-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -8px var(--geo-blue-glow); }
 .official-root .product-entry-card.szyq .card-btn { background: var(--szyq-gradient); color: #fff; box-shadow: 0 8px 22px -6px var(--szyq-purple-glow); }
 .official-root .product-entry-card.szyq .card-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -8px var(--szyq-purple-glow); }
+.official-root .product-entry-card.aivoya .card-btn { background: linear-gradient(135deg, #087f6d 0%, #21bfa8 100%); color: #fff; box-shadow: 0 8px 22px -6px rgba(8, 127, 109, 0.42); }
+.official-root .product-entry-card.aivoya .card-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -8px rgba(8, 127, 109, 0.52); }
 /* Synix 主题（青 → 蓝渐变，与 AIVO/GEO 卡同一套风格）。 */
 .official-root .product-entry-card.synix::before { background: linear-gradient(135deg, #0bb39a 0%, #3a5bff 100%); }
 .official-root .product-entry-card.synix .card-logo-icon { background: rgba(11, 179, 154, 0.12); color: #0bb39a; }
@@ -1369,6 +1375,9 @@
 @media (max-width: 980px) {
   .official-root .about-grid { grid-template-columns: 1fr; gap: 48px; }
   .official-root .about-visual { min-height: 320px; order: -1; }
+}
+@media (max-width: 1260px) {
+  .official-root .product-cards-grid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 900px) {
   .official-root .solutions-grid,

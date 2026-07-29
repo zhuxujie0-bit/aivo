@@ -794,7 +794,8 @@
 .official-root .product-entry-card .card-logo-img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
 .official-root .product-entry-card.geo .card-logo-icon { background: rgba(47, 111, 235, 0.12); color: var(--geo-blue); }
 .official-root .product-entry-card.szyq .card-logo-icon { background: rgba(107, 78, 255, 0.12); color: var(--szyq-purple); }
-.official-root .product-entry-card.aivoya .card-logo-icon { background: #063c31; color: #fff; align-items: center; justify-content: center; }
+.official-root .product-entry-card.aivoya .card-logo-icon { background: #063c31; color: #fff; align-items: center; justify-content: center; overflow: hidden; }
+.official-root .product-entry-card.aivoya .card-logo-img { object-fit: cover; object-position: center; }
 .official-root .product-entry-card .card-logo h3 { font-family: var(--font-heading); font-size: 23px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
 .official-root .product-entry-card .card-logo .card-subtitle { font-size: 13px; color: var(--ink-mute); font-weight: 400; margin-top: 3px; }
 .official-root .product-entry-card .card-desc { color: var(--ink-soft); font-size: 15px; line-height: 1.75; margin-bottom: 26px; }

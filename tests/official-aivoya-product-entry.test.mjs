@@ -28,6 +28,11 @@ test("official products use the approved wide four-card layout and four-product 
   assert.match(css, /@media \(max-width:\s*1259px\)\s*\{[\s\S]*?\.official-root \.product-cards-grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*1fr\)/);
 });
 
+test("Aivoya compass mark stays centered in its square product tile", () => {
+  assert.match(css, /\.official-root \.product-entry-card\.aivoya \.card-logo-img\s*\{[^}]*object-fit:\s*cover;[^}]*object-position:\s*center;/s);
+  assert.match(css, /\.official-root \.product-entry-card\.aivoya \.card-logo-icon\s*\{[^}]*overflow:\s*hidden;/s);
+});
+
 test("official solutions insert Aivoya at 02 and shift following section ids", () => {
   assert.match(page, /\{\/\* 02 Aivoya[\s\S]*?id="sol-2"[\s\S]*?Aivoya 智能获客/);
   assert.match(page, /id="sol-3"[\s\S]*?<span className="seg-num purple">03<\/span>/);

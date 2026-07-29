@@ -62,21 +62,16 @@ export default function CreateHero({ mode, onModeChange }: CreateHeroProps) {
     <div style={{ position: 'relative', width: '100%', fontFamily: FONT }}>
       <style>{KEYFRAMES}</style>
 
-      {/* 1. Dismissable promo bar
-          Full-bleed: the page wraps this in a maxWidth:1280 + padding:0 24px
-          container (agent/create/page.tsx), which would leave white gutters on
-          both sides. Break out to fill the whole content area (viewport minus the
-          85px sidebar). The scroll container has overflowX:hidden, so no h-scroll. */}
+      {/* 1. Dismissable promo bar. CreatePage mounts this hero directly inside
+          its scrolling content area, so 100% always fills the space beside the
+          sidebar without mixing viewport and container measurements. */}
       {promoOpen && (
         <div
           style={{
-            /* Anchor to the content area (85px sidebar → left edge at viewport 85px).
-               marginLeft pulls back from the centered maxWidth:1280 wrapper to that
-               edge; width fills the rest of the viewport. */
             position: 'relative',
-            width: 'calc(100vw - 85px)',
-            maxWidth: 'calc(100vw - 85px)',
-            marginLeft: 'min(-24px, calc(658.5px - 50vw))',
+            width: '100%',
+            maxWidth: 'none',
+            marginLeft: 0,
             minHeight: 38,
             display: 'flex',
             alignItems: 'center',

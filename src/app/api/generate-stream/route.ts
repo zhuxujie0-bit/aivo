@@ -16,6 +16,7 @@ import { createPending, markDone, markFailed } from "@/lib/generated-assets";
 import { applyCompliance, resolveIsFood, type Evidence } from "@/lib/compliance-guard";
 import { safeClientMessage } from "@/lib/client-error";
 import { proxifyAll, resolveInput, resolveInputs } from "@/lib/media-proxy";
+import { normalizeImageReferences } from "@/lib/generation-reference";
 
 export const maxDuration = 300;
 
@@ -91,7 +92,8 @@ export async function POST(req: NextRequest) {
       ? ((body as { imageUrls?: unknown[] }).imageUrls as unknown[]).filter((u): u is string => typeof u === "string" && !!u)
       : []
   );
-  const userRefs: string[] = refImageUrls.length ? refImageUrls : imageUrl ? [imageUrl] : [];
+  const references = normalizeImageReferences(imageUrl, refImageUrls);
+  const userRefs = references.references;
 
   // Resolve the food flag SERVER-SIDE (food-efficacy ban defaults ON): auto-detect
   // from the prompt + optional category; body.isFood can only force it ON. This is
@@ -124,7 +126,7 @@ export async function POST(req: NextRequest) {
     userId,
     kind: "image",
     provider: "openai",
-    model: imageUrl ? "gpt-image-edit" : "gpt-image",
+    model: references.mode === "none" ? "gpt-image" : "gpt-image-edit",
     cost: charge.charged ? totalCost : 0,
     chargeRef: charge.charged ? chargeRef : null,
     chargeReason: REASON,
@@ -189,10 +191,13 @@ export async function POST(req: NextRequest) {
         const languageGuard = lang
           ? `CRITICAL LANGUAGE REQUIREMENT: Any visible text, headline, label, packaging copy, UI text, or caption rendered inside the image must be in ${promptLangLabel(lang)} only. Do not render English text unless the target language is English.\n\n`
           : "";
-        let genPrompt = languageGuard + safePrompt;
+        const productIdentityLock = references.mode === "none"
+          ? ""
+          : "PRODUCT IDENTITY LOCK (MANDATORY): The supplied reference photo is the authoritative product. Reproduce only that exact product's geometry, proportions, material, finish, holes, fasteners, markings, and color. A broad text label must never replace it with a generic or unrelated product. Do not turn the referenced product into a watch, wearable, electronics device, or any other category unless the reference itself is that product.\n\n";
+        let genPrompt = languageGuard + productIdentityLock + safePrompt;
         let groundRefBytes: Buffer | null = null;
         let groundRefMime = "image/jpeg";
-        if (!imageUrl && productName && shouldGroundFromWeb({ hasUserPhoto: false, productName, deliverable })) {
+        if (references.mode === "none" && productName && shouldGroundFromWeb({ hasUserPhoto: false, productName, deliverable })) {
           send({ event: "grounding", status: "searching" });
           const g = await groundProductFromWeb(productName);
           if (g) {
@@ -224,8 +229,8 @@ export async function POST(req: NextRequest) {
           "[Multiple reference photos] You are given several photos of the SAME product from different angles / states (some may have text or overlays baked in). Reproduce ONLY the real product's true appearance, choosing the angle / state most relevant to the requested image; ignore any text, badges, or graphics in the references. ";
         const imageUrls: string[] = userRefs.length > 1
           ? await editImagesMulti({ prompt: MULTI_REF_HINT + genPrompt, imageUrls: userRefs, size, quality, n: count })
-          : imageUrl
-          ? await editImages({ prompt: genPrompt, imageUrl, size, quality, n: count })
+          : references.mode === "single" && references.primary
+          ? await editImages({ prompt: genPrompt, imageUrl: references.primary, size, quality, n: count })
           : groundRefBytes
           ? await editImagesFromBytes({ prompt: genPrompt, imageBytes: groundRefBytes, mimeType: groundRefMime, size, quality, n: count })
           : await generateImages({ prompt: genPrompt, size, quality, n: count });

@@ -23,6 +23,7 @@ import { markDone, markFailed, findByRequestId, type GeneratedAsset } from "@/li
 import { refundForAsset } from "@/lib/generation-capture";
 import { safeErrorResponse } from "@/lib/client-error";
 import { proxify } from "@/lib/media-proxy";
+import { publicBaseUrlFromHeaders, toPublicUrl } from "@/lib/public-url";
 import { generateLocalClipPack, generateLocalRemixClipPack } from "@/lib/local-clip-pack";
 import { cleanup, downloadToTemp, probeLocalDurationSec, runFfmpeg, tempPath, uploadFileToFal } from "@/lib/ffmpeg-core";
 import { getLocalClipRuntimeJob } from "@/lib/local-clip-runtime";
@@ -80,11 +81,15 @@ function clipCountFromContext(ctx: ClipJobContext): number {
   return Math.max(1, Math.min(10, Math.round(n)));
 }
 
-function proxifyClips(clips: ClipResult[]): ClipResult[] {
+function publicProxyUrl(url: string | null | undefined, baseUrl: string): string {
+  return toPublicUrl(proxify(url), baseUrl);
+}
+
+function proxifyClips(clips: ClipResult[], baseUrl: string): ClipResult[] {
   return clips.map((c) => ({
     ...c,
-    videoUrl: proxify(c.videoUrl),
-    thumbnailUrl: proxify(c.thumbnailUrl),
+    videoUrl: publicProxyUrl(c.videoUrl, baseUrl),
+    thumbnailUrl: publicProxyUrl(c.thumbnailUrl, baseUrl),
   }));
 }
 
@@ -158,12 +163,13 @@ function clipFingerprint(clip: ClipResult): string {
 async function storedClipResponse(
   jobRow: NonNullable<Awaited<ReturnType<typeof findByRequestId>>>,
   ctx: ClipJobContext,
+  publicBaseUrl: string,
 ) {
   const storedClips = clipsFromAssetUrls(jobRow.urls, ctx);
   return NextResponse.json({
     status: "completed",
     progress: 100,
-    clips: proxifyClips(storedClips),
+    clips: proxifyClips(storedClips, publicBaseUrl),
   });
 }
 
@@ -295,14 +301,14 @@ async function generateDeferredHighlights(
   });
 }
 
-function localClipRunResponse(run: LocalClipRunState) {
+function localClipRunResponse(run: LocalClipRunState, publicBaseUrl: string) {
   return NextResponse.json({
     status: run.status === "completed" ? "completed" : run.status === "failed" ? "failed" : "running",
     progress: run.progress,
     phase: run.phase,
     message: run.message,
     failureMessage: run.failureMessage,
-    clips: proxifyClips(run.clips),
+    clips: proxifyClips(run.clips, publicBaseUrl),
   });
 }
 
@@ -494,6 +500,7 @@ async function getSingleClipStatus(jobId: string, ctx: ClipJobContext): Promise<
 
 export async function GET(req: NextRequest) {
   try {
+    const publicBaseUrl = publicBaseUrlFromHeaders(req.headers, req.url);
     const id = req.nextUrl.searchParams.get("id");
     if (!id || !id.trim()) {
       return NextResponse.json({ error: "id is required" }, { status: 400 });
@@ -531,8 +538,8 @@ export async function GET(req: NextRequest) {
             aspectRatio,
             title: `爆款短视频 ${index + 1}`,
             viralityScore: Math.max(60, 96 - index * 4),
-            thumbnailUrl: proxify(index === 0 ? asset.thumbnail_url || url : ""),
-            videoUrl: proxify(url),
+            thumbnailUrl: publicProxyUrl(index === 0 ? asset.thumbnail_url || url : "", publicBaseUrl),
+            videoUrl: publicProxyUrl(url, publicBaseUrl),
           })),
         });
       }
@@ -573,7 +580,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (jobRow?.status === "done" && jobRow.urls.length > 0) {
-      return storedClipResponse(jobRow, ctx);
+      return storedClipResponse(jobRow, ctx, publicBaseUrl);
     }
 
     if (ctx.type === "local-multi-remix" || ctx.type === "local-highlights") {
@@ -594,7 +601,7 @@ export async function GET(req: NextRequest) {
         jobRow,
         ctx,
         requestedClipCount,
-      }));
+      }), publicBaseUrl);
     }
 
     let result: AiClippingStatus;
@@ -620,7 +627,7 @@ export async function GET(req: NextRequest) {
               failureMessage: normalized.adjusted
                 ? `${fallback.failureMessage}; auto-padded clips to ${targetDurationSeconds(ctx.durationType)}s`
                 : fallback.failureMessage,
-              clips: proxifyClips(normalized.clips),
+              clips: proxifyClips(normalized.clips, publicBaseUrl),
             });
           }
         } catch (fallbackErr) {
@@ -682,7 +689,7 @@ export async function GET(req: NextRequest) {
         status: "completed",
         progress: 100,
         failureMessage,
-        clips: proxifyClips(completed),
+        clips: proxifyClips(completed, publicBaseUrl),
       });
     } else if (result.status === "failed" || result.status === "cancelled") {
       if (ctx.sourceUrl && requestedClipCount > 0) {
@@ -705,7 +712,7 @@ export async function GET(req: NextRequest) {
               failureMessage: normalized.adjusted
                 ? `${fallback.failureMessage}; auto-padded clips to ${targetDurationSeconds(ctx.durationType)}s`
                 : fallback.failureMessage,
-              clips: proxifyClips(normalized.clips),
+              clips: proxifyClips(normalized.clips, publicBaseUrl),
             });
           }
         } catch (err) {
@@ -730,7 +737,7 @@ export async function GET(req: NextRequest) {
       status: result.status,
       progress: result.progress,
       failureMessage: result.failureMessage,
-      clips: proxifyClips(result.clips),
+      clips: proxifyClips(result.clips, publicBaseUrl),
     });
   } catch (err) {
     console.error("[heygen-clip-status] error:", err);

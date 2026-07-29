@@ -3462,7 +3462,11 @@ export default function InspirationPage() {
     const context = contextTrail || (isVideoMode ? "视频生成" : "图片生成");
     // editImageUrl = uploaded image ?? parked "继续编辑" generated image. In video
     // mode editSourceUrl is always null, so this collapses to the upload as before.
-    const hasImage = !!editImageUrl;
+    // The upload tray can finish before its legacy `uploadedImageUrl` mirror has
+    // committed. Use the tray first so prompt expansion and image generation both
+    // see the product photo from this exact turn.
+    const primaryReferenceImage = readyImages[0]?.url ?? editImageUrl;
+    const hasImage = !!primaryReferenceImage;
     const modelKey = isVideoMode ? (wf.videoModel === "veo3" ? "veo3" : "video") : "gpt-image-2";
 
     // ── 视频「AI 编剧分镜」路径(替换视频的 2-变体提示词选择器)──────────────────────
@@ -3562,7 +3566,7 @@ export default function InspirationPage() {
       outputLanguage: targetOutputLang,
       imageModel: aliasModel(modelKey),
       hasReferenceImage: hasImage,
-      imageUrl: editImageUrl ?? undefined,
+      imageUrl: primaryReferenceImage ?? undefined,
       platformContext: orchestration.hiddenPromptTemplate,
       ratio: orchestration.effectiveRatio,
       ecomType,
@@ -3806,7 +3810,10 @@ export default function InspirationPage() {
     // Resolve the image-to-image source once: explicit upload wins, else the
     // parked "继续编辑" generated image. Clear the parked source now so the chip
     // disappears the moment this edit submits (a fresh upload is unaffected).
-    const sourceImageUrl = uploadedImageUrl ?? editSourceUrl;
+    // `readyImages` is the upload tray's source of truth. Falling back to it
+    // prevents a one-render state race from dropping a just-finished product photo
+    // and silently turning an image edit into text-to-image generation.
+    const sourceImageUrl = readyImages[0]?.url ?? uploadedImageUrl ?? editSourceUrl;
     if (editSourceUrl) setEditSourceUrl(null);
 
     try {

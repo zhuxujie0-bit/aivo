@@ -76,6 +76,9 @@ const aivoyaProduct = {
   href: "https://aivoya.szyqai.com",
 };
 
+const productHeading = "四大AI引擎，全链路赋能";
+const productSubheading = "从企业大脑到内容生产，四大引擎覆盖企业 AI 落地全链路";
+
 export default async function OfficialPage() {
   const c = await getSiteContent();
   const productEntries = [aivoyaProduct, ...c.products.items];
@@ -158,11 +161,11 @@ export default async function OfficialPage() {
 
         {/* Products */}
         <section className="section" id="products">
-          <div className="container">
+          <div className="container products-container">
             <div className="section-header reveal">
               <p className="label">{c.products.label}</p>
-              <h2>{c.products.heading}</h2>
-              <p>{c.products.subheading}</p>
+              <h2>{productHeading}</h2>
+              <p>{productSubheading}</p>
             </div>
             <div className="product-cards-grid reveal">
               {productEntries.map((p, i) => (

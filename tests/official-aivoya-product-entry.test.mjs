@@ -16,8 +16,16 @@ test("official homepage adds the Aivoya external product card before the existin
 
 test("official homepage keeps four readable card columns and applies the centered Aivoya logo theme", () => {
   assert.match(css, /\.official-root \.product-cards-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/s);
-  assert.match(css, /@media \(max-width:\s*1260px\)\s*\{[\s\S]*?\.official-root \.product-cards-grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*1fr\)/);
+  assert.match(css, /@media \(max-width:\s*1259px\)\s*\{[\s\S]*?\.official-root \.product-cards-grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*1fr\)/);
   assert.match(css, /\.official-root \.product-entry-card\.aivoya \.card-logo-icon\s*\{[^}]*background:\s*#063c31;[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s);
+});
+
+test("official products use the approved wide four-card layout and four-product copy", () => {
+  assert.match(page, /const productHeading = "四大AI引擎，全链路赋能"/);
+  assert.match(page, /const productSubheading = "从企业大脑到内容生产，四大引擎覆盖企业 AI 落地全链路"/);
+  assert.match(page, /className="container products-container"/);
+  assert.match(css, /\.official-root \.products-container\s*\{[^}]*max-width:\s*1600px;/s);
+  assert.match(css, /@media \(max-width:\s*1259px\)\s*\{[\s\S]*?\.official-root \.product-cards-grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*1fr\)/);
 });
 
 test("official solutions insert Aivoya at 02 and shift following section ids", () => {

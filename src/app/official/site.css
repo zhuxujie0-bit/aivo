@@ -743,6 +743,7 @@
 .official-root .mac-body .tags { justify-content: center; margin-top: 18px; }
 
 /* ── Product Entry Cards ── */
+.official-root .products-container { max-width: 1600px; }
 .official-root .product-cards-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 22px; row-gap: 22px; }
 .official-root .product-entry-card {
   padding: 0 36px;
@@ -1376,7 +1377,7 @@
   .official-root .about-grid { grid-template-columns: 1fr; gap: 48px; }
   .official-root .about-visual { min-height: 320px; order: -1; }
 }
-@media (max-width: 1260px) {
+@media (max-width: 1259px) {
   .official-root .product-cards-grid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 900px) {

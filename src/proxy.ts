@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createHmac, timingSafeEqual } from "node:crypto"
 import {
   clearUserSessionCookies,
   inactiveSessionResponse,
@@ -30,14 +31,17 @@ function adminSessionMessage(expiresAt: number): string {
   return `aivo-admin:${ADMIN_SESSION_VERSION}:${expiresAt}`
 }
 
-function fromHex(value: string): ArrayBuffer {
-  return Uint8Array.from(
-    value.match(/.{2}/g) ?? [],
-    byte => Number.parseInt(byte, 16),
-  ).buffer as ArrayBuffer
+function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a, 'utf8')
+  const bb = Buffer.from(b, 'utf8')
+  if (ab.length !== bb.length) {
+    timingSafeEqual(ab, ab)
+    return false
+  }
+  return timingSafeEqual(ab, bb)
 }
 
-async function hasValidAdminCookie(req: NextRequest): Promise<boolean> {
+function hasValidAdminCookie(req: NextRequest): boolean {
   const value = req.cookies.get(ADMIN_COOKIE)?.value
   const secret = adminSessionSecret()
   if (!value || !secret) return false
@@ -54,19 +58,10 @@ async function hasValidAdminCookie(req: NextRequest): Promise<boolean> {
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) {
     return false
   }
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  )
-  return crypto.subtle.verify(
-    'HMAC',
-    key,
-    fromHex(signature),
-    new TextEncoder().encode(adminSessionMessage(expiresAt)),
-  )
+  const expectedSignature = createHmac('sha256', secret)
+    .update(adminSessionMessage(expiresAt))
+    .digest('hex')
+  return safeEqual(signature, expectedSignature)
 }
 
 function isAdminPath(pathname: string): boolean {
@@ -93,7 +88,7 @@ export async function proxy(req: NextRequest) {
   if (isAdminPath(pathname)) {
     if (isAdminPublic(pathname)) return NextResponse.next()
 
-    if (await hasValidAdminCookie(req)) return NextResponse.next()
+    if (hasValidAdminCookie(req)) return NextResponse.next()
 
     // API → 401 JSON; pages → redirect to the admin login.
     if (pathname.startsWith('/api/admin')) {
@@ -138,7 +133,7 @@ export async function proxy(req: NextRequest) {
   // otherwise the upload is redirected to /login and fails. Scoped to /api/upload
   // so the admin gate stays otherwise independent of the user gate.
   if (pathname.startsWith('/api/upload')) {
-    if (await hasValidAdminCookie(req)) return NextResponse.next()
+    if (hasValidAdminCookie(req)) return NextResponse.next()
   }
 
   const auth = req.cookies.get('szyqai_auth')

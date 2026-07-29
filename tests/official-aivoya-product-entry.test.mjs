@@ -33,6 +33,13 @@ test("Aivoya compass mark stays centered in its square product tile", () => {
   assert.match(css, /\.official-root \.product-entry-card\.aivoya \.card-logo-icon\s*\{[^}]*overflow:\s*hidden;/s);
 });
 
+test("official reveal content remains visible when client animation setup does not run", () => {
+  assert.match(css, /\.official-root\.has-reveal-animations \.reveal\s*\{\s*opacity:\s*0;/);
+  assert.doesNotMatch(css, /\.official-root \.reveal\s*\{\s*opacity:\s*0;/);
+  assert.match(client, /if\s*\(!\("IntersectionObserver" in window\)\)\s*return;/);
+  assert.match(client, /root\.classList\.add\("has-reveal-animations"\)/);
+});
+
 test("official solutions insert Aivoya at 02 and shift following section ids", () => {
   assert.match(page, /\{\/\* 02 Aivoya[\s\S]*?id="sol-2"[\s\S]*?Aivoya 智能获客/);
   assert.match(page, /id="sol-3"[\s\S]*?<span className="seg-num purple">03<\/span>/);

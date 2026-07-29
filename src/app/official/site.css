@@ -123,14 +123,16 @@
 
 /* 滚动揭示 —— 柔和上浮（轻微位移，几乎不模糊，更「高级」）。*/
 .official-root .reveal {
-  opacity: 0;
-  transform: translateY(26px);
-  filter: blur(4px);
   transition: opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1),
     transform 0.9s cubic-bezier(0.22, 1, 0.36, 1),
     filter 0.9s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.official-root .reveal.visible {
+.official-root.has-reveal-animations .reveal {
+  opacity: 0;
+  transform: translateY(26px);
+  filter: blur(4px);
+}
+.official-root.has-reveal-animations .reveal.visible {
   opacity: 1;
   transform: translateY(0);
   filter: blur(0);

@@ -318,8 +318,12 @@ export function OfficialBackdrop() {
 
   // ── 滚动揭示观察器 ──
   useEffect(() => {
+    if (!("IntersectionObserver" in window)) return;
+    const root = document.querySelector<HTMLElement>(".official-root");
+    if (!root) return;
     const els = Array.from(document.querySelectorAll(".official-root .reveal, .official-root .reveal-mask"));
     if (els.length === 0) return;
+    root.classList.add("has-reveal-animations");
     const obs = new IntersectionObserver(
       (entries) => {
         entries.forEach((e) => {
@@ -332,7 +336,10 @@ export function OfficialBackdrop() {
       { threshold: 0.12 },
     );
     els.forEach((el) => obs.observe(el));
-    return () => obs.disconnect();
+    return () => {
+      obs.disconnect();
+      root.classList.remove("has-reveal-animations");
+    };
   }, []);
 
   return (

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { fal } from "@fal-ai/client";
 import { isAllowedImageHost } from "@/lib/fal-media";
 import { safeClientMessage } from "@/lib/client-error";
+import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
+import { bindSpokespersonSourceMedia } from "@/lib/spokesperson-jobs";
 
 export const runtime = "nodejs";
 export const maxDuration = 120; // resolve + download + re-host can take a bit
@@ -25,6 +27,7 @@ const DOUYIN_UA =
 
 interface ExtractVideoBody {
   url?: string;
+  jobId?: string;
 }
 
 export interface ExtractVideoResult {
@@ -100,10 +103,17 @@ async function resolveDouyin(shareUrl: string): Promise<{ playUrl: string; desc:
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await resolveActiveUserSession(req);
+    if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+
     const body = (await req.json()) as ExtractVideoBody;
     const raw = body.url?.trim();
+    const jobId = body.jobId?.trim();
     if (!raw) {
       return NextResponse.json({ error: "url is required" }, { status: 400 });
+    }
+    if (!jobId) {
+      return NextResponse.json({ error: "jobId is required" }, { status: 400 });
     }
     // Users paste the whole 抖音 share blob ("7.48 复制打开抖音…【…】… https://v.douyin.com/xxx/ aAG:/ …").
     // Pull the first http(s) URL out of it; fall back to the raw input if none.
@@ -111,6 +121,10 @@ export async function POST(req: NextRequest) {
 
     // Manual fallback: a fal CDN video url passes straight through.
     if (isAllowedImageHost(url)) {
+      const bound = await bindSpokespersonSourceMedia(jobId, session.userId, raw, url);
+      if (!bound) {
+        return NextResponse.json({ error: "spokesperson job not found" }, { status: 404 });
+      }
       const result: ExtractVideoResult = { videoUrl: url };
       return NextResponse.json(result);
     }
@@ -140,6 +154,11 @@ export async function POST(req: NextRequest) {
       if (!vr.ok) throw new Error(`下载无水印视频失败: HTTP ${vr.status}`);
       const blob = await vr.blob();
       const videoUrl = await fal.storage.upload(blob);
+
+      const bound = await bindSpokespersonSourceMedia(jobId, session.userId, raw, videoUrl);
+      if (!bound) {
+        return NextResponse.json({ error: "spokesperson job not found" }, { status: 404 });
+      }
 
       const result: ExtractVideoResult = { videoUrl, title: desc || undefined, desc: desc || undefined };
       return NextResponse.json(result);

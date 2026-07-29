@@ -36,8 +36,8 @@ export const maxDuration = 60;
 // Stage 2 (ASR half): an audio OR video url → spoken transcript.
 //
 // wizper accepts mp4 directly, so a VIDEO url works with NO audio extraction.
-// `audioUrl` / `videoUrl` are fal CDN urls from /api/upload. (The 抖音/小红书
-// link → media step is /api/extract-video, currently stubbed — see that route.)
+// `audioUrl` / `videoUrl` are job-owned fal CDN urls from /api/upload or
+// /api/extract-video.
 //
 // Charge = EXTRACT_SCRIPT_COST, refunded on failure.
 
@@ -96,7 +96,12 @@ export async function POST(req: NextRequest) {
     if (!job) {
       return NextResponse.json({ error: "spokesperson job not found" }, { status: 404 });
     }
-    const ownedUrls = [job.inputs.clipUrl, job.inputs.sampleAudioUrl, job.outputs.audioUrl]
+    const ownedUrls = [
+      job.inputs.clipUrl,
+      job.inputs.sampleAudioUrl,
+      job.inputs.sourceMediaUrl,
+      job.outputs.audioUrl,
+    ]
       .filter((value): value is string => typeof value === "string")
       .map((value) => resolveInput(value));
     if (!ownedUrls.includes(mediaUrl)) {

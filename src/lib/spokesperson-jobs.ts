@@ -21,7 +21,8 @@ export type SpokespersonStatus =
 // Free-form per-stage inputs/outputs kept in jsonb so we don't migrate the
 // schema every time a stage gains a field. Typed loosely on purpose.
 export interface SpokespersonInputs {
-  sourceUrl?: string; // 抖音/小红书 link (extraction — stubbed)
+  sourceUrl?: string; // original share link used as the script source
+  sourceMediaUrl?: string; // server-resolved media used only for transcription
   sourceScript?: string; // raw script (pasted or ASR'd)
   product?: string; // user's product / selling points
   platform?: string;
@@ -279,6 +280,52 @@ export async function bindSpokespersonMedia(
     return normalize(rows[0] as Record<string, unknown> | undefined);
   } catch (error) {
     console.error("[spokesperson_jobs] bindSpokespersonMedia failed:", String(error));
+    return null;
+  }
+}
+
+/** Bind server-resolved link media without replacing the avatar or voice sample. */
+export async function bindSpokespersonSourceMedia(
+  id: string,
+  userId: string,
+  sourceUrl: string,
+  mediaUrl: string,
+): Promise<SpokespersonJob | null> {
+  const pool = getPool();
+  if (!pool || !id || !userId || !sourceUrl || !mediaUrl) return null;
+  const clearOutputKeys = [
+    "asrAttemptId",
+    "asrInputHash",
+    "asrChargeRef",
+    "asrProviderRequestId",
+    "asrProviderModel",
+    "asrProviderCharged",
+    "asrScript",
+    "asrLanguage",
+    "asrDurationSecs",
+    "asrCreditsAttemptId",
+    ...DOWNSTREAM_OUTPUT_KEYS,
+  ];
+  const clearOutputs = jsonbRemoveExpression(
+    "COALESCE(outputs, '{}'::jsonb)",
+    clearOutputKeys,
+  );
+  try {
+    const { rows } = await pool.query(
+      `UPDATE spokesperson_jobs
+          SET status = 'draft',
+              stage = 'source-media-bound',
+              error = NULL,
+              inputs = (COALESCE(inputs, '{}'::jsonb) - 'sourceScript') || $3::jsonb,
+              outputs = ${clearOutputs},
+              updated_at = now()
+        WHERE id = $1 AND user_id = $2
+        RETURNING ${COLUMNS}`,
+      [id, userId, JSON.stringify({ sourceUrl, sourceMediaUrl: mediaUrl })],
+    );
+    return normalize(rows[0] as Record<string, unknown> | undefined);
+  } catch (error) {
+    console.error("[spokesperson_jobs] bindSpokespersonSourceMedia failed:", String(error));
     return null;
   }
 }

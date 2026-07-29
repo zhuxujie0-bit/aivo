@@ -11,8 +11,8 @@
 // Backbone is fully wired end-to-end TODAY via the manual path:
 //   upload a clip → (paste OR ASR a script) → AI rewrite → TTS (preset or
 //   cloned voice) → lipsync onto the clip (/api/generate-video → HeyGen) → poll →
-//   result. The 抖音/小红书 link auto-extract (/api/extract-video) is stubbed (501)
-//   with a clean fallback, so the wizard never blocks on it.
+//   result. Douyin links are resolved server-side, bound to the current job,
+//   and transcribed before the user continues to the rewrite step.
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -665,8 +665,26 @@ export default function SpokespersonPage() {
     setBusy(true);
     setBusyMsg(t("正在解析链接…", "Parsing link…"));
     try {
-      await postJSON<{ videoUrl: string }>("/api/extract-video", { url: link.trim() });
-      throw new Error(t("链接解析后的素材暂不支持直接识别，请先下载后上传。", "Please download the linked media and upload it before transcription."));
+      const jobId = await ensureJobId();
+      const extracted = await postJSON<{ videoUrl: string }>("/api/extract-video", {
+        url: link.trim(),
+        jobId,
+      });
+      setBusyMsg(t("链接已解析，正在识别语音…", "Link parsed. Transcribing speech…"));
+      const j = await postSpokespersonStageUntilReady<{ script: string }>(
+        "/api/extract-script",
+        {
+          videoUrl: extracted.videoUrl,
+          jobId,
+          requestKey: crypto.randomUUID(),
+        },
+      );
+      updateSourceScript(j.script, true);
+      persist({
+        inputs: { sourceScript: j.script, sourceUrl: link.trim() },
+        stage: "extracted",
+      });
+      goStep(2);
     } catch (e) {
       fail(e);
     } finally {
@@ -1289,7 +1307,7 @@ export default function SpokespersonPage() {
                   tabs={[
                     { id: "script", label: t("✎ 直接粘贴文案", "✎ Paste script") },
                     { id: "media", label: t("⬆ 从视频/音频识别", "⬆ Transcribe from video/audio") },
-                    { id: "link", label: t("🔗 粘贴链接 (beta)", "🔗 Paste link (beta)"), muted: true },
+                    { id: "link", label: t("🔗 抖音链接", "🔗 Douyin link") },
                   ]}
                   active={sourceTab}
                   onChange={(id) => setSourceTab(id as typeof sourceTab)}

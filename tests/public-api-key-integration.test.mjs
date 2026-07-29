@@ -71,7 +71,10 @@ test("admin sessions use an expiring HMAC cookie instead of a forgeable marker",
   assert.match(auth, /verifyAdminSessionCookie/);
   assert.match(authRoute, /createAdminSessionCookie/);
   assert.match(proxy, /hasValidAdminCookie/);
-  assert.match(proxy, /crypto\.subtle\.verify/);
+  assert.match(proxy, /from "node:crypto"/);
+  assert.match(proxy, /createHmac\(['"]sha256['"], secret\)/);
+  assert.match(proxy, /timingSafeEqual/);
+  assert.doesNotMatch(proxy, /crypto\.subtle/);
 });
 
 test("the public poster endpoint is protected by the generated bearer key", async () => {

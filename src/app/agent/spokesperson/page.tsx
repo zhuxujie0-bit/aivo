@@ -353,7 +353,6 @@ export default function SpokespersonPage() {
   const [error, setError] = useState("");
   const jobIdRef = useRef<string>("");
   const jobCreatePromiseRef = useRef<Promise<string> | null>(null);
-  const restoreGenerationRef = useRef(0);
   const cloneGenerationRef = useRef(0);
   const ttsGenerationRef = useRef(0);
   const renderGenerationRef = useRef(0);
@@ -365,7 +364,6 @@ export default function SpokespersonPage() {
   const ensureJobId = useCallback(async (): Promise<string> => {
     if (jobIdRef.current) return jobIdRef.current;
     if (!jobCreatePromiseRef.current) {
-      restoreGenerationRef.current += 1;
       jobCreatePromiseRef.current = postJSON<{ job?: { id?: string } | null }>(
         "/api/spokesperson/jobs",
         {},
@@ -381,145 +379,10 @@ export default function SpokespersonPage() {
     return jobCreatePromiseRef.current;
   }, [t]);
 
+  // A new visit is always a new creation session. Results remain available in
+  // My Assets, but prior wizard inputs must never be restored automatically.
   useEffect(() => {
-    let cancelled = false;
-    async function restoreLatestJob() {
-      const restoreGeneration = restoreGenerationRef.current;
-      try {
-        const response = await fetchWithTimeout("/api/spokesperson/jobs", {}, 15_000);
-        const payload = await response.json().catch(() => ({})) as {
-          jobs?: Array<{
-            id: string;
-            status: string;
-            stage?: string | null;
-            inputs?: Record<string, unknown>;
-            outputs?: Record<string, unknown>;
-          }>;
-        };
-        if (
-          !response.ok
-          || cancelled
-          || restoreGeneration !== restoreGenerationRef.current
-          || Boolean(jobIdRef.current)
-        ) return false;
-        const job = payload.jobs?.find((candidate) =>
-          candidate.status !== "draft"
-          || Boolean(candidate.inputs?.clipUrl)
-          || Boolean(candidate.outputs?.rewritten)
-        );
-        if (!job) return false;
-        jobIdRef.current = job.id;
-        const inputs = job.inputs || {};
-        const outputs = job.outputs || {};
-        if (typeof inputs.clipUrl === "string" && inputs.clipUrl) {
-          setClip({ url: inputs.clipUrl, kind: "video", name: t("已恢复的口播片段", "Restored talking clip") });
-        }
-        if (typeof inputs.sampleAudioUrl === "string" && inputs.sampleAudioUrl) {
-          setSampleAudio({ url: inputs.sampleAudioUrl, kind: "audio", name: t("已恢复的声音样本", "Restored voice sample") });
-        }
-        let restoredStep = 1;
-        if (typeof inputs.sourceScript === "string") {
-          setSourceScript(inputs.sourceScript);
-          setPastedScript(inputs.sourceScript);
-          restoredStep = 2;
-        }
-        if (typeof inputs.product === "string") setProduct(inputs.product);
-        if (typeof inputs.platform === "string") setPlatform(inputs.platform);
-        if (typeof outputs.rewritten === "string") {
-          setRewritten(outputs.rewritten);
-          restoredStep = Math.max(restoredStep, 3);
-        }
-        if (typeof outputs.voiceId === "string") {
-          setVoiceId(outputs.voiceId);
-          if (outputs.voiceId.startsWith("fal-qwen:")) {
-            setClonedVoiceId(outputs.voiceId);
-            setVoiceMode("clone");
-          }
-        }
-        if (
-          typeof outputs.voiceCloneId === "string"
-          && outputs.voiceCloneId
-          && (job.stage === "voice-cloning" || job.stage === "voice-clone-submitting")
-        ) {
-          const runId = ++cloneGenerationRef.current;
-          setVoiceMode("clone");
-          setVoiceClonePending(true);
-          setBusy(true);
-          setBusyMsg(t(
-            "正在恢复音色克隆，通常需要 1–3 分钟…",
-            "Resuming voice cloning, usually 1–3 minutes…",
-          ));
-          setStep(3);
-          setMaxStepReached((current) => Math.max(current, 3));
-          void pollVoiceClone(job.id, outputs.voiceCloneId, runId)
-            .then((result) => {
-              if (!result || runId !== cloneGenerationRef.current || cancelled) return;
-              if (!result.voiceId) {
-                throw new Error(t(
-                  "音色克隆完成但未返回 voiceId",
-                  "Voice clone completed without a voice id",
-                ));
-              }
-              setClonedVoiceId(result.voiceId);
-              setVoiceId(result.voiceId);
-              if (result.previewUrl) setVoicePreviewUrl(result.previewUrl);
-            })
-            .catch((restoreError) => {
-              if (runId === cloneGenerationRef.current && !cancelled) fail(restoreError);
-            })
-            .finally(() => {
-              if (runId === cloneGenerationRef.current && !cancelled) {
-                setVoiceClonePending(false);
-                setBusy(false);
-                setBusyMsg("");
-              }
-            });
-        }
-        if (typeof outputs.audioUrl === "string") {
-          setTtsAudioUrl(outputs.audioUrl);
-          restoredStep = Math.max(restoredStep, 4);
-        }
-        if (typeof outputs.ttsTranslatedText === "string") setTtsTranslatedText(outputs.ttsTranslatedText);
-        setStep(restoredStep);
-        setMaxStepReached((current) => Math.max(current, restoredStep));
-        if (typeof outputs.resultUrl === "string" && outputs.resultUrl) {
-          setResultUrl(outputs.resultUrl);
-          setResultAssetId(typeof outputs.renderAssetId === "string" ? outputs.renderAssetId : "");
-          setStep(6);
-          setMaxStepReached(6);
-          return true;
-        }
-        if (
-          job.status === "rendering"
-          && typeof outputs.falRequestId === "string"
-          && typeof outputs.falModel === "string"
-        ) {
-          const runId = ++renderGenerationRef.current;
-          renderInFlightRef.current = true;
-          setRenderStatus("IN_PROGRESS");
-          setRenderStartedAt(Date.now());
-          setResultAssetId(typeof outputs.renderAssetId === "string" ? outputs.renderAssetId : "");
-          setStep(5);
-          setMaxStepReached(5);
-          startPolling(
-            outputs.falRequestId,
-            outputs.falModel,
-            typeof outputs.renderAssetId === "string" ? outputs.renderAssetId : undefined,
-            runId,
-          );
-        }
-        return true;
-      } catch {
-        return false;
-      }
-    }
-    void restoreLatestJob().then((restored) => {
-      if (!cancelled && !restored) void ensureJobId().catch(() => {});
-    });
-    return () => {
-      cancelled = true;
-      restoreGenerationRef.current += 1;
-    };
+    void ensureJobId().catch(() => {});
   }, [ensureJobId]);
 
   const persist = useCallback(async (patch: Record<string, unknown>): Promise<boolean> => {
@@ -982,7 +845,6 @@ export default function SpokespersonPage() {
   // Brief hold after COMPLETED so the 100%-snap + checkmark in GenerationProgress
   // can paint before we advance to step 6 (otherwise step 5 unmounts instantly).
   useEffect(() => () => {
-    restoreGenerationRef.current += 1;
     cloneGenerationRef.current += 1;
     ttsGenerationRef.current += 1;
     renderGenerationRef.current += 1;

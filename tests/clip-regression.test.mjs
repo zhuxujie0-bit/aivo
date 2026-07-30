@@ -126,3 +126,11 @@ test("local clip packs validate rendered media and expose real processing progre
   assert.doesNotMatch(pack, /92 \+ \(\(index \+ 1\) \/ clipCount\) \* 6/, "saving an early clip must not report progress beyond later rendering work");
   assert.doesNotMatch(status, /progress:\s*78,\s*\n\s*phase:\s*"reviewing"/, "post-render review must not lower already-reported renderer progress");
 });
+
+test("local clip results include a lightweight WebP preview instead of a blank video card", async () => {
+  const pack = await read("src/lib/local-clip-pack.ts");
+
+  assert.match(pack, /createVideoPoster\(merged, poster\)/);
+  assert.match(pack, /uploadFile\(poster, "image\/webp"\)/);
+  assert.match(pack, /thumbnailUrl,\s*\n\s*videoUrl,/);
+});

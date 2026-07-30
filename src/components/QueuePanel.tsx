@@ -152,7 +152,7 @@ export default function QueuePanel({ onClose }: QueuePanelProps) {
                   height: 34,
                   borderRadius: 7,
                   flexShrink: 0,
-                  background: tokens.borderAlpha(0.08),
+                  backgroundColor: tokens.borderAlpha(0.08),
                   backgroundImage: j.thumbnail_url ? `url(${j.thumbnail_url})` : undefined,
                   backgroundSize: "cover",
                   backgroundPosition: "center",

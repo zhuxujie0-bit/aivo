@@ -48,6 +48,16 @@ const shortUrl = (url: string) => {
   }
 };
 
+function storyboardStitchError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+
+  if (/ffmpeg|拼接/i.test(raw)) {
+    return "视频片段已生成，但视频拼接服务不可用。请稍后重试；若仍失败，请联系管理员检查 FFmpeg 配置。";
+  }
+
+  return safeClientMessage(err);
+}
+
 type FalClipPoll =
   | { status: "IN_PROGRESS" }
   | { status: "COMPLETED"; url: string }
@@ -347,9 +357,17 @@ export async function POST(req: NextRequest) {
         } else {
           console.info(`[storyboard-video:${requestId}] stitching clips=${ordered.length}/${shots.length}`);
           send({ event: "stitching", clips: ordered.length });
-          const final = await stitchVideos(ordered);
-          console.info(`[storyboard-video:${requestId}] done final=${shortUrl(final)}`);
-          send({ event: "done", videoUrl: proxify(final), clips: ordered.length, total: shots.length });
+          try {
+            const final = await stitchVideos(ordered);
+            console.info(`[storyboard-video:${requestId}] done final=${shortUrl(final)}`);
+            send({ event: "done", videoUrl: proxify(final), clips: ordered.length, total: shots.length });
+          } catch (err) {
+            console.error(
+              `[storyboard-video:${requestId}] stitching failed:`,
+              err instanceof Error ? err.message : String(err),
+            );
+            send({ event: "error", stage: "stitching", retryable: true, message: storyboardStitchError(err) });
+          }
         }
       } catch (err) {
         console.error(`[storyboard-video:${requestId}] error:`, err instanceof Error ? err.message : String(err));

@@ -1,5 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
+import { SESSION_COOKIE_OPTS, signUid } from "@/lib/session-cookie";
 import { setAccessSessionCookies, startAccessSession } from "@/lib/user-session";
+
+const DEVELOPMENT_ADMIN_USERNAME = "admin";
+const DEVELOPMENT_ADMIN_PASSWORD = "123456";
+
+function isDevelopmentAuthBypassEnabled(): boolean {
+  return process.env.NODE_ENV === "development" && process.env.DEV_AUTH_BYPASS === "1";
+}
+
+function developmentPasswordLoginResponse(username: string): NextResponse {
+  const userId = process.env.DEV_USER_ID;
+  if (!userId) {
+    return NextResponse.json({ error: "本地测试用户未配置" }, { status: 500 });
+  }
+
+  const res = NextResponse.json({ ok: true, developmentBypass: true });
+  res.cookies.set("szyqai_auth", "valid", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 7,
+  });
+  res.cookies.set("engintel_uid", signUid(userId), SESSION_COOKIE_OPTS);
+  res.cookies.set("engintel_access", "", { expires: new Date(0), path: "/" });
+  res.cookies.set("szyqai_user", username, {
+    httpOnly: false,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 7,
+  });
+  return res;
+}
 
 async function accessLoginResponse(
   req: NextRequest,
@@ -37,6 +69,14 @@ export async function POST(req: NextRequest) {
   const raw = body as { username?: unknown; password?: unknown };
   const username = typeof raw.username === "string" ? raw.username.trim() : "";
   const password = typeof raw.password === "string" ? raw.password : "";
+
+  if (
+    isDevelopmentAuthBypassEnabled() &&
+    username === DEVELOPMENT_ADMIN_USERNAME &&
+    password === DEVELOPMENT_ADMIN_PASSWORD
+  ) {
+    return developmentPasswordLoginResponse(username);
+  }
 
   const usersJson = process.env.USERS_JSON;
   if (usersJson) {

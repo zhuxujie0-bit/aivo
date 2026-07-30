@@ -23,7 +23,7 @@ import {
   type GeneratedAsset,
 } from "@/lib/generated-assets";
 import { getHeyGenStatus, heygenKindFromModel, HEYGEN_CLIP_MODEL } from "@/lib/heygen";
-import { refundCredits } from "@/lib/credits";
+import { refundEffectiveCredits } from "@/lib/enterprise-credits";
 import { advanceBackgroundProcessing, type BackgroundProcessingMeta } from "@/lib/spokesperson-background";
 
 export interface CaptureOutcome {
@@ -298,10 +298,11 @@ export async function refundForAsset(asset: GeneratedAsset): Promise<boolean> {
   if ((asset.model || "").startsWith("heygen-")) return true;
   if (!asset.user_id || !asset.charge_ref || !asset.cost || asset.cost <= 0) return true;
   const reason = asset.charge_reason || "video";
-  return (await refundCredits(
+  return (await refundEffectiveCredits(
     asset.user_id,
     asset.cost,
     `refund:${reason}`,
     `refund:${asset.charge_ref}`,
+    asset.charge_ref,
   )) !== null;
 }

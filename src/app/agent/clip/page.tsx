@@ -491,9 +491,6 @@ export default function ClipStudioPage() {
       if (pollInFlightRef.current) return;
       pollInFlightRef.current = true;
       setJobStatus("running");
-      setProgress((current) => Math.max(current, 8));
-      setJobPhase((phase) => (phase === "queued" ? "analyzing" : phase));
-      setJobMessage((message) => message || t("正在分析视频，请保持页面打开", "Analyzing the video — please keep this page open"));
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), 20_000);
       try {

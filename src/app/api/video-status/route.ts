@@ -7,6 +7,7 @@ import {
 import { pollVideoProvider, captureVideoAsset } from "@/lib/generation-capture";
 import { safeErrorResponse, safeClientMessage } from "@/lib/client-error";
 import { proxify } from "@/lib/media-proxy";
+import { publicBaseUrlFromHeaders, toPublicUrl } from "@/lib/public-url";
 import { openVideoToken } from "@/lib/video-token";
 import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
 import {
@@ -15,6 +16,10 @@ import {
 } from "@/lib/spokesperson-jobs";
 
 export const maxDuration = 30;
+
+function publicProxyUrl(url: string | null | undefined, baseUrl: string): string {
+  return toPublicUrl(proxify(url), baseUrl);
+}
 
 // Video job status poll. Two responsibilities now:
 //   1. Report the provider's status to the still-polling client (unchanged
@@ -33,6 +38,7 @@ export async function GET(req: NextRequest) {
     const session = await resolveActiveUserSession(req);
     if (!session.ok || !session.userId) return inactiveSessionResponse(session);
     const userId = session.userId;
+    const publicBaseUrl = publicBaseUrlFromHeaders(req.headers, req.url);
     const { searchParams } = new URL(req.url);
     const requestId = searchParams.get("requestId");
     const model = searchParams.get("model");
@@ -76,7 +82,7 @@ export async function GET(req: NextRequest) {
     if (asset && asset.status === "pending") {
       const outcome = await captureVideoAsset(asset);
       console.log("[video-status] captured", requestId.slice(0, 16), "→", outcome.status);
-      return shape(outcome);
+      return shape(outcome, publicBaseUrl);
     }
     // Already captured by the sweeper (or a previous poll) → reflect terminal state
     // without re-polling the provider.
@@ -86,10 +92,10 @@ export async function GET(req: NextRequest) {
       }
       return NextResponse.json({
         status: "COMPLETED",
-        videoUrl: proxify(asset.urls[0]),
+        videoUrl: publicProxyUrl(asset.urls[0], publicBaseUrl),
         assetId: asset.id,
         composition: asset.meta.composition,
-        chromaKeyUrl: proxify(typeof asset.meta.chromaKeyUrl === "string" ? asset.meta.chromaKeyUrl : ""),
+        chromaKeyUrl: publicProxyUrl(typeof asset.meta.chromaKeyUrl === "string" ? asset.meta.chromaKeyUrl : "", publicBaseUrl),
       });
     }
     if (asset && asset.status === "failed") {
@@ -118,7 +124,7 @@ export async function GET(req: NextRequest) {
     }
     const outcome = await pollVideoProvider({ requestId, model: realModel, provider: realProvider });
     console.log("[video-status] poll", requestId.slice(0, 16), "→", outcome.status);
-    return shape(outcome);
+    return shape(outcome, publicBaseUrl);
   } catch (err) {
     console.error("[video-status] error:", err);
     return safeErrorResponse(err);
@@ -134,7 +140,7 @@ function shape(o: {
   assetId?: string;
   composition?: unknown;
   chromaKeyUrl?: string;
-}): NextResponse {
+}, publicBaseUrl: string): NextResponse {
   if (o.status === "COMPLETED") {
     if (!o.videoUrl) {
       return NextResponse.json({
@@ -144,11 +150,11 @@ function shape(o: {
     }
     return NextResponse.json({
       status: "COMPLETED",
-      videoUrl: proxify(o.videoUrl),
+      videoUrl: publicProxyUrl(o.videoUrl, publicBaseUrl),
       stage: o.stage,
       assetId: o.assetId,
       composition: o.composition,
-      chromaKeyUrl: proxify(o.chromaKeyUrl),
+      chromaKeyUrl: publicProxyUrl(o.chromaKeyUrl, publicBaseUrl),
     });
   }
   if (o.status === "FAILED") {

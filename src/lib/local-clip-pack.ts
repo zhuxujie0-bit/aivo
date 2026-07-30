@@ -17,6 +17,9 @@ export interface GenerateLocalClipPackArgs {
   durationType?: string;
   aspectRatio?: "portrait" | "landscape" | "square";
   title?: string;
+  onProgress?: (event: ClipProgressEvent) => void;
+  uploadFile?: ClipOutputUploader;
+  localSourcePath?: string;
 }
 
 export interface GenerateLocalRemixClipPackArgs {
@@ -25,7 +28,18 @@ export interface GenerateLocalRemixClipPackArgs {
   durationType?: string;
   aspectRatio?: "portrait" | "landscape" | "square";
   title?: string;
+  onProgress?: (event: ClipProgressEvent) => void;
+  uploadFile?: ClipOutputUploader;
+  localSourcePaths?: string[];
 }
+
+export interface ClipProgressEvent {
+  progress: number;
+  phase: "downloading" | "analyzing" | "planning" | "rendering" | "validating" | "uploading";
+  message: string;
+}
+
+type ClipOutputUploader = (file: string, mime: string) => Promise<string>;
 
 export interface SmartClipWindow {
   start: number;
@@ -85,6 +99,21 @@ function desiredClipSeconds(durationType?: string): number {
   if (durationType === "180") return 180;
   if (durationType === "long") return 240;
   return 30;
+}
+
+function desiredSnippetCount(targetSec: number): number {
+  const transitionSec = 0.45;
+  const snippetSec = snippetSecondsForTarget(targetSec);
+  return Math.max(2, Math.ceil((targetSec - transitionSec) / Math.max(1, snippetSec - transitionSec)));
+}
+
+function emitProgress(
+  callback: ((event: ClipProgressEvent) => void) | undefined,
+  progress: number,
+  phase: ClipProgressEvent["phase"],
+  message: string,
+): void {
+  callback?.({ progress: Math.max(0, Math.min(99, Math.round(progress))), phase, message });
 }
 
 function snippetSecondsForTarget(targetSec: number): number {
@@ -366,23 +395,25 @@ function buildMontagePlan(
   ranked: HighlightSnippet[],
   targetSec: number,
   variantIndex: number,
+  variantCount: number,
   remixMode: boolean,
 ): HighlightSnippet[] {
   const transitionSec = 0.45;
-  const desiredCount = targetSec >= 180 ? 10 : targetSec >= 60 ? 8 : 6;
+  const desiredCount = desiredSnippetCount(targetSec);
   const ordered = [...ranked].sort((a, b) => b.score - a.score);
-  const rotated = ordered.slice(variantIndex).concat(ordered.slice(0, variantIndex));
+  const step = Math.max(1, Math.floor(ordered.length / Math.max(1, variantCount)));
+  const offset = (variantIndex * step) % Math.max(1, ordered.length);
+  const rotated = ordered.slice(offset).concat(ordered.slice(0, offset));
   const selected: HighlightSnippet[] = [];
   let rawDuration = 0;
   let lastSource = -1;
 
   for (const snippet of rotated) {
     if (selected.length >= desiredCount) break;
-    if (!remixMode) {
-      const overlaps = selected.some((picked) => picked.sourceIndex === snippet.sourceIndex
-        && Math.max(picked.start, snippet.start) < Math.min(picked.end, snippet.end) - 0.8);
-      if (overlaps) continue;
-    } else if (lastSource === snippet.sourceIndex && ordered.some((item) => item.sourceIndex !== lastSource)) {
+    const overlaps = selected.some((picked) => picked.sourceIndex === snippet.sourceIndex
+      && Math.max(picked.start, snippet.start) < Math.min(picked.end, snippet.end) - 0.8);
+    if (overlaps) continue;
+    if (remixMode && lastSource === snippet.sourceIndex && ordered.some((item) => item.sourceIndex !== lastSource)) {
       continue;
     }
     selected.push(snippet);
@@ -395,6 +426,52 @@ function buildMontagePlan(
   if (!selected.length) return [];
   const byTime = [...selected].sort((a, b) => a.start - b.start || a.sourceIndex - b.sourceIndex);
   return remixMode ? selected : byTime;
+}
+
+function planFingerprint(plan: HighlightSnippet[]): string {
+  return plan
+    .map((snippet) => `${snippet.sourceIndex}:${snippet.start.toFixed(1)}-${snippet.end.toFixed(1)}`)
+    .sort()
+    .join("|");
+}
+
+async function validateRenderedClip(file: string, targetSec: number): Promise<number> {
+  const stat = await fs.stat(file);
+  if (stat.size < 32 * 1024) throw new Error("剪辑输出文件过小，无法作为有效视频");
+
+  const probe = await runFfmpeg(["-hide_banner", "-i", file]);
+  if (!/Stream #\d+:\d+.*: Video:/.test(probe.stderr)) {
+    throw new Error("剪辑输出缺少视频轨道");
+  }
+  const duration = await probeLocalDurationSec(file);
+  if (!duration || duration < targetSec - 1) {
+    throw new Error(`剪辑输出时长不足：${duration?.toFixed(1) || 0}s，目标为 ${targetSec}s`);
+  }
+
+  const decode = await runFfmpeg([
+    "-v", "error",
+    "-i", file,
+    "-map", "0:v:0",
+    "-frames:v", "1",
+    "-f", "null",
+    "-",
+  ]);
+  if (decode.code !== 0) throw new Error(`剪辑输出无法解码：${decode.stderr.slice(-240)}`);
+
+  const black = await runFfmpeg([
+    "-hide_banner",
+    "-i", file,
+    "-vf", "blackdetect=d=0.5:pic_th=0.98:pix_th=0.10",
+    "-an",
+    "-f", "null",
+    "-",
+  ]);
+  const blackSeconds = [...black.stderr.matchAll(/black_start:([0-9.]+) black_end:([0-9.]+)/g)]
+    .reduce((sum, match) => sum + Math.max(0, Number(match[2]) - Number(match[1])), 0);
+  if (blackSeconds >= duration * 0.95) {
+    throw new Error("剪辑输出几乎全黑，已拒绝保存该结果");
+  }
+  return duration;
 }
 
 async function renderSnippetClip(
@@ -515,6 +592,8 @@ async function buildHighlightMontages(
   aspectRatio: GenerateLocalClipPackArgs["aspectRatio"],
   title: string | undefined,
   remixMode: boolean,
+  onProgress?: (event: ClipProgressEvent) => void,
+  uploadFile: ClipOutputUploader = uploadFileToFal,
 ): Promise<ClipResult[]> {
   const targetSec = desiredClipSeconds(durationType);
   const size = targetSize(aspectRatio);
@@ -524,29 +603,56 @@ async function buildHighlightMontages(
       return transcriptSnippets.length ? transcriptSnippets : buildFallbackSnippets(analysis, targetSec);
     }),
   );
-  const desiredSnippetCount = targetSec >= 180 ? 10 : targetSec >= 60 ? 8 : 6;
-  const ranked = await rerankSnippetsWithLlm(allSnippets, targetSec, desiredSnippetCount);
+  const snippetsPerClip = desiredSnippetCount(targetSec);
+  const ranked = await rerankSnippetsWithLlm(allSnippets, targetSec, snippetsPerClip * clipCount);
   const clips: ClipResult[] = [];
   const tempOutputs: string[] = [];
+  const usedPlans = new Set<string>();
 
   try {
     for (let index = 0; index < clipCount; index += 1) {
-      const plan = buildMontagePlan(ranked, targetSec, index, remixMode);
+      const plan = buildMontagePlan(ranked, targetSec, index, clipCount, remixMode);
       if (!plan.length) throw new Error("未选出可用高光片段");
-      const rendered = await Promise.all(plan.map((snippet) => {
+      const effectiveDuration = plan.reduce((sum, snippet) => sum + snippet.duration, 0) - Math.max(0, plan.length - 1) * 0.45;
+      if (effectiveDuration < targetSec - 1) {
+        throw new Error(`素材不足以剪出 ${targetSec}s 成片，请补充更长的视频素材`);
+      }
+      if (remixMode && new Set(plan.map((snippet) => snippet.sourceIndex)).size < 2) {
+        throw new Error("混剪结果必须同时包含至少两条素材");
+      }
+      const fingerprint = planFingerprint(plan);
+      if (usedPlans.has(fingerprint)) {
+        throw new Error("素材不足以产出多条不同的剪辑结果，请降低生成数量或补充素材");
+      }
+      usedPlans.add(fingerprint);
+
+      const rendered: string[] = [];
+      const clipStart = 38 + (index / clipCount) * 54;
+      const renderSpan = 38 / clipCount;
+      for (let snippetIndex = 0; snippetIndex < plan.length; snippetIndex += 1) {
+        const snippet = plan[snippetIndex];
         const analysis = analyses.find((item) => item.sourceIndex === snippet.sourceIndex);
         if (!analysis) throw new Error(`missing source for snippet ${snippet.id}`);
-        return renderSnippetClip(analysis.src, analysis.audio, snippet, size);
-      }));
+        emitProgress(
+          onProgress,
+          clipStart + (snippetIndex / Math.max(1, plan.length)) * renderSpan,
+          "rendering",
+          `正在渲染第 ${index + 1} 条视频的第 ${snippetIndex + 1}/${plan.length} 个片段`,
+        );
+        rendered.push(await renderSnippetClip(analysis.src, analysis.audio, snippet, size));
+      }
       tempOutputs.push(...rendered);
       const merged = tempPath("mp4");
       tempOutputs.push(merged);
       await concatSnippetFiles(rendered, merged, targetSec);
-      const videoUrl = await uploadFileToFal(merged, "video/mp4");
+      emitProgress(onProgress, clipStart + 42 / clipCount, "validating", `正在验证第 ${index + 1} 条成片`);
+      const actualDuration = await validateRenderedClip(merged, targetSec);
+      emitProgress(onProgress, clipStart + 52 / clipCount, "uploading", `正在保存第 ${index + 1}/${clipCount} 条成片`);
+      const videoUrl = await uploadFile(merged, "video/mp4");
       clips.push({
         id: `local-${index + 1}`,
         status: "completed",
-        durationSeconds: targetSec,
+        durationSeconds: actualDuration,
         aspectRatio: size.label,
         title: title?.trim() ? `${title.trim()} ${index + 1}` : `本地高光混剪 ${index + 1}`,
         viralityScore: Math.max(62, 94 - index * 4),
@@ -588,24 +694,31 @@ export async function planSmartClipWindows(args: {
 
 export async function generateLocalClipPack(args: GenerateLocalClipPackArgs): Promise<ClipResult[]> {
   const count = Math.max(1, Math.min(10, Math.round(args.clipCount || 1)));
-  const src = await downloadToTemp(args.videoUrl, "mp4");
+  emitProgress(args.onProgress, 5, "downloading", "正在获取源视频");
+  const src = args.localSourcePath || await downloadToTemp(args.videoUrl, "mp4");
   try {
+    emitProgress(args.onProgress, 18, "analyzing", "正在分析视频画面和声音");
     const analysis = await analyzeSource(src, 0);
-    return await buildHighlightMontages([analysis], count, args.durationType, args.aspectRatio, args.title, false);
+    emitProgress(args.onProgress, 34, "planning", "正在规划剪辑节奏");
+    return await buildHighlightMontages([analysis], count, args.durationType, args.aspectRatio, args.title, false, args.onProgress, args.uploadFile);
   } finally {
-    cleanup(src);
+    if (!args.localSourcePath) cleanup(src);
   }
 }
 
 export async function generateLocalRemixClipPack(args: GenerateLocalRemixClipPackArgs): Promise<ClipResult[]> {
   const urls = args.videoUrls.filter((url) => typeof url === "string" && url.startsWith("http"));
-  if (urls.length < 2) throw new Error("多短视频混剪至少需要 2 个素材");
+  const localSources = (args.localSourcePaths || []).filter((source) => typeof source === "string" && source.length > 0);
+  if (urls.length < 2 && localSources.length < 2) throw new Error("多短视频混剪至少需要 2 个素材");
   const count = Math.max(1, Math.min(10, Math.round(args.clipCount || 1)));
-  const sources = await Promise.all(urls.map((url) => downloadToTemp(url, "mp4")));
+  emitProgress(args.onProgress, 5, "downloading", "正在获取混剪素材");
+  const sources = localSources.length ? localSources : await Promise.all(urls.map((url) => downloadToTemp(url, "mp4")));
   try {
+    emitProgress(args.onProgress, 18, "analyzing", "正在分析多条视频素材");
     const analyses = await Promise.all(sources.map((src, index) => analyzeSource(src, index)));
-    return await buildHighlightMontages(analyses, count, args.durationType, args.aspectRatio, args.title, true);
+    emitProgress(args.onProgress, 34, "planning", "正在规划混剪节奏");
+    return await buildHighlightMontages(analyses, count, args.durationType, args.aspectRatio, args.title, true, args.onProgress, args.uploadFile);
   } finally {
-    cleanup(...sources);
+    if (!localSources.length) cleanup(...sources);
   }
 }

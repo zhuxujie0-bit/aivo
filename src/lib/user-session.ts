@@ -19,6 +19,10 @@ export { SESSION_REPLACED_MESSAGE, SESSION_UNAVAILABLE_MESSAGE } from "@/lib/ses
 
 const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
 
+function isDevelopmentAuthBypassEnabled(): boolean {
+  return process.env.NODE_ENV === "development" && process.env.DEV_AUTH_BYPASS === "1";
+}
+
 export interface ActiveRequestSession extends SessionState {
   kind: "user" | "access" | null;
   userId: string | null;
@@ -268,6 +272,14 @@ export async function resolveActiveUserSession(req: NextRequest): Promise<Active
   const parsed = verifyUidSession(signed);
   if (!parsed?.userId) return unauthenticatedSession();
   if (!parsed.sessionId) {
+    if (isDevelopmentAuthBypassEnabled()) {
+      return identifiedSession("user", parsed.userId, {
+        ok: true,
+        status: 200,
+        error: null,
+        replaced: false,
+      });
+    }
     return identifiedSession("user", parsed.userId, evaluateSessionState(null, "legacy"));
   }
 

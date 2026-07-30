@@ -17,7 +17,7 @@
 //   • An upstream 401/403 (OUR key is broken) is OUR fault, not the user's, so
 //     it maps to a generic E500 — we never echo a provider's 401 to the user.
 // ──────────────────────────────────────────────────────────────────────────
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 
 export interface ClassifyOpts {
   /** Domain hint. "host" + a 422 → the avatar-face copy (the user can fix it). */
@@ -110,3 +110,5 @@ export function safeErrorResponse(err: unknown, opts?: ClassifyOpts): NextRespon
   const c = classifyError(err, opts);
   return NextResponse.json({ error: c.message, code: c.code }, { status: c.status });
 }
+
+export default { classifyError, safeClientMessage, safeErrorResponse };

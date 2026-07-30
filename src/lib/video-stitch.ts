@@ -14,6 +14,17 @@ import { fal } from "@fal-ai/client";
 
 fal.config({ credentials: process.env.FAL_KEY });
 
+// The installer package resolves this optional platform package dynamically.
+// That works in plain Node, but its package.json lookup breaks after Next bundles
+// the route. Point straight at the installed binary instead, as ffmpeg-core does.
+const ffmpegInstallerPath = path.join(
+  process.cwd(),
+  "node_modules",
+  "@ffmpeg-installer",
+  `${process.platform}-${process.arch}`,
+  process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg",
+);
+
 // 解析一个【真正能跑起来】的 ffmpeg 路径。关键教训:线上 ffmpeg-static 的二进制虽在,
 // 但常因部署架构/ELF loader 不匹配而无法 exec —— existsSync/可执行位都会"假阳性"通过,
 // spawn 时才报 ENOENT。所以这里逐个候选【真的 spawn `-version`】,取第一个 exit 0 的,
@@ -32,6 +43,7 @@ function probe(bin: string): Promise<boolean> {
 export async function ffmpegBin(): Promise<string> {
   if (_ffmpeg) return _ffmpeg;
   const candidates = [
+    ffmpegInstallerPath,
     ffmpegPath as unknown as string,
     path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
     "/usr/bin/ffmpeg",

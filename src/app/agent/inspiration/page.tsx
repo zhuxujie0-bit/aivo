@@ -181,7 +181,7 @@ type Message =
   | { type: "storyboard"; batch: StoryboardBatch; context: string; ratio: string; chosen?: number; used?: boolean; editing?: boolean; resolved?: { subject: string; appearance?: string; groundingRefUrl?: string } }
   // 逐镜首帧图(多镜成片第④步):frames[i] = 第 i 镜首帧 url(生成中为 null);shots 含逐镜信息
   // 供第⑤步图生视频用;presenter/ratio 透传给成片请求。filmStatus = 出片/拼接进度文案。
-  | { type: "storyboard-frames"; id: string; frames: (string | null)[]; shots: { index: number; scene: string; camera?: string; dialogue?: string; durationS?: number }[]; presenter: PresenterMode; ratio: string; context: string; done?: boolean; failed?: boolean; filmStatus?: string; filmDone?: boolean }
+  | { type: "storyboard-frames"; id: string; frames: (string | null)[]; shots: { index: number; scene: string; camera?: string; dialogue?: string; durationS?: number }[]; presenter: PresenterMode; ratio: string; context: string; done?: boolean; failed?: boolean; filmStatus?: string; filmError?: string; filmErrorStage?: "stitching"; filmDone?: boolean }
   | { type: "result"; images: string[]; context: string; prompt?: string }
   | { type: "video"; videoUrl: string; context: string }
   | { type: "detail-sections"; sections: Array<{ title: string; url: string }>; productName: string; label?: string }
@@ -1646,7 +1646,6 @@ export default function InspirationPage() {
   }, [loadProjectIntoState]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLDivElement>(null);
   // Per-job elapsed timers, keyed by the loading message id. Lets multiple video
   // jobs (incl. resumed ones) each tick their own honest "已用时" independently.
@@ -2948,10 +2947,6 @@ export default function InspirationPage() {
     [uploadFiles]
   );
 
-  const openFilePicker = useCallback(() => {
-    fileInputRef.current?.click();
-  }, []);
-
   // ── Anchor the legacy single-image state to the FIRST uploaded image. ──
   // Every existing flow reads `uploadedImageUrl`; by keeping it pointed at the
   // first ready image we don't have to touch any of those code paths.
@@ -3190,11 +3185,23 @@ export default function InspirationPage() {
 
     setIsGenerating(true);
     setGenPhase("generating");
-    const setFilm = (label: string | undefined) =>
-      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === fm.id ? { ...m, filmStatus: label } : m)));
-    setFilm(t("逐镜出片中…", "Rendering clips…"));
+    const patchFilm = (patch: {
+      filmStatus?: string | undefined;
+      filmError?: string | undefined;
+      filmErrorStage?: "stitching" | undefined;
+      filmDone?: boolean | undefined;
+    }) =>
+      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === fm.id ? { ...m, ...patch } : m)));
+    patchFilm({
+      filmStatus: t("逐镜出片中…", "Rendering clips…"),
+      filmError: undefined,
+      filmErrorStage: undefined,
+      filmDone: false,
+    });
     const ac = new AbortController();
     const killer = setTimeout(() => ac.abort(), 600_000);
+    let errMsg = "";
+    let filmErrorStage: "stitching" | undefined;
     try {
       const res = await fetch("/api/storyboard-video", {
         method: "POST",
@@ -3218,7 +3225,6 @@ export default function InspirationPage() {
       let total = shotsWithFrames.length;
       let doneN = 0;
       let finalUrl = "";
-      let errMsg = "";
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -3231,21 +3237,38 @@ export default function InspirationPage() {
           let evt: Record<string, unknown>;
           try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
           if (evt.event === "start") total = (evt.count as number) || total;
-          else if (evt.event === "single") setFilm(t("直接生成整条中(≤15s 免拼接)…", "Generating in one take…"));
-          else if (evt.event === "clip" && evt.status === "done") { doneN += 1; setFilm(t(`逐镜出片 ${doneN}/${total}…`, `Clips ${doneN}/${total}…`)); }
-          else if (evt.event === "stitching") setFilm(t("拼接成片中…", "Stitching…"));
+          else if (evt.event === "single") patchFilm({ filmStatus: t("直接生成整条中(≤15s 免拼接)…", "Generating in one take…") });
+          else if (evt.event === "clip" && evt.status === "done") { doneN += 1; patchFilm({ filmStatus: t(`逐镜出片 ${doneN}/${total}…`, `Clips ${doneN}/${total}…`) }); }
+          else if (evt.event === "stitching") patchFilm({ filmStatus: t("拼接成片中…", "Stitching…") });
           else if (evt.event === "done") finalUrl = (evt.videoUrl as string) || "";
-          else if (evt.event === "error") errMsg = (evt.message as string) || t("成片失败", "Film failed");
+          else if (evt.event === "error") {
+            errMsg = (evt.message as string) || t("成片失败", "Film failed");
+            filmErrorStage = evt.stage === "stitching" ? "stitching" : undefined;
+          }
         }
       }
       if (errMsg) throw new Error(errMsg);
       if (!finalUrl) throw new Error(t("未能生成成片", "No film produced"));
-      setFilm(undefined);
-      setMessages((prev) => prev.map((m) => (m.type === "storyboard-frames" && m.id === fm.id ? { ...m, filmDone: true } : m)));
+      patchFilm({
+        filmStatus: undefined,
+        filmError: undefined,
+        filmErrorStage: undefined,
+        filmDone: true,
+      });
       setMessages((prev) => [...prev, { type: "video" as const, videoUrl: finalUrl, context: fm.context }]);
     } catch (err) {
-      setFilm(undefined);
-      showToast(ac.signal.aborted ? t("成片超时,请重试", "Film timed out, retry") : err instanceof Error ? err.message : String(err));
+      errMsg = ac.signal.aborted
+        ? t("成片超时,请重试", "Film timed out, retry")
+        : err instanceof Error
+          ? err.message
+          : String(err);
+      patchFilm({
+        filmStatus: undefined,
+        filmError: errMsg,
+        filmErrorStage,
+        filmDone: false,
+      });
+      showToast(errMsg);
     } finally {
       clearTimeout(killer);
       setIsGenerating(false);
@@ -5376,6 +5399,7 @@ export default function InspirationPage() {
               const total = msg.frames.length;
               const doneCount = msg.frames.filter(Boolean).length;
               const failedCount = msg.done ? total - doneCount : 0;
+              const stitchFailed = msg.filmErrorStage === "stitching";
               return (
                 <div key={i} style={{ marginBottom: 12, maxWidth: 360 }}>
                   <div style={{ fontSize: 9, color: "rgba(var(--et-ink-rgb),0.25)", fontFamily: "'Noto Sans SC', sans-serif", letterSpacing: "0.3px", marginBottom: 6 }}>
@@ -5410,6 +5434,12 @@ export default function InspirationPage() {
                   </div>
                   {msg.done && doneCount > 0 && (
                     <>
+                      {msg.filmError && (
+                        <div role="alert" style={{ marginTop: 10, borderRadius: 9, padding: "9px 10px", background: "rgba(220, 69, 69, 0.10)", border: "1px solid rgba(220, 69, 69, 0.28)", color: "rgba(190, 46, 46, 0.92)", fontFamily: "'Noto Sans SC', sans-serif" }}>
+                          <div style={{ fontSize: 11, fontWeight: 700 }}>{stitchFailed ? t("拼接失败，请重试", "Stitching failed. Retry.") : t("出片失败，请重试", "Rendering failed. Retry.")}</div>
+                          <div style={{ marginTop: 3, fontSize: 10, lineHeight: 1.45, color: "rgba(190, 46, 46, 0.78)" }}>{msg.filmError}</div>
+                        </div>
+                      )}
                       <button
                         disabled={isGenerating || !!msg.filmStatus}
                         onClick={() => handleGenerateFilm(msg)}
@@ -5426,7 +5456,7 @@ export default function InspirationPage() {
                             <span style={{ width: 12, height: 12, border: "2px solid rgba(var(--et-ink-rgb),0.2)", borderTopColor: "var(--et-accent-soft)", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
                             {msg.filmStatus}
                           </>
-                        ) : msg.filmDone ? t("✓ 已成片(可重出)", "✓ Film done (re-run)") : t("▶ 逐镜出片 · 拼接成片", "▶ Render & stitch film")}
+                        ) : msg.filmDone ? t("✓ 已成片(可重出)", "✓ Film done (re-run)") : msg.filmError ? (stitchFailed ? t("↻ 重试逐镜出片", "↻ Retry render & stitch") : t("↻ 重试出片", "↻ Retry render")) : t("▶ 逐镜出片 · 拼接成片", "▶ Render & stitch film")}
                       </button>
                       <div style={{ marginTop: 6, fontSize: 9, color: "rgba(var(--et-ink-rgb),0.26)", fontFamily: "'Noto Sans SC', sans-serif", textAlign: "center", lineHeight: 1.5 }}>
                         {t("点图看大图 · 出片约 2–4 分钟(逐镜火山出片 + 拼接)", "Tap to enlarge · ~2–4 min (per-shot render + stitch)")}
@@ -6533,9 +6563,9 @@ export default function InspirationPage() {
                 }}
               >
                 {/* Upload entry — opens the multi-file picker */}
-                <div
+                <label
+                  htmlFor="composer-media-upload"
                   title={orchestration.isVideoMode ? "上传图片 / 音频 / 视频（图片≤7·视频≤3·音频≤1）" : "上传图片（≤7张）"}
-                  onClick={openFilePicker}
                   style={{
                     width: 36,
                     height: 50,
@@ -6559,7 +6589,7 @@ export default function InspirationPage() {
                   <span style={{ fontSize: 8, fontFamily: "'Noto Sans SC', sans-serif" }}>
                     {orchestration.isVideoMode ? t("素材", "Media") : t("图片", "Image")}
                   </span>
-                </div>
+                </label>
 
                 <div
                   ref={promptRef}
@@ -7007,7 +7037,7 @@ export default function InspirationPage() {
           flex: 1,
           position: "relative",
           overflow: "hidden",
-          background: isLightCanvas ? "#e9ebf1" : "rgb(20,20,28)",
+          backgroundColor: isLightCanvas ? "#e9ebf1" : "rgb(20,20,28)",
           backgroundImage: "radial-gradient(rgba(var(--et-ink-rgb),0.055) 1px, transparent 1px)",
           backgroundSize: `${22 * canvasZoom}px ${22 * canvasZoom}px`,
           backgroundPosition: `${canvasOffset.x}px ${canvasOffset.y}px`,
@@ -8208,7 +8238,7 @@ export default function InspirationPage() {
 
       {/* Hidden file input — multi-file; 视频生成 mode also accepts audio + video */}
       <input
-        ref={fileInputRef}
+        id="composer-media-upload"
         type="file"
         multiple
         accept={orchestration.isVideoMode ? "image/*,audio/*,video/*,.heic,.heif" : "image/*,.heic,.heif"}

@@ -28,7 +28,8 @@ test("creative histories provide direct responsive creation entries", async () =
   assert.match(source, /t\("产品视频", "Product Video"\)/);
   assert.match(source, /aspectRatio:\s*"1 \/ 1"/);
   assert.match(source, /\{renderCreativeEntry\(\)\}/);
-  assert.doesNotMatch(source, /href="\/agent\/create"/);
+  assert.match(source, /href="\/agent\/create"/);
+  assert.match(source, /openCreativeWorkspace\("video"\)/);
 });
 
 test("creative project history uses the shared asset-project collector", async () => {

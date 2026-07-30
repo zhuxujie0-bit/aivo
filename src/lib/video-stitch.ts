@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import ffmpegInstaller from "@ffmpeg-installer/ffmpeg";
 import ffmpegPath from "ffmpeg-static";
 import { fal } from "@fal-ai/client";
 
@@ -32,6 +33,7 @@ function probe(bin: string): Promise<boolean> {
 export async function ffmpegBin(): Promise<string> {
   if (_ffmpeg) return _ffmpeg;
   const candidates = [
+    ffmpegInstaller.path,
     ffmpegPath as unknown as string,
     path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
     "/usr/bin/ffmpeg",

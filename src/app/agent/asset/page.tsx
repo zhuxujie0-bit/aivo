@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -656,42 +657,37 @@ export default function AssetPage() {
   const renderCreativeEntry = () => {
     const isImage = creativeFilter === "image";
     const title = isImage ? t("产品图", "Product Image") : t("产品视频", "Product Video");
-    const actionLabel = isImage ? t("开始图片创作", "Start image creation") : t("开始视频创作", "Start video creation");
-
-    return (
-      <button
-        key={`create-${creativeFilter}`}
-        type="button"
-        aria-label={actionLabel}
-        onClick={() => openCreativeWorkspace(creativeFilter)}
-        style={{
-          width: "100%",
-          aspectRatio: "1 / 1",
-          minHeight: isMobile ? 160 : 220,
-          borderRadius: 14,
-          border: "1px dashed var(--et-accent)",
-          background: "var(--et-surface)",
-          color: "var(--et-text)",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 12,
-          cursor: "pointer",
-          fontFamily: "'Noto Sans SC', sans-serif",
-          transition: "transform 160ms ease, background 160ms ease, box-shadow 160ms ease",
-        }}
-        onMouseEnter={(event) => {
-          event.currentTarget.style.transform = "translateY(-2px)";
-          event.currentTarget.style.background = "var(--et-accent-soft)";
-          event.currentTarget.style.boxShadow = "0 12px 28px var(--et-accent-glow)";
-        }}
-        onMouseLeave={(event) => {
-          event.currentTarget.style.transform = "translateY(0)";
-          event.currentTarget.style.background = "var(--et-surface)";
-          event.currentTarget.style.boxShadow = "none";
-        }}
-      >
+    const actionLabel = isImage ? t("图片创作", "Create Image") : t("开始视频创作", "Start video creation");
+    const cardStyle = {
+      width: "100%",
+      aspectRatio: "1 / 1",
+      minHeight: isMobile ? 160 : 220,
+      borderRadius: 14,
+      border: "1px dashed var(--et-accent)",
+      background: "var(--et-surface)",
+      color: "var(--et-text)",
+      display: "flex",
+      flexDirection: "column" as const,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 12,
+      cursor: "pointer",
+      fontFamily: "'Noto Sans SC', sans-serif",
+      transition: "transform 160ms ease, background 160ms ease, box-shadow 160ms ease",
+      textDecoration: "none",
+    };
+    const onCardEnter = (event: { currentTarget: HTMLElement }) => {
+      event.currentTarget.style.transform = "translateY(-2px)";
+      event.currentTarget.style.background = "var(--et-accent-soft)";
+      event.currentTarget.style.boxShadow = "0 12px 28px var(--et-accent-glow)";
+    };
+    const onCardLeave = (event: { currentTarget: HTMLElement }) => {
+      event.currentTarget.style.transform = "translateY(0)";
+      event.currentTarget.style.background = "var(--et-surface)";
+      event.currentTarget.style.boxShadow = "none";
+    };
+    const cardContents = (
+      <>
         <span style={{ width: isMobile ? 64 : 76, height: isMobile ? 64 : 76, display: "grid", placeItems: "center", borderRadius: 18, border: "1px dashed var(--et-accent)", color: "var(--et-accent)" }}>
           {isImage ? (
             <svg width={isMobile ? 34 : 40} height={isMobile ? 34 : 40} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -710,7 +706,34 @@ export default function AssetPage() {
         </span>
         <span style={{ fontSize: isMobile ? 16 : 18, fontWeight: 800 }}>{title}</span>
         <span style={{ fontSize: isMobile ? 12 : 13, color: "var(--et-text-subtle)" }}>{t("开始创作", "Start creating")}</span>
-      </button>
+      </>
+    );
+
+    return (
+      isImage ? (
+        <Link
+          key="create-image"
+          href="/agent/create"
+          aria-label={actionLabel}
+          style={cardStyle}
+          onMouseEnter={onCardEnter}
+          onMouseLeave={onCardLeave}
+        >
+          {cardContents}
+        </Link>
+      ) : (
+        <button
+          key="create-video"
+          type="button"
+          aria-label={actionLabel}
+          onClick={() => openCreativeWorkspace("video")}
+          style={cardStyle}
+          onMouseEnter={onCardEnter}
+          onMouseLeave={onCardLeave}
+        >
+          {cardContents}
+        </button>
+      )
     );
   };
 

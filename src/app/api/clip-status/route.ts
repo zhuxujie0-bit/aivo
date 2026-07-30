@@ -25,6 +25,7 @@ import { safeErrorResponse } from "@/lib/client-error";
 import { proxify } from "@/lib/media-proxy";
 import { generateLocalClipPack, generateLocalRemixClipPack } from "@/lib/local-clip-pack";
 import { cleanup, downloadToTemp, probeLocalDurationSec, runFfmpeg, tempPath, uploadFileToFal } from "@/lib/ffmpeg-core";
+import { getLocalClipRuntimeJob } from "@/lib/local-clip-runtime";
 
 export const maxDuration = 300;
 
@@ -323,7 +324,7 @@ function scheduleLocalClipRunCleanup(jobId: string) {
 
 function startDeferredLocalClipRun(args: {
   jobId: string;
-  jobRow: GeneratedAsset;
+  jobRow: GeneratedAsset | null;
   ctx: ClipJobContext;
   requestedClipCount: number;
 }): LocalClipRunState {
@@ -365,7 +366,7 @@ function startDeferredLocalClipRun(args: {
       });
       const latest = await findByRequestId(args.jobId).catch(() => null);
       const row = latest || args.jobRow;
-      if (row.status === "pending") {
+      if (row?.status === "pending") {
         await markDone(row.id, clips.map((clip) => clip.videoUrl), {
           thumbnailUrl: clips[0]?.thumbnailUrl || clips[0]?.videoUrl,
         });
@@ -384,7 +385,7 @@ function startDeferredLocalClipRun(args: {
       try {
         const latest = await findByRequestId(args.jobId).catch(() => null);
         const row = latest || args.jobRow;
-        if (row.status === "pending") {
+        if (row?.status === "pending") {
           const failed = await markFailed(row.id, message);
           if (failed) await refundForAsset(failed);
         }
@@ -543,7 +544,24 @@ export async function GET(req: NextRequest) {
     }
 
     const jobRow = await findByRequestId(jobId);
-    const ctx = parseClipContext(jobRow?.context);
+    const runtimeJob = !jobRow && jobId.startsWith("deferred-clip-")
+      ? getLocalClipRuntimeJob(jobId)
+      : null;
+    const ctx = parseClipContext(jobRow?.context || runtimeJob?.context);
+
+    // Deferred IDs belong to the local ffmpeg pipeline. Without the persisted
+    // row their context is unrecoverable, so never fall through to HeyGen.
+    if (jobId.startsWith("deferred-clip-") && !jobRow && !runtimeJob) {
+      return NextResponse.json({
+        status: "failed",
+        progress: 100,
+        phase: "failed",
+        message: "本地剪辑任务不存在或已失效",
+        failureMessage: "本地剪辑任务不存在或已失效，请重新提交视频。",
+        clips: [],
+      });
+    }
+
     const contextChildJobIds = Array.isArray(ctx.childJobIds)
       ? ctx.childJobIds.filter((childId) => typeof childId === "string" && childId.trim().length > 0)
       : [];
@@ -559,10 +577,10 @@ export async function GET(req: NextRequest) {
     }
 
     if (ctx.type === "local-multi-remix" || ctx.type === "local-highlights") {
-      if (!jobRow) {
+      if (!jobRow && !runtimeJob) {
         return NextResponse.json({ error: "Clip job not found" }, { status: 404 });
       }
-      if (jobRow.status === "failed") {
+      if (jobRow?.status === "failed") {
         return NextResponse.json({
           status: "failed",
           progress: 100,

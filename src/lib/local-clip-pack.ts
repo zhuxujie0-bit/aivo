@@ -116,6 +116,42 @@ function emitProgress(
   callback?.({ progress: Math.max(0, Math.min(99, Math.round(progress))), phase, message });
 }
 
+function formatDownloadedMegabytes(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function downloadProgressMessage(label: string, receivedBytes: number, totalBytes: number | null): string {
+  const received = formatDownloadedMegabytes(receivedBytes);
+  if (!totalBytes) return `${label}（已下载 ${received}）`;
+  return `${label}（已下载 ${received} / ${formatDownloadedMegabytes(totalBytes)}）`;
+}
+
+async function downloadRemixSources(
+  urls: string[],
+  onProgress: GenerateLocalRemixClipPackArgs["onProgress"],
+): Promise<string[]> {
+  const receivedBytes = urls.map(() => 0);
+  const totalBytes = urls.map((): number | null => null);
+
+  return Promise.all(urls.map((url, index) => downloadToTemp(url, "mp4", {
+    onProgress: (received, total) => {
+      receivedBytes[index] = received;
+      totalBytes[index] = total;
+      const knownTotal = totalBytes.every((value): value is number => value !== null)
+        ? totalBytes.reduce((sum, value) => sum + value, 0)
+        : 0;
+      const totalReceived = receivedBytes.reduce((sum, value) => sum + value, 0);
+      const fraction = knownTotal > 0 ? Math.min(1, totalReceived / knownTotal) : 0;
+      emitProgress(
+        onProgress,
+        5 + fraction * 12,
+        "downloading",
+        downloadProgressMessage(`正在获取混剪素材 ${index + 1}/${urls.length}`, received, total),
+      );
+    },
+  })));
+}
+
 function snippetSecondsForTarget(targetSec: number): number {
   if (targetSec >= 180) return 11;
   if (targetSec >= 60) return 6;
@@ -695,7 +731,14 @@ export async function planSmartClipWindows(args: {
 export async function generateLocalClipPack(args: GenerateLocalClipPackArgs): Promise<ClipResult[]> {
   const count = Math.max(1, Math.min(10, Math.round(args.clipCount || 1)));
   emitProgress(args.onProgress, 5, "downloading", "正在获取源视频");
-  const src = args.localSourcePath || await downloadToTemp(args.videoUrl, "mp4");
+  const src = args.localSourcePath || await downloadToTemp(args.videoUrl, "mp4", {
+    onProgress: (received, total) => emitProgress(
+      args.onProgress,
+      total ? 5 + Math.min(1, received / total) * 12 : 5,
+      "downloading",
+      downloadProgressMessage("正在获取源视频", received, total),
+    ),
+  });
   try {
     emitProgress(args.onProgress, 18, "analyzing", "正在分析视频画面和声音");
     const analysis = await analyzeSource(src, 0);
@@ -712,7 +755,7 @@ export async function generateLocalRemixClipPack(args: GenerateLocalRemixClipPac
   if (urls.length < 2 && localSources.length < 2) throw new Error("多短视频混剪至少需要 2 个素材");
   const count = Math.max(1, Math.min(10, Math.round(args.clipCount || 1)));
   emitProgress(args.onProgress, 5, "downloading", "正在获取混剪素材");
-  const sources = localSources.length ? localSources : await Promise.all(urls.map((url) => downloadToTemp(url, "mp4")));
+  const sources = localSources.length ? localSources : await downloadRemixSources(urls, args.onProgress);
   try {
     emitProgress(args.onProgress, 18, "analyzing", "正在分析多条视频素材");
     const analyses = await Promise.all(sources.map((src, index) => analyzeSource(src, index)));

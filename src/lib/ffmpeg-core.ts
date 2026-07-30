@@ -100,13 +100,73 @@ export async function probeLocalDurationSec(file: string): Promise<number | null
 // Download a (fal CDN or other public) url to a temp file via Node fetch — NOT
 // ffmpeg, which the CDN rejects. `ext` is the file extension (no dot), e.g. "mp4"
 // / "mp3". Returns the temp path; caller MUST unlink it.
-export async function downloadToTemp(url: string, ext: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`download failed ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
+export interface DownloadToTempOptions {
+  /** Receives streamed byte progress when the upstream exposes a response body. */
+  onProgress?: (receivedBytes: number, totalBytes: number | null) => void;
+  /** Prevent an unreachable media host from pinning a deferred job forever. */
+  timeoutMs?: number;
+}
+
+const DEFAULT_DOWNLOAD_TIMEOUT_MS = 180_000;
+
+export async function downloadToTemp(
+  url: string,
+  ext: string,
+  options: DownloadToTempOptions = {},
+): Promise<string> {
+  const controller = new AbortController();
+  const timeoutMs = Math.max(1_000, options.timeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const tmp = path.join(os.tmpdir(), `ffcore-${randomUUID()}.${ext}`);
-  await fs.writeFile(tmp, buf);
-  return tmp;
+
+  try {
+    let res: Response;
+    try {
+      res = await fetch(url, { signal: controller.signal });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new Error(`download timed out after ${Math.round(timeoutMs / 1_000)}s`);
+      }
+      throw error;
+    }
+    if (!res.ok) throw new Error(`download failed ${res.status}`);
+
+    const contentLength = Number(res.headers.get("content-length"));
+    const totalBytes = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : null;
+
+    if (!res.body) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      options.onProgress?.(buf.length, totalBytes ?? buf.length);
+      await fs.writeFile(tmp, buf);
+      return tmp;
+    }
+
+    const handle = await fs.open(tmp, "w");
+    let receivedBytes = 0;
+    try {
+      const reader = res.body.getReader();
+      while (true) {
+        const next = await reader.read();
+        if (next.done) break;
+        if (!next.value) continue;
+        const chunk = Buffer.from(next.value);
+        await handle.write(chunk);
+        receivedBytes += chunk.length;
+        options.onProgress?.(receivedBytes, totalBytes);
+      }
+    } finally {
+      await handle.close();
+    }
+    return tmp;
+  } catch (error) {
+    await fs.unlink(tmp).catch(() => {});
+    if (controller.signal.aborted) {
+      throw new Error(`download timed out after ${Math.round(timeoutMs / 1_000)}s`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 // Upload a local file to fal.storage and return its public https url.

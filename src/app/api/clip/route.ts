@@ -17,6 +17,10 @@ import { createPending, findById } from "@/lib/generated-assets";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput } from "@/lib/media-proxy";
 import { isSafePublicHttpsUrl } from "@/lib/url-guard";
+import {
+  isLocalClipRuntimeFallbackEnabled,
+  registerLocalClipRuntimeJob,
+} from "@/lib/local-clip-runtime";
 
 export const maxDuration = 300;
 
@@ -121,8 +125,18 @@ export async function POST(req: NextRequest) {
     if (hasMultiUrls) {
       const localJobId = `deferred-clip-${randomUUID()}`;
       let asset: { id: string } | null = null;
+      const titleStr = typeof title === "string" ? title : "";
+      const context = JSON.stringify({
+        type: "local-multi-remix",
+        sourceUrls: videoUrls,
+        requestedClipCount: requestedClipCount || 1,
+        durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
+        aspectRatio: normalizedAspectRatio || "portrait",
+        title: titleStr,
+        prompt: typeof prompt === "string" ? prompt : "",
+        captions: typeof captions === "boolean" ? captions : undefined,
+      });
       try {
-        const titleStr = typeof title === "string" ? title : "";
         asset = await createPending({
           userId,
           kind: "video",
@@ -133,20 +147,22 @@ export async function POST(req: NextRequest) {
           chargeRef: charge.charged ? chargeRef : null,
           chargeReason: REASON,
           promptPreview: (titleStr || "多短视频混剪").slice(0, 280),
-          context: JSON.stringify({
-            type: "local-multi-remix",
-            sourceUrls: videoUrls,
-            requestedClipCount: requestedClipCount || 1,
-            durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
-            aspectRatio: normalizedAspectRatio || "portrait",
-            title: typeof title === "string" ? title : "",
-            prompt: typeof prompt === "string" ? prompt : "",
-            captions: typeof captions === "boolean" ? captions : undefined,
-          }),
+          context,
         });
       } catch (e) {
         await charge.refund();
         throw e;
+      }
+      if (!asset) {
+        if (isLocalClipRuntimeFallbackEnabled()) {
+          registerLocalClipRuntimeJob({ jobId: localJobId, context, createdAt: Date.now() });
+          return NextResponse.json({ clipJobId: localJobId, chargeRef, assetId: null, runtimeFallback: true });
+        }
+        if (charge.charged) await charge.refund();
+        return NextResponse.json(
+          { error: "本地剪辑服务暂不可用，请稍后重试" },
+          { status: 503 },
+        );
       }
       return NextResponse.json({ clipJobId: localJobId, chargeRef, assetId: asset?.id });
     }
@@ -161,8 +177,18 @@ export async function POST(req: NextRequest) {
 
     const localJobId = `deferred-clip-${randomUUID()}`;
     let asset: { id: string } | null = null;
+    const titleStr = typeof title === "string" ? title : "";
+    const context = JSON.stringify({
+      type: "local-highlights",
+      sourceUrl: submitVideoUrl,
+      requestedClipCount: requestedClipCount || 1,
+      durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
+      aspectRatio: normalizedAspectRatio || "portrait",
+      title: titleStr,
+      prompt: typeof prompt === "string" ? prompt : "",
+      captions: typeof captions === "boolean" ? captions : undefined,
+    });
     try {
-      const titleStr = typeof title === "string" ? title : "";
       asset = await createPending({
         userId,
         kind: "video",
@@ -173,20 +199,23 @@ export async function POST(req: NextRequest) {
         chargeRef: charge.charged ? chargeRef : null,
         chargeReason: REASON,
         promptPreview: (titleStr || "AI 视频剪辑").slice(0, 280),
-        context: JSON.stringify({
-          type: "local-highlights",
-          sourceUrl: submitVideoUrl,
-          requestedClipCount: requestedClipCount || 1,
-          durationType: Array.isArray(durationTypes) ? String(durationTypes[0] || "30") : "30",
-          aspectRatio: normalizedAspectRatio || "portrait",
-          title: titleStr,
-          prompt: typeof prompt === "string" ? prompt : "",
-          captions: typeof captions === "boolean" ? captions : undefined,
-        }),
+        context,
       });
     } catch (e) {
       await charge.refund();
       throw e;
+    }
+
+    if (!asset) {
+      if (isLocalClipRuntimeFallbackEnabled()) {
+        registerLocalClipRuntimeJob({ jobId: localJobId, context, createdAt: Date.now() });
+        return NextResponse.json({ clipJobId: localJobId, chargeRef, assetId: null, runtimeFallback: true });
+      }
+      if (charge.charged) await charge.refund();
+      return NextResponse.json(
+        { error: "本地剪辑服务暂不可用，请稍后重试" },
+        { status: 503 },
+      );
     }
 
     return NextResponse.json({ clipJobId: localJobId, chargeRef, assetId: asset?.id });

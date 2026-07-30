@@ -19,6 +19,17 @@ import { randomUUID } from "crypto";
 import ffmpegPath from "ffmpeg-static";
 import { fal } from "@fal-ai/client";
 
+// ffmpeg-static can resolve to a missing binary on macOS after a partial npm
+// install. Resolve the installer's platform package directly rather than
+// requiring its dynamically-loaded entry point, which Turbopack cannot bundle.
+const ffmpegInstallerPath = path.join(
+  process.cwd(),
+  "node_modules",
+  "@ffmpeg-installer",
+  `${process.platform}-${process.arch}`,
+  process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg",
+);
+
 fal.config({ credentials: process.env.FAL_KEY });
 
 function probe(bin: string): Promise<boolean> {
@@ -38,6 +49,7 @@ function probe(bin: string): Promise<boolean> {
 async function resolveFfmpeg(): Promise<string> {
   const candidates = [
     ffmpegPath as unknown as string,
+    ffmpegInstallerPath,
     path.join(process.cwd(), "node_modules", "ffmpeg-static", "ffmpeg"),
     "/usr/bin/ffmpeg",
     "/usr/local/bin/ffmpeg",

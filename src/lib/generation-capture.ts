@@ -37,6 +37,7 @@ export interface CaptureOutcome {
 }
 
 const captureInFlight = new Map<string, Promise<CaptureOutcome>>();
+const LOCAL_CLIP_MODEL = "local-smart-clip-pack";
 
 function backgroundMeta(asset: GeneratedAsset): BackgroundProcessingMeta | null {
   const meta = asset.meta as BackgroundProcessingMeta;
@@ -128,7 +129,7 @@ async function captureVideoAssetInternal(asset: GeneratedAsset): Promise<Capture
   // AI-clipping job rows are captured by /api/heygen/clip-status, NOT this sweeper:
   // the clip job lives at a different HeyGen endpoint (getAiClippingStatus), so
   // routing it through getHeyGenStatus here would mis-handle it. Stay pending.
-  if (asset.model === HEYGEN_CLIP_MODEL) {
+  if (asset.model === HEYGEN_CLIP_MODEL || asset.model === LOCAL_CLIP_MODEL) {
     return { status: "IN_PROGRESS", assetId: asset.id };
   }
   if (!asset.request_id) return { status: "IN_PROGRESS", assetId: asset.id };

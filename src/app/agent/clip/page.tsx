@@ -494,11 +494,33 @@ export default function ClipStudioPage() {
       setProgress((current) => Math.max(current, 8));
       setJobPhase((phase) => (phase === "queued" ? "analyzing" : phase));
       setJobMessage((message) => message || t("正在分析视频，请保持页面打开", "Analyzing the video — please keep this page open"));
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 20_000);
       try {
-        const res = await fetch(`/api/clip-status?id=${encodeURIComponent(id)}`);
-        if (!res.ok) return; // 瞬时错误 — 继续轮询
-        const data = (await res.json()) as ClipStatusResponse;
-        if (jobIdRef.current && jobIdRef.current !== id) return;
+        const res = await fetch(`/api/clip-status?id=${encodeURIComponent(id)}`, { signal: controller.signal });
+        const data = (await res.json().catch(() => ({}))) as Partial<ClipStatusResponse> & { error?: string };
+        if (jobIdRef.current !== id) return;
+        if (!res.ok) {
+          const message = typeof data.failureMessage === "string" && data.failureMessage
+            ? data.failureMessage
+            : typeof data.error === "string" && data.error
+              ? data.error
+              : t(`剪辑任务请求失败 (${res.status})`, `Clip job request failed (${res.status})`);
+          setJobStatus("failed");
+          setProgress(100);
+          setJobPhase("failed");
+          setJobMessage(message);
+          stopPolling();
+          return;
+        }
+        if (!data.status) {
+          setJobStatus("failed");
+          setProgress(100);
+          setJobPhase("failed");
+          setJobMessage(t("剪辑任务返回了无效状态，请重新提交视频。", "The clip job returned an invalid status. Please submit the video again."));
+          stopPolling();
+          return;
+        }
         setJobStatus(data.status);
         setProgress(typeof data.progress === "number" ? data.progress : 0);
         setJobPhase(typeof data.phase === "string" ? data.phase : "queued");
@@ -568,8 +590,19 @@ export default function ClipStudioPage() {
           }
         }
       } catch {
-        // 网络抖动 — 保持轮询
+        if (jobIdRef.current !== id) return;
+        setJobStatus("failed");
+        setProgress(100);
+        setJobPhase("failed");
+        setJobMessage(
+          t(
+            "剪辑任务状态检查超时或网络错误，请检查网络后重试。",
+            "The clip status check timed out or hit a network error. Check your connection and try again.",
+          ),
+        );
+        stopPolling();
       } finally {
+        window.clearTimeout(timeoutId);
         pollInFlightRef.current = false;
       }
     },

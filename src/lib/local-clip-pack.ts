@@ -3,6 +3,7 @@ import OpenAI, { toFile } from "openai";
 import { chatCompletionWithFallback } from "@/lib/llm";
 import {
   cleanup,
+  createVideoPoster,
   downloadToTemp,
   probeLocalDurationSec,
   runFfmpeg,
@@ -679,12 +680,18 @@ async function buildHighlightMontages(
       }
       tempOutputs.push(...rendered);
       const merged = tempPath("mp4");
+      const poster = tempPath("webp");
       tempOutputs.push(merged);
+      tempOutputs.push(poster);
       await concatSnippetFiles(rendered, merged, targetSec);
       emitProgress(onProgress, clipStart + 42 / clipCount, "validating", `正在验证第 ${index + 1} 条成片`);
       const actualDuration = await validateRenderedClip(merged, targetSec);
+      await createVideoPoster(merged, poster);
       emitProgress(onProgress, clipStart + 52 / clipCount, "uploading", `正在保存第 ${index + 1}/${clipCount} 条成片`);
-      const videoUrl = await uploadFile(merged, "video/mp4");
+      const [videoUrl, thumbnailUrl] = await Promise.all([
+        uploadFile(merged, "video/mp4"),
+        uploadFile(poster, "image/webp"),
+      ]);
       clips.push({
         id: `local-${index + 1}`,
         status: "completed",
@@ -692,7 +699,7 @@ async function buildHighlightMontages(
         aspectRatio: size.label,
         title: title?.trim() ? `${title.trim()} ${index + 1}` : `本地高光混剪 ${index + 1}`,
         viralityScore: Math.max(62, 94 - index * 4),
-        thumbnailUrl: "",
+        thumbnailUrl,
         videoUrl,
       });
     }

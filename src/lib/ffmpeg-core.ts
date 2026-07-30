@@ -18,6 +18,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import ffmpegPath from "ffmpeg-static";
 import { fal } from "@fal-ai/client";
+import sharp from "sharp";
 
 // ffmpeg-static can resolve to a missing binary on macOS after a partial npm
 // install. Resolve the installer's platform package directly rather than
@@ -174,6 +175,33 @@ export async function uploadFileToFal(file: string, mime: string): Promise<strin
   const buf = await fs.readFile(file);
   const blob = new Blob([new Uint8Array(buf)], { type: mime });
   return await fal.storage.upload(blob);
+}
+
+/**
+ * Extract a lightweight still image for cards that preview a rendered video.
+ * Keeping the poster separate prevents the result page from downloading an
+ * entire MP4 merely to paint its first frame.
+ */
+export async function createVideoPoster(source: string, output: string): Promise<void> {
+  const png = `${output}.${randomUUID()}.png`;
+  try {
+    const result = await runFfmpeg([
+      "-y",
+      "-loglevel", "error",
+      "-ss", "0.5",
+      "-i", source,
+      "-frames:v", "1",
+      "-vf", "scale=w='min(480,iw)':h=-2:flags=lanczos",
+      "-c:v", "png",
+      png,
+    ]);
+    if (result.code !== 0) {
+      throw new Error(`video poster extraction failed: ${result.stderr.slice(-400)}`);
+    }
+    await sharp(png).webp({ quality: 72, effort: 4 }).toFile(output);
+  } finally {
+    await fs.unlink(png).catch(() => {});
+  }
 }
 
 /** Make a unique temp path in the OS tmp dir with the given extension (no dot). */

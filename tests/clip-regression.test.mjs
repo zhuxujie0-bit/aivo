@@ -107,3 +107,22 @@ test("background video sweeper leaves local clip jobs to the clip-status runner"
   const source = await read("src/lib/generation-capture.ts");
   assert.match(source, /local-smart-clip-pack/);
 });
+
+test("local clip packs validate rendered media and expose real processing progress", async () => {
+  const pack = await read("src/lib/local-clip-pack.ts");
+  const status = await read("src/app/api/clip-status/route.ts");
+  const page = await read("src/app/agent/clip/page.tsx");
+
+  assert.match(pack, /validateRenderedClip/, "a rendered file must be validated before it can be uploaded");
+  assert.match(pack, /onProgress\?:/, "the renderer must expose real work-stage progress to the job route");
+  assert.match(status, /const onProgress = \(event: ClipProgressEvent\)/, "the deferred job must forward renderer progress");
+  assert.match(status, /generateDeferredMultiRemix\(args\.ctx, args\.requestedClipCount, onProgress\)/);
+  assert.doesNotMatch(
+    page,
+    /setProgress\(\(current\) => Math\.max\(current, 8\)\)/,
+    "the browser must not invent an 8% processing progress value",
+  );
+  assert.match(pack, /const clipStart = 38 \+ \(index \/ clipCount\) \* 54/, "each clip must own a monotonic progress range");
+  assert.doesNotMatch(pack, /92 \+ \(\(index \+ 1\) \/ clipCount\) \* 6/, "saving an early clip must not report progress beyond later rendering work");
+  assert.doesNotMatch(status, /progress:\s*78,\s*\n\s*phase:\s*"reviewing"/, "post-render review must not lower already-reported renderer progress");
+});

@@ -24,7 +24,7 @@ import { refundForAsset } from "@/lib/generation-capture";
 import { safeErrorResponse } from "@/lib/client-error";
 import { proxify } from "@/lib/media-proxy";
 import { publicBaseUrlFromHeaders, toPublicUrl } from "@/lib/public-url";
-import { generateLocalClipPack, generateLocalRemixClipPack } from "@/lib/local-clip-pack";
+import { generateLocalClipPack, generateLocalRemixClipPack, type ClipProgressEvent } from "@/lib/local-clip-pack";
 import { cleanup, downloadToTemp, probeLocalDurationSec, runFfmpeg, tempPath, uploadFileToFal } from "@/lib/ffmpeg-core";
 import { getLocalClipRuntimeJob } from "@/lib/local-clip-runtime";
 
@@ -267,6 +267,7 @@ async function enforceTargetClipDurations(
 async function generateDeferredMultiRemix(
   ctx: ClipJobContext,
   requestedClipCount: number,
+  onProgress?: (event: ClipProgressEvent) => void,
 ): Promise<ClipResult[]> {
   const urls = Array.isArray(ctx.sourceUrls)
     ? ctx.sourceUrls.filter((url): url is string => typeof url === "string" && url.startsWith("https://"))
@@ -281,12 +282,14 @@ async function generateDeferredMultiRemix(
     durationType: ctx.durationType || "30",
     aspectRatio: ctx.aspectRatio || "portrait",
     title: ctx.title?.trim() || "多短视频混剪",
+    onProgress,
   });
 }
 
 async function generateDeferredHighlights(
   ctx: ClipJobContext,
   requestedClipCount: number,
+  onProgress?: (event: ClipProgressEvent) => void,
 ): Promise<ClipResult[]> {
   if (!ctx.sourceUrl) {
     throw new Error("智能剪辑缺少源视频");
@@ -298,6 +301,7 @@ async function generateDeferredHighlights(
     durationType: ctx.durationType || "30",
     aspectRatio: ctx.aspectRatio || "portrait",
     title: ctx.title?.trim() || "AI 视频剪辑",
+    onProgress,
   });
 }
 
@@ -339,34 +343,33 @@ function startDeferredLocalClipRun(args: {
 
   const run: LocalClipRunState = {
     status: "running",
-    progress: 8,
-    phase: "analyzing",
-    message: "正在分析视频画面和声音",
+    progress: 2,
+    phase: "queued",
+    message: "任务已提交，等待开始处理",
     clips: [],
   };
   localClipRuns.set(args.jobId, run);
 
   run.promise = (async () => {
     try {
-      updateLocalClipRun(args.jobId, {
-        progress: 18,
-        phase: "screenwriting",
-        message: "AI 正在规划剪辑节奏",
+      const onProgress = (event: ClipProgressEvent) => updateLocalClipRun(args.jobId, {
+        progress: event.progress,
+        phase: event.phase,
+        message: event.message,
       });
-
       const generated = args.ctx.type === "local-multi-remix"
-        ? await generateDeferredMultiRemix(args.ctx, args.requestedClipCount)
-        : await generateDeferredHighlights(args.ctx, args.requestedClipCount);
+        ? await generateDeferredMultiRemix(args.ctx, args.requestedClipCount, onProgress)
+        : await generateDeferredHighlights(args.ctx, args.requestedClipCount, onProgress);
 
       updateLocalClipRun(args.jobId, {
-        progress: 78,
+        progress: 94,
         phase: "reviewing",
         message: "正在复核片段时长和衔接",
       });
       const { clips, adjusted } = await enforceTargetClipDurations(generated, args.ctx.durationType);
 
       updateLocalClipRun(args.jobId, {
-        progress: 92,
+        progress: 98,
         phase: "uploading",
         message: "正在保存生成结果",
       });

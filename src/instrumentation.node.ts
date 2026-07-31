@@ -31,6 +31,12 @@ export async function registerNodeInstrumentation(): Promise<void> {
     "@/lib/public-api/schema"
   );
   await ensurePublicMediaSchema();
+  const { ensureClipLargeUploadSchema } = await import(
+    "@/lib/clip-large-upload-schema"
+  );
+  await ensureClipLargeUploadSchema();
+  const { startClipLargeWorker } = await import("@/lib/clip-large-worker");
+  startClipLargeWorker();
   started = true;
 
   process.on("unhandledRejection", (reason) => {

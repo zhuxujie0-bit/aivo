@@ -248,7 +248,7 @@ test("private storage cache identity changes on secret rotation without exposing
 
 test("completion retry reconciles a finished object after a database failure", async () => {
   const { completeClaimedClipUpload } = await import(
-    "@/app/api/clip/uploads/complete/route"
+    "@/lib/clip-upload-completion"
   );
   const expectedBytes = CLIP_MULTIPART_PART_BYTES + 1024;
   const parts = [
@@ -419,7 +419,7 @@ test("complete route hides foreign uploads and returns neutral service errors", 
     ClipPrivateStorageConfigurationError,
   } = await import("@/lib/clip-private-storage");
   const { createCompleteClipUploadHandler } = await import(
-    "@/app/api/clip/uploads/complete/route"
+    "@/lib/clip-upload-completion"
   );
   const request = () =>
     new Request("http://localhost/api/clip/uploads/complete", {
@@ -473,7 +473,7 @@ test("complete route hides foreign uploads and returns neutral service errors", 
 
 test("duplicate completion is idempotent and never completes multipart twice", async () => {
   const { createCompleteClipUploadHandler } = await import(
-    "@/app/api/clip/uploads/complete/route"
+    "@/lib/clip-upload-completion"
   );
   let completeCalls = 0;
   const ready = uploadRecord({
@@ -521,7 +521,7 @@ test("duplicate completion is idempotent and never completes multipart twice", a
 
 test("expired completing route reconciles a final object but never completes a missing one", async () => {
   const { createCompleteClipUploadHandler } = await import(
-    "@/app/api/clip/uploads/complete/route"
+    "@/lib/clip-upload-completion"
   );
   const expired = uploadRecord({
     state: "expired",
@@ -584,7 +584,7 @@ test("expired completing route reconciles a final object but never completes a m
 
 test("abort route cannot cancel a completion claim and remains owner scoped", async () => {
   const { createAbortClipUploadHandler } = await import(
-    "@/app/api/clip/uploads/abort/route"
+    "@/lib/clip-upload-abort"
   );
   let abortCalls = 0;
   const completing = uploadRecord({ state: "completing" });

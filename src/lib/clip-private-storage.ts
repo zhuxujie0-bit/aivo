@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
+import { createWriteStream } from "node:fs";
 import { extname } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadObjectCommand,
   ListPartsCommand,
   S3Client,
@@ -15,6 +19,8 @@ import type {
   ClipRemoteUploadPart,
   ClipUploadPart,
 } from "@/lib/clip-large-upload-contract";
+import type { ClipUploadRecord } from "@/lib/clip-large-upload-contract";
+import { cleanup, tempPath } from "@/lib/ffmpeg-core";
 
 const PRESIGNED_PART_TTL_SECONDS = 15 * 60;
 const SAFE_VIDEO_EXTENSIONS = new Set([
@@ -289,4 +295,67 @@ export async function deletePrivateClipObject(objectKey: string): Promise<void> 
       Key: objectKey,
     }),
   );
+}
+
+export async function downloadPrivateClipObjectToTemp(
+  upload: ClipUploadRecord,
+  onProgress: (event: {
+    progress: number;
+    phase: "downloading";
+    message: string;
+    receivedBytes: number;
+  }) => Promise<void>,
+): Promise<string> {
+  const config = readConfig();
+  const response = await getClient(config).send(
+    new GetObjectCommand({
+      Bucket: config.bucket,
+      Key: upload.objectKey,
+    }),
+  );
+  if (!response.Body) throw new Error("clip_private_input_body_missing");
+
+  const rawExtension = extname(upload.objectKey).slice(1).toLowerCase();
+  const extension = rawExtension && /^[a-z0-9]{2,5}$/.test(rawExtension)
+    ? rawExtension
+    : "mp4";
+  const destination = tempPath(extension);
+  let receivedBytes = 0;
+  let lastReportedPercent = -1;
+
+  async function* countBytes(source: AsyncIterable<Uint8Array>) {
+    for await (const chunk of source) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      receivedBytes += bytes.byteLength;
+      if (receivedBytes > upload.expectedBytes) {
+        throw new Error("clip_private_input_exceeds_expected_bytes");
+      }
+      const percent = Math.min(
+        100,
+        Math.floor((receivedBytes / upload.expectedBytes) * 100),
+      );
+      if (percent !== lastReportedPercent) {
+        lastReportedPercent = percent;
+        await onProgress({
+          progress: percent,
+          phase: "downloading",
+          message: `正在下载私有视频源 ${percent}%`,
+          receivedBytes,
+        });
+      }
+      yield bytes;
+    }
+  }
+
+  try {
+    const source = Readable.from(response.Body as AsyncIterable<Uint8Array>);
+    await pipeline(source, countBytes, createWriteStream(destination, { flags: "wx" }));
+    if (receivedBytes !== upload.expectedBytes) {
+      throw new Error("clip_private_input_size_mismatch");
+    }
+    return destination;
+  } catch (error) {
+    cleanup(destination);
+    throw error;
+  }
 }

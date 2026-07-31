@@ -188,8 +188,10 @@ export function clipUploadLifecycleAction(
   const expiresAt = Date.parse(upload.expiresAt);
   const activeBeforeCompletion =
     upload.state === "uploading" || upload.state === "importing";
+  const expirable =
+    activeBeforeCompletion || upload.state === "completing";
   if (
-    activeBeforeCompletion &&
+    expirable &&
     (!Number.isFinite(expiresAt) || expiresAt <= now)
   ) {
     return "expired";

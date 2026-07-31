@@ -3,7 +3,8 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE TABLE IF NOT EXISTS clip_uploads (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id TEXT NOT NULL,
-  state TEXT NOT NULL CHECK (state IN ('uploading','importing','ready','failed','cancelled','expired')),
+  state TEXT NOT NULL CONSTRAINT clip_uploads_state_check
+    CHECK (state IN ('uploading','importing','completing','ready','failed','cancelled','expired')),
   object_key TEXT NOT NULL UNIQUE,
   multipart_upload_id TEXT,
   original_name TEXT NOT NULL,
@@ -23,6 +24,30 @@ CREATE TABLE IF NOT EXISTS clip_uploads (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at TIMESTAMPTZ NOT NULL DEFAULT now() + interval '24 hours'
 );
+
+DO $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('clip_uploads_state_check_v2'));
+  IF EXISTS (
+    SELECT 1
+      FROM pg_constraint
+     WHERE conrelid = 'clip_uploads'::regclass
+       AND conname = 'clip_uploads_state_check'
+       AND pg_get_constraintdef(oid) NOT LIKE '%completing%'
+  ) THEN
+    ALTER TABLE clip_uploads DROP CONSTRAINT clip_uploads_state_check;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_constraint
+     WHERE conrelid = 'clip_uploads'::regclass
+       AND conname = 'clip_uploads_state_check'
+  ) THEN
+    ALTER TABLE clip_uploads
+      ADD CONSTRAINT clip_uploads_state_check
+      CHECK (state IN ('uploading','importing','completing','ready','failed','cancelled','expired'));
+  END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_clip_uploads_user_state_updated
   ON clip_uploads (user_id, state, updated_at DESC);

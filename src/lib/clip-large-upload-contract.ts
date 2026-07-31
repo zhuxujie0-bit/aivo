@@ -5,6 +5,7 @@ export const CLIP_MAX_SOURCE_COUNT = 10;
 export type ClipUploadState =
   | "uploading"
   | "importing"
+  | "completing"
   | "ready"
   | "failed"
   | "cancelled"
@@ -16,6 +17,10 @@ export type ClipSourceMode = "single" | "multi";
 export interface ClipUploadPart {
   partNumber: number;
   etag: string;
+}
+
+export interface ClipRemoteUploadPart extends ClipUploadPart {
+  size: number;
 }
 
 export interface ClipUploadRecord {
@@ -65,7 +70,7 @@ export interface ClipLargeJobRecord {
 export class ClipUploadValidationError extends Error {
   constructor(
     message: string,
-    public readonly status: 400 | 413 = 400,
+    public readonly status: 400 | 409 | 413 = 400,
   ) {
     super(message);
     this.name = "ClipUploadValidationError";
@@ -108,6 +113,116 @@ export function assertClipPartNumber(partNumber: number, expectedBytes: number):
   ) {
     throw new ClipUploadValidationError(`分片编号必须在 1 到 ${maximum} 之间`, 413);
   }
+}
+
+function canonicalEtag(value: string): string {
+  const trimmed = value.trim();
+  return trimmed.startsWith('"') && trimmed.endsWith('"')
+    ? trimmed.slice(1, -1)
+    : trimmed;
+}
+
+export function assertClipMultipartLayout(
+  expectedBytes: number,
+  submittedParts: ClipUploadPart[],
+  remoteParts: ClipRemoteUploadPart[],
+): void {
+  const expectedCount = multipartPartCount(expectedBytes);
+  if (
+    submittedParts.length !== expectedCount ||
+    remoteParts.length !== expectedCount
+  ) {
+    throw new ClipUploadValidationError("远端分片数量与视频大小不匹配", 409);
+  }
+
+  for (let index = 0; index < expectedCount; index += 1) {
+    const expectedPartNumber = index + 1;
+    const submitted = submittedParts[index];
+    const remote = remoteParts[index];
+    const expectedPartSize =
+      index === expectedCount - 1
+        ? expectedBytes - CLIP_MULTIPART_PART_BYTES * index
+        : CLIP_MULTIPART_PART_BYTES;
+
+    if (
+      submitted?.partNumber !== expectedPartNumber ||
+      remote?.partNumber !== expectedPartNumber
+    ) {
+      throw new ClipUploadValidationError("远端分片编号必须连续且完整", 409);
+    }
+    if (
+      !submitted.etag ||
+      !remote.etag ||
+      canonicalEtag(submitted.etag) !== canonicalEtag(remote.etag)
+    ) {
+      throw new ClipUploadValidationError("远端分片 ETag 与提交记录不一致", 409);
+    }
+    if (!Number.isSafeInteger(remote.size) || remote.size !== expectedPartSize) {
+      throw new ClipUploadValidationError(
+        index === expectedCount - 1
+          ? "最后一个远端分片大小与视频余量不匹配"
+          : "非末尾远端分片必须是 64 MiB",
+        409,
+      );
+    }
+  }
+}
+
+export type ClipUploadOperation = "part-url" | "complete" | "abort";
+export type ClipUploadLifecycleAction =
+  | "allow"
+  | "claim"
+  | "reconcile"
+  | "already-ready"
+  | "already-cancelled"
+  | "cleanup"
+  | "expired"
+  | "missing"
+  | "reject";
+
+export function clipUploadLifecycleAction(
+  upload: Pick<ClipUploadRecord, "state" | "expiresAt">,
+  operation: ClipUploadOperation,
+  now = Date.now(),
+): ClipUploadLifecycleAction {
+  const expiresAt = Date.parse(upload.expiresAt);
+  const activeBeforeCompletion =
+    upload.state === "uploading" || upload.state === "importing";
+  if (
+    activeBeforeCompletion &&
+    (!Number.isFinite(expiresAt) || expiresAt <= now)
+  ) {
+    return "expired";
+  }
+  if (upload.state === "expired") return "expired";
+  if (upload.state === "ready") return "already-ready";
+  if (upload.state === "cancelled") return "already-cancelled";
+
+  if (operation === "part-url") {
+    return upload.state === "uploading" ? "allow" : "reject";
+  }
+  if (operation === "complete") {
+    if (upload.state === "uploading") return "claim";
+    if (upload.state === "completing") return "reconcile";
+    return "reject";
+  }
+  return activeBeforeCompletion ? "claim" : "reject";
+}
+
+export function decideClipUploadLifecycle(
+  upload: Pick<ClipUploadRecord, "userId" | "state" | "expiresAt">,
+  actorUserId: string,
+  operation: ClipUploadOperation,
+  now = Date.now(),
+): ClipUploadLifecycleAction {
+  if (upload.userId !== actorUserId) return "missing";
+  if (
+    operation === "abort" &&
+    (upload.state === "expired" || upload.state === "failed")
+  ) {
+    return "cleanup";
+  }
+  return clipUploadLifecycleAction(upload, operation, now);
 }
 
 export function assertClipSourceSet(

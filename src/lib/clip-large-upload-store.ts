@@ -13,6 +13,24 @@ const UPLOAD_COLUMNS = `
 `;
 
 type UploadRow = Record<string, unknown>;
+export type ClipCompletionClaimStatus =
+  | "claimed"
+  | "reconcile"
+  | "ready"
+  | "expired"
+  | "conflict"
+  | "missing";
+export type ClipCancellationClaimStatus =
+  | "cancelled"
+  | "already-cancelled"
+  | "expired"
+  | "conflict"
+  | "missing";
+
+export interface ClipUploadClaimResult<TStatus extends string> {
+  status: TStatus;
+  upload: ClipUploadRecord | null;
+}
 
 function asIsoString(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
@@ -80,6 +98,42 @@ async function selectResumableForUpdate(
       LIMIT 1
       FOR UPDATE`,
     [userId, fingerprint],
+  );
+  return normalizeUpload(rows[0] as UploadRow | undefined);
+}
+
+async function expireClipUploadForUser(
+  client: PoolClient,
+  id: string,
+  userId: string,
+): Promise<void> {
+  await client.query(
+    `UPDATE clip_uploads
+        SET state = 'expired',
+            phase = 'expired',
+            message = '上传会话已过期',
+            error = 'upload_session_expired',
+            updated_at = now()
+      WHERE id = $1
+        AND user_id = $2
+        AND state IN ('uploading', 'importing')
+        AND expires_at <= now()`,
+    [id, userId],
+  );
+}
+
+async function selectUploadForUser(
+  client: PoolClient,
+  id: string,
+  userId: string,
+  forUpdate = false,
+): Promise<ClipUploadRecord | null> {
+  const { rows } = await client.query(
+    `SELECT ${UPLOAD_COLUMNS}
+       FROM clip_uploads
+      WHERE id = $1 AND user_id = $2
+      ${forUpdate ? "FOR UPDATE" : ""}`,
+    [id, userId],
   );
   return normalizeUpload(rows[0] as UploadRow | undefined);
 }
@@ -177,13 +231,19 @@ export async function getClipUploadForUser(
 ): Promise<ClipUploadRecord | null> {
   const pool = getPool();
   if (!pool) return null;
-  const { rows } = await pool.query(
-    `SELECT ${UPLOAD_COLUMNS}
-       FROM clip_uploads
-      WHERE id = $1 AND user_id = $2`,
-    [id, userId],
-  );
-  return normalizeUpload(rows[0] as UploadRow | undefined);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await expireClipUploadForUser(client, id, userId);
+    const upload = await selectUploadForUser(client, id, userId);
+    await client.query("COMMIT");
+    return upload;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function attachMultipartUploadIdForUser(
@@ -201,9 +261,106 @@ export async function attachMultipartUploadIdForUser(
       WHERE id = $1
         AND user_id = $2
         AND state = 'uploading'
+        AND expires_at > now()
         AND multipart_upload_id IS NULL
       RETURNING ${UPLOAD_COLUMNS}`,
     [id, userId, multipartUploadId],
+  );
+  return normalizeUpload(rows[0] as UploadRow | undefined);
+}
+
+export async function claimClipUploadCompletionForUser(
+  id: string,
+  userId: string,
+  claimId: string,
+  parts: ClipUploadPart[],
+): Promise<ClipUploadClaimResult<ClipCompletionClaimStatus>> {
+  const pool = getPool();
+  if (!pool) {
+    return { status: "missing", upload: null };
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await expireClipUploadForUser(client, id, userId);
+    const { rows } = await client.query(
+      `UPDATE clip_uploads
+          SET state = 'completing',
+              phase = 'completing',
+              message = '正在校验并完成上传',
+              completed_parts = CASE
+                WHEN state = 'uploading' THEN $4::jsonb
+                ELSE completed_parts
+              END,
+              lease_id = $3::uuid,
+              lease_expires_at = now() + interval '5 minutes',
+              updated_at = now()
+        WHERE id = $1
+          AND user_id = $2
+          AND multipart_upload_id IS NOT NULL
+          AND (
+            (state = 'uploading' AND expires_at > now())
+            OR
+            (
+              state = 'completing'
+              AND (lease_expires_at IS NULL OR lease_expires_at <= now())
+              AND completed_parts = $4::jsonb
+            )
+          )
+        RETURNING ${UPLOAD_COLUMNS}`,
+      [id, userId, claimId, JSON.stringify(parts)],
+    );
+    const claimed = normalizeUpload(rows[0] as UploadRow | undefined);
+    if (claimed) {
+      await client.query("COMMIT");
+      return { status: "claimed", upload: claimed };
+    }
+
+    const upload = await selectUploadForUser(client, id, userId, true);
+    await client.query("COMMIT");
+    if (!upload) return { status: "missing", upload: null };
+    if (upload.state === "completing") {
+      return { status: "reconcile", upload };
+    }
+    if (upload.state === "ready") return { status: "ready", upload };
+    if (upload.state === "expired") return { status: "expired", upload };
+    return { status: "conflict", upload };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function releaseClipUploadCompletionForUser(
+  id: string,
+  userId: string,
+  claimId: string,
+): Promise<ClipUploadRecord | null> {
+  const pool = getPool();
+  if (!pool) return null;
+  const { rows } = await pool.query(
+    `UPDATE clip_uploads
+        SET state = CASE WHEN expires_at <= now() THEN 'expired' ELSE 'uploading' END,
+            phase = CASE WHEN expires_at <= now() THEN 'expired' ELSE 'uploading' END,
+            message = CASE
+              WHEN expires_at <= now() THEN '上传会话已过期'
+              ELSE '上传校验未完成，请重试'
+            END,
+            error = CASE
+              WHEN expires_at <= now() THEN 'upload_session_expired'
+              ELSE NULL
+            END,
+            lease_id = NULL,
+            lease_expires_at = NULL,
+            updated_at = now()
+      WHERE id = $1
+        AND user_id = $2
+        AND state = 'completing'
+        AND lease_id = $3::uuid
+      RETURNING ${UPLOAD_COLUMNS}`,
+    [id, userId, claimId],
   );
   return normalizeUpload(rows[0] as UploadRow | undefined);
 }
@@ -212,7 +369,6 @@ export async function completeClipUploadForUser(
   id: string,
   userId: string,
   receivedBytes: number,
-  parts: ClipUploadPart[],
 ): Promise<ClipUploadRecord | null> {
   const pool = getPool();
   if (!pool) return null;
@@ -220,42 +376,84 @@ export async function completeClipUploadForUser(
     `UPDATE clip_uploads
         SET state = 'ready',
             received_bytes = $3,
-            completed_parts = $4::jsonb,
             progress = 100,
             phase = 'ready',
             message = '上传完成',
             error = NULL,
             multipart_upload_id = NULL,
+            lease_id = NULL,
+            lease_expires_at = NULL,
             updated_at = now()
       WHERE id = $1
         AND user_id = $2
-        AND state = 'uploading'
+        AND state = 'completing'
       RETURNING ${UPLOAD_COLUMNS}`,
-    [id, userId, receivedBytes, JSON.stringify(parts)],
+    [id, userId, receivedBytes],
   );
   return normalizeUpload(rows[0] as UploadRow | undefined);
 }
 
-export async function cancelClipUploadForUser(
+export async function claimClipUploadCancellationForUser(
   id: string,
   userId: string,
-): Promise<ClipUploadRecord | null> {
+): Promise<ClipUploadClaimResult<ClipCancellationClaimStatus>> {
   const pool = getPool();
-  if (!pool) return null;
-  const { rows } = await pool.query(
+  if (!pool) return { status: "missing", upload: null };
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await expireClipUploadForUser(client, id, userId);
+    const { rows } = await client.query(
+      `UPDATE clip_uploads
+          SET state = 'cancelled',
+              phase = 'cancelled',
+              message = '上传已取消',
+              error = NULL,
+              updated_at = now()
+        WHERE id = $1
+          AND user_id = $2
+          AND state IN ('uploading', 'importing')
+          AND expires_at > now()
+        RETURNING ${UPLOAD_COLUMNS}`,
+      [id, userId],
+    );
+    const cancelled = normalizeUpload(rows[0] as UploadRow | undefined);
+    if (cancelled) {
+      await client.query("COMMIT");
+      return { status: "cancelled", upload: cancelled };
+    }
+
+    const upload = await selectUploadForUser(client, id, userId, true);
+    await client.query("COMMIT");
+    if (!upload) return { status: "missing", upload: null };
+    if (upload.state === "cancelled") {
+      return { status: "already-cancelled", upload };
+    }
+    if (upload.state === "expired") return { status: "expired", upload };
+    return { status: "conflict", upload };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function clearClipUploadMultipartForUser(
+  id: string,
+  userId: string,
+): Promise<void> {
+  const pool = getPool();
+  if (!pool) return;
+  await pool.query(
     `UPDATE clip_uploads
-        SET state = 'cancelled',
-            phase = 'cancelled',
-            message = '上传已取消',
-            multipart_upload_id = NULL,
+        SET multipart_upload_id = NULL,
             updated_at = now()
       WHERE id = $1
         AND user_id = $2
-        AND state IN ('uploading', 'importing')
-      RETURNING ${UPLOAD_COLUMNS}`,
+        AND state IN ('cancelled', 'failed', 'expired')`,
     [id, userId],
   );
-  return normalizeUpload(rows[0] as UploadRow | undefined);
 }
 
 export async function failClipUploadForUser(
@@ -275,7 +473,7 @@ export async function failClipUploadForUser(
             updated_at = now()
       WHERE id = $1
         AND user_id = $2
-        AND state IN ('uploading', 'importing')
+        AND state IN ('uploading', 'importing', 'completing')
       RETURNING ${UPLOAD_COLUMNS}`,
     [id, userId, message.slice(0, 500)],
   );

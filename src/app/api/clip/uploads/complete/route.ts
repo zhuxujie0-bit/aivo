@@ -1,22 +1,33 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   ClipUploadValidationError,
+  assertClipMultipartLayout,
   assertClipPartNumber,
   assertClipVideoMime,
+  decideClipUploadLifecycle,
   multipartPartCount,
+  type ClipRemoteUploadPart,
   type ClipUploadPart,
+  type ClipUploadRecord,
 } from "@/lib/clip-large-upload-contract";
 import { ensureClipLargeUploadSchema } from "@/lib/clip-large-upload-schema";
 import {
+  claimClipUploadCompletionForUser,
   completeClipUploadForUser,
   failClipUploadForUser,
   getClipUploadForUser,
+  releaseClipUploadCompletionForUser,
 } from "@/lib/clip-large-upload-store";
 import {
   ClipPrivateStorageConfigurationError,
   assertPrivateClipStorageConfigured,
   completePrivateMultipartUpload,
   deletePrivateClipObject,
+  headPrivateClipObject,
+  isPrivateClipMultipartMissing,
+  isPrivateClipObjectMissing,
+  listPrivateMultipartParts,
 } from "@/lib/clip-private-storage";
 import { getPool } from "@/lib/pg";
 import {
@@ -76,6 +87,171 @@ function publicUpload(upload: {
   };
 }
 
+async function readCompletedObject(
+  objectKey: string,
+): Promise<{ bytes: number; contentType: string } | null> {
+  try {
+    return await headPrivateClipObject(objectKey);
+  } catch (error) {
+    if (isPrivateClipObjectMissing(error)) return null;
+    throw error;
+  }
+}
+
+function validateCompletedObject(
+  expectedBytes: number,
+  completed: { bytes: number; contentType: string },
+): string | null {
+  if (completed.bytes !== expectedBytes) {
+    return "对象大小与声明不一致";
+  }
+  try {
+    assertClipVideoMime(completed.contentType);
+    return null;
+  } catch {
+    return "对象存储返回了非视频内容";
+  }
+}
+
+type CompletionUpload = Pick<
+  ClipUploadRecord,
+  | "id"
+  | "userId"
+  | "objectKey"
+  | "multipartUploadId"
+  | "expectedBytes"
+  | "completedParts"
+>;
+
+type CompletionReadyUpload = Pick<
+  ClipUploadRecord,
+  "id" | "state" | "expectedBytes" | "receivedBytes"
+>;
+
+interface CompletionDependencies {
+  headObject(objectKey: string): Promise<{ bytes: number; contentType: string } | null>;
+  listParts(input: {
+    objectKey: string;
+    multipartUploadId: string;
+  }): Promise<ClipRemoteUploadPart[]>;
+  completeMultipart(input: {
+    objectKey: string;
+    multipartUploadId: string;
+    parts: ClipUploadPart[];
+  }): Promise<{ bytes: number; contentType: string }>;
+  markReady(
+    id: string,
+    userId: string,
+    receivedBytes: number,
+  ): Promise<CompletionReadyUpload | null>;
+  getUpload(id: string, userId: string): Promise<CompletionReadyUpload | null>;
+  releaseClaim(
+    id: string,
+    userId: string,
+    claimId: string,
+  ): Promise<unknown>;
+  deleteObject(objectKey: string): Promise<void>;
+  failUpload(
+    id: string,
+    userId: string,
+    message: string,
+  ): Promise<unknown>;
+}
+
+export async function completeClaimedClipUpload(input: {
+  upload: CompletionUpload;
+  userId: string;
+  claimId: string;
+  claimStatus: "claimed" | "reconcile";
+  submittedParts: ClipUploadPart[];
+  dependencies: CompletionDependencies;
+}): Promise<
+  | { kind: "ready"; upload: CompletionReadyUpload }
+  | { kind: "pending" }
+  | { kind: "invalid" }
+  | { kind: "conflict" }
+> {
+  const {
+    upload,
+    userId,
+    claimId,
+    claimStatus,
+    submittedParts,
+    dependencies,
+  } = input;
+  const multipartUploadId = upload.multipartUploadId;
+  if (!multipartUploadId) return { kind: "conflict" };
+
+  const completionParts =
+    upload.completedParts.length > 0 ? upload.completedParts : submittedParts;
+  let completed = await dependencies.headObject(upload.objectKey);
+  if (!completed && claimStatus === "reconcile") {
+    return { kind: "pending" };
+  }
+
+  if (!completed) {
+    try {
+      const remoteParts = await dependencies.listParts({
+        objectKey: upload.objectKey,
+        multipartUploadId,
+      });
+      assertClipMultipartLayout(
+        upload.expectedBytes,
+        completionParts,
+        remoteParts,
+      );
+      completed = await dependencies.completeMultipart({
+        objectKey: upload.objectKey,
+        multipartUploadId,
+        parts: completionParts,
+      });
+    } catch (error) {
+      if (error instanceof ClipUploadValidationError) {
+        await dependencies.releaseClaim(upload.id, userId, claimId);
+        throw error;
+      }
+      if (isPrivateClipMultipartMissing(error)) {
+        completed = await dependencies.headObject(upload.objectKey);
+      }
+      if (!completed) throw error;
+    }
+  }
+
+  const validationError = validateCompletedObject(
+    upload.expectedBytes,
+    completed,
+  );
+  if (validationError) {
+    await dependencies.deleteObject(upload.objectKey).catch(() => undefined);
+    await dependencies.failUpload(upload.id, userId, validationError);
+    return { kind: "invalid" };
+  }
+
+  const ready = await dependencies.markReady(
+    upload.id,
+    userId,
+    completed.bytes,
+  );
+  if (ready) return { kind: "ready", upload: ready };
+
+  const latest = await dependencies.getUpload(upload.id, userId);
+  if (latest?.state === "ready") {
+    return { kind: "ready", upload: latest };
+  }
+  return { kind: "conflict" };
+}
+
+const completionDependencies: CompletionDependencies = {
+  headObject: readCompletedObject,
+  listParts: listPrivateMultipartParts,
+  completeMultipart: completePrivateMultipartUpload,
+  markReady: completeClipUploadForUser,
+  getUpload: getClipUploadForUser,
+  releaseClaim: releaseClipUploadCompletionForUser,
+  deleteObject: deletePrivateClipObject,
+  failUpload: failClipUploadForUser,
+};
+
 export async function POST(req: NextRequest) {
   const session = await resolveActiveUserSession(req);
   if (!session.ok || !session.userId) return inactiveSessionResponse(session);
@@ -89,47 +265,74 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "uploadId 无效" }, { status: 400 });
     }
     await ensureClipLargeUploadSchema();
-    const upload = await getClipUploadForUser(uploadId, session.userId);
-    if (!upload) return NextResponse.json({ error: "上传记录不存在" }, { status: 404 });
-    if (upload.state !== "uploading" || !upload.multipartUploadId) {
+    const existing = await getClipUploadForUser(uploadId, session.userId);
+    if (!existing) {
+      return NextResponse.json({ error: "上传记录不存在" }, { status: 404 });
+    }
+    const lifecycle = decideClipUploadLifecycle(
+      existing,
+      session.userId,
+      "complete",
+    );
+    if (lifecycle === "already-ready") {
+      return NextResponse.json({ upload: publicUpload(existing) });
+    }
+    if (lifecycle === "expired") {
+      return NextResponse.json({ error: "上传会话已过期" }, { status: 409 });
+    }
+    if (
+      (lifecycle !== "claim" && lifecycle !== "reconcile") ||
+      !existing.multipartUploadId
+    ) {
       return NextResponse.json({ error: "上传会话状态无效" }, { status: 409 });
     }
-    const parts = validateParts(body.parts, upload.expectedBytes);
-    const completed = await completePrivateMultipartUpload({
-      objectKey: upload.objectKey,
-      multipartUploadId: upload.multipartUploadId,
+
+    const parts = validateParts(body.parts, existing.expectedBytes);
+    const claimId = randomUUID();
+    const claim = await claimClipUploadCompletionForUser(
+      uploadId,
+      session.userId,
+      claimId,
       parts,
-    });
-    const validBytes = completed.bytes === upload.expectedBytes;
-    let validContentType = true;
-    try {
-      assertClipVideoMime(completed.contentType);
-    } catch {
-      validContentType = false;
+    );
+    if (claim.status === "missing" || !claim.upload) {
+      return NextResponse.json({ error: "上传记录不存在" }, { status: 404 });
     }
-    if (!validBytes || !validContentType) {
-      await deletePrivateClipObject(upload.objectKey).catch(() => undefined);
-      await failClipUploadForUser(
-        upload.id,
-        session.userId,
-        validBytes ? "对象存储返回了非视频内容" : "对象大小与声明不一致",
+    if (claim.status === "ready") {
+      return NextResponse.json({ upload: publicUpload(claim.upload) });
+    }
+    if (claim.status === "expired") {
+      return NextResponse.json({ error: "上传会话已过期" }, { status: 409 });
+    }
+    if (claim.status === "conflict") {
+      return NextResponse.json({ error: "上传会话状态无效" }, { status: 409 });
+    }
+
+    const upload = claim.upload;
+    const result = await completeClaimedClipUpload({
+      upload,
+      userId: session.userId,
+      claimId,
+      claimStatus: claim.status,
+      submittedParts: parts,
+      dependencies: completionDependencies,
+    });
+    if (result.kind === "pending") {
+      return NextResponse.json(
+        { error: "上传正在完成，请稍后重试" },
+        { status: 409 },
       );
+    }
+    if (result.kind === "invalid") {
       return NextResponse.json(
         { error: "上传结果校验失败，请重新上传" },
         { status: 409 },
       );
     }
-
-    const ready = await completeClipUploadForUser(
-      upload.id,
-      session.userId,
-      completed.bytes,
-      parts,
-    );
-    if (!ready) {
+    if (result.kind === "conflict") {
       return NextResponse.json({ error: "上传会话状态已变化" }, { status: 409 });
     }
-    return NextResponse.json({ upload: publicUpload(ready) });
+    return NextResponse.json({ upload: publicUpload(result.upload) });
   } catch (error) {
     if (error instanceof SyntaxError) {
       return NextResponse.json({ error: "请求格式无效" }, { status: 400 });

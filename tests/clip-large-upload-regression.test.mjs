@@ -15,9 +15,29 @@ test("private storage uses S3 multipart presigned URLs", async () => {
   const storage = await read("src/lib/clip-private-storage.ts");
   assert.match(storage, /CreateMultipartUploadCommand/);
   assert.match(storage, /UploadPartCommand/);
+  assert.match(storage, /ListPartsCommand/);
   assert.match(storage, /CompleteMultipartUploadCommand/);
   assert.match(storage, /HeadObjectCommand/);
   assert.match(storage, /getSignedUrl/);
+});
+
+test("completion and cancellation use owner-scoped atomic state claims", async () => {
+  const store = await read("src/lib/clip-large-upload-store.ts");
+  const complete = await read("src/app/api/clip/uploads/complete/route.ts");
+  const abort = await read("src/app/api/clip/uploads/abort/route.ts");
+
+  assert.match(store, /claimClipUploadCompletionForUser/);
+  assert.match(store, /state = 'completing'/);
+  assert.match(store, /expires_at > now\(\)/);
+  assert.match(complete, /headPrivateClipObject/);
+  assert.match(complete, /listPrivateMultipartParts/);
+  assert.match(abort, /claimClipUploadCancellationForUser/);
+});
+
+test("private S3 client cache tracks secret rotation without exposing the secret", async () => {
+  const storage = await read("src/lib/clip-private-storage.ts");
+  assert.match(storage, /createHash\("sha256"\)/);
+  assert.doesNotMatch(storage, /clientKey\\s*=.*secretKey/);
 });
 
 test("all upload lifecycle routes authenticate before user-scoped access", async () => {

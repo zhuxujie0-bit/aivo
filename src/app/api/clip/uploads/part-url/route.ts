@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   ClipUploadValidationError,
   assertClipPartNumber,
+  decideClipUploadLifecycle,
 } from "@/lib/clip-large-upload-contract";
 import { ensureClipLargeUploadSchema } from "@/lib/clip-large-upload-schema";
 import { getClipUploadForUser } from "@/lib/clip-large-upload-store";
@@ -41,7 +42,15 @@ export async function POST(req: NextRequest) {
     await ensureClipLargeUploadSchema();
     const upload = await getClipUploadForUser(uploadId, session.userId);
     if (!upload) return NextResponse.json({ error: "上传记录不存在" }, { status: 404 });
-    if (upload.state !== "uploading" || !upload.multipartUploadId) {
+    const lifecycle = decideClipUploadLifecycle(
+      upload,
+      session.userId,
+      "part-url",
+    );
+    if (lifecycle === "expired") {
+      return NextResponse.json({ error: "上传会话已过期" }, { status: 409 });
+    }
+    if (lifecycle !== "allow" || !upload.multipartUploadId) {
       return NextResponse.json({ error: "上传会话状态无效" }, { status: 409 });
     }
 

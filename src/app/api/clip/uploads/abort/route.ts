@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { decideClipUploadLifecycle } from "@/lib/clip-large-upload-contract";
 import { ensureClipLargeUploadSchema } from "@/lib/clip-large-upload-schema";
 import {
-  cancelClipUploadForUser,
-  getClipUploadForUser,
+  claimClipUploadCancellationForUser,
+  clearClipUploadMultipartForUser,
 } from "@/lib/clip-large-upload-store";
 import {
   ClipPrivateStorageConfigurationError,
   abortPrivateMultipartUpload,
   assertPrivateClipStorageConfigured,
+  isPrivateClipMultipartMissing,
 } from "@/lib/clip-private-storage";
 import { getPool } from "@/lib/pg";
 import {
@@ -25,13 +27,6 @@ function unavailable(): NextResponse {
   );
 }
 
-function isMissingMultipart(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.name === "NoSuchUpload" || error.name === "NotFound")
-  );
-}
-
 export async function POST(req: NextRequest) {
   const session = await resolveActiveUserSession(req);
   if (!session.ok || !session.userId) return inactiveSessionResponse(session);
@@ -45,11 +40,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "uploadId 无效" }, { status: 400 });
     }
     await ensureClipLargeUploadSchema();
-    const upload = await getClipUploadForUser(uploadId, session.userId);
-    if (!upload) return NextResponse.json({ error: "上传记录不存在" }, { status: 404 });
-    if (upload.state !== "uploading" && upload.state !== "importing") {
+    const claim = await claimClipUploadCancellationForUser(
+      uploadId,
+      session.userId,
+    );
+    if (claim.status === "missing" || !claim.upload) {
+      return NextResponse.json({ error: "上传记录不存在" }, { status: 404 });
+    }
+    const lifecycle = decideClipUploadLifecycle(
+      claim.upload,
+      session.userId,
+      "abort",
+    );
+    if (lifecycle !== "already-cancelled" && lifecycle !== "cleanup") {
       return NextResponse.json({ error: "上传会话状态无效" }, { status: 409 });
     }
+    const upload = claim.upload;
     if (upload.multipartUploadId) {
       try {
         await abortPrivateMultipartUpload({
@@ -57,15 +63,12 @@ export async function POST(req: NextRequest) {
           multipartUploadId: upload.multipartUploadId,
         });
       } catch (error) {
-        if (!isMissingMultipart(error)) throw error;
+        if (!isPrivateClipMultipartMissing(error)) throw error;
       }
-    }
-    const cancelled = await cancelClipUploadForUser(upload.id, session.userId);
-    if (!cancelled) {
-      return NextResponse.json({ error: "上传会话状态已变化" }, { status: 409 });
+      await clearClipUploadMultipartForUser(upload.id, session.userId);
     }
     return NextResponse.json({
-      upload: { id: cancelled.id, state: cancelled.state },
+      upload: { id: upload.id, state: upload.state },
     });
   } catch (error) {
     if (error instanceof SyntaxError) {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { extname } from "node:path";
 import {
   AbortMultipartUploadCommand,
@@ -5,11 +6,15 @@ import {
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   HeadObjectCommand,
+  ListPartsCommand,
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import type { ClipUploadPart } from "@/lib/clip-large-upload-contract";
+import type {
+  ClipRemoteUploadPart,
+  ClipUploadPart,
+} from "@/lib/clip-large-upload-contract";
 
 const PRESIGNED_PART_TTL_SECONDS = 15 * 60;
 const SAFE_VIDEO_EXTENSIONS = new Set([
@@ -23,7 +28,7 @@ const SAFE_VIDEO_EXTENSIONS = new Set([
   ".mpg",
 ]);
 
-interface ClipStorageConfig {
+export interface ClipStorageConfig {
   endpoint: string;
   region: string;
   accessKey: string;
@@ -74,14 +79,24 @@ function readConfig(): ClipStorageConfig {
 let client: S3Client | null = null;
 let clientKey = "";
 
-function getClient(config: ClipStorageConfig): S3Client {
-  const nextKey = [
+export function privateClipStorageClientCacheIdentity(
+  config: ClipStorageConfig,
+): string {
+  const secretDiscriminator = createHash("sha256")
+    .update(config.secretKey)
+    .digest("hex");
+  return [
     config.endpoint,
     config.region,
     config.accessKey,
+    secretDiscriminator,
     config.bucket,
     config.forcePathStyle,
   ].join("|");
+}
+
+function getClient(config: ClipStorageConfig): S3Client {
+  const nextKey = privateClipStorageClientCacheIdentity(config);
   if (client && clientKey === nextKey) return client;
   client = new S3Client({
     endpoint: config.endpoint,
@@ -153,6 +168,82 @@ export async function createPrivateUploadPartUrl(input: {
   };
 }
 
+export async function listPrivateMultipartParts(input: {
+  objectKey: string;
+  multipartUploadId: string;
+}): Promise<ClipRemoteUploadPart[]> {
+  const config = readConfig();
+  const s3 = getClient(config);
+  const parts: ClipRemoteUploadPart[] = [];
+  let marker: string | undefined;
+
+  do {
+    const response = await s3.send(
+      new ListPartsCommand({
+        Bucket: config.bucket,
+        Key: input.objectKey,
+        UploadId: input.multipartUploadId,
+        PartNumberMarker: marker,
+      }),
+    );
+    for (const part of response.Parts ?? []) {
+      const partNumber = Number(part.PartNumber);
+      const size = Number(part.Size);
+      const etag = String(part.ETag ?? "");
+      if (!Number.isSafeInteger(partNumber) || !Number.isSafeInteger(size) || !etag) {
+        throw new Error("clip_remote_part_metadata_invalid");
+      }
+      parts.push({ partNumber, size, etag });
+    }
+    marker = response.IsTruncated
+      ? String(response.NextPartNumberMarker ?? "")
+      : undefined;
+    if (response.IsTruncated && !marker) {
+      throw new Error("clip_remote_part_pagination_invalid");
+    }
+  } while (marker);
+
+  return parts.sort((left, right) => left.partNumber - right.partNumber);
+}
+
+export async function headPrivateClipObject(
+  objectKey: string,
+): Promise<{ bytes: number; contentType: string }> {
+  const config = readConfig();
+  const head = await getClient(config).send(
+    new HeadObjectCommand({
+      Bucket: config.bucket,
+      Key: objectKey,
+    }),
+  );
+  return {
+    bytes: Number(head.ContentLength ?? 0),
+    contentType: String(head.ContentType ?? ""),
+  };
+}
+
+export function isPrivateClipObjectMissing(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as { name?: unknown; $metadata?: { httpStatusCode?: unknown } };
+  return (
+    record.name === "NotFound" ||
+    record.name === "NoSuchKey" ||
+    record.$metadata?.httpStatusCode === 404
+  );
+}
+
+export function isPrivateClipMultipartMissing(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as {
+    name?: unknown;
+    $metadata?: { httpStatusCode?: unknown };
+  };
+  return (
+    record.name === "NoSuchUpload" ||
+    record.$metadata?.httpStatusCode === 404
+  );
+}
+
 export async function completePrivateMultipartUpload(input: {
   objectKey: string;
   multipartUploadId: string;
@@ -173,16 +264,7 @@ export async function completePrivateMultipartUpload(input: {
       },
     }),
   );
-  const head = await s3.send(
-    new HeadObjectCommand({
-      Bucket: config.bucket,
-      Key: input.objectKey,
-    }),
-  );
-  return {
-    bytes: Number(head.ContentLength ?? 0),
-    contentType: String(head.ContentType ?? ""),
-  };
+  return headPrivateClipObject(input.objectKey);
 }
 
 export async function abortPrivateMultipartUpload(input: {

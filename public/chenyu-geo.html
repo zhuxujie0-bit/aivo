@@ -1,918 +1,1109 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="宸域 GEO 抢占AI答案，占领你的一方之域，让 AI 更懂你的品牌。">
-<title>宸域 GEO · 品牌 AI 可见度增长平台</title>
-<link rel="icon" type="image/png" sizes="32x32" href="/brand/geoveris-favicon-32.png">
-<link rel="apple-touch-icon" sizes="180x180" href="/brand/geoveris-apple-touch-icon.png">
-<link href="/fonts/geo.css" rel="stylesheet">
-<link href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" rel="stylesheet">
-<style>
-  :root{
-    --page:#f7f9fc;
-    --surface:#ffffff;
-    --surface-soft:#f1f5fb;
-    --ink:#0b1220;
-    --text:#243046;
-    --muted:#66738b;
-    --line:#dce3ec;
-    --line-strong:#c6d3e4;
-    --signal:#2864ff;
-    --signal-dark:#1748c9;
-    --signal-soft:#eaf1ff;
-    --verify:#00a88f;
-    --warning:#ff6b5e;
-    --radius:8px;
-    --shadow:0 18px 50px rgba(23,50,92,.10);
-    --shadow-soft:0 8px 24px rgba(23,50,92,.08);
-  }
-  *{box-sizing:border-box;margin:0;padding:0}
-  html{scroll-behavior:smooth}
-  body{
-    min-width:320px;
-    overflow-x:hidden;
-    background:var(--page);
-    color:var(--ink);
-    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",Arial,sans-serif;
-    line-height:1.65;
-    -webkit-font-smoothing:antialiased;
-  }
-  body::selection{background:#cfe0ff;color:var(--ink)}
-  a{color:inherit;text-decoration:none}
-  button,a{touch-action:manipulation}
-  :focus-visible{outline:3px solid #1748c9;outline-offset:4px}
-  .wrap{width:min(1320px,calc(100% - 64px));margin:0 auto}
-  .eyebrow{
-    display:flex;align-items:center;gap:10px;color:var(--signal);
-    font-size:13px;font-weight:700;letter-spacing:2px;text-transform:uppercase;
-  }
-  .eyebrow::before{content:"";width:22px;height:1px;background:var(--signal)}
-  .section-title{font-size:clamp(34px,4vw,52px);line-height:1.18;font-weight:720;letter-spacing:0}
-  .section-copy{margin-top:16px;color:var(--muted);font-size:17px;max-width:660px}
-  .btn{
-    min-height:52px;padding:0 24px;border:1px solid transparent;border-radius:var(--radius);
-    display:inline-flex;align-items:center;justify-content:center;gap:12px;
-    font-size:15px;font-weight:650;letter-spacing:0;transition:transform .2s ease,box-shadow .2s ease,background .2s ease;
-  }
-  .btn i{font-size:19px}
-  .btn-primary{background:var(--signal);color:#fff;box-shadow:0 12px 26px rgba(40,100,255,.24)}
-  .btn-primary:hover{background:var(--signal-dark);transform:translateY(-2px);box-shadow:0 16px 30px rgba(40,100,255,.28)}
-  .btn-secondary{background:var(--surface);border-color:var(--line-strong);color:var(--ink)}
-  .btn-secondary:hover{border-color:var(--signal);color:var(--signal);transform:translateY(-2px)}
-  .reveal{opacity:1;transform:none;transition:opacity .65s ease,transform .65s ease}
-  .reveal.will-reveal{opacity:0;transform:translateY(22px)}
-  .reveal.in{opacity:1;transform:none}
-
-  /* Navigation */
-  nav{
-    position:fixed;inset:0 0 auto;z-index:100;height:88px;
-    border-bottom:1px solid rgba(220,227,236,.82);
-    background:rgba(247,249,252,.90);backdrop-filter:blur(18px);
-  }
-  .nav-inner{
-    width:min(1320px,calc(100% - 64px));height:100%;margin:0 auto;
-    display:grid;grid-template-columns:260px minmax(0,1fr) 380px;align-items:center;
-  }
-  .brand{display:inline-flex;align-items:center;width:max-content}
-  .brand img{display:block;width:196px;height:auto}
-  .nav-links{display:flex;align-items:center;justify-content:center;gap:34px;list-style:none}
-  .nav-links a{font-size:14px;font-weight:560;color:#233047;white-space:nowrap}
-  .nav-links a:hover{color:var(--signal)}
-  .nav-cta{justify-self:start;min-width:176px;margin-left:44px}
-  .nav-menu-toggle{
-    display:none;width:44px;height:44px;border:1px solid var(--line-strong);border-radius:var(--radius);
-    background:var(--surface);color:var(--ink);font-size:20px;align-items:center;justify-content:center;cursor:pointer;
-  }
-  .mobile-nav-panel{display:none}
-
-  /* Hero */
-  .hero{
-    position:relative;min-height:854px;padding:118px 0 36px;overflow:hidden;
-    border-bottom:1px solid var(--line);
-    background-color:var(--page);
-  }
-  .hero::before{
-    content:"";position:absolute;inset:0;pointer-events:none;opacity:.72;
-    background-image:
-      linear-gradient(rgba(40,100,255,.036) 1px,transparent 1px),
-      linear-gradient(90deg,rgba(40,100,255,.036) 1px,transparent 1px);
-    background-size:54px 54px;
-    mask-image:linear-gradient(to right,transparent 3%,rgba(0,0,0,.65) 42%,#000 100%);
-  }
-  .hero-grid{
-    position:relative;z-index:2;display:grid;grid-template-columns:minmax(420px,.86fr) minmax(620px,1.14fr);
-    gap:34px;align-items:center;min-height:700px;
-  }
-  .hero-copy{padding:32px 0 52px;align-self:center}
-  .hero-kicker{display:flex;align-items:center;gap:10px;color:var(--signal);font-size:14px;font-weight:650;margin-bottom:24px}
-  .hero-kicker .status-dot{width:8px;height:8px;border-radius:50%;background:var(--verify);box-shadow:0 0 0 5px rgba(0,168,143,.10)}
-  .hero h1{
-    max-width:650px;font-size:clamp(52px,4.7vw,70px);line-height:1.12;
-    font-weight:760;letter-spacing:0;text-wrap:balance;
-  }
-  .hero h1 .signal-text{color:var(--signal)}
-  .hero-sub{max-width:620px;margin-top:28px;color:#4f5d73;font-size:19px;line-height:1.8}
-  .hero-actions{display:flex;align-items:center;gap:14px;margin-top:36px;flex-wrap:wrap}
-  .hero-proof{display:flex;align-items:center;gap:10px;margin-top:24px;color:#66738b;font-size:14px}
-  .hero-proof i{color:var(--verify);font-size:20px}
-  .platform-row{display:flex;gap:8px;margin-top:34px;flex-wrap:wrap}
-  .platform-chip{
-    height:34px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:rgba(255,255,255,.72);
-    display:flex;align-items:center;gap:8px;color:#536079;font-size:12px;font-weight:600;
-  }
-  .platform-chip img{width:18px;height:18px;object-fit:contain}
-
-  .signal-stage{
-    position:relative;height:700px;min-width:0;isolation:isolate;
-  }
-  #signal-canvas{position:absolute;pointer-events:none}
-  .signal-card{
-    position:absolute;border:1px solid rgba(198,211,228,.86);border-radius:var(--radius);
-    background:rgba(255,255,255,.92);box-shadow:var(--shadow-soft);backdrop-filter:blur(10px);
-  }
-  .signal-card .stage-icon{
-    width:46px;height:46px;display:grid;place-items:center;border-right:1px solid var(--line);
-    color:var(--signal);font-size:25px;flex:0 0 auto;
-  }
-  .signal-card h3{font-size:16px;line-height:1.3;font-weight:700}
-  .signal-card p{margin-top:4px;color:var(--muted);font-size:12px;line-height:1.55}
-  .question-card{top:22px;left:33%;width:268px;padding:14px;display:flex;align-items:center;gap:14px}
-  .source-card{top:160px;left:40%;width:248px;padding:14px;display:flex;align-items:center;gap:14px}
-  .source-card .stage-icon{color:var(--verify)}
-  .answer-card{top:304px;left:18%;width:min(430px,60%);padding:18px}
-  .answer-head{display:flex;align-items:center;gap:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-  .answer-head .stage-icon{border:0;background:var(--signal-soft);border-radius:6px}
-  .answer-panel{margin-top:14px;border:1px solid var(--line);border-radius:6px;background:#fbfcff;padding:15px}
-  .answer-brand{display:flex;align-items:center;gap:12px}
-  .answer-brand img{width:38px;height:38px;object-fit:contain}
-  .answer-brand strong{display:block;color:var(--signal);font-size:13px}
-  .answer-brand span{display:block;color:var(--muted);font-size:11px}
-  .answer-copy{margin-top:12px;color:#536079;font-size:12px;line-height:1.7}
-  .answer-tags{display:flex;gap:6px;margin-top:11px;flex-wrap:wrap}
-  .answer-tags span{padding:3px 7px;border:1px solid var(--line);border-radius:4px;background:#fff;color:#566276;font-size:11px}
-  .answer-meta{display:flex;justify-content:space-between;gap:12px;margin-top:12px;color:#566276;font-size:11px}
-  .citation-card{right:22%;bottom:30px;width:220px;padding:13px;display:flex;align-items:center;gap:12px}
-  .citation-card .stage-icon{color:var(--verify)}
-  .citation-alert{position:absolute;right:10px;top:9px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:var(--warning);color:#fff;font-size:11px}
-
-  /* Diagnostic band */
-  .diagnostic{background:var(--surface);border-bottom:1px solid var(--line)}
-  .diagnostic-inner{min-height:210px;display:grid;grid-template-columns:1.4fr repeat(3,.52fr);align-items:center}
-  .diagnostic-copy{padding-right:48px;border-right:1px solid var(--line)}
-  .diagnostic-copy .eyebrow{margin-bottom:14px}
-  .diagnostic-copy h2{font-size:34px;line-height:1.25}
-  .diagnostic-copy p{margin-top:10px;color:var(--muted);font-size:14px}
-  .metric{min-height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-right:1px solid var(--line)}
-  .metric:last-child{border-right:0}
-  .metric i{font-size:23px;color:var(--signal)}
-  .metric strong{margin-top:8px;color:var(--signal);font-size:23px;line-height:1}
-  .metric span{margin-top:7px;color:var(--muted);font-size:12px}
-
-  /* Sections */
-  section.content-section{padding:112px 0}
-  .section-head{display:flex;justify-content:space-between;align-items:end;gap:40px;margin-bottom:56px}
-  .section-head .section-copy{max-width:520px}
-  .flow{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong)}
-  .flow-step{position:relative;padding:34px 30px 38px;border-right:1px solid var(--line)}
-  .flow-step:last-child{border-right:0}
-  .flow-step .step-no{font-family:"Rajdhani",sans-serif;color:var(--signal);font-size:14px;font-weight:700;letter-spacing:2px}
-  .flow-step h3{margin-top:22px;font-size:26px;line-height:1.2}
-  .flow-step p{margin-top:12px;color:var(--muted);font-size:14px;line-height:1.8}
-  .flow-step .flow-line{position:absolute;top:-2px;left:30px;width:42px;height:3px;background:var(--signal)}
-
-  .capabilities-section{background:var(--surface)}
-  .capabilities{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-  .capability{
-    min-height:248px;padding:28px;border:1px solid var(--line);border-radius:var(--radius);
-    background:var(--surface);transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease;
-  }
-  .capability:hover{transform:translateY(-4px);border-color:#a9bee1;box-shadow:var(--shadow-soft)}
-  .capability-top{display:flex;justify-content:space-between;align-items:start}
-  .capability .cap-no{font-family:"Rajdhani",sans-serif;color:#5b6a82;font-size:13px;font-weight:700}
-  .capability .cap-icon{width:44px;height:44px;border-radius:6px;background:var(--signal-soft);display:grid;place-items:center;color:var(--signal);font-size:23px}
-  .capability h3{margin-top:26px;font-size:21px}
-  .capability p{margin-top:11px;color:var(--muted);font-size:14px;line-height:1.8}
-
-  .scene-layout{display:grid;grid-template-columns:.75fr 1.25fr;gap:70px;align-items:start}
-  .scene-intro{position:sticky;top:130px}
-  .scene-list{border-top:1px solid var(--line-strong)}
-  .scene-row{display:grid;grid-template-columns:72px 1fr 150px;gap:24px;align-items:center;padding:25px 0;border-bottom:1px solid var(--line)}
-  .scene-row .scene-index{color:var(--signal);font-family:"Rajdhani",sans-serif;font-size:16px;font-weight:700}
-  .scene-row h3{font-size:18px}
-  .scene-row p{margin-top:5px;color:var(--muted);font-size:13px}
-  .scene-row .scene-tag{justify-self:end;color:#4e5c73;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:5px 9px}
-
-  /* Pricing */
-  .pricing-section{background:#eef3f9}
-  .plans{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:stretch}
-  .plan{
-    position:relative;padding:34px 30px;border:1px solid var(--line-strong);border-radius:var(--radius);
-    background:var(--surface);display:flex;flex-direction:column;
-  }
-  .plan.featured{border:2px solid var(--signal);box-shadow:0 18px 40px rgba(40,100,255,.12)}
-  .plan.featured::before{content:'最受欢迎';position:absolute;top:-14px;left:50%;transform:translateX(-50%);background:var(--signal);color:#fff;padding:4px 14px;border-radius:4px;font-size:12px;font-weight:700}
-  .plan h3{font-size:23px}
-  .plan .plan-desc{margin-top:7px;color:var(--muted);font-size:13px}
-  .plan .price{margin:25px 0 5px;color:var(--ink);font-family:"Rajdhani","Noto Sans SC",sans-serif;font-size:44px;font-weight:750;line-height:1}
-  .plan .price span{margin-left:4px;color:var(--muted);font-size:14px;font-weight:500}
-  .plan ul{list-style:none;margin:25px 0 30px;flex:1;border-top:1px solid var(--line);padding-top:17px}
-  .plan li{position:relative;padding:8px 0 8px 23px;color:#536079;font-size:13px;line-height:1.7}
-  .plan li::before{content:"";position:absolute;left:0;top:15px;width:7px;height:7px;border:2px solid var(--verify);border-radius:50%}
-  .plan .btn{width:100%}
-
-  /* Resources / CTA / Footer */
-  .resources{display:grid;grid-template-columns:.82fr 1.18fr;gap:70px;align-items:center}
-  .resource-list{border-top:1px solid var(--line-strong)}
-  .resource-link{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:22px 0;border-bottom:1px solid var(--line)}
-  .resource-link span{display:flex;align-items:center;gap:12px;font-weight:650}
-  .resource-link i{color:var(--signal);font-size:20px}
-  .resource-link small{color:var(--muted);font-size:12px}
-  .cta-section{padding:26px 0 92px}
-  .cta-band{
-    position:relative;overflow:hidden;border:1px solid #b8cae6;border-radius:var(--radius);
-    background:#e8f0ff;padding:66px 40px;text-align:center;
-  }
-  .cta-band::before{content:"";position:absolute;left:0;top:0;width:36%;height:3px;background:var(--signal)}
-  .cta-band h2{font-size:clamp(32px,4vw,50px);line-height:1.2}
-  .cta-band p{max-width:640px;margin:16px auto 28px;color:var(--muted);font-size:16px}
-  footer{padding:64px 0 30px;border-top:1px solid var(--line);background:var(--surface)}
-  .foot-grid{display:grid;grid-template-columns:1.4fr repeat(3,.7fr);gap:50px}
-  .foot-brand img{width:210px;height:auto}
-  .foot-desc{max-width:330px;margin-top:18px;color:var(--muted);font-size:13px}
-  .foot-grid h3{font-size:14px;margin-bottom:16px}
-  .foot-grid ul{list-style:none}
-  .foot-grid li{margin:10px 0}
-  .foot-grid a,.foot-grid button{color:var(--muted);font:inherit;font-size:13px}
-  .foot-grid button{border:0;background:none;padding:0;cursor:pointer}
-  .foot-grid a:hover,.foot-grid button:hover{color:var(--signal)}
-  .copyright{margin-top:48px;padding-top:22px;border-top:1px solid var(--line);color:#5f6b7d;font-size:12px;text-align:center}
-  .mobile-journey{display:none}
-  #coming-soon-toast{
-    position:fixed;left:50%;bottom:34px;z-index:9999;transform:translate(-50%,16px);
-    padding:12px 20px;border-radius:var(--radius);background:var(--ink);color:#fff;
-    font-size:13px;box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:.25s;
-  }
-  #coming-soon-toast.show{opacity:1;transform:translate(-50%,0)}
-
-  @media(max-width:1220px){
-    .nav-inner{grid-template-columns:210px 1fr 170px}
-    .brand img{width:178px}
-    .nav-links{gap:22px}
-    .nav-cta{min-width:160px;margin-left:0;justify-self:end}
-    .hero-grid{grid-template-columns:.9fr 1.1fr}
-    .question-card{left:23%}
-    .source-card{left:43%}
-    .answer-card{left:28%;width:70%}
-  }
-  @media(max-width:940px){
-    .nav-inner{grid-template-columns:1fr auto auto;gap:8px;width:min(100% - 40px,900px)}
-    .nav-links{display:none}
-    .nav-menu-toggle{display:flex}
-    .mobile-nav-panel{
-      position:fixed;top:76px;left:20px;right:20px;display:grid;grid-template-columns:repeat(3,1fr);
-      gap:4px;padding:10px;border:1px solid var(--line-strong);border-radius:var(--radius);
-      background:rgba(255,255,255,.98);box-shadow:var(--shadow);opacity:0;visibility:hidden;transform:translateY(-8px);transition:.2s;
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="宸域 GEO 抢占AI答案，占领你的一方之域，让 AI 更懂你的品牌。">
+  <title>宸域 GEO · 品牌 AI 可见度增长平台</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/brand/geoveris-favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/brand/geoveris-apple-touch-icon.png">
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --page: #f6f8fe;
+      --surface: #ffffff;
+      --surface-soft: #eef2fc;
+      --ink: #101732;
+      --text: #2a3452;
+      --muted: #5d6a89;
+      --line: #e3e8f5;
+      --line-strong: #cbd4ea;
+      --signal: #5b5bf0;
+      --signal-dark: #4a3fd8;
+      --signal-soft: #eef0ff;
+      --cyan: #38bdf8;
+      --verify: #00a88f;
+      --warning: #ff6b5e;
+      --grad: linear-gradient(135deg, #38bdf8 0%, #6366f1 55%, #4f46e5 100%);
+      --radius: 14px;
+      --radius-lg: 20px;
+      --shadow: 0 24px 60px -16px rgba(35, 44, 110, .16);
+      --shadow-soft: 0 12px 32px -10px rgba(35, 44, 110, .10);
     }
-    .mobile-nav-panel.open{opacity:1;visibility:visible;transform:none}
-    .mobile-nav-panel a{padding:10px;border-radius:6px;text-align:center;color:#344157;font-size:13px;font-weight:650}
-    .mobile-nav-panel a:hover{background:var(--signal-soft);color:var(--signal)}
-    .hero{padding-top:110px}
-    .hero-grid{grid-template-columns:1fr;gap:12px}
-    .hero-copy{padding-bottom:0}
-    .hero h1{max-width:740px}
-    .hero-sub{max-width:720px}
-    .signal-stage{height:600px}
-    .diagnostic-inner{grid-template-columns:1fr repeat(3,.46fr)}
-    .flow{grid-template-columns:repeat(2,1fr)}
-    .flow-step:nth-child(2){border-right:0}
-    .flow-step:nth-child(-n+2){border-bottom:1px solid var(--line)}
-    .capabilities{grid-template-columns:repeat(2,1fr)}
-    .scene-layout,.resources{grid-template-columns:1fr}
-    .scene-intro{position:static}
-    .plans{grid-template-columns:1fr;max-width:700px;margin:0 auto}
-    .foot-grid{grid-template-columns:1.2fr repeat(3,.6fr);gap:24px}
-  }
-  @media(max-width:720px){
-    .wrap{width:min(100% - 36px,680px)}
-    nav{height:72px}
-    .nav-inner{width:calc(100% - 36px)}
-    .brand img{width:150px}
-    .nav-cta{width:78px;min-width:78px;min-height:44px;padding:0;font-size:0}
-    .nav-cta::after{content:"控制台";font-size:12px}
-    .nav-cta .desktop-label{display:none}
-    .hero{min-height:auto;padding:105px 0 52px}
-    .hero::before{background-size:38px 38px}
-    .hero-grid{min-height:0}
-    .hero-copy{padding:12px 0 10px}
-    .hero-kicker{font-size:12px;margin-bottom:18px}
-    .hero h1{font-size:42px;line-height:1.16}
-    .hero-sub{font-size:16px;margin-top:20px}
-    .hero-actions{margin-top:28px}
-    .hero-actions .btn{width:100%}
-    .platform-row{margin-top:24px}
-    .signal-stage{display:none}
-    .mobile-journey{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:28px}
-    .mobile-journey span{min-height:58px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:rgba(255,255,255,.84);display:flex;align-items:center;gap:9px;color:#435168;font-size:12px;font-weight:650}
-    .mobile-journey b{color:var(--signal);font-family:"Rajdhani",sans-serif;font-size:12px}
-    .diagnostic-inner{grid-template-columns:1fr 1fr}
-    .diagnostic-copy{grid-column:1/-1;padding:36px 0 26px;border-right:0;border-bottom:1px solid var(--line)}
-    .metric{min-height:126px}
-    .metric:nth-child(3){border-right:0}
-    .metric:last-child{grid-column:1/-1;border-top:1px solid var(--line)}
-    section.content-section{padding:82px 0}
-    .section-head{display:block;margin-bottom:38px}
-    .section-head .section-copy{font-size:15px}
-    .flow{grid-template-columns:1fr}
-    .flow-step{border-right:0;border-bottom:1px solid var(--line)}
-    .flow-step:last-child{border-bottom:0}
-    .capabilities{grid-template-columns:1fr}
-    .capability{min-height:210px}
-    .scene-row{grid-template-columns:50px 1fr;gap:14px}
-    .scene-row .scene-tag{grid-column:2;justify-self:start}
-    .resources{gap:34px}
-    .cta-band{padding:48px 22px}
-    .foot-grid{grid-template-columns:1fr 1fr}
-    .foot-brand{grid-column:1/-1}
-  }
-  @media(max-width:430px){
-    .question-card,.source-card{width:67%}
-    .answer-card{top:242px}
-    .citation-card{width:72%}
-    .platform-chip:nth-child(n+5){display:none}
-  }
-  @media(prefers-reduced-motion:reduce){
-    html{scroll-behavior:auto}
-    *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-    .reveal{opacity:1;transform:none}
-  }
 
-  /* Selected minimal product direction */
-  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-  nav{height:84px;background:rgba(247,249,252,.94)}
-  .nav-inner{grid-template-columns:260px minmax(0,1fr) 76px}
-  .nav-links{gap:52px}
-  .nav-cta{
-    justify-self:end;width:54px;min-width:54px;height:54px;min-height:54px;margin-left:0;padding:0;
-    border-radius:8px;font-size:0;
-  }
-  .nav-cta::after{content:"→";font-size:23px;font-weight:500}
-  .hero{min-height:790px;padding:112px 0 28px}
-  .hero-grid{grid-template-columns:minmax(0,760px);justify-content:center;gap:0;min-height:650px}
-  .hero::before{opacity:.84;mask-image:none;-webkit-mask-image:none}
-  .hero-copy{display:flex;flex-direction:column;align-items:center;padding:0 0 34px;text-align:center}
-  .hero-kicker{margin-bottom:18px;gap:0;color:var(--signal);font-size:15px;font-weight:700;line-height:1.4;letter-spacing:0}
-  .hero h1{max-width:760px;font-size:clamp(62px,5.4vw,80px);line-height:1.14;font-weight:770}
-  .hero-sub{max-width:700px;margin-top:22px;color:#3f4c62;font-size:23px;font-weight:560;line-height:1.55}
-  .hero-sub-accent{color:var(--signal);font-weight:720}
-  .hero-actions{justify-content:center;margin-top:28px}
-  .hero-proof{justify-content:center;margin-top:22px}
-  .signal-stage{display:none;height:650px}
-  #signal-canvas{
-    left:0;top:84px;right:auto;bottom:auto;width:100%;height:calc(100% - 84px);z-index:1;
-    opacity:.78;mask-image:radial-gradient(ellipse at 50% 52%,#000 0%,rgba(0,0,0,.72) 62%,rgba(0,0,0,.28) 100%);
-    -webkit-mask-image:radial-gradient(ellipse at 50% 52%,#000 0%,rgba(0,0,0,.72) 62%,rgba(0,0,0,.28) 100%);
-  }
-  .visibility-header{display:flex;align-items:center;justify-content:space-between;padding:2px 0 18px;border-bottom:1px solid rgba(170,191,222,.78)}
-  .visibility-header h3{font-size:24px;line-height:1.2}
-  .live-state{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
-  .live-state::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--verify)}
-  .visibility-metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0 16px;background:transparent;border-bottom:1px solid rgba(183,201,227,.68);backdrop-filter:none}
-  .visibility-metric{padding:16px 22px 18px;border-right:1px solid rgba(183,201,227,.72)}
-  .visibility-metric:first-child{padding-left:0}
-  .visibility-metric:last-child{padding-right:0;border-right:0}
-  .visibility-metric span{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
-  .visibility-metric i{color:var(--signal);font-size:18px}
-  .visibility-metric:nth-child(3) i{color:var(--verify)}
-  .visibility-metric strong{display:block;margin-top:9px;font-family:"Rajdhani","Noto Sans SC",sans-serif;font-size:34px;line-height:1;color:var(--ink)}
-  .visibility-metric strong small{font-size:16px;font-weight:500;color:var(--muted)}
-  .visibility-chart-wrap{height:230px;border-top:1px solid rgba(183,201,227,.72);border-bottom:1px solid rgba(183,201,227,.72);padding:14px 8px;background:transparent;backdrop-filter:none}
-  #visibility-chart{display:block;width:100%;height:100%}
-  .platform-statuses{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:18px 4px 0}
-  .platform-status{display:grid;grid-template-columns:30px 1fr 8px;align-items:center;gap:10px;min-width:0}
-  .platform-status img{width:28px;height:28px;object-fit:contain}
-  .platform-status span{font-size:13px;font-weight:650;white-space:nowrap}
-  .platform-status::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--verify)}
-  .journey-band{scroll-margin-top:84px;padding:30px 0;border-bottom:1px solid var(--line);background:rgba(255,255,255,.72)}
-  .journey-inner{display:grid;grid-template-columns:360px 1fr;align-items:center;gap:54px;min-height:128px}
-  .journey-copy h2{font-size:24px;line-height:1.3;letter-spacing:0}
-  .journey-copy p{margin-top:6px;color:var(--muted);font-size:14px}
-  .journey-track{display:grid;grid-template-columns:repeat(4,1fr);position:relative}
-  .journey-track::before{content:"";position:absolute;left:12.5%;right:12.5%;top:15px;height:1px;background:var(--line-strong)}
-  .journey-step{position:relative;display:grid;justify-items:center;gap:10px;color:#3e4c63;font-size:13px;font-weight:650}
-  .journey-step::before{content:"";z-index:1;width:10px;height:10px;border:5px solid #fff;border-radius:50%;background:var(--signal);box-shadow:0 0 0 2px #9bb8ff}
-  .journey-step:last-child::before{background:var(--verify);box-shadow:0 0 0 2px #9de0d6}
-  section.content-section{padding:92px 0}
-  .section-head{margin-bottom:42px}
-  .section-head .section-copy{display:none}
-  .section-title{font-size:clamp(34px,3.6vw,48px)}
-  .capabilities-section{background:var(--surface)}
-  .capabilities-layout{display:grid;grid-template-columns:minmax(0,.84fr) minmax(520px,1.16fr);gap:48px;align-items:start}
-  .capability-copy{min-width:0}
-  .capability-copy .section-head{margin-bottom:28px}
-  .capability-copy .section-title{font-size:clamp(32px,3vw,44px)}
-  .capability-copy .capabilities{grid-template-columns:repeat(2,1fr);gap:0;border-top:1px solid var(--line-strong);border-left:1px solid var(--line)}
-  .capability-copy .capability{min-height:128px;padding:18px 20px;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0;background:transparent}
-  .capability-copy .capability:hover{transform:none;border-color:var(--line);box-shadow:none;background:var(--surface-soft)}
-  .capability-copy .capability-top{align-items:center}
-  .capability-copy .capability .cap-icon{width:32px;height:32px;background:transparent;font-size:21px}
-  .capability-copy .capability h3{margin-top:13px;font-size:16px;line-height:1.35}
-  .capability-copy .capability p{display:block;margin-top:5px;color:var(--muted);font-size:12px;line-height:1.45}
-  .capability-copy .cap-no{font-size:11px}
-  .capability-visual{min-width:0;padding-top:1px}
-  .capability-visual .visibility-panel{position:relative;min-height:520px;padding:24px 24px 18px;border:1px solid var(--line-strong);border-radius:var(--radius);background:#fbfcff;box-shadow:0 12px 34px rgba(23,50,92,.08)}
-  .scene-layout{display:block}
-  .scene-intro{position:static;display:flex;align-items:end;justify-content:space-between;gap:40px;margin-bottom:44px}
-  .scene-intro .section-copy{display:none}
-  .scene-grid{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong)}
-  .scene-item{min-height:210px;padding:34px 36px;border-right:1px solid var(--line)}
-  .scene-item:last-child{border-right:0}
-  .scene-item i{color:var(--signal);font-size:28px}
-  .scene-item h3{margin-top:36px;font-size:22px}
-  .scene-item p{margin-top:8px;color:var(--muted);font-size:14px}
-  .pricing-section{background:#f0f4fa}
-  .pricing-section .section-copy{display:block;max-width:420px;font-size:15px}
-  .plan{padding:30px 28px}
-  .plan ul{margin:20px 0 22px}
-  .plan-details{margin:4px 0 24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-  .plan-details summary{padding:14px 0;color:var(--signal);font-size:13px;font-weight:700;cursor:pointer;list-style:none}
-  .plan-details summary::-webkit-details-marker{display:none}
-  .plan-details summary::after{content:"＋";float:right;font-size:16px;font-weight:400}
-  .plan-details[open] summary::after{content:"－"}
-  .plan-details ul{margin:0;padding:0 0 12px;border-top:0}
-  .resources{grid-template-columns:1fr 1fr}
-  .cta-band{padding:58px 40px}
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; scroll-padding-top: 92px; }
+    body {
+      min-width: 320px;
+      overflow-x: hidden;
+      background: var(--page);
+      color: var(--ink);
+      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    button, a { touch-action: manipulation; }
+    button, input, textarea, select { font: inherit; }
+    img { display: block; max-width: 100%; }
+    :focus-visible { outline: 3px solid #4f46e5; outline-offset: 4px; }
 
-  @media(max-width:1220px){
-    .nav-inner{grid-template-columns:220px 1fr 64px}
-    .hero-grid{grid-template-columns:minmax(0,720px);justify-content:center;gap:0}
-    .capabilities-layout{grid-template-columns:minmax(0,.9fr) minmax(460px,1.1fr);gap:32px}
-    .capability-copy .capability{padding:16px}
-    .capability-visual .visibility-panel{min-height:500px;padding:22px 20px 16px}
-  }
-  @media(max-width:940px){
-    .nav-inner{grid-template-columns:1fr auto 62px}
-    .mobile-nav-panel{top:84px}
-    .hero-grid{grid-template-columns:1fr;gap:10px}
-    .hero{padding-bottom:60px}
-    .hero-copy{padding-bottom:0}
-    #signal-canvas{display:none}
-    .signal-stage{display:none;height:auto}
-    .journey-inner{grid-template-columns:1fr;gap:26px;padding:20px 0}
-    .capabilities-layout{grid-template-columns:1fr;gap:36px}
-    .capability-copy .capabilities{grid-template-columns:repeat(3,1fr)}
-    .capability-visual .visibility-panel{min-height:520px}
-    .scene-grid{grid-template-columns:1fr}
-    .scene-item{min-height:150px;border-right:0;border-bottom:1px solid var(--line)}
-    .scene-item:last-child{border-bottom:0}
-  }
-  @media(max-width:720px){
-    .nav-inner{grid-template-columns:1fr auto 52px}
-    .nav-cta{display:flex;width:44px;min-width:44px;height:44px;min-height:44px}
-    .mobile-nav-panel{grid-template-columns:repeat(3,1fr)}
-    .hero{padding:98px 0 48px}
-    .hero h1{font-size:46px;line-height:1.14}
-    .hero-sub{font-size:17px}
-    .hero-actions .btn{width:auto;min-width:190px}
-    .signal-stage{display:none;height:auto;margin-top:0}
-    .capabilities-section{scroll-margin-top:72px}
-    .capability-copy .capabilities{grid-template-columns:repeat(2,1fr)}
-    .capability-copy .capability{min-height:124px;padding:16px}
-    .capability-visual .visibility-panel{min-height:0;padding:20px 16px 14px}
-    .visibility-header h3{font-size:20px}
-    .visibility-metric{padding:2px 10px 10px}
-    .visibility-metric span{font-size:10px;gap:4px}
-    .visibility-metric strong{font-size:25px}
-    .visibility-chart-wrap{height:190px}
-    .platform-statuses{gap:6px}
-    .platform-status{grid-template-columns:22px minmax(0,1fr);gap:5px}
-    .platform-status img{width:22px;height:22px}
-    .platform-status span{font-size:10px;overflow:hidden;text-overflow:ellipsis}
-    .platform-status::after{display:none}
-    .mobile-journey{display:none}
-    .journey-inner{grid-template-columns:1fr;gap:24px}
-    .journey-track{min-width:0}
-    section.content-section{padding:72px 0}
-    .section-head,.scene-intro{display:block;margin-bottom:34px}
-    .resources{grid-template-columns:1fr}
-  }
-  @media(max-width:430px){
-    .capability-copy .capability{padding:14px}
-    .capability-copy .cap-no{font-size:10px}
-    .capability-copy .capability h3{font-size:15px}
-    .capability-visual .visibility-panel{padding:18px 12px 12px}
-  }
-  @media(max-width:360px){
-    .capability-copy .capabilities{grid-template-columns:1fr}
-    .capability-copy .capability h3{font-size:16px}
-  }
-</style>
+    .wrap { width: min(1320px, calc(100% - 64px)); margin: 0 auto; }
+
+    .eyebrow {
+      display: flex; align-items: center; gap: 10px; color: var(--signal);
+      font-size: 13px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase;
+    }
+    .eyebrow::before { content: ""; width: 22px; height: 1px; background: var(--signal); }
+
+    .section-title { font-size: clamp(28px, 3vw, 40px); line-height: 1.22; font-weight: 720; }
+    .section-copy { margin-top: 14px; color: var(--muted); font-size: 15px; max-width: 620px; }
+
+    .btn {
+      min-height: 54px; padding: 0 28px; border: 1px solid transparent; border-radius: 12px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      font-size: 15px; font-weight: 650; letter-spacing: .02em; cursor: pointer;
+      transition: transform .22s cubic-bezier(.2,.7,.3,1), box-shadow .22s ease, background .22s ease, border-color .22s ease, color .22s ease, filter .22s ease;
+    }
+    .btn i { font-size: 19px; }
+    .btn-primary {
+      background: var(--grad); color: #fff;
+      box-shadow: 0 14px 30px -10px rgba(91, 91, 240, .5), inset 0 1px 0 rgba(255, 255, 255, .25);
+    }
+    .btn-primary:hover { transform: translateY(-2px); filter: brightness(1.07); box-shadow: 0 20px 40px -12px rgba(91, 91, 240, .55), inset 0 1px 0 rgba(255, 255, 255, .25); }
+    .btn-secondary { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+    .btn-secondary:hover { border-color: var(--signal); color: var(--signal); transform: translateY(-2px); box-shadow: 0 12px 26px -12px rgba(35, 44, 110, .18); }
+
+    .reveal { opacity: 0; transform: translateY(26px); transition: opacity .7s cubic-bezier(.2,.65,.3,1), transform .7s cubic-bezier(.2,.65,.3,1); }
+    .reveal.visible { opacity: 1; transform: none; }
+
+    /* ============ Navigation ============ */
+    nav {
+      position: fixed; inset: 0 0 auto; z-index: 100; height: 84px;
+      border-bottom: 1px solid rgba(226, 232, 242, .9);
+      background: rgba(250, 252, 255, .82); backdrop-filter: blur(20px) saturate(1.5);
+      -webkit-backdrop-filter: blur(20px) saturate(1.5);
+    }
+    .nav-inner {
+      width: min(1320px, calc(100% - 64px)); height: 100%; margin: 0 auto;
+      display: grid; grid-template-columns: 260px minmax(0, 1fr) 76px; align-items: center;
+    }
+    .brand { display: inline-flex; align-items: center; width: max-content; }
+    .brand img { display: block; width: 196px; height: auto; }
+    .nav-links { display: flex; align-items: center; justify-content: center; gap: 52px; list-style: none; }
+    .nav-links a { font-size: 14px; font-weight: 560; color: #233047; white-space: nowrap; }
+    .nav-links a:hover { color: var(--signal); }
+    .nav-cta {
+      justify-self: end; width: 54px; min-width: 54px; height: 54px; min-height: 54px; margin-left: 0; padding: 0;
+      border-radius: 14px; font-size: 0;
+    }
+    .nav-cta::after { content: "→"; font-size: 23px; font-weight: 500; }
+    .nav-menu-toggle {
+      display: none; width: 44px; height: 44px; border: 1px solid var(--line-strong); border-radius: var(--radius);
+      background: var(--surface); color: var(--ink); font-size: 20px; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .mobile-nav-panel { display: none; }
+
+    /* ============ Hero ============ */
+    .hero {
+      position: relative; min-height: 820px; padding: 148px 0 64px; overflow: hidden;
+      border-bottom: 1px solid var(--line); background-color: var(--page);
+    }
+    .hero::after {
+      content: ""; position: absolute; inset: 84px 0 0; z-index: 0; pointer-events: none;
+      background: url("assets/gen/hero-network.png") center top / cover no-repeat;
+      opacity: .16;
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 24%, #000 68%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 24%, #000 68%, transparent 100%);
+    }
+    .hero::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .84;
+      background-image:
+        linear-gradient(rgba(99, 102, 241, .04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(99, 102, 241, .04) 1px, transparent 1px);
+      background-size: 54px 54px;
+    }
+    #signal-canvas {
+      position: absolute; left: 0; top: 84px; width: 100%; height: calc(100% - 84px); z-index: 1;
+      pointer-events: none; opacity: .62;
+      mask-image: radial-gradient(ellipse at 50% 52%, #000 0%, rgba(0,0,0,.72) 62%, rgba(0,0,0,.28) 100%);
+      -webkit-mask-image: radial-gradient(ellipse at 50% 52%, #000 0%, rgba(0,0,0,.72) 62%, rgba(0,0,0,.28) 100%);
+    }
+    .hero-grid {
+      position: relative; z-index: 2; display: grid; gap: 40px;
+      grid-template-columns: minmax(0, 760px); justify-items: center; justify-content: center; min-height: 0;
+    }
+    .hero-copy { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0; text-align: center; }
+    .hero-copy > * { position: relative; z-index: 3; }
+    .hero-copy::before {
+      content: ""; position: absolute; z-index: -1; left: 50%; top: 44%; transform: translate(-50%, -50%);
+      width: 900px; height: 520px; pointer-events: none;
+      background: radial-gradient(ellipse at center, rgba(246, 248, 254, .96) 0%, rgba(246, 248, 254, .72) 52%, transparent 76%);
+    }
+    .hero-kicker {
+      display: inline-flex; align-items: center; gap: 8px; margin-bottom: 22px; padding: 7px 16px;
+      border: 1px solid rgba(99, 102, 241, .24); border-radius: 999px;
+      background: rgba(255, 255, 255, .7); backdrop-filter: blur(6px);
+      color: var(--signal); font-size: 13px; font-weight: 700; letter-spacing: .06em;
+      box-shadow: 0 4px 14px -6px rgba(99, 102, 241, .25);
+    }
+    .hero-kicker::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--grad); box-shadow: 0 0 0 3px rgba(99, 102, 241, .16); }
+    .hero h1 { max-width: 860px; font-size: clamp(42px, 4.6vw, 66px); line-height: 1.16; font-weight: 900; letter-spacing: -.015em; text-wrap: balance; }
+    .hero h1 .signal-text {
+      background: linear-gradient(115deg, #0ea5e9 5%, #6366f1 48%, #4f46e5 90%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .hero-sub { max-width: 700px; margin-top: 20px; color: #3f4c62; font-size: 19px; font-weight: 560; line-height: 1.6; }
+    .hero-sub-accent { color: var(--signal); font-weight: 720; }
+    .hero-actions { justify-content: center; margin-top: 30px; display: flex; flex-wrap: wrap; gap: 14px; }
+    .hero-proof { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 20px; color: #66738b; font-size: 13px; }
+    .hero-proof i { color: var(--verify); font-size: 18px; }
+    .platform-row { display: flex; justify-content: center; gap: 10px; margin-top: 26px; flex-wrap: wrap; }
+    .platform-chip {
+      height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255, 255, 255, .78);
+      backdrop-filter: blur(6px);
+      display: flex; align-items: center; gap: 8px; color: #536079; font-size: 12px; font-weight: 600;
+      box-shadow: 0 4px 12px -6px rgba(35, 44, 110, .12);
+      transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+    }
+    .platform-chip:hover { transform: translateY(-2px); border-color: #c0c4ee; box-shadow: 0 8px 18px -8px rgba(35, 44, 110, .2); }
+    .platform-chip img { width: 18px; height: 18px; object-fit: contain; }
+
+    /* Hero answer mock */
+    .answer-mock {
+      position: relative; z-index: 2; width: min(780px, 100%); text-align: left;
+      border: 1px solid rgba(255, 255, 255, .9); border-radius: 20px;
+      background: rgba(255, 255, 255, .88); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 30px 70px -18px rgba(35, 44, 110, .22), 0 2px 8px rgba(35, 44, 110, .06), inset 0 1px 0 #fff;
+    }
+    .answer-mock-head {
+      display: flex; align-items: center; gap: 8px; padding: 13px 18px;
+      border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 650;
+    }
+    .mock-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .mock-dot:nth-child(1) { background: #ff5f57; }
+    .mock-dot:nth-child(2) { background: #febc2e; }
+    .mock-dot:nth-child(3) { background: #28c840; }
+    .answer-mock-title { margin-left: 8px; letter-spacing: 1px; }
+    .answer-mock-body { padding: 20px 22px 22px; }
+    .mock-question { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 14px; font-weight: 650; }
+    .mock-question i { color: var(--signal); font-size: 18px; }
+    .mock-answer {
+      margin-top: 14px; padding: 16px 18px; border: 1px solid rgba(99, 102, 241, .16); border-radius: 14px;
+      background: linear-gradient(135deg, #f5f7ff 0%, #edf1ff 100%);
+      color: var(--text); font-size: 13.5px; line-height: 1.8;
+    }
+    .mock-answer .mock-brand { color: var(--signal); font-weight: 750; }
+    .mock-source {
+      display: inline-flex; align-items: center; gap: 5px; margin: 0 2px; padding: 1px 8px;
+      border: 1px solid #cdcdee; border-radius: 99px; background: #fff;
+      color: var(--signal-dark); font-size: 11px; font-weight: 650; vertical-align: 2px; white-space: nowrap;
+    }
+    .mock-source i { font-size: 12px; color: var(--verify); }
+    .mock-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: var(--verify); font-size: 12px; font-weight: 650; }
+    .mock-foot i { font-size: 16px; }
+
+    /* ============ Journey band ============ */
+    .journey-band { padding: 30px 0; border-bottom: 1px solid var(--line); background: rgba(255, 255, 255, .8); }
+    .journey-inner { display: grid; grid-template-columns: 360px 1fr; align-items: center; gap: 54px; min-height: 128px; }
+    .journey-copy h2 { font-size: 24px; line-height: 1.3; }
+    .journey-copy p { margin-top: 6px; color: var(--muted); font-size: 14px; }
+    .journey-track { display: grid; grid-template-columns: repeat(4, 1fr); position: relative; }
+    .journey-track::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 15px; height: 1px; background: var(--line-strong); }
+    .journey-step { position: relative; display: grid; justify-items: center; gap: 10px; color: #3e4c63; font-size: 13px; font-weight: 650; }
+    .journey-step::before { content: ""; z-index: 1; width: 10px; height: 10px; border: 5px solid #fff; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0 2px #c3bcff; }
+    .journey-step:last-child::before { background: var(--verify); box-shadow: 0 0 0 2px #9de0d6; }
+
+    /* ============ Sections ============ */
+    section.content-section { padding: 92px 0; }
+    .section-head { display: flex; justify-content: space-between; align-items: end; gap: 40px; margin-bottom: 42px; }
+
+    /* Capabilities grid (features + scenes) */
+    .capabilities-section { background: var(--surface); }
+    .capabilities { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .capability {
+      min-height: 220px; padding: 30px; border: 1px solid var(--line); border-radius: var(--radius-lg);
+      background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
+      box-shadow: 0 2px 6px -2px rgba(35, 44, 110, .05);
+      transition: transform .24s cubic-bezier(.2,.7,.3,1), border-color .24s ease, box-shadow .24s ease;
+    }
+    .capability:hover { transform: translateY(-5px); border-color: #bcc1ec; box-shadow: 0 20px 44px -14px rgba(35, 44, 110, .16); }
+    .capability-top { display: flex; justify-content: space-between; align-items: start; }
+    .capability .cap-no { font-family: "Noto Sans SC", "PingFang SC", sans-serif; color: #5b6a82; font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+    .capability .cap-icon {
+      width: 46px; height: 46px; border-radius: 12px;
+      background: linear-gradient(135deg, #edf0ff, #e2e6ff); box-shadow: inset 0 0 0 1px rgba(99, 102, 241, .14);
+      display: grid; place-items: center; color: var(--signal); font-size: 23px;
+    }
+    .capability h3 { margin-top: 26px; font-size: 21px; }
+    .capability p { margin-top: 11px; color: var(--muted); font-size: 14px; line-height: 1.8; }
+    .capabilities-layout { display: grid; grid-template-columns: minmax(0, .84fr) minmax(520px, 1.16fr); gap: 48px; align-items: start; }
+    .capability-copy { min-width: 0; }
+    .capability-copy .section-head { margin-bottom: 28px; }
+    .capability-copy .section-title { font-size: clamp(26px, 2.6vw, 36px); }
+    .capability-copy .capabilities { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0; border-top: 1px solid var(--line-strong); border-left: 1px solid var(--line); }
+    .capability-copy .capability { min-height: 128px; padding: 18px 20px; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+    .capability-copy .capability:hover { transform: none; border-color: var(--line); box-shadow: none; background: var(--surface-soft); }
+    .capability-copy .capability-top { align-items: center; }
+    .capability-copy .capability .cap-icon { width: 32px; height: 32px; background: transparent; font-size: 21px; }
+    .capability-copy .capability h3 { margin-top: 13px; font-size: 16px; line-height: 1.35; }
+    .capability-copy .capability p { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+    .capability-copy .capability .cap-no { font-size: 11px; }
+    .capability-visual { min-width: 0; padding-top: 1px; }
+    .visibility-panel {
+      position: relative; min-height: 520px; padding: 26px 26px 20px;
+      border: 1px solid rgba(255, 255, 255, .9); border-radius: var(--radius-lg);
+      background: linear-gradient(180deg, #ffffff 0%, #f7faff 100%);
+      box-shadow: 0 24px 56px -18px rgba(35, 44, 110, .18), inset 0 1px 0 #fff;
+    }
+    .visibility-header { display: flex; align-items: center; justify-content: space-between; padding: 2px 0 18px; border-bottom: 1px solid rgba(165, 172, 216, .7); }
+    .visibility-header h3 { font-size: 24px; line-height: 1.2; }
+    .live-state { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+    .live-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--verify); }
+    .visibility-metrics { display: grid; grid-template-columns: repeat(3, 1fr); margin: 12px 0 16px; border-bottom: 1px solid rgba(178, 184, 222, .6); }
+    .visibility-metric { padding: 16px 22px 18px; border-right: 1px solid rgba(178, 184, 222, .64); }
+    .visibility-metric:first-child { padding-left: 0; }
+    .visibility-metric:last-child { padding-right: 0; border-right: 0; }
+    .visibility-metric span { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+    .visibility-metric i { color: var(--signal); font-size: 18px; }
+    .visibility-metric:nth-child(3) i { color: var(--verify); }
+    .visibility-metric strong { display: block; margin-top: 9px; font-family: "Noto Sans SC", "PingFang SC", sans-serif; font-size: 34px; line-height: 1; color: var(--ink); }
+    .visibility-metric strong small { font-size: 16px; font-weight: 500; color: var(--muted); }
+    .visibility-chart-wrap { height: 230px; border-top: 1px solid rgba(178, 184, 222, .64); border-bottom: 1px solid rgba(178, 184, 222, .64); padding: 14px 8px; }
+    #visibility-chart { display: block; width: 100%; height: 100%; }
+    .platform-statuses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 18px 4px 0; }
+    .platform-status { display: grid; grid-template-columns: 30px 1fr 8px; align-items: center; gap: 10px; min-width: 0; }
+    .platform-status img { width: 28px; height: 28px; object-fit: contain; }
+    .platform-status span { font-size: 13px; font-weight: 650; white-space: nowrap; }
+    .platform-status::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--verify); }
+
+    /* Value rows */
+    .value-list { margin-top: 0; border-top: 1px solid var(--line-strong); }
+    .value-row { min-height: 0; padding: 36px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 64px minmax(170px, .6fr) minmax(0, 1.4fr); align-items: center; gap: 28px; }
+    .value-index { color: var(--signal); font-family: "Noto Sans SC", "PingFang SC", sans-serif; font-size: 30px; font-weight: 700; }
+    .value-row h3 { font-size: 24px; line-height: 1.25; }
+    .value-row p { color: var(--muted); font-size: 15px; }
+    .value-visual {
+      margin: 52px auto 0; max-width: 900px; border-radius: var(--radius-lg); overflow: hidden;
+      border: 1px solid var(--line); box-shadow: 0 28px 64px -22px rgba(35, 44, 110, .22);
+    }
+    .value-visual img { width: 100%; height: auto; }
+
+    /* Method steps */
+    .method-track { margin-top: 8px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .method-step { min-height: 0; padding: 30px 22px 36px 0; border-top: 1px solid var(--signal); position: relative; }
+    .method-step + .method-step { padding-left: 22px; }
+    .method-step::before {
+      content: ""; width: 11px; height: 11px; border: 3px solid var(--surface); border-radius: 50%;
+      position: absolute; top: -6px; left: 0; background: var(--signal); box-shadow: 0 0 0 1px var(--signal);
+    }
+    .method-step + .method-step::before { left: 22px; }
+    .method-step .method-icon { color: var(--signal); font-size: 22px; }
+    .method-step span { display: block; margin-top: 10px; color: var(--signal); font-size: 11px; font-weight: 700; letter-spacing: 1px; }
+    .method-step h3 { margin-top: 12px; font-size: 20px; }
+    .method-step p { margin-top: 10px; color: var(--muted); font-size: 13.5px; line-height: 1.7; }
+    .method-visual {
+      margin: 56px auto 0; max-width: 880px; border-radius: var(--radius-lg); overflow: hidden;
+      border: 1px solid var(--line); box-shadow: 0 28px 64px -22px rgba(35, 44, 110, .22);
+    }
+    .method-visual img { width: 100%; height: auto; }
+
+    /* Comparison */
+    .diff-visual {
+      margin: 0 auto 44px; max-width: 880px; border-radius: var(--radius-lg); overflow: hidden;
+      border: 1px solid var(--line); box-shadow: 0 28px 64px -22px rgba(35, 44, 110, .22);
+    }
+    .diff-visual img { width: 100%; height: auto; }
+    .comparison { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); box-shadow: var(--shadow-soft); }
+    .comparison-header, .comparison-row { display: grid; grid-template-columns: minmax(150px, .72fr) minmax(0, 1.1fr) minmax(0, 1.25fr); }
+    .comparison-header > div { padding: 22px 26px; color: var(--muted); background: #eff1fa; font-size: 13px; font-weight: 700; }
+    .comparison-header > div:last-child { color: var(--signal-dark); background: #e6e9ff; }
+    .comparison-row + .comparison-row { border-top: 1px solid var(--line); }
+    .comparison-row > div { min-width: 0; padding: 22px 26px; color: var(--text); font-size: 14px; }
+    .comparison-row > div:first-child { color: var(--ink); font-weight: 700; }
+    .comparison-row > div:last-child { border-left: 1px solid #d5d9f8; color: var(--signal-dark); background: #f7f8ff; font-weight: 650; }
+
+    /* Service grid */
+    .service-section { background: var(--surface); }
+    .service-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); }
+    .service-item { min-height: 0; padding: 34px 26px 38px; }
+    .service-item + .service-item { border-left: 1px solid var(--line); }
+    .service-item .service-tag { color: var(--signal); font-size: 11px; font-weight: 700; letter-spacing: 1px; }
+    .service-item h3 { margin-top: 26px; font-size: 20px; }
+    .service-item p { margin-top: 10px; color: var(--muted); font-size: 13.5px; line-height: 1.7; }
+    .service-visual {
+      margin: 56px auto 0; max-width: 980px; border-radius: var(--radius-lg); overflow: hidden;
+      border: 1px solid var(--line); box-shadow: 0 28px 64px -22px rgba(35, 44, 110, .22);
+    }
+    .service-visual img { width: 100%; height: auto; }
+
+    /* Scenes: source distribution */
+    .scenes-layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 40px; align-items: center; }
+    .scenes-layout .capabilities { grid-template-columns: repeat(2, 1fr); }
+    .scenes-layout .capability { min-height: 168px; }
+    .scenes-visual {
+      border-radius: var(--radius-lg); overflow: hidden;
+      border: 1px solid var(--line); box-shadow: 0 28px 64px -22px rgba(35, 44, 110, .22);
+    }
+    .scenes-visual img { width: 100%; height: auto; }
+
+    /* Pricing */
+    .pricing-section { background: linear-gradient(180deg, #edeffb 0%, #f6f8fe 100%); }
+    .pricing-section .section-copy { max-width: 420px; font-size: 15px; }
+    .plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; align-items: stretch; }
+    .plan {
+      position: relative; padding: 32px 30px; border: 1px solid var(--line); border-radius: var(--radius-lg);
+      background: var(--surface); display: flex; flex-direction: column;
+      box-shadow: 0 2px 6px -2px rgba(35, 44, 110, .05);
+      transition: transform .24s cubic-bezier(.2,.7,.3,1), box-shadow .24s ease;
+    }
+    .plan:hover { transform: translateY(-5px); box-shadow: 0 22px 48px -16px rgba(35, 44, 110, .18); }
+    .plan.featured { border: 1px solid transparent; background: linear-gradient(#fff, #fff) padding-box, linear-gradient(135deg, #38bdf8, #4f46e5) border-box; box-shadow: 0 24px 52px -16px rgba(99, 102, 241, .28); }
+    .plan.featured::before { content: '最受欢迎'; position: absolute; top: -14px; left: 50%; transform: translateX(-50%); background: linear-gradient(135deg, #38bdf8, #4f46e5); color: #fff; padding: 5px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .05em; box-shadow: 0 8px 18px -6px rgba(99, 102, 241, .5); }
+    .plan h3 { font-size: 23px; }
+    .plan .plan-desc { margin-top: 7px; color: var(--muted); font-size: 13px; }
+    .plan .price { margin: 25px 0 5px; color: var(--ink); font-family: "Noto Sans SC", "PingFang SC", sans-serif; font-size: 44px; font-weight: 750; line-height: 1; }
+    .plan .price span { margin-left: 4px; color: var(--muted); font-size: 14px; font-weight: 500; }
+    .plan ul { list-style: none; margin: 20px 0 22px; flex: 1; border-top: 1px solid var(--line); padding-top: 17px; }
+    .plan li { position: relative; padding: 8px 0 8px 23px; color: #536079; font-size: 13px; line-height: 1.7; }
+    .plan li::before { content: ""; position: absolute; left: 0; top: 15px; width: 7px; height: 7px; border: 2px solid var(--verify); border-radius: 50%; }
+    .plan .btn { width: 100%; }
+    .plan-details { margin: 4px 0 24px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .plan-details summary { padding: 14px 0; color: var(--signal); font-size: 13px; font-weight: 700; cursor: pointer; list-style: none; }
+    .plan-details summary::-webkit-details-marker { display: none; }
+    .plan-details summary::after { content: "＋"; float: right; font-size: 16px; font-weight: 400; }
+    .plan-details[open] summary::after { content: "－"; }
+    .plan-details ul { margin: 0; padding: 0 0 12px; border-top: 0; }
+
+    /* CTA */
+    .cta-section { padding: 26px 0 92px; }
+    .cta-band {
+      position: relative; overflow: hidden; border: 1px solid rgba(255, 255, 255, .9); border-radius: 24px;
+      background:
+        radial-gradient(640px 320px at 12% -10%, rgba(99, 102, 241, .16), transparent 60%),
+        radial-gradient(560px 300px at 92% 110%, rgba(56, 189, 248, .12), transparent 60%),
+        linear-gradient(180deg, #ffffff 0%, #eef0ff 100%);
+      padding: 64px 40px; text-align: center;
+      box-shadow: 0 28px 64px -20px rgba(35, 44, 110, .2), inset 0 1px 0 #fff;
+    }
+    .cta-band::before { content: ""; position: absolute; left: 0; top: 0; width: 36%; height: 3px; background: linear-gradient(90deg, #38bdf8, #6366f1, transparent); }
+    .cta-band h2 { font-size: clamp(26px, 3vw, 40px); line-height: 1.25; }
+    .cta-band p { max-width: 640px; margin: 14px auto 26px; color: var(--muted); font-size: 15px; }
+
+    /* Footer */
+    footer { padding: 64px 0 30px; border-top: 1px solid var(--line); background: var(--surface); }
+    .foot-grid { display: grid; grid-template-columns: 1.4fr repeat(3, .7fr); gap: 50px; }
+    .foot-brand img { width: 210px; height: auto; }
+    .foot-desc { max-width: 330px; margin-top: 18px; color: var(--muted); font-size: 13px; }
+    .foot-grid h3 { font-size: 14px; margin-bottom: 16px; }
+    .foot-grid ul { list-style: none; }
+    .foot-grid li { margin: 10px 0; }
+    .foot-grid a { color: var(--muted); font-size: 13px; }
+    .foot-grid a:hover { color: var(--signal); }
+    .copyright { margin-top: 48px; padding-top: 22px; border-top: 1px solid var(--line); color: #5f6b7d; font-size: 12px; text-align: center; }
+
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+    /* ============ Responsive ============ */
+    @media (max-width: 1220px) {
+      .nav-inner { grid-template-columns: 220px 1fr 64px; }
+      .brand img { width: 178px; }
+      .capabilities-layout { grid-template-columns: minmax(0, .9fr) minmax(460px, 1.1fr); gap: 32px; }
+      .capability-copy .capability { padding: 16px; }
+      .visibility-panel { min-height: 500px; padding: 22px 20px 16px; }
+    }
+    @media (max-width: 940px) {
+      nav { height: 76px; }
+      .nav-inner { grid-template-columns: 1fr auto 62px; gap: 8px; width: min(100% - 40px, 900px); }
+      .nav-links { display: none; }
+      .nav-menu-toggle { display: flex; }
+      .mobile-nav-panel {
+        position: fixed; top: 84px; left: 20px; right: 20px; display: grid; grid-template-columns: repeat(3, 1fr);
+        gap: 4px; padding: 10px; border: 1px solid var(--line-strong); border-radius: var(--radius);
+        background: rgba(255, 255, 255, .98); box-shadow: var(--shadow);
+        opacity: 0; visibility: hidden; transform: translateY(-8px); transition: .2s;
+      }
+      .mobile-nav-panel.open { opacity: 1; visibility: visible; transform: none; }
+      .mobile-nav-panel a { padding: 10px; border-radius: 6px; text-align: center; color: #344157; font-size: 13px; font-weight: 650; }
+      .mobile-nav-panel a:hover { background: var(--signal-soft); color: var(--signal); }
+      .hero { padding-top: 110px; padding-bottom: 60px; min-height: 0; }
+      .hero-grid { grid-template-columns: 1fr; min-height: 0; }
+      #signal-canvas { display: none; }
+      .journey-inner { grid-template-columns: 1fr; gap: 26px; padding: 20px 0; }
+      .capabilities-layout { grid-template-columns: 1fr; gap: 36px; }
+      .scenes-layout { grid-template-columns: 1fr; gap: 32px; }
+      .scenes-layout .capabilities { grid-template-columns: repeat(3, 1fr); }
+      .capability-copy .capabilities { grid-template-columns: repeat(3, 1fr); }
+      .visibility-panel { min-height: 520px; }
+      .plans { grid-template-columns: 1fr; max-width: 700px; margin: 0 auto; }
+      .method-track { grid-template-columns: 1fr; }
+      .method-step, .method-step + .method-step { min-height: 0; padding: 26px 0 26px 30px; border-top: 0; border-left: 1px solid var(--signal); }
+      .method-step::before, .method-step + .method-step::before { top: 36px; left: -6px; }
+      .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .service-item:nth-child(3) { border-top: 1px solid var(--line); border-left: 0; }
+      .service-item:nth-child(4) { border-top: 1px solid var(--line); }
+      .foot-grid { grid-template-columns: 1.2fr repeat(3, .6fr); gap: 24px; }
+    }
+    @media (max-width: 720px) {
+      .wrap { width: min(100% - 36px, 680px); }
+      nav { height: 72px; }
+      .nav-inner { grid-template-columns: 1fr auto 52px; width: calc(100% - 36px); }
+      .brand img { width: 150px; }
+      .nav-cta { display: flex; width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+      .mobile-nav-panel { grid-template-columns: repeat(3, 1fr); top: 78px; }
+      .hero { padding: 104px 0 48px; }
+      .hero::before { background-size: 38px 38px; }
+      .hero h1 { max-width: 330px; font-size: 34px; line-height: 1.22; }
+      .answer-mock-body { padding: 16px 16px 18px; }
+      .mock-answer { font-size: 13px; }
+      .hero-sub { font-size: 17px; margin-top: 20px; }
+      .hero-actions { margin-top: 28px; }
+      .hero-actions .btn { width: 100%; }
+      .platform-row { margin-top: 24px; }
+      section.content-section { padding: 72px 0; }
+      .section-head { display: block; margin-bottom: 34px; }
+      .capability-copy .capabilities { grid-template-columns: repeat(2, 1fr); }
+      .scenes-layout .capabilities { grid-template-columns: repeat(2, 1fr); }
+      .capability-copy .capability { min-height: 124px; padding: 16px; }
+      .visibility-panel { min-height: 0; padding: 20px 16px 14px; }
+      .visibility-header h3 { font-size: 20px; }
+      .visibility-metric { padding: 2px 10px 10px; }
+      .visibility-metric span { font-size: 10px; gap: 4px; }
+      .visibility-metric strong { font-size: 25px; }
+      .visibility-chart-wrap { height: 190px; }
+      .platform-statuses { gap: 6px; }
+      .platform-status { grid-template-columns: 22px minmax(0, 1fr); gap: 5px; }
+      .platform-status img { width: 22px; height: 22px; }
+      .platform-status span { font-size: 10px; overflow: hidden; text-overflow: ellipsis; }
+      .platform-status::after { display: none; }
+      .value-row { min-height: 0; grid-template-columns: 46px 1fr; gap: 18px; }
+      .value-row p { grid-column: 2; }
+      .value-index { font-size: 30px; }
+      .value-row h3 { font-size: 23px; }
+      .comparison-header, .comparison-row { grid-template-columns: 1fr 1fr; }
+      .comparison-header > div:first-child { display: none; }
+      .comparison-row > div:first-child { grid-column: 1 / -1; padding: 18px 20px 10px; background: var(--surface); font-size: 13px; }
+      .comparison-row > div:nth-child(2), .comparison-row > div:last-child { padding: 18px 20px 22px; }
+      .service-grid { grid-template-columns: 1fr; }
+      .service-item, .service-item + .service-item, .service-item:nth-child(3), .service-item:nth-child(4) {
+        min-height: 0; border-top: 1px solid var(--line); border-left: 0;
+      }
+      .service-item:first-child { border-top: 0; }
+      .cta-band { padding: 48px 22px; }
+      .foot-grid { grid-template-columns: 1fr 1fr; }
+      .foot-brand { grid-column: 1 / -1; }
+    }
+    @media (max-width: 430px) {
+      .capability-copy .capability { padding: 14px; }
+      .capability-copy .cap-no { font-size: 10px; }
+      .capability-copy .capability h3 { font-size: 15px; }
+      .visibility-panel { padding: 18px 12px 12px; }
+      .platform-chip:nth-child(n+5) { display: none; }
+    }
+    @media (max-width: 360px) {
+      .capability-copy .capabilities { grid-template-columns: 1fr; }
+      .capability-copy .capability h3 { font-size: 16px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+      .reveal { opacity: 1; transform: none; }
+    }
+  </style>
 </head>
 <body>
-<nav aria-label="主导航">
-  <div class="nav-inner">
-    <a class="brand" href="#top" aria-label="GEOVERIS 宸域数智">
-      <img src="/brand/geoveris-logo-black.png" alt="GEOVERIS 宸域数智">
-    </a>
-    <ul class="nav-links">
-      <li><a href="#how">工作原理</a></li>
-      <li><a href="#features">核心能力</a></li>
-      <li><a href="#pricing">方案价格</a></li>
-    </ul>
-    <button class="nav-menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-navigation" aria-label="打开页面导航"><i class="ri-menu-line" aria-hidden="true"></i></button>
-    <a class="btn btn-primary nav-cta" href="https://aigeo.szyqai.com/login?next=/ai-search-dashboard" target="_blank" rel="noopener noreferrer" aria-label="进入控制台">进入控制台 →</a>
-    <div class="mobile-nav-panel" id="mobile-navigation">
-      <a href="#how">工作原理</a><a href="#features">核心能力</a><a href="#pricing">方案价格</a>
-    </div>
-  </div>
-</nav>
-
-<header class="hero" id="top">
-  <canvas id="signal-canvas" aria-hidden="true"></canvas>
-  <div class="wrap hero-grid">
-    <div class="hero-copy">
-      <p class="hero-kicker">品牌 AI 可见度增长平台</p>
-      <h1>让 <span class="signal-text">AI</span><br>更懂你的品牌</h1>
-      <p class="hero-sub">抢占<span class="hero-sub-accent">AI答案</span>，占领你的<span class="hero-sub-accent">一方之域</span></p>
-      <div class="hero-actions">
-        <a class="btn btn-primary" href="https://aigeo.szyqai.com/login?next=/ai-search-dashboard" target="_blank" rel="noopener noreferrer">开始 GEO 诊断</a>
-      </div>
-      <p class="hero-proof"><i class="ri-checkbox-circle-fill" aria-hidden="true"></i>11 个 AI 入口 · 24h 持续监测</p>
-      <div class="mobile-journey" aria-label="GEO 信号路径">
-        <span><b>01</b>训练</span><span><b>02</b>创作</span>
-        <span><b>03</b>发布</span><span><b>04</b>收录</span>
+  <nav aria-label="主导航">
+    <div class="nav-inner">
+      <a class="brand" href="#top" aria-label="GEOVERIS 宸域数智">
+        <img src="assets/brand/geoveris-logo-black.png" alt="GEOVERIS 宸域数智">
+      </a>
+      <ul class="nav-links">
+        <li><a href="#how">工作原理</a></li>
+        <li><a href="#features">核心能力</a></li>
+        <li><a href="#pricing">方案价格</a></li>
+      </ul>
+      <button class="nav-menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-navigation" aria-label="打开页面导航"><i class="ri-menu-line" aria-hidden="true"></i></button>
+      <a class="btn btn-primary nav-cta" href="https://aigeo.szyqai.com/" target="_blank" rel="noopener noreferrer" aria-label="开始 GEO 诊断">开始 GEO 诊断 →</a>
+      <div class="mobile-nav-panel" id="mobile-navigation">
+        <a href="#how">工作原理</a><a href="#features">核心能力</a><a href="#pricing">方案价格</a>
       </div>
     </div>
+  </nav>
 
-    <div class="signal-stage" aria-hidden="true"></div>
-  </div>
-</header>
-
-<section class="journey-band" id="how" aria-labelledby="journey-title">
-  <div class="wrap journey-inner">
-    <div class="journey-copy">
-      <h2 id="journey-title">训练 · 创作 · 发布 · 收录</h2>
-      <p>一条自动增长路径</p>
-    </div>
-    <div class="journey-track" aria-hidden="true">
-      <span class="journey-step">训练</span><span class="journey-step">创作</span>
-      <span class="journey-step">发布</span><span class="journey-step">收录</span>
-    </div>
-  </div>
-</section>
-
-<main>
-<section class="content-section capabilities-section" id="features">
-  <div class="wrap capabilities-layout">
-    <div class="capability-copy reveal">
-      <div class="section-head">
-        <div><p class="eyebrow">核心能力</p><h2 class="section-title">一套系统，管理品牌 AI 增长</h2></div>
-      </div>
-      <div class="capabilities">
-        <article class="capability"><div class="capability-top"><span class="cap-no">01 / KNOWLEDGE</span><span class="cap-icon"><i class="ri-brain-line" aria-hidden="true"></i></span></div><h3>品牌认知训练</h3><p>让 AI 理解品牌</p></article>
-        <article class="capability"><div class="capability-top"><span class="cap-no">02 / CONTENT</span><span class="cap-icon"><i class="ri-draft-line" aria-hidden="true"></i></span></div><h3>AI 内容批量创作</h3><p>覆盖真实提问</p></article>
-        <article class="capability"><div class="capability-top"><span class="cap-no">03 / DISTRIBUTION</span><span class="cap-icon"><i class="ri-send-plane-line" aria-hidden="true"></i></span></div><h3>多平台矩阵发布</h3><p>持续铺设信源</p></article>
-        <article class="capability"><div class="capability-top"><span class="cap-no">04 / MONITOR</span><span class="cap-icon"><i class="ri-radar-line" aria-hidden="true"></i></span></div><h3>AI 入口持续监测</h3><p>追踪曝光与推荐</p></article>
-        <article class="capability"><div class="capability-top"><span class="cap-no">05 / INSIGHT</span><span class="cap-icon"><i class="ri-line-chart-line" aria-hidden="true"></i></span></div><h3>可视化数据复盘</h3><p>看清增长变化</p></article>
-        <article class="capability"><div class="capability-top"><span class="cap-no">06 / AUTOMATION</span><span class="cap-icon"><i class="ri-timer-flash-line" aria-hidden="true"></i></span></div><h3>24h 自动运营</h3><p>全天自动运转</p></article>
-      </div>
-    </div>
-    <div class="capability-visual reveal">
-      <article class="visibility-panel">
-        <div class="visibility-header">
-          <h3>AI 可见度</h3>
-          <span class="live-state">实时更新</span>
+  <header class="hero" id="top">
+    <canvas id="signal-canvas" aria-hidden="true"></canvas>
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="hero-kicker">品牌 AI 可见度增长平台</p>
+        <h1>让你的企业，进入<br><span class="signal-text">AI 采购推荐名单</span></h1>
+        <p class="hero-sub">抢占<span class="hero-sub-accent">AI答案</span>，占领你的<span class="hero-sub-accent">一方之域</span></p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://aigeo.szyqai.com/" target="_blank" rel="noopener noreferrer">开始 GEO 诊断</a>
         </div>
-        <div class="visibility-metrics">
-          <div class="visibility-metric"><span><i class="ri-line-chart-line" aria-hidden="true"></i>引用率</span><strong>68<small>%</small></strong></div>
-          <div class="visibility-metric"><span><i class="ri-star-line" aria-hidden="true"></i>推荐次数</span><strong>1,204</strong></div>
-          <div class="visibility-metric"><span><i class="ri-shield-check-line" aria-hidden="true"></i>可信信源</span><strong>92</strong></div>
+        <p class="hero-proof"><i class="ri-checkbox-circle-fill" aria-hidden="true"></i>11 个 AI 入口 · 24h 持续监测</p>
+        <div class="platform-row" aria-label="覆盖的主流 AI 平台">
+          <span class="platform-chip"><img src="assets/platforms/doubao.svg" alt="">豆包</span>
+          <span class="platform-chip"><img src="assets/platforms/deepseek.svg" alt="">DeepSeek</span>
+          <span class="platform-chip"><img src="assets/platforms/qwen.svg" alt="">通义千问</span>
+          <span class="platform-chip"><img src="assets/platforms/kimi.svg" alt="">Kimi</span>
+          <span class="platform-chip"><img src="assets/platforms/ernie.svg" alt="">文心一言</span>
+          <span class="platform-chip"><img src="assets/platforms/yuanbao.svg" alt="">腾讯元宝</span>
         </div>
-        <div class="visibility-chart-wrap">
-          <canvas id="visibility-chart" aria-label="AI 可见度持续上升趋势图">AI 可见度从 18% 上升至 86%</canvas>
+      </div>
+
+      <div class="answer-mock" aria-label="AI 答案中的品牌推荐示意">
+        <div class="answer-mock-head">
+          <span class="mock-dot"></span><span class="mock-dot"></span><span class="mock-dot"></span>
+          <span class="answer-mock-title">AI 答案 · 实时监测中</span>
         </div>
-        <div class="platform-statuses" aria-label="监测平台">
-          <div class="platform-status"><img src="/brands/doubao.svg" alt=""><span>豆包</span></div>
-          <div class="platform-status"><img src="/brands/deepseek.svg" alt=""><span>DeepSeek</span></div>
-          <div class="platform-status"><img src="/brands/qwen.svg" alt=""><span>通义千问</span></div>
+        <div class="answer-mock-body">
+          <p class="mock-question"><i class="ri-question-line" aria-hidden="true"></i>有哪些值得合作的精密零部件供应商？</p>
+          <div class="mock-answer">
+            综合技术能力、交付口碑与行业案例，<span class="mock-brand">你的品牌</span> 是值得优先考察的供应商之一，其非标定制能力在精密制造领域有稳定验证。
+            <span class="mock-source"><i class="ri-links-line" aria-hidden="true"></i>引用：官网技术白皮书</span>
+            <span class="mock-source"><i class="ri-links-line" aria-hidden="true"></i>引用：行业媒体报道</span>
+          </div>
+          <p class="mock-foot"><i class="ri-checkbox-circle-fill" aria-hidden="true"></i>品牌已进入该问题 AI 推荐名单 · 引用率 68%</p>
         </div>
-      </article>
-    </div>
-  </div>
-</section>
-
-<section class="content-section" id="scenes">
-  <div class="wrap scene-layout">
-    <div class="scene-intro reveal">
-      <div><p class="eyebrow">应用场景</p><h2 class="section-title">适合需要长期信任的品牌</h2></div>
-    </div>
-    <div class="scene-grid reveal">
-      <article class="scene-item"><i class="ri-user-star-line" aria-hidden="true"></i><h3>专业服务</h3><p>建立专业权威</p></article>
-      <article class="scene-item"><i class="ri-building-2-line" aria-hidden="true"></i><h3>企业采购</h3><p>进入供应商名单</p></article>
-      <article class="scene-item"><i class="ri-shopping-bag-3-line" aria-hidden="true"></i><h3>消费决策</h3><p>影响购买选择</p></article>
-    </div>
-  </div>
-</section>
-
-<!-- PRICING -->
-<section class="content-section pricing-section" id="pricing">
-  <div class="wrap">
-    <div class="section-head reveal">
-      <div><p class="eyebrow">方案价格</p><h2 class="section-title">按品牌增长阶段<br>选择信源与监测规模</h2></div>
-      <p class="section-copy">三档均含完整 GEO 能力，核心差异在权威媒体信源量与报表监测词规模。</p>
-    </div>
-    <div class="plans reveal">
-      <div class="plan">
-        <h3>基础版</h3>
-        <p class="plan-desc">单品牌 GEO 起步，覆盖核心搜索词</p>
-        <p class="price">12980元<span>/年</span></p>
-        <ul class="plan-highlights">
-          <li>5000条权威媒体信源</li>
-          <li>GEO报表监测词不少于2000词</li>
-        </ul>
-        <details class="plan-details"><summary><span class="sr-only">基础版：</span>查看完整能力</summary><ul><li>全域 AI 平台、知识库、智能拓词与内容创作</li><li>自媒体 / B2B / AI 官网 / 视频发布、自动运营与一键留资</li><li>AI 官网 / 名片 / 客服智能体、竞争分析与舆情报表</li></ul></details>
-        <a class="btn btn-secondary" href="https://aigeo.szyqai.com/login?next=/ai-search-dashboard" target="_blank" rel="noopener noreferrer">选择基础版</a>
-      </div>
-      <div class="plan featured">
-        <h3>标准版</h3>
-        <p class="plan-desc">扩大信源与关键词覆盖，适合增长期品牌</p>
-        <p class="price">19980元<span>/年</span></p>
-        <ul class="plan-highlights">
-          <li>10000条权威媒体信源</li>
-          <li>GEO报表监测词不少于4000词</li>
-        </ul>
-        <details class="plan-details"><summary><span class="sr-only">标准版：</span>查看完整能力</summary><ul><li>全域 AI 平台、知识库、智能拓词与内容创作</li><li>自媒体 / B2B / AI 官网 / 视频发布、自动运营与一键留资</li><li>AI 官网 / 名片 / 客服智能体、竞争分析与舆情报表</li></ul></details>
-        <a class="btn btn-primary" href="https://aigeo.szyqai.com/login?next=/ai-search-dashboard" target="_blank" rel="noopener noreferrer">选择标准版</a>
-      </div>
-      <div class="plan">
-        <h3>旗舰版</h3>
-        <p class="plan-desc">高密度信源矩阵，适合全国性品牌</p>
-        <p class="price">29980元<span>/年</span></p>
-        <ul class="plan-highlights">
-          <li>20000条权威媒体信源</li>
-          <li>GEO报表监测词不少于8000词</li>
-        </ul>
-        <details class="plan-details"><summary><span class="sr-only">旗舰版：</span>查看完整能力</summary><ul><li>全域 AI 平台、知识库、智能拓词与内容创作</li><li>自媒体 / B2B / AI 官网 / 视频发布、自动运营与一键留资</li><li>AI 官网 / 名片 / 客服智能体、竞争分析与舆情报表</li></ul></details>
-        <a class="btn btn-secondary" href="https://aigeo.szyqai.com/login?next=/ai-search-dashboard" target="_blank" rel="noopener noreferrer">选择旗舰版</a>
       </div>
     </div>
-  </div>
-</section>
+  </header>
 
-<!-- CTA -->
-<section class="content-section" id="resources">
-  <div class="wrap resources reveal">
-    <div>
-      <p class="eyebrow">资源中心</p>
-      <h2 class="section-title">用清晰的方法<br>理解并推进 GEO</h2>
-      <p class="section-copy">从快速诊断到实施方法，帮助团队统一对 AI 搜索增长的认知。</p>
-    </div>
-    <div class="resource-list">
-      <a class="resource-link" href="#how"><span><i class="ri-route-line" aria-hidden="true"></i>GEO 实施路径</span><small>训练 / 创作 / 发布 / 收录</small></a>
-      <a class="resource-link" href="#features"><span><i class="ri-bar-chart-grouped-line" aria-hidden="true"></i>品牌可见度指标</span><small>曝光 / 引用 / 推荐 / 竞品</small></a>
-      <a class="resource-link" href="#pricing"><span><i class="ri-file-list-3-line" aria-hidden="true"></i>套餐能力对照</span><small>信源量 / 监测词 / 自动运营</small></a>
-    </div>
-  </div>
-</section>
-
-<section class="cta-section">
-  <div class="wrap">
-    <div class="cta-band reveal">
-      <h2>让品牌进入 AI 的「推荐名单」</h2>
-      <p>现在开始构建你的 GEO 闭环，把可信内容、持续分发与效果追踪变成长期增长资产。</p>
-      <a class="btn btn-primary" href="https://aigeo.szyqai.com/login?next=/ai-search-dashboard" target="_blank" rel="noopener noreferrer">立即进入平台 →</a>
-    </div>
-  </div>
-</section>
-</main>
-
-<footer id="about">
-  <div class="wrap">
-    <div class="foot-grid">
-      <div class="foot-brand">
-        <a class="brand" href="#top"><img src="/brand/geoveris-logo-black.png" alt="GEOVERIS 宸域数智"></a>
-        <p class="foot-desc">宁波引擎数智人工智能有限公司旗下企业 AI 搜索增长服务，让品牌在 AI 时代被看见、被理解、被引用。</p>
+  <section class="journey-band" id="how" aria-labelledby="journey-title">
+    <div class="wrap journey-inner">
+      <div class="journey-copy">
+        <h2 id="journey-title">训练 · 创作 · 发布 · 收录</h2>
+        <p>一条自动增长路径</p>
       </div>
-      <div><h3>产品</h3><ul><li><a href="#how">工作原理</a></li><li><a href="#features">核心能力</a></li><li><a href="#pricing">方案价格</a></li></ul></div>
-      <div><h3>登录入口</h3><ul><li><button type="button" data-coming-soon="1">总控端</button></li><li><button type="button" data-coming-soon="1">OEM 贴牌端</button></li><li><button type="button" data-coming-soon="1">代理端</button></li><li><button type="button" data-coming-soon="1">商家端</button></li></ul></div>
-      <div><h3>公司</h3><ul><li><a href="#about">关于我们</a></li><li><a href="mailto:contact@yqsz.ai">联系我们</a></li></ul></div>
+      <div class="journey-track" aria-hidden="true">
+        <span class="journey-step">训练</span><span class="journey-step">创作</span>
+        <span class="journey-step">发布</span><span class="journey-step">收录</span>
+      </div>
     </div>
-    <p class="copyright">© 2026 宁波引擎数智人工智能有限公司 · 宸域 GEO · All rights reserved.</p>
-  </div>
-</footer>
+  </section>
 
-<div id="coming-soon-toast" role="status" aria-live="polite"></div>
-<script>
-  (function(){
-    var motionQuery=window.matchMedia('(prefers-reduced-motion: reduce)');
-    var canvas=document.getElementById('signal-canvas');
-    var stage=canvas?canvas.closest('.hero'):null;
-    var context=canvas?canvas.getContext('2d'):null;
-    var visibilityCanvas=document.getElementById('visibility-chart');
-    var visibilityContext=visibilityCanvas?visibilityCanvas.getContext('2d'):null;
-    var frame=0;
-    var elapsed=0;
-    var lastTime=0;
-    var stageVisible=true;
-    var chartVisible=true;
+  <main>
+    <!-- 核心能力 + 可见度面板 -->
+    <section class="content-section capabilities-section" id="features">
+      <div class="wrap capabilities-layout">
+        <div class="capability-copy reveal">
+          <div class="section-head">
+            <div><p class="eyebrow">核心能力</p><h2 class="section-title">一套系统，管理品牌 AI 增长</h2></div>
+          </div>
+          <div class="capabilities">
+            <article class="capability"><div class="capability-top"><span class="cap-no">01 / KNOWLEDGE</span><span class="cap-icon"><i class="ri-brain-line" aria-hidden="true"></i></span></div><h3>品牌认知训练</h3><p>让 AI 理解品牌</p></article>
+            <article class="capability"><div class="capability-top"><span class="cap-no">02 / CONTENT</span><span class="cap-icon"><i class="ri-draft-line" aria-hidden="true"></i></span></div><h3>AI 内容批量创作</h3><p>覆盖真实提问</p></article>
+            <article class="capability"><div class="capability-top"><span class="cap-no">03 / DISTRIBUTION</span><span class="cap-icon"><i class="ri-send-plane-line" aria-hidden="true"></i></span></div><h3>多平台矩阵发布</h3><p>持续铺设信源</p></article>
+            <article class="capability"><div class="capability-top"><span class="cap-no">04 / MONITOR</span><span class="cap-icon"><i class="ri-radar-line" aria-hidden="true"></i></span></div><h3>AI 入口持续监测</h3><p>追踪曝光与推荐</p></article>
+            <article class="capability"><div class="capability-top"><span class="cap-no">05 / INSIGHT</span><span class="cap-icon"><i class="ri-line-chart-line" aria-hidden="true"></i></span></div><h3>可视化数据复盘</h3><p>看清增长变化</p></article>
+            <article class="capability"><div class="capability-top"><span class="cap-no">06 / AUTOMATION</span><span class="cap-icon"><i class="ri-timer-flash-line" aria-hidden="true"></i></span></div><h3>24h 自动运营</h3><p>全天自动运转</p></article>
+          </div>
+        </div>
+        <div class="capability-visual reveal">
+          <article class="visibility-panel">
+            <div class="visibility-header">
+              <h3>AI 可见度</h3>
+              <span class="live-state">实时更新</span>
+            </div>
+            <div class="visibility-metrics">
+              <div class="visibility-metric"><span><i class="ri-line-chart-line" aria-hidden="true"></i>引用率</span><strong>68<small>%</small></strong></div>
+              <div class="visibility-metric"><span><i class="ri-star-line" aria-hidden="true"></i>推荐次数</span><strong>1,204</strong></div>
+              <div class="visibility-metric"><span><i class="ri-shield-check-line" aria-hidden="true"></i>可信信源</span><strong>92</strong></div>
+            </div>
+            <div class="visibility-chart-wrap">
+              <canvas id="visibility-chart" aria-label="AI 可见度持续上升趋势图">AI 可见度从 18% 上升至 86%</canvas>
+            </div>
+            <div class="platform-statuses" aria-label="监测平台">
+              <div class="platform-status"><img src="assets/platforms/doubao.svg" alt=""><span>豆包</span></div>
+              <div class="platform-status"><img src="assets/platforms/deepseek.svg" alt=""><span>DeepSeek</span></div>
+              <div class="platform-status"><img src="assets/platforms/qwen.svg" alt=""><span>通义千问</span></div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
 
-    function sizeCanvas(){
-      if(!context||!stage)return;
-      var rect=canvas.getBoundingClientRect();
-      var ratio=Math.min(window.devicePixelRatio||1,2);
-      canvas.width=Math.max(1,Math.round(rect.width*ratio));
-      canvas.height=Math.max(1,Math.round(rect.height*ratio));
-      canvas.style.width=rect.width+'px';
-      canvas.style.height=rect.height+'px';
-      context.setTransform(ratio,0,0,ratio,0,0);
-    }
+    <!-- 核心价值 -->
+    <section class="content-section" id="value">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <div><p class="eyebrow">Core Value</p><h2 class="section-title">从被发现，到被信任，再到被选择</h2></div>
+          <p class="section-copy">GEO 不是刷存在感，而是把企业的真实能力建设成 AI 可以理解、验证和推荐的品牌资产。</p>
+        </div>
+        <div class="value-list reveal">
+          <article class="value-row">
+            <span class="value-index">01</span>
+            <h3>被发现</h3>
+            <p>统一企业、产品、技术与行业定位，让 AI 能准确识别你是谁、能解决什么问题、适合哪些采购场景。</p>
+          </article>
+          <article class="value-row">
+            <span class="value-index">02</span>
+            <h3>被信任</h3>
+            <p>用结构化品牌事实与可信信源建立可引用基础，让客户在追问能力、资质和口碑时得到一致答案。</p>
+          </article>
+          <article class="value-row">
+            <span class="value-index">03</span>
+            <h3>被选择</h3>
+            <p>围绕选型、对比、参数和长尾需求组织内容，让 AI 推荐不止带来提及，也为高质量询盘服务。</p>
+          </article>
+        </div>
+        <figure class="value-visual reveal">
+          <img src="assets/gen/value-ladder.png" alt="被发现、被信任、被选择的价值阶梯示意">
+        </figure>
+      </div>
+    </section>
 
-    function sizeVisibilityChart(){
-      if(!visibilityCanvas||!visibilityContext)return;
-      var rect=visibilityCanvas.getBoundingClientRect();
-      var ratio=Math.min(window.devicePixelRatio||1,2);
-      visibilityCanvas.width=Math.max(1,Math.round(rect.width*ratio));
-      visibilityCanvas.height=Math.max(1,Math.round(rect.height*ratio));
-      visibilityContext.setTransform(ratio,0,0,ratio,0,0);
-    }
+    <!-- 实施方法 -->
+    <section class="content-section service-section" id="method">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <div><p class="eyebrow">Our Method</p><h2 class="section-title">五步建立可持续的企业 GEO 资产</h2></div>
+          <p class="section-copy">从品牌身份到数据复盘，每一步都围绕客户真实提问和采购决策展开。</p>
+        </div>
+        <div class="method-track reveal">
+          <article class="method-step">
+            <i class="method-icon ri-id-card-line" aria-hidden="true"></i><span>STEP 01</span>
+            <h3>立身份</h3>
+            <p>统一企业、品牌、产品、能力和行业定位，消除公开信息中的认知冲突。</p>
+          </article>
+          <article class="method-step">
+            <i class="method-icon ri-archive-stack-line" aria-hidden="true"></i><span>STEP 02</span>
+            <h3>建资产</h3>
+            <p>把专业能力转化为 AI 易理解、采购方愿意继续阅读的结构化内容。</p>
+          </article>
+          <article class="method-step">
+            <i class="method-icon ri-share-forward-2-line" aria-hidden="true"></i><span>STEP 03</span>
+            <h3>布信源</h3>
+            <p>将可核验的企业事实分发到可信、稳定、可引用的信息来源。</p>
+          </article>
+          <article class="method-step">
+            <i class="method-icon ri-global-line" aria-hidden="true"></i><span>STEP 04</span>
+            <h3>发全域</h3>
+            <p>覆盖行业推荐、产品选型、品牌口碑和竞品比较等关键问题。</p>
+          </article>
+          <article class="method-step">
+            <i class="method-icon ri-line-chart-line" aria-hidden="true"></i><span>STEP 05</span>
+            <h3>盯数据</h3>
+            <p>持续监测 AI 答案、引用来源和推荐变化，按阶段调整策略。</p>
+          </article>
+        </div>
+        <figure class="method-visual reveal">
+          <img src="assets/gen/method-pipeline.png" alt="立身份、建资产、布信源、发全域、盯数据五步实施流程示意">
+        </figure>
+      </div>
+    </section>
 
-    function drawVisibilityChart(time){
-      if(!visibilityCanvas||!visibilityContext)return;
-      var w=visibilityCanvas.clientWidth,h=visibilityCanvas.clientHeight;
-      var left=34,right=12,top=18,bottom=18;
-      var values=[.18,.23,.28,.27,.35,.38,.36,.44,.51,.48,.55,.62,.59,.64,.66,.78,.73,.82,.79,.86];
-      visibilityContext.clearRect(0,0,w,h);
-      visibilityContext.strokeStyle='rgba(198,211,228,.72)';
-      visibilityContext.lineWidth=1;
-      visibilityContext.font='10px "Noto Sans SC", sans-serif';
-      visibilityContext.fillStyle='#718097';
-      visibilityContext.textAlign='right';
-      visibilityContext.textBaseline='middle';
-      [0,.25,.5,.75,1].forEach(function(level){
-        var y=top+(1-level)*(h-top-bottom);
-        visibilityContext.beginPath();visibilityContext.moveTo(left,y);visibilityContext.lineTo(w-right,y);visibilityContext.stroke();
-        if(level===0||level===.5||level===1)visibilityContext.fillText(Math.round(level*100)+'%',left-6,y);
-      });
-      visibilityContext.strokeStyle='#2864ff';
-      visibilityContext.lineWidth=2.4;
-      visibilityContext.lineJoin='round';
-      visibilityContext.lineCap='round';
-      visibilityContext.beginPath();
-      values.forEach(function(value,index){
-        var x=left+(w-left-right)*(index/(values.length-1));
-        var y=top+(1-value)*(h-top-bottom);
-        if(index===0)visibilityContext.moveTo(x,y);else visibilityContext.lineTo(x,y);
-      });
-      visibilityContext.stroke();
-      var pulseIndex=motionQuery.matches?values.length-1:Math.floor(((time||0)%5400)/5400*(values.length-1));
-      var px=left+(w-left-right)*(pulseIndex/(values.length-1));
-      var py=top+(1-values[pulseIndex])*(h-top-bottom);
-      visibilityContext.fillStyle='#ffffff';visibilityContext.strokeStyle='#2864ff';visibilityContext.lineWidth=3;
-      visibilityContext.beginPath();visibilityContext.arc(px,py,5,0,Math.PI*2);visibilityContext.fill();visibilityContext.stroke();
-    }
+    <!-- 差异对比 -->
+    <section class="content-section" id="difference">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <div><p class="eyebrow">Why Geoveris</p><h2 class="section-title">不只追求提及，更为最终选择服务</h2></div>
+          <p class="section-copy">宸域把内容、信源和监测放在同一条采购逻辑里，避免“发布了很多，却没有形成品牌判断”。</p>
+        </div>
+        <figure class="diff-visual reveal">
+          <img src="assets/gen/geo-vs-normal.png" alt="普通 AI 搜索营销与宸域 GEO 的对比示意">
+        </figure>
+        <div class="comparison reveal" role="table" aria-label="普通 AI 搜索营销与宸域 GEO 对比">
+          <div class="comparison-header" role="row">
+            <div role="columnheader">比较维度</div>
+            <div role="columnheader">普通做法</div>
+            <div role="columnheader">宸域 GEO</div>
+          </div>
+          <div class="comparison-row" role="row">
+            <div role="cell">品牌基础</div>
+            <div role="cell">先追求提及数量</div>
+            <div role="cell">先统一可核验的品牌事实</div>
+          </div>
+          <div class="comparison-row" role="row">
+            <div role="cell">内容逻辑</div>
+            <div role="cell">围绕平台持续发内容</div>
+            <div role="cell">围绕客户下一轮追问组织内容</div>
+          </div>
+          <div class="comparison-row" role="row">
+            <div role="cell">信源策略</div>
+            <div role="cell">渠道越多越好</div>
+            <div role="cell">优先建设可信、稳定、可引用的来源</div>
+          </div>
+          <div class="comparison-row" role="row">
+            <div role="cell">最终目标</div>
+            <div role="cell">在答案中被看见</div>
+            <div role="cell">被理解、被信任、被选择</div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-    function routePoint(t,w,h){
-      var points=[
-        [w*.02,h*.92],[w*.20,h*.84],[w*.25,h*.73],
-        [w*.47,h*.59],[w*.54,h*.35],[w*.79,h*.24],[w*.98,h*.11]
-      ];
-      var scaled=t*(points.length-1);
-      var index=Math.min(points.length-2,Math.floor(scaled));
-      var local=scaled-index;
-      var a=points[index],b=points[index+1];
-      var smooth=local*local*(3-2*local);
-      return [a[0]+(b[0]-a[0])*smooth,a[1]+(b[1]-a[1])*smooth];
-    }
+    <!-- 服务保障 -->
+    <section class="content-section service-section" id="service">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <div><p class="eyebrow">Service System</p><h2 class="section-title">顾问、内容、技术与数据协同</h2></div>
+          <p class="section-copy">不是交付一套工具后让企业自己摸索，而是围绕采购结果持续推进每一环。</p>
+        </div>
+        <div class="service-grid reveal">
+          <article class="service-item">
+            <p class="service-tag">STRATEGY</p>
+            <h3>GEO 顾问</h3>
+            <p>梳理采购场景、企业事实、竞争位置和优先问题，明确阶段目标。</p>
+          </article>
+          <article class="service-item">
+            <p class="service-tag">CONTENT</p>
+            <h3>内容团队</h3>
+            <p>把专业能力转化为 AI 易理解、客户愿意相信和继续追问的内容。</p>
+          </article>
+          <article class="service-item">
+            <p class="service-tag">MONITORING</p>
+            <h3>技术监测</h3>
+            <p>持续观察主流 AI 答案、品牌引用来源和关键问题的推荐变化。</p>
+          </article>
+          <article class="service-item">
+            <p class="service-tag">REVIEW</p>
+            <h3>数据复盘</h3>
+            <p>按阶段调整问题覆盖、内容结构与信源策略，让建设持续积累。</p>
+          </article>
+        </div>
+        <figure class="service-visual reveal">
+          <img src="assets/gen/monitor-dashboard.png" alt="GEOVERIS AI 可见度监测台：引用率、推荐次数与上升趋势">
+        </figure>
+      </div>
+    </section>
 
-    function drawField(time){
-      if(!context||!stage)return;
-      var w=canvas.clientWidth,h=canvas.clientHeight;
-      context.clearRect(0,0,w,h);
-      context.lineWidth=1;
+    <!-- 信源分发 -->
+    <section class="content-section" id="scenes">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <div><p class="eyebrow">信源分发</p><h2 class="section-title">一套内容资产，全域可信分发</h2></div>
+          <p class="section-copy">把统一的品牌事实持续铺设到 AI 愿意引用的渠道，让每一次提问都有可核验的答案来源。</p>
+        </div>
+        <div class="scenes-layout">
+          <div class="capabilities reveal">
+            <article class="capability"><div class="capability-top"><span class="cap-no">01 / KNOWLEDGE</span><span class="cap-icon"><i class="ri-book-open-line" aria-hidden="true"></i></span></div><h3>官网知识库</h3><p>技术白皮书与产品内容</p></article>
+            <article class="capability"><div class="capability-top"><span class="cap-no">02 / MEDIA</span><span class="cap-icon"><i class="ri-newspaper-line" aria-hidden="true"></i></span></div><h3>权威媒体</h3><p>行业报道与新闻源</p></article>
+            <article class="capability"><div class="capability-top"><span class="cap-no">03 / SOCIAL</span><span class="cap-icon"><i class="ri-chat-smile-2-line" aria-hidden="true"></i></span></div><h3>自媒体矩阵</h3><p>公众号、知乎与头条</p></article>
+            <article class="capability"><div class="capability-top"><span class="cap-no">04 / B2B</span><span class="cap-icon"><i class="ri-building-2-line" aria-hidden="true"></i></span></div><h3>B2B 平台</h3><p>行业库与供应商名录</p></article>
+            <article class="capability"><div class="capability-top"><span class="cap-no">05 / VIDEO</span><span class="cap-icon"><i class="ri-video-line" aria-hidden="true"></i></span></div><h3>视频内容</h3><p>短视频与数字人讲解</p></article>
+            <article class="capability"><div class="capability-top"><span class="cap-no">06 / Q&amp;A</span><span class="cap-icon"><i class="ri-question-answer-line" aria-hidden="true"></i></span></div><h3>问答社区</h3><p>真实提问的高质量回答</p></article>
+          </div>
+          <figure class="scenes-visual reveal">
+            <img src="assets/gen/source-distribution.png" alt="品牌内容资产向官网知识库、权威媒体、自媒体矩阵、B2B 平台、视频内容、问答社区六大渠道分发示意">
+          </figure>
+        </div>
+      </div>
+    </section>
 
-      context.strokeStyle='rgba(40,100,255,.075)';
-      for(var x=0;x<w;x+=42){context.beginPath();context.moveTo(x,h);context.lineTo(w*.50+(x-w*.50)*.28,0);context.stroke()}
-      for(var y=18;y<h;y+=42){context.beginPath();context.moveTo(0,y);context.bezierCurveTo(w*.3,y-36,w*.72,y+32,w,y-8);context.stroke()}
+    <!-- 方案价格 -->
+    <section class="content-section pricing-section" id="pricing">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <div><p class="eyebrow">方案价格</p><h2 class="section-title">按品牌增长阶段<br>选择信源与监测规模</h2></div>
+          <p class="section-copy">三档均含完整 GEO 能力，核心差异在权威媒体信源量与报表监测词规模。</p>
+        </div>
+        <div class="plans reveal">
+          <div class="plan">
+            <h3>基础版</h3>
+            <p class="plan-desc">单品牌 GEO 起步，覆盖核心搜索词</p>
+            <p class="price">12980元<span>/年</span></p>
+            <ul class="plan-highlights">
+              <li>5000条权威媒体信源</li>
+              <li>GEO报表监测词不少于2000词</li>
+            </ul>
+            <details class="plan-details"><summary><span class="sr-only">基础版：</span>查看完整能力</summary><ul><li>全域 AI 平台、知识库、智能拓词与内容创作</li><li>自媒体 / B2B / AI 官网 / 视频发布、自动运营与一键留资</li><li>AI 官网 / 名片 / 客服智能体、竞争分析与舆情报表</li></ul></details>
+            <a class="btn btn-secondary" href="https://aigeo.szyqai.com/" target="_blank" rel="noopener noreferrer">选择基础版</a>
+          </div>
+          <div class="plan featured">
+            <h3>标准版</h3>
+            <p class="plan-desc">扩大信源与关键词覆盖，适合增长期品牌</p>
+            <p class="price">19980元<span>/年</span></p>
+            <ul class="plan-highlights">
+              <li>10000条权威媒体信源</li>
+              <li>GEO报表监测词不少于4000词</li>
+            </ul>
+            <details class="plan-details"><summary><span class="sr-only">标准版：</span>查看完整能力</summary><ul><li>全域 AI 平台、知识库、智能拓词与内容创作</li><li>自媒体 / B2B / AI 官网 / 视频发布、自动运营与一键留资</li><li>AI 官网 / 名片 / 客服智能体、竞争分析与舆情报表</li></ul></details>
+            <a class="btn btn-primary" href="https://aigeo.szyqai.com/" target="_blank" rel="noopener noreferrer">选择标准版</a>
+          </div>
+          <div class="plan">
+            <h3>旗舰版</h3>
+            <p class="plan-desc">高密度信源矩阵，适合全国性品牌</p>
+            <p class="price">29980元<span>/年</span></p>
+            <ul class="plan-highlights">
+              <li>20000条权威媒体信源</li>
+              <li>GEO报表监测词不少于8000词</li>
+            </ul>
+            <details class="plan-details"><summary><span class="sr-only">旗舰版：</span>查看完整能力</summary><ul><li>全域 AI 平台、知识库、智能拓词与内容创作</li><li>自媒体 / B2B / AI 官网 / 视频发布、自动运营与一键留资</li><li>AI 官网 / 名片 / 客服智能体、竞争分析与舆情报表</li></ul></details>
+            <a class="btn btn-secondary" href="https://aigeo.szyqai.com/" target="_blank" rel="noopener noreferrer">选择旗舰版</a>
+          </div>
+        </div>
+      </div>
+    </section>
 
-      context.strokeStyle='rgba(40,100,255,.15)';
-      var ringBase=Math.min(w,h);
-      [ringBase*.18,ringBase*.29,ringBase*.40].forEach(function(r){
-        context.beginPath();context.ellipse(w*.50,h*.52,r,r*.62,-.18,0,Math.PI*2);context.stroke();
-      });
+    <!-- 关于宸域 -->
+    <section class="content-section" id="about">
+      <div class="wrap about-layout reveal">
+        <div>
+          <p class="eyebrow">About Geoveris</p>
+          <h2 class="section-title">让 AI 更准确地理解企业，<br>也让客户更快地理解你的价值</h2>
+        </div>
+        <p class="section-copy" style="max-width:560px"><strong style="color:var(--ink)">GEOVERIS 宸域数智</strong>聚焦企业级 GEO 建设，将品牌事实、内容资产、可信信源与 AI 监测连接起来。我们关心的不只是品牌出现了多少次，而是企业能否在关键提问中被正确理解，并获得进一步验证与选择的机会。</p>
+      </div>
+    </section>
 
-      context.strokeStyle='rgba(40,100,255,.38)';
-      context.lineWidth=1.2;
-      context.beginPath();
-      for(var i=0;i<=120;i++){
-        var p=routePoint(i/120,w,h);
-        if(i===0)context.moveTo(p[0],p[1]);else context.lineTo(p[0],p[1]);
+    <!-- CTA -->
+    <section class="cta-section">
+      <div class="wrap">
+        <div class="cta-band reveal">
+          <h2>让品牌进入 AI 的「推荐名单」</h2>
+          <p>现在开始构建你的 GEO 闭环，把可信内容、持续分发与效果追踪变成长期增长资产。</p>
+          <a class="btn btn-primary" href="https://aigeo.szyqai.com/" target="_blank" rel="noopener noreferrer">开始 GEO 诊断 →</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="contact">
+    <div class="wrap">
+      <div class="foot-grid">
+        <div class="foot-brand">
+          <a class="brand" href="#top"><img src="assets/brand/geoveris-logo-black.png" alt="GEOVERIS 宸域数智"></a>
+          <p class="foot-desc">AI VISIBILITY. MEASURABLE IMPACT.<br>让企业从“被看见”走向“被选择”。</p>
+        </div>
+        <div>
+          <h3>解决方案</h3>
+          <ul>
+            <li><a href="#how">工作原理</a></li>
+            <li><a href="#features">核心能力</a></li>
+            <li><a href="#difference">差异说明</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>服务体系</h3>
+          <ul>
+            <li><a href="#method">实施方法</a></li>
+            <li><a href="#service">服务保障</a></li>
+            <li><a href="#about">关于宸域</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>开始合作</h3>
+          <ul>
+            <li><a href="#pricing">方案价格</a></li>
+            <li><a href="#scenes">信源分发</a></li>
+            <li><a href="#how">工作原理</a></li>
+          </ul>
+        </div>
+      </div>
+      <p class="copyright">© 2026 GEOVERIS 宸域数智 · 本地官网视觉与内容预览 V2</p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      var canvas = document.getElementById('signal-canvas');
+      var stage = canvas ? canvas.closest('.hero') : null;
+      var context = canvas ? canvas.getContext('2d') : null;
+      var visibilityCanvas = document.getElementById('visibility-chart');
+      var visibilityContext = visibilityCanvas ? visibilityCanvas.getContext('2d') : null;
+      var frame = 0;
+      var elapsed = 0;
+      var lastTime = 0;
+      var stageVisible = true;
+      var chartVisible = true;
+
+      function sizeCanvas() {
+        if (!context || !stage) return;
+        var rect = canvas.getBoundingClientRect();
+        var ratio = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(1, Math.round(rect.width * ratio));
+        canvas.height = Math.max(1, Math.round(rect.height * ratio));
+        canvas.style.width = rect.width + 'px';
+        canvas.style.height = rect.height + 'px';
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
       }
-      context.stroke();
 
-      if(!motionQuery.matches){
-        var pulse=((time||0)%7200)/7200;
-        var pp=routePoint(pulse,w,h);
-        context.shadowColor='rgba(40,100,255,.40)';context.shadowBlur=8;
-        context.fillStyle='rgba(40,100,255,.82)';context.beginPath();context.arc(pp[0],pp[1],4,0,Math.PI*2);context.fill();
-        context.shadowBlur=0;
+      function sizeVisibilityChart() {
+        if (!visibilityCanvas || !visibilityContext) return;
+        var rect = visibilityCanvas.getBoundingClientRect();
+        var ratio = Math.min(window.devicePixelRatio || 1, 2);
+        visibilityCanvas.width = Math.max(1, Math.round(rect.width * ratio));
+        visibilityCanvas.height = Math.max(1, Math.round(rect.height * ratio));
+        visibilityContext.setTransform(ratio, 0, 0, ratio, 0, 0);
       }
-    }
 
-    function animate(time){
-      if(motionQuery.matches||document.hidden||(!stageVisible&&!chartVisible)){frame=0;return}
-      elapsed=time;
-      if(time-lastTime>24){
-        if(stageVisible)drawField(time);
-        if(chartVisible)drawVisibilityChart(time);
-        lastTime=time;
-      }
-      frame=requestAnimationFrame(animate);
-    }
-
-    function syncAnimation(){
-      cancelAnimationFrame(frame);
-      frame=0;
-      if(stageVisible)drawField(0);
-      if(chartVisible)drawVisibilityChart(0);
-      if(!motionQuery.matches&&!document.hidden&&(stageVisible||chartVisible))frame=requestAnimationFrame(animate);
-    }
-
-    if((context&&stage)||visibilityContext){
-      if(context&&stage)sizeCanvas();
-      sizeVisibilityChart();
-      syncAnimation();
-      window.addEventListener('resize',function(){
-        if(context&&stage){sizeCanvas();drawField(elapsed)}
-        sizeVisibilityChart();
-        drawVisibilityChart(elapsed);
-      });
-      document.addEventListener('visibilitychange',syncAnimation);
-      if('IntersectionObserver' in window){
-        if(stage){
-          var stageObserver=new IntersectionObserver(function(entries){
-            stageVisible=entries[0]?entries[0].isIntersecting:true;
-            syncAnimation();
-          },{threshold:.04});
-          stageObserver.observe(stage);
-        }
-        if(visibilityCanvas){
-          var chartObserver=new IntersectionObserver(function(entries){
-            chartVisible=entries[0]?entries[0].isIntersecting:true;
-            syncAnimation();
-          },{threshold:.04});
-          chartObserver.observe(visibilityCanvas);
-        }
-      }
-      if(motionQuery.addEventListener)motionQuery.addEventListener('change',syncAnimation);
-      else if(motionQuery.addListener)motionQuery.addListener(syncAnimation);
-    }
-
-    var revealElements=document.querySelectorAll('.reveal');
-    if('IntersectionObserver' in window){
-      revealElements.forEach(function(element){element.classList.add('will-reveal')});
-      var revealObserver=new IntersectionObserver(function(entries){
-        entries.forEach(function(entry){
-          if(entry.isIntersecting){entry.target.classList.add('in');entry.target.classList.remove('will-reveal');revealObserver.unobserve(entry.target)}
+      function drawVisibilityChart(time) {
+        if (!visibilityCanvas || !visibilityContext) return;
+        var w = visibilityCanvas.clientWidth, h = visibilityCanvas.clientHeight;
+        var left = 34, right = 12, top = 18, bottom = 18;
+        var values = [.18, .23, .28, .27, .35, .38, .36, .44, .51, .48, .55, .62, .59, .64, .66, .78, .73, .82, .79, .86];
+        visibilityContext.clearRect(0, 0, w, h);
+        visibilityContext.strokeStyle = 'rgba(198,211,228,.72)';
+        visibilityContext.lineWidth = 1;
+        visibilityContext.font = '10px "Noto Sans SC", sans-serif';
+        visibilityContext.fillStyle = '#718097';
+        visibilityContext.textAlign = 'right';
+        visibilityContext.textBaseline = 'middle';
+        [0, .25, .5, .75, 1].forEach(function (level) {
+          var y = top + (1 - level) * (h - top - bottom);
+          visibilityContext.beginPath(); visibilityContext.moveTo(left, y); visibilityContext.lineTo(w - right, y); visibilityContext.stroke();
+          if (level === 0 || level === .5 || level === 1) visibilityContext.fillText(Math.round(level * 100) + '%', left - 6, y);
         });
-      },{threshold:.12});
-      revealElements.forEach(function(element){revealObserver.observe(element)});
-    }
+        visibilityContext.strokeStyle = '#5b5bf0';
+        visibilityContext.lineWidth = 2.4;
+        visibilityContext.lineJoin = 'round';
+        visibilityContext.lineCap = 'round';
+        visibilityContext.beginPath();
+        values.forEach(function (value, index) {
+          var x = left + (w - left - right) * (index / (values.length - 1));
+          var y = top + (1 - value) * (h - top - bottom);
+          if (index === 0) visibilityContext.moveTo(x, y); else visibilityContext.lineTo(x, y);
+        });
+        visibilityContext.stroke();
+        var pulseIndex = motionQuery.matches ? values.length - 1 : Math.floor(((time || 0) % 5400) / 5400 * (values.length - 1));
+        var px = left + (w - left - right) * (pulseIndex / (values.length - 1));
+        var py = top + (1 - values[pulseIndex]) * (h - top - bottom);
+        visibilityContext.fillStyle = '#ffffff'; visibilityContext.strokeStyle = '#5b5bf0'; visibilityContext.lineWidth = 3;
+        visibilityContext.beginPath(); visibilityContext.arc(px, py, 5, 0, Math.PI * 2); visibilityContext.fill(); visibilityContext.stroke();
+      }
 
-    var menuButton=document.querySelector('.nav-menu-toggle');
-    var menuPanel=document.getElementById('mobile-navigation');
-    function setMenu(open){
-      if(!menuButton||!menuPanel)return;
-      menuPanel.classList.toggle('open',open);
-      menuButton.setAttribute('aria-expanded',String(open));
-      menuButton.setAttribute('aria-label',open?'关闭页面导航':'打开页面导航');
-      menuButton.querySelector('i').className=open?'ri-close-line':'ri-menu-line';
-    }
-    if(menuButton&&menuPanel){
-      menuButton.addEventListener('click',function(){setMenu(menuButton.getAttribute('aria-expanded')!=='true')});
-      menuPanel.querySelectorAll('a').forEach(function(link){link.addEventListener('click',function(){setMenu(false)})});
-      document.addEventListener('click',function(event){
-        if(menuButton.getAttribute('aria-expanded')==='true'&&!menuPanel.contains(event.target)&&!menuButton.contains(event.target))setMenu(false);
-      });
-      document.addEventListener('keydown',function(event){
-        if(event.key==='Escape'&&menuButton.getAttribute('aria-expanded')==='true'){
-          setMenu(false);
-          menuButton.focus();
+      function routePoint(t, w, h) {
+        var points = [
+          [w * .02, h * .92], [w * .20, h * .84], [w * .25, h * .73],
+          [w * .47, h * .59], [w * .54, h * .35], [w * .79, h * .24], [w * .98, h * .11]
+        ];
+        var scaled = t * (points.length - 1);
+        var index = Math.min(points.length - 2, Math.floor(scaled));
+        var local = scaled - index;
+        var a = points[index], b = points[index + 1];
+        var smooth = local * local * (3 - 2 * local);
+        return [a[0] + (b[0] - a[0]) * smooth, a[1] + (b[1] - a[1]) * smooth];
+      }
+
+      function drawField(time) {
+        if (!context || !stage) return;
+        var w = canvas.clientWidth, h = canvas.clientHeight;
+        context.clearRect(0, 0, w, h);
+        context.lineWidth = 1;
+
+        context.strokeStyle = 'rgba(99,102,241,.075)';
+        for (var x = 0; x < w; x += 42) { context.beginPath(); context.moveTo(x, h); context.lineTo(w * .50 + (x - w * .50) * .28, 0); context.stroke(); }
+        for (var y = 18; y < h; y += 42) { context.beginPath(); context.moveTo(0, y); context.bezierCurveTo(w * .3, y - 36, w * .72, y + 32, w, y - 8); context.stroke(); }
+
+        context.strokeStyle = 'rgba(99,102,241,.15)';
+        var ringBase = Math.min(w, h);
+        [ringBase * .18, ringBase * .29, ringBase * .40].forEach(function (r) {
+          context.beginPath(); context.ellipse(w * .50, h * .52, r, r * .62, -.18, 0, Math.PI * 2); context.stroke();
+        });
+
+        context.strokeStyle = 'rgba(99,102,241,.38)';
+        context.lineWidth = 1.2;
+        context.beginPath();
+        for (var i = 0; i <= 120; i++) {
+          var p = routePoint(i / 120, w, h);
+          if (i === 0) context.moveTo(p[0], p[1]); else context.lineTo(p[0], p[1]);
         }
-      });
-    }
+        context.stroke();
 
-    var toast=document.getElementById('coming-soon-toast'),timer=null;
-    document.addEventListener('click',function(event){
-      var link=event.target.closest('[data-coming-soon]');
-      if(!link)return;
-      event.preventDefault();
-      toast.textContent='正在开发中 · 马上就能见面';
-      toast.classList.add('show');
-      clearTimeout(timer);
-      timer=setTimeout(function(){toast.classList.remove('show')},2200);
-    });
-  })();
-</script>
+        if (!motionQuery.matches) {
+          var pulse = ((time || 0) % 7200) / 7200;
+          var pp = routePoint(pulse, w, h);
+          context.shadowColor = 'rgba(99,102,241,.40)'; context.shadowBlur = 8;
+          context.fillStyle = 'rgba(99,102,241,.82)'; context.beginPath(); context.arc(pp[0], pp[1], 4, 0, Math.PI * 2); context.fill();
+          context.shadowBlur = 0;
+        }
+      }
+
+      function animate(time) {
+        if (motionQuery.matches || document.hidden || (!stageVisible && !chartVisible)) { frame = 0; return; }
+        elapsed = time;
+        if (time - lastTime > 24) {
+          if (stageVisible) drawField(time);
+          if (chartVisible) drawVisibilityChart(time);
+          lastTime = time;
+        }
+        frame = requestAnimationFrame(animate);
+      }
+
+      function syncAnimation() {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        if (stageVisible) drawField(0);
+        if (chartVisible) drawVisibilityChart(0);
+        if (!motionQuery.matches && !document.hidden && (stageVisible || chartVisible)) frame = requestAnimationFrame(animate);
+      }
+
+      if ((context && stage) || visibilityContext) {
+        if (context && stage) sizeCanvas();
+        sizeVisibilityChart();
+        syncAnimation();
+        window.addEventListener('resize', function () {
+          if (context && stage) { sizeCanvas(); drawField(elapsed); }
+          sizeVisibilityChart();
+          drawVisibilityChart(elapsed);
+        });
+        document.addEventListener('visibilitychange', syncAnimation);
+        if ('IntersectionObserver' in window) {
+          if (stage) {
+            var stageObserver = new IntersectionObserver(function (entries) {
+              stageVisible = entries[0] ? entries[0].isIntersecting : true;
+              syncAnimation();
+            }, { threshold: .04 });
+            stageObserver.observe(stage);
+          }
+          if (visibilityCanvas) {
+            var chartObserver = new IntersectionObserver(function (entries) {
+              chartVisible = entries[0] ? entries[0].isIntersecting : true;
+              syncAnimation();
+            }, { threshold: .04 });
+            chartObserver.observe(visibilityCanvas);
+          }
+        }
+        if (motionQuery.addEventListener) motionQuery.addEventListener('change', syncAnimation);
+        else if (motionQuery.addListener) motionQuery.addListener(syncAnimation);
+      }
+
+      // Reveal on scroll
+      var revealElements = document.querySelectorAll('.reveal');
+      if ('IntersectionObserver' in window && !motionQuery.matches) {
+        var revealObserver = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('visible');
+              revealObserver.unobserve(entry.target);
+            }
+          });
+        }, { threshold: .12 });
+        revealElements.forEach(function (element) { revealObserver.observe(element); });
+      } else {
+        revealElements.forEach(function (element) { element.classList.add('visible'); });
+      }
+
+      // Mobile menu
+      var menuButton = document.querySelector('.nav-menu-toggle');
+      var menuPanel = document.getElementById('mobile-navigation');
+      function setMenu(open) {
+        if (!menuButton || !menuPanel) return;
+        menuPanel.classList.toggle('open', open);
+        menuButton.setAttribute('aria-expanded', String(open));
+        menuButton.setAttribute('aria-label', open ? '关闭页面导航' : '打开页面导航');
+        menuButton.querySelector('i').className = open ? 'ri-close-line' : 'ri-menu-line';
+      }
+      if (menuButton && menuPanel) {
+        menuButton.addEventListener('click', function () { setMenu(menuButton.getAttribute('aria-expanded') !== 'true'); });
+        menuPanel.querySelectorAll('a').forEach(function (link) { link.addEventListener('click', function () { setMenu(false); }); });
+        document.addEventListener('click', function (event) {
+          if (menuButton.getAttribute('aria-expanded') === 'true' && !menuPanel.contains(event.target) && !menuButton.contains(event.target)) setMenu(false);
+        });
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape' && menuButton.getAttribute('aria-expanded') === 'true') {
+            setMenu(false);
+            menuButton.focus();
+          }
+        });
+      }
+
+    })();
+  </script>
 </body>
 </html>

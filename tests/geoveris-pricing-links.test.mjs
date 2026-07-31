@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const html = readFileSync(new URL("../public/chenyu-geo.html", import.meta.url), "utf8");
-const loginUrl = "https://aigeo.szyqai.com/login?next=/ai-search-dashboard";
+const diagnosisUrl = "https://aigeo.szyqai.com/";
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -16,31 +16,26 @@ function parseAttributes(rawAttributes) {
   }));
 }
 
-function actionAnchor(label) {
-  const matches = [...html.matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)].filter(
-    (match) => match[2].trim() === label,
-  );
-  assert.equal(matches.length, 1, `expected exactly one action link: ${label}`);
-  return parseAttributes(matches[0][1]);
-}
-
 function attributeValues(attributes, name) {
   return attributes.filter((attribute) => attribute.name === name).map((attribute) => attribute.value);
 }
 
-test("primary Geoveris actions open the AI search dashboard login", () => {
-  const labels = [
-    "进入控制台 →",
+test("primary Geoveris actions use the approved diagnosis destination", () => {
+  const actions = [...html.matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)]
+    .map((match) => ({ attributes: parseAttributes(match[1]), label: match[2].trim() }))
+    .filter(({ attributes }) => attributeValues(attributes, "href")[0] === diagnosisUrl);
+  const labels = actions.map(({ label }) => label);
+  assert.deepEqual(labels, [
+    "开始 GEO 诊断 →",
     "开始 GEO 诊断",
     "选择基础版",
     "选择标准版",
     "选择旗舰版",
-    "立即进入平台 →",
-  ];
+    "开始 GEO 诊断 →",
+  ]);
 
-  for (const label of labels) {
-    const attributes = actionAnchor(label);
-    assert.deepEqual(attributeValues(attributes, "href"), [loginUrl]);
+  for (const { attributes } of actions) {
+    assert.deepEqual(attributeValues(attributes, "href"), [diagnosisUrl]);
     assert.deepEqual(attributeValues(attributes, "target"), ["_blank"]);
     assert.deepEqual(attributeValues(attributes, "rel"), ["noopener noreferrer"]);
     assert.deepEqual(attributeValues(attributes, "data-coming-soon"), []);
@@ -48,7 +43,7 @@ test("primary Geoveris actions open the AI search dashboard login", () => {
 });
 
 test("pricing cards match the approved annual quotation", () => {
-  const match = html.match(/<!-- PRICING -->([\s\S]*?)<!-- CTA -->/);
+  const match = html.match(/<section class="content-section pricing-section" id="pricing">([\s\S]*?)<\/section>/);
   assert.ok(match, "missing pricing section");
   const pricing = match[1];
 
@@ -101,6 +96,4 @@ test("pricing cards match the approved annual quotation", () => {
   for (const placeholder of ["商家版", "企业版", "代理 / OEM", "敬请期待"]) {
     assert.doesNotMatch(pricing, new RegExp(escapeRegExp(placeholder)));
   }
-
-  assert.match(html, /\.plan\.featured::before\{content:'最受欢迎'/);
 });

@@ -13,6 +13,12 @@ const UPLOAD_COLUMNS = `
 `;
 
 type UploadRow = Record<string, unknown>;
+export interface ClipUploadQueryClient {
+  query(
+    sql: string,
+    values?: unknown[],
+  ): Promise<{ rows: unknown[] }>;
+}
 export type ClipCompletionClaimStatus =
   | "claimed"
   | "reconcile"
@@ -103,7 +109,7 @@ async function selectResumableForUpdate(
 }
 
 async function expireClipUploadForUser(
-  client: PoolClient,
+  client: ClipUploadQueryClient,
   id: string,
   userId: string,
 ): Promise<void> {
@@ -113,17 +119,19 @@ async function expireClipUploadForUser(
             phase = 'expired',
             message = '上传会话已过期',
             error = 'upload_session_expired',
+            lease_id = NULL,
+            lease_expires_at = NULL,
             updated_at = now()
       WHERE id = $1
         AND user_id = $2
-        AND state IN ('uploading', 'importing')
+        AND state IN ('uploading', 'importing', 'completing')
         AND expires_at <= now()`,
     [id, userId],
   );
 }
 
 async function selectUploadForUser(
-  client: PoolClient,
+  client: ClipUploadQueryClient,
   id: string,
   userId: string,
   forUpdate = false,
@@ -282,8 +290,32 @@ export async function claimClipUploadCompletionForUser(
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await expireClipUploadForUser(client, id, userId);
-    const { rows } = await client.query(
+    const result = await claimClipUploadCompletionInTransaction(
+      client,
+      id,
+      userId,
+      claimId,
+      parts,
+    );
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function claimClipUploadCompletionInTransaction(
+  client: ClipUploadQueryClient,
+  id: string,
+  userId: string,
+  claimId: string,
+  parts: ClipUploadPart[],
+): Promise<ClipUploadClaimResult<ClipCompletionClaimStatus>> {
+  await expireClipUploadForUser(client, id, userId);
+  const { rows } = await client.query(
       `UPDATE clip_uploads
           SET state = 'completing',
               phase = 'completing',
@@ -304,33 +336,26 @@ export async function claimClipUploadCompletionForUser(
             (
               state = 'completing'
               AND (lease_expires_at IS NULL OR lease_expires_at <= now())
+              AND expires_at > now()
               AND completed_parts = $4::jsonb
             )
           )
         RETURNING ${UPLOAD_COLUMNS}`,
       [id, userId, claimId, JSON.stringify(parts)],
-    );
-    const claimed = normalizeUpload(rows[0] as UploadRow | undefined);
-    if (claimed) {
-      await client.query("COMMIT");
-      return { status: "claimed", upload: claimed };
-    }
-
-    const upload = await selectUploadForUser(client, id, userId, true);
-    await client.query("COMMIT");
-    if (!upload) return { status: "missing", upload: null };
-    if (upload.state === "completing") {
-      return { status: "reconcile", upload };
-    }
-    if (upload.state === "ready") return { status: "ready", upload };
-    if (upload.state === "expired") return { status: "expired", upload };
-    return { status: "conflict", upload };
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
+  );
+  const claimed = normalizeUpload(rows[0] as UploadRow | undefined);
+  if (claimed) {
+    return { status: "claimed", upload: claimed };
   }
+
+  const upload = await selectUploadForUser(client, id, userId, true);
+  if (!upload) return { status: "missing", upload: null };
+  if (upload.state === "completing") {
+    return { status: "reconcile", upload };
+  }
+  if (upload.state === "ready") return { status: "ready", upload };
+  if (upload.state === "expired") return { status: "expired", upload };
+  return { status: "conflict", upload };
 }
 
 export async function releaseClipUploadCompletionForUser(
@@ -357,7 +382,7 @@ export async function releaseClipUploadCompletionForUser(
             updated_at = now()
       WHERE id = $1
         AND user_id = $2
-        AND state = 'completing'
+        AND state IN ('completing', 'expired')
         AND lease_id = $3::uuid
       RETURNING ${UPLOAD_COLUMNS}`,
     [id, userId, claimId],

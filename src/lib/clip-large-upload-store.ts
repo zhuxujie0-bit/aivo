@@ -1,5 +1,7 @@
 import type { PoolClient } from "pg";
 import {
+  type ClipLargeJobRecord,
+  type ClipSourceMode,
   type ClipUploadPart,
   type ClipUploadRecord,
   type ClipUploadState,
@@ -10,6 +12,11 @@ const UPLOAD_COLUMNS = `
   id, user_id, state, object_key, multipart_upload_id, original_name,
   content_type, expected_bytes, received_bytes, fingerprint, source_url,
   completed_parts, progress, phase, message, error, created_at, updated_at, expires_at
+`;
+const JOB_COLUMNS = `
+  id, asset_id, user_id, state, mode, upload_ids, requested_clip_count,
+  duration_type, aspect_ratio, title, prompt, captions, progress, phase,
+  message, result, error, created_at, updated_at
 `;
 
 type UploadRow = Record<string, unknown>;
@@ -85,6 +92,42 @@ function normalizeUpload(row: UploadRow | null | undefined): ClipUploadRecord | 
     createdAt: asIsoString(row.created_at),
     updatedAt: asIsoString(row.updated_at),
     expiresAt: asIsoString(row.expires_at),
+  };
+}
+
+function normalizeJsonArray(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string") return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function normalizeJob(row: UploadRow | null | undefined): ClipLargeJobRecord | null {
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    assetId: String(row.asset_id),
+    userId: String(row.user_id),
+    state: String(row.state) as ClipLargeJobRecord["state"],
+    mode: String(row.mode) as ClipSourceMode,
+    uploadIds: normalizeJsonArray(row.upload_ids).map(String),
+    requestedClipCount: Number(row.requested_clip_count),
+    durationType: String(row.duration_type),
+    aspectRatio: String(row.aspect_ratio),
+    title: row.title ? String(row.title) : null,
+    prompt: row.prompt ? String(row.prompt) : null,
+    captions: typeof row.captions === "boolean" ? row.captions : null,
+    progress: Number(row.progress),
+    phase: String(row.phase),
+    message: String(row.message),
+    result: normalizeJsonArray(row.result),
+    error: row.error ? String(row.error) : null,
+    createdAt: asIsoString(row.created_at),
+    updatedAt: asIsoString(row.updated_at),
   };
 }
 
@@ -503,4 +546,204 @@ export async function failClipUploadForUser(
     [id, userId, message.slice(0, 500)],
   );
   return normalizeUpload(rows[0] as UploadRow | undefined);
+}
+
+export async function createClipLargeJob(input: {
+  assetId: string;
+  userId: string;
+  mode: ClipSourceMode;
+  uploadIds: string[];
+  requestedClipCount: number;
+  durationType: string;
+  aspectRatio: string;
+  title?: string | null;
+  prompt?: string | null;
+  captions?: boolean | null;
+}): Promise<ClipLargeJobRecord> {
+  const pool = getPool();
+  if (!pool) throw new Error("clip_large_job_database_unavailable");
+  const { rows } = await pool.query(
+    `INSERT INTO clip_large_jobs (
+       asset_id, user_id, state, mode, upload_ids, requested_clip_count,
+       duration_type, aspect_ratio, title, prompt, captions
+     ) VALUES ($1, $2, 'queued', $3, $4::jsonb, $5, $6, $7, $8, $9, $10)
+     RETURNING ${JOB_COLUMNS}`,
+    [
+      input.assetId,
+      input.userId,
+      input.mode,
+      JSON.stringify(input.uploadIds),
+      input.requestedClipCount,
+      input.durationType,
+      input.aspectRatio,
+      input.title ?? null,
+      input.prompt ?? null,
+      input.captions ?? null,
+    ],
+  );
+  const job = normalizeJob(rows[0] as UploadRow | undefined);
+  if (!job) throw new Error("clip_large_job_insert_failed");
+  return job;
+}
+
+export async function getClipLargeJobForUser(
+  id: string,
+  userId: string,
+): Promise<ClipLargeJobRecord | null> {
+  const pool = getPool();
+  if (!pool) return null;
+  const { rows } = await pool.query(
+    `SELECT ${JOB_COLUMNS}
+       FROM clip_large_jobs
+      WHERE id = $1 AND user_id = $2`,
+    [id, userId],
+  );
+  return normalizeJob(rows[0] as UploadRow | undefined);
+}
+
+export async function claimNextClipLargeJob(
+  workerId: string,
+  leaseMs: number,
+): Promise<ClipLargeJobRecord | null> {
+  const pool = getPool();
+  if (!pool) return null;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: candidates } = await client.query(
+      `SELECT id
+         FROM clip_large_jobs
+        WHERE state = 'queued'
+           OR (state = 'running' AND lease_expires_at < now())
+        ORDER BY created_at
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED`,
+    );
+    const candidate = candidates[0] as UploadRow | undefined;
+    if (!candidate) {
+      await client.query("COMMIT");
+      return null;
+    }
+    const { rows } = await client.query(
+      `UPDATE clip_large_jobs
+          SET state = 'running',
+              phase = CASE WHEN state = 'queued' THEN 'queued' ELSE phase END,
+              message = CASE WHEN state = 'queued' THEN '任务已领取，准备处理' ELSE message END,
+              lease_id = $2::uuid,
+              lease_expires_at = now() + ($3 * interval '1 millisecond'),
+              updated_at = now()
+        WHERE id = $1
+        RETURNING ${JOB_COLUMNS}`,
+      [String(candidate.id), workerId, Math.max(1_000, Math.round(leaseMs))],
+    );
+    await client.query("COMMIT");
+    return normalizeJob(rows[0] as UploadRow | undefined);
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function updateClipLargeJobProgress(
+  jobId: string,
+  workerId: string,
+  patch: { progress: number; phase: string; message: string },
+  leaseMs: number,
+): Promise<boolean> {
+  const pool = getPool();
+  if (!pool) return false;
+  const progress = Math.max(0, Math.min(99, Math.round(patch.progress)));
+  const { rowCount } = await pool.query(
+    `UPDATE clip_large_jobs
+        SET progress = GREATEST(progress, $3),
+            phase = $4,
+            message = $5,
+            lease_expires_at = now() + ($6 * interval '1 millisecond'),
+            updated_at = now()
+      WHERE id = $1
+        AND lease_id = $2::uuid
+        AND state = 'running'`,
+    [
+      jobId,
+      workerId,
+      progress,
+      patch.phase.slice(0, 80),
+      patch.message.slice(0, 500),
+      Math.max(1_000, Math.round(leaseMs)),
+    ],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+export async function renewClipLargeJobLease(
+  jobId: string,
+  workerId: string,
+  leaseMs: number,
+): Promise<boolean> {
+  const pool = getPool();
+  if (!pool) return false;
+  const { rowCount } = await pool.query(
+    `UPDATE clip_large_jobs
+        SET lease_expires_at = now() + ($3 * interval '1 millisecond'),
+            updated_at = now()
+      WHERE id = $1
+        AND lease_id = $2::uuid
+        AND state = 'running'`,
+    [jobId, workerId, Math.max(1_000, Math.round(leaseMs))],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+export async function markClipLargeJobCompleted(
+  jobId: string,
+  workerId: string,
+  result: unknown[],
+): Promise<boolean> {
+  const pool = getPool();
+  if (!pool) return false;
+  const { rowCount } = await pool.query(
+    `UPDATE clip_large_jobs
+        SET state = 'completed',
+            progress = 100,
+            phase = 'completed',
+            message = '剪辑完成',
+            result = $3::jsonb,
+            error = NULL,
+            lease_id = NULL,
+            lease_expires_at = NULL,
+            updated_at = now()
+      WHERE id = $1
+        AND lease_id = $2::uuid
+        AND state = 'running'`,
+    [jobId, workerId, JSON.stringify(result)],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+export async function markClipLargeJobFailed(
+  jobId: string,
+  workerId: string,
+  error: string,
+): Promise<boolean> {
+  const pool = getPool();
+  if (!pool) return false;
+  const failure = error.slice(0, 500);
+  const { rowCount } = await pool.query(
+    `UPDATE clip_large_jobs
+        SET state = 'failed',
+            progress = LEAST(progress, 99),
+            phase = 'failed',
+            message = $3,
+            error = $3,
+            lease_id = NULL,
+            lease_expires_at = NULL,
+            updated_at = now()
+      WHERE id = $1
+        AND lease_id = $2::uuid
+        AND state = 'running'`,
+    [jobId, workerId, failure],
+  );
+  return (rowCount ?? 0) > 0;
 }

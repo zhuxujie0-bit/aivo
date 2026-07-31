@@ -26,3 +26,19 @@ test("deferred local clip status starts one background run and returns running p
     "the GET local-job branch must not await the expensive generation pipeline inline",
   );
 });
+
+test("large clip status is an owner-scoped persisted read with no inline work", async () => {
+  const source = await readFile("src/app/api/clip-status/route.ts", "utf8");
+  const start = source.indexOf('if (jobId.startsWith("large-clip-"))');
+  const end = source.indexOf('if (jobId.startsWith("local-clip-"))');
+  assert.ok(start >= 0 && end > start, "large job status branch must precede legacy status work");
+  const branch = source.slice(start, end);
+
+  assert.match(branch, /resolveActiveUserSession/);
+  assert.match(branch, /getClipLargeJobForUser/);
+  assert.match(branch, /progress: Math\.min\(99, job\.progress\)/);
+  assert.match(branch, /job\.result/);
+  assert.doesNotMatch(branch, /generateLocalClipPack/);
+  assert.doesNotMatch(branch, /startClipLargeWorker/);
+  assert.doesNotMatch(branch, /progress:\s*100,[\s\S]{0,180}phase:\s*"failed"/);
+});

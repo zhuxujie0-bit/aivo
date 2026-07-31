@@ -18,6 +18,7 @@
 //   • Streams the file through (lib-storage), so a 100MB video isn't buffered
 //     whole in the Node process.
 // ──────────────────────────────────────────────────────────────────────────
+import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { S3Client } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
@@ -62,6 +63,32 @@ function readConfig(): StorageConfig | null {
 
 export function isObjectStorageEnabled(): boolean {
   return readConfig() !== null;
+}
+
+export async function uploadGeneratedClipFile(
+  assetId: string,
+  localPath: string,
+  mime: string,
+  suffix: string,
+): Promise<string> {
+  const cfg = readConfig();
+  if (!cfg) throw new Error("clip_public_output_storage_unavailable");
+  const safeAssetId = assetId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const safeSuffix = suffix.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+  if (!safeAssetId || !safeSuffix) throw new Error("clip_public_output_key_invalid");
+  const extension = EXT_BY_CT[mime.split(";")[0].trim()] || "bin";
+  const key = `generated/${safeAssetId}/clip/${safeSuffix}.${extension}`;
+  await new Upload({
+    client: getClient(cfg),
+    params: {
+      Bucket: cfg.bucket,
+      Key: key,
+      Body: createReadStream(localPath),
+      ContentType: mime || "application/octet-stream",
+      ...(cfg.acl ? { ACL: cfg.acl as never } : {}),
+    },
+  }).done();
+  return `${cfg.publicBaseUrl}/${key}`;
 }
 
 let _client: S3Client | null = null;

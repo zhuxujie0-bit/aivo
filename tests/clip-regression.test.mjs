@@ -22,6 +22,20 @@ test("clip submit route creates deployable local highlight/remix jobs", async ()
   assert.doesNotMatch(source, /local-openai-clip/);
 });
 
+test("large private clip uploads create durable jobs without changing legacy sources", async () => {
+  const source = await read("src/app/api/clip/route.ts");
+
+  assert.match(source, /clipUploadId/);
+  assert.match(source, /clipUploadIds/);
+  assert.match(source, /createClipLargeJob/);
+  assert.match(source, /getClipUploadForUser/);
+  assert.match(source, /assertClipSourceSet/);
+  assert.match(source, /large-clip-/);
+  assert.match(source, /resolveActiveUserSession/);
+  assert.doesNotMatch(source, /importPublicClipVideo/);
+  assert.doesNotMatch(source, /queuePublicClipImport/);
+});
+
 test("clip status route uses the new local highlight and remix generators", async () => {
   const source = await read("src/app/api/clip-status/route.ts");
 

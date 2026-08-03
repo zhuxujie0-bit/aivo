@@ -708,6 +708,12 @@ function StackCard({
 }) {
   const [ok, setOk] = useState(true);
   const [loaded, setLoaded] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  // autoPlay 属性在部分浏览器里对后插入/后解码完成的视频不会触发播放，这里显式补一次 play()。
+  useEffect(() => {
+    if (!loaded) return;
+    videoRef.current?.play().catch(() => {});
+  }, [loaded]);
   const rank = (index - active + total) % total; // 0 = 最前
   const tone = index % 2 ? "purple" : "blue";
   const style: React.CSSProperties = {
@@ -727,6 +733,7 @@ function StackCard({
       </span>
       {ok && (
         <video
+          ref={videoRef}
           src={src}
           className={`${loaded ? "loaded" : ""}${index === 1 ? " fit-contain" : ""}`}
           autoPlay

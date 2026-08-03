@@ -318,8 +318,12 @@ export function OfficialBackdrop() {
 
   // ── 滚动揭示观察器 ──
   useEffect(() => {
+    if (!("IntersectionObserver" in window)) return;
+    const root = document.querySelector<HTMLElement>(".official-root");
+    if (!root) return;
     const els = Array.from(document.querySelectorAll(".official-root .reveal, .official-root .reveal-mask"));
     if (els.length === 0) return;
+    root.classList.add("has-reveal-animations");
     const obs = new IntersectionObserver(
       (entries) => {
         entries.forEach((e) => {
@@ -332,7 +336,10 @@ export function OfficialBackdrop() {
       { threshold: 0.12 },
     );
     els.forEach((el) => obs.observe(el));
-    return () => obs.disconnect();
+    return () => {
+      obs.disconnect();
+      root.classList.remove("has-reveal-animations");
+    };
   }, []);
 
   return (
@@ -529,20 +536,22 @@ export function SolutionImage({
   index,
   tone,
   label,
+  src,
 }: {
   index: number;
   tone: "blue" | "purple";
   label?: string;
+  src?: string;
 }) {
   const [ok, setOk] = useState(true);
   const [loaded, setLoaded] = useState(false);
-  const src = `https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/solution-${index + 1}.png`;
+  const imageSrc = src ?? `https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/solution-${index + 1}.png`;
   return (
     <div className={`solution-media ${tone}`}>
       {ok && (
         // eslint-disable-next-line @next/next/no-img-element -- 本地静态图，缺图需 onError 降级
         <img
-          src={src}
+          src={imageSrc}
           alt={label ?? ""}
           loading="lazy"
           className={loaded ? "loaded" : ""}

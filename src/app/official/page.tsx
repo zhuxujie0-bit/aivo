@@ -56,8 +56,29 @@ const BRAND_ICONS: Record<string, string> = {
   "百度 AI": "baidu.svg",
 };
 
+// 仅在 /official 首页展示，避免共享的 CMS 产品数据影响 /official/about 页面。
+const aivoyaProduct = {
+  theme: "aivoya",
+  icon: "",
+  name: "Aivoya",
+  subtitle: "跨境内容驱动获客平台",
+  desc: "从产品资料到多渠道触达，AI 自动提炼卖点、匹配客户并生成内容资产，让外贸获客形成增长闭环。",
+  metrics: [
+    { val: "AI卖点", label: "智能提炼" },
+    { val: "线索池", label: "精准筛选" },
+    { val: "多渠道", label: "内容生成" },
+    { val: "Email", label: "自动触达" },
+    { val: "WhatsApp", label: "即时跟进" },
+    { val: "复盘", label: "持续优化" },
+  ],
+  tags: ["Content", "Leads", "Email", "LinkedIn"],
+  ctaLabel: "进入 Aivoya ↗",
+  href: "https://aivoya.szyqai.com",
+};
+
 export default async function OfficialPage() {
   const c = await getSiteContent();
+  const productEntries = [aivoyaProduct, ...c.products.items];
 
   return (
     // data-theme="light" pins the official site to the light palette even when a
@@ -144,7 +165,7 @@ export default async function OfficialPage() {
               <p>{c.products.subheading}</p>
             </div>
             <div className="product-cards-grid reveal">
-              {c.products.items.map((p, i) => (
+              {productEntries.map((p, i) => (
                 <a
                   className={`product-entry-card ${p.theme}`}
                   key={i}
@@ -157,7 +178,7 @@ export default async function OfficialPage() {
                     <div className="card-logo-icon">
                       {p.theme === "aivoya" ? (
                         // eslint-disable-next-line @next/next/no-img-element -- 用户提供的静态品牌图
-                        <img src="/solutions/aivoya-compass-logo.png" alt={p.name} className="card-logo-img" />
+                        <img src="/solutions/aivoya-compass-logo.png" alt="Aivoya" className="card-logo-img" />
                       ) : p.theme === "szyq" ? (
                         // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
                         <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/AIVO_logo.jpg" alt={p.name} className="card-logo-img" />
@@ -260,7 +281,31 @@ export default async function OfficialPage() {
                 </div>
               </div>
 
-              {/* 02 GEO —— 左图（solution-6）+ 右文 */}
+              {/* 02 Aivoya —— 左图 + 右文 */}
+              <div className="seg-block media">
+                <div className="seg-media">
+                  <article className="solution-card">
+                    <SolutionImage index={0} src="/solutions/aivoya-growth-dashboard.png" tone="blue" label="Aivoya 跨境内容驱动获客" />
+                    <span className="solution-tag">内容驱动获客</span>
+                    <div className="solution-overlay">
+                      <h4 className="solution-headline">从内容到客户的跨境增长工作流</h4>
+                    </div>
+                  </article>
+                </div>
+                <div className="seg-body">
+                  <div className="seg-head" id="sol-2">
+                    <span className="seg-num purple">02</span>
+                    <div className="seg-titles"><h3>Aivoya 智能获客</h3><span className="seg-en">Content-led Outbound · 跨境内容驱动获客</span></div>
+                  </div>
+                  <p className="seg-lead">围绕跨境商家的产品资料、AI 卖点、目标客户与多渠道触达，将内容生产与获客节奏沉淀为一套可复用的增长工作流。</p>
+                  <ul className="seg-ul">
+                    <li>AI 自动提炼产品卖点，生成多语言内容资产</li>
+                    <li>线索池、渠道触达与跟进任务一体管理</li>
+                  </ul>
+                </div>
+              </div>
+
+              {/* 03 GEO —— 左图（solution-6）+ 右文 */}
               <div className="seg-block media">
                 <div className="seg-media">
                   <article className="solution-card">
@@ -273,8 +318,8 @@ export default async function OfficialPage() {
                   </article>
                 </div>
                 <div className="seg-body">
-                  <div className="seg-head" id="sol-2">
-                    <span className="seg-num purple">02</span>
+                  <div className="seg-head" id="sol-3">
+                    <span className="seg-num purple">03</span>
                     <div className="seg-titles"><h3>GEO 精准获客</h3><span className="seg-en">Generative Engine Optimization · 抢占 AI 流量新入口</span></div>
                   </div>
                   <p className="seg-lead">独家海量媒体资源 + AI 一键生成投放，是 GEO 获客最核心的壁垒。当用户从「上网搜索」转向「直接问 AI」，让品牌在 AI 答案里被优先识别、引用、推荐。</p>
@@ -287,11 +332,11 @@ export default async function OfficialPage() {
                 </div>
               </div>
 
-              {/* 03 AI 商学院 —— 左文右图 */}
+              {/* 04 AI 商学院 —— 左文右图 */}
               <div className="seg-block media-right">
                 <div className="seg-body">
-                  <div className="seg-head" id="sol-3">
-                    <span className="seg-num teal">03</span>
+                  <div className="seg-head" id="sol-4">
+                    <span className="seg-num teal">04</span>
                     <div className="seg-titles"><h3>AI 商学院</h3><span className="seg-en">AI Business School · 拔高视野、培育数字蓝领</span></div>
                   </div>
                   <p className="seg-lead">AI 产业落地，核心在「人」。双轨赋能，覆盖决策层与执行层，补齐产业数智化的人才缺口。浙江大学人工智能团队，构建「平台 + 资质 + 课程」一体化 AI 能力供给。</p>
@@ -353,10 +398,10 @@ export default async function OfficialPage() {
                 </div>
               </div>
 
-              {/* 04 AIGC & 数字人 —— 图片 3×2 */}
+              {/* 05 AIGC & 数字人 —— 图片 3×2 */}
               <div className="seg-block">
-                <div className="seg-head" id="sol-4">
-                  <span className="seg-num dark">04</span>
+                <div className="seg-head" id="sol-5">
+                  <span className="seg-num dark">05</span>
                   <div className="seg-titles"><h3>AIGC &amp; 数字人</h3><span className="seg-en">AIGC &amp; Digital Human · 内容即流量，数字人即产能</span></div>
                 </div>
                 <p className="seg-lead">一句话、一张图批量产出图、视频与口播；数字人换脸生视频，全网爆款一键复刻；多平台一键适配，内容产能规模化。核心产品 AIGC & 数字人 电商内容创作智能体。</p>

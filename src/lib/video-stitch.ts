@@ -1,6 +1,6 @@
 // ── 视频拼接(多镜成片 · 第⑥步)──────────────────────────────────────────────────
 // 把 N 段火山 seedance 片段按顺序硬切拼成一条,保留每段自带音轨(含口播声)。
-// 用捆绑的 ffmpeg-static，服务端跑，不依赖系统 ffmpeg。
+// 用捆绑的 ffmpeg-static(与 media-fit.ts 同款解析),服务端跑,不依赖系统 ffmpeg。
 // v1:concat 滤镜单遍 —— 每段统一缩放/补边到目标尺寸再拼,稳健应对个别段尺寸差异。
 
 import { spawn } from "node:child_process";
@@ -105,6 +105,23 @@ async function probeDurationSec(p: string): Promise<number | null> {
   return hours * 3600 + minutes * 60 + seconds;
 }
 
+export interface StitchOptions {
+  width?: number;
+  height?: number;
+  fps?: number;
+  bgm?: string;
+  minDurationSec?: number;
+  remixChunkSec?: number;
+  /** Enables the strict storyboard renderer: exact duration, no partial clips. */
+  targetDurationSec?: number;
+  /** Crossfade duration between storyboard shots. Ignored by legacy callers. */
+  transitionSec?: number;
+  /** Removes provider-generated per-shot audio before a single narration is muxed. */
+  muteSourceAudio?: boolean;
+  /** A single narration track for the full storyboard film. */
+  narrationUrl?: string;
+}
+
 /**
  * 顺序拼接多段视频,返回成片的 fal.media URL。
  * 策略:逐段【归一化】到统一规格(缩放补边到 wxh、sar=1、fps;有音轨保留其口播声,无音轨补静音)
@@ -113,22 +130,25 @@ async function probeDurationSec(p: string): Promise<number | null> {
  */
 export async function stitchVideos(
   urls: string[],
-  opts?: {
-    width?: number;
-    height?: number;
-    fps?: number;
-    bgm?: string;
-    minDurationSec?: number;
-    remixChunkSec?: number;
-  },
+  opts?: StitchOptions,
 ): Promise<string> {
+  const strictStoryboard = Number.isFinite(opts?.targetDurationSec) && Number(opts?.targetDurationSec) > 0;
   const clean = urls.filter((u) => typeof u === "string" && u.startsWith("http"));
+  if (strictStoryboard && clean.length !== urls.length) {
+    throw new Error("分镜片段不完整，不能导出半成品");
+  }
   if (clean.length === 0) throw new Error("没有可拼接的有效片段");
   const W = opts?.width ?? 1080;
   const H = opts?.height ?? 1920;
   const fps = opts?.fps ?? 30;
   const bgm = typeof opts?.bgm === "string" ? opts.bgm.trim() : "";
   const remixChunkSec = Math.max(0, Number(opts?.remixChunkSec ?? 0) || 0);
+  const targetDurationSec = strictStoryboard ? Number(opts?.targetDurationSec) : 0;
+  const transitionSec = strictStoryboard ? Math.max(0, Number(opts?.transitionSec ?? 0.4) || 0) : 0;
+  const clipDurationSec = strictStoryboard
+    ? Number((targetDurationSec + transitionSec * (clean.length - 1)).toFixed(6)) / clean.length
+    : 0;
+  const muteSourceAudio = strictStoryboard || opts?.muteSourceAudio === true;
   const vf = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`;
 
   const temps: string[] = [];
@@ -140,28 +160,76 @@ export async function stitchVideos(
   const black = path.join(os.tmpdir(), `sbblack-${randomUUID()}.mp4`);
   const padded = path.join(os.tmpdir(), `sbpad-${randomUUID()}.mp4`);
   const padListFile = path.join(os.tmpdir(), `sbpadlist-${randomUUID()}.txt`);
+  const narration = path.join(os.tmpdir(), `sbnarration-${randomUUID()}.audio`);
+  const narrated = path.join(os.tmpdir(), `sbnarrated-${randomUUID()}.mp4`);
   try {
     // ① 下载
     for (let i = 0; i < clean.length; i++) temps.push(await downloadToTemp(clean[i], i));
 
-    // ② 逐段归一化(保留口播声;无音轨补静音)
+    // ② 逐段归一化。新版分镜在这里移除供应商逐镜生成的声音，
+    // 后面只叠加一条全片旁白，避免男女声/音色在切镜时跳变。
     for (let i = 0; i < temps.length; i++) {
       const np = path.join(os.tmpdir(), `sbnorm-${randomUUID()}-${i}.mp4`);
-      const audio = await hasAudio(temps[i]);
-      const args = audio
-        ? ["-y", "-loglevel", "error", "-i", temps[i], "-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k", np]
-        : ["-y", "-loglevel", "error", "-i", temps[i], "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-vf", vf, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", np];
+      const audio = !muteSourceAudio && await hasAudio(temps[i]);
+      const args = muteSourceAudio
+        ? ["-y", "-loglevel", "error", "-i", temps[i], "-vf", vf, "-map", "0:v:0", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", np]
+        : audio
+          ? ["-y", "-loglevel", "error", "-i", temps[i], "-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k", np]
+          : ["-y", "-loglevel", "error", "-i", temps[i], "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-vf", vf, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", np];
       const r = await runFfmpeg(args);
-      if (existsSync(np)) normed.push(np);
+      if (r.code === 0 && existsSync(np)) {
+        if (strictStoryboard) {
+          const actualDuration = await probeDurationSec(np);
+          if (actualDuration === null || actualDuration + 0.1 < clipDurationSec) {
+            throw new Error(`第${i + 1}镜时长不足：需要至少 ${clipDurationSec}s，实际 ${actualDuration ?? "未知"}s`);
+          }
+        }
+        normed.push(np);
+      } else if (strictStoryboard) throw new Error(`第${i + 1}镜归一化失败: ${r.stderr.slice(-240)}`);
       else console.warn(`[video-stitch] 归一化第${i + 1}段失败:`, r.stderr.slice(-300));
     }
     if (normed.length === 0) throw new Error("所有片段归一化失败");
+    if (strictStoryboard && normed.length !== clean.length) throw new Error("分镜片段不完整，不能导出半成品");
 
     let playlist = normed;
+    let strictResult: string | null = null;
+
+    // New storyboard films use controlled video-only crossfades. We deliberately
+    // avoid crossfading audio here: there is one full-film narration track below.
+    if (strictStoryboard) {
+      const filterParts = normed.map(
+        (_p, index) => `[${index}:v]trim=duration=${clipDurationSec},setpts=PTS-STARTPTS[v${index}]`,
+      );
+      let previous = `[v0]`;
+      let elapsed = clipDurationSec;
+      for (let index = 1; index < normed.length; index += 1) {
+        const label = `xf${index}`;
+        const offset = Math.max(0, elapsed - transitionSec).toFixed(6);
+        filterParts.push(`${previous}[v${index}]xfade=transition=fade:duration=${transitionSec}:offset=${offset}[${label}]`);
+        previous = `[${label}]`;
+        elapsed += clipDurationSec - transitionSec;
+      }
+      filterParts.push(`${previous}trim=duration=${targetDurationSec},setpts=PTS-STARTPTS[vout]`);
+      const args = [
+        "-y", "-loglevel", "error",
+        ...normed.flatMap((p) => ["-i", p]),
+        "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+        "-filter_complex", filterParts.join(";"),
+        "-map", "[vout]", "-map", `${normed.length}:a:0`,
+        "-t", String(targetDurationSec),
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out,
+      ];
+      const r = await runFfmpeg(args);
+      if (r.code !== 0 || !existsSync(out)) {
+        throw new Error(`ffmpeg 转场合成失败: ${r.stderr.slice(-400)}`);
+      }
+      strictResult = out;
+    }
 
     // ③ 如果是多素材混剪模式,先把每个素材切成 2-4 秒的小段,再轮播式交替拼接。
     // 这样生成的“源视频”本身就带混剪节奏,而不是简单顺序拼长片。
-    if (remixChunkSec > 0 && normed.length > 1) {
+    if (!strictStoryboard && remixChunkSec > 0 && normed.length > 1) {
       const minDurationSec = Math.max(0, Number(opts?.minDurationSec ?? 0) || 0);
       const sourceDurations = await Promise.all(normed.map((p) => probeDurationSec(p)));
       const maxRounds = minDurationSec > 0
@@ -223,15 +291,36 @@ export async function stitchVideos(
     }
 
     // ④ 拼接:单段直接用,多段 concat demuxer copy(参数一致),失败退化重编码
-    let result = playlist[0];
-    if (playlist.length > 1) {
+    let result = strictResult || playlist[0];
+    if (!strictResult && playlist.length > 1) {
       await fs.writeFile(listFile, playlist.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"));
       let r = await runFfmpeg(["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", out]);
       if (r.code !== 0 || !existsSync(out)) {
         r = await runFfmpeg(["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]);
-        if (r.code !== 0 && !existsSync(out)) throw new Error(`ffmpeg 拼接失败: ${r.stderr.slice(-400)}`);
+        if (r.code !== 0 || !existsSync(out)) throw new Error(`ffmpeg 拼接失败: ${r.stderr.slice(-400)}`);
       }
       result = out;
+    }
+
+    // A storyboard has exactly one narrator. Provider clip audio was stripped
+    // above; padding keeps the visual tail quiet if the narration ends early.
+    if (strictStoryboard && opts?.narrationUrl) {
+      const narrationUrl = opts.narrationUrl.trim();
+      if (!/^https?:\/\//i.test(narrationUrl)) throw new Error("旁白音频地址无效");
+      const downloadedNarration = await downloadToTemp(narrationUrl, clean.length + 1);
+      await fs.rename(downloadedNarration, narration);
+      const r = await runFfmpeg([
+        "-y", "-loglevel", "error",
+        "-i", result, "-i", narration,
+        "-filter_complex", `[1:a]apad=pad_dur=${targetDurationSec}[voice]`,
+        "-map", "0:v:0", "-map", "[voice]",
+        "-t", String(targetDurationSec),
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", narrated,
+      ]);
+      if (r.code !== 0 || !existsSync(narrated)) {
+        throw new Error(`ffmpeg 统一旁白合成失败: ${r.stderr.slice(-400)}`);
+      }
+      result = narrated;
     }
 
     // ⑤ 背景音乐(可选):循环垫乐并压低音量,叠在成片自带音轨(口播声)之下。
@@ -291,10 +380,17 @@ export async function stitchVideos(
       }
     }
 
+    if (strictStoryboard) {
+      const finalDuration = await probeDurationSec(result);
+      if (finalDuration === null || Math.abs(finalDuration - targetDurationSec) > 0.2) {
+        throw new Error(`成片时长校验失败：目标 ${targetDurationSec}s，实际 ${finalDuration ?? "未知"}s`);
+      }
+    }
+
     const bytes = await fs.readFile(result);
     const blob = new Blob([new Uint8Array(bytes)], { type: "video/mp4" });
     return await fal.storage.upload(blob);
   } finally {
-    for (const tp of [...temps, ...normed, ...remixPieces, listFile, out, out2, black, padded, padListFile]) { try { await fs.unlink(tp); } catch { /* ignore */ } }
+    for (const tp of [...temps, ...normed, ...remixPieces, listFile, out, out2, black, padded, padListFile, narration, narrated]) { try { await fs.unlink(tp); } catch { /* ignore */ } }
   }
 }

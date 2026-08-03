@@ -281,7 +281,7 @@ export default async function OfficialPage() {
                 </div>
               </div>
 
-              {/* 02 Aivoya —— 左图 + 右文 */}
+              {/* 02 Aivoya —— 左图 + 右文（与 01 企业智脑同款：双列能力卡 + 底部数据条）*/}
               <div className="seg-block media">
                 <div className="seg-media">
                   <article className="solution-card">
@@ -298,10 +298,24 @@ export default async function OfficialPage() {
                     <div className="seg-titles"><h3>Aivoya 智能获客</h3><span className="seg-en">Content-led Outbound · 跨境内容驱动获客</span></div>
                   </div>
                   <p className="seg-lead">围绕跨境商家的产品资料、AI 卖点、目标客户与多渠道触达，将内容生产与获客节奏沉淀为一套可复用的增长工作流。</p>
-                  <ul className="seg-ul">
-                    <li>AI 自动提炼产品卖点，生成多语言内容资产</li>
-                    <li>线索池、渠道触达与跟进任务一体管理</li>
-                  </ul>
+                  <div className="seg-col"><h4>增长闭环</h4><p>① AI 提炼产品卖点 → ② 生成多语言内容资产 → ③ 多渠道触达与跟进，越跑越准。</p></div>
+                  <div className="seg-industry">
+                    <div className="seg-industry-col">
+                      <div className="seg-industry-hdr seg-hdr-blue">内容 · 卖点智能生产</div>
+                      <ul className="seg-industry-list">
+                        <li><strong>AI 卖点提炼</strong><span>上传产品资料，AI 自动提炼核心卖点与差异化表达。</span></li>
+                        <li><strong>多语言内容资产</strong><span>一次生成适配全网平台的多语言图文与视频素材。</span></li>
+                      </ul>
+                    </div>
+                    <div className="seg-industry-col">
+                      <div className="seg-industry-hdr seg-hdr-dark">触达 · 线索一体管理</div>
+                      <ul className="seg-industry-list">
+                        <li><strong>线索池精准筛选</strong><span>匹配目标客户画像，沉淀可持续运营的线索池。</span></li>
+                        <li><strong>Email / WhatsApp 触达</strong><span>多渠道自动触达与即时跟进，任务一体管理。</span></li>
+                      </ul>
+                    </div>
+                  </div>
+                  <div className="seg-stats"><span><b>AI</b> 卖点提炼</span><span><b>多渠道</b> 自动触达</span><span><b>闭环</b> 增长工作流</span></div>
                 </div>
               </div>
 

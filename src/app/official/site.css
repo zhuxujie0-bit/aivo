@@ -807,6 +807,9 @@
 .official-root .product-entry-card .card-logo .card-subtitle { font-size: 12.5px; line-height: 1.35; color: var(--ink-mute); font-weight: 400; margin-top: 4px; }
 .official-root .product-entry-card .card-desc { color: var(--ink-soft); font-size: 14px; line-height: 1.62; margin-bottom: 20px; }
 .official-root .product-entry-card .card-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 18px; }
+/* 四卡并排时每格较窄：2 列排布，避免「WhatsApp」等长词挤压溢出。 */
+.official-root .product-entry-card .card-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.official-root .product-entry-card .card-metric { overflow: hidden; }
 .official-root .product-entry-card .card-metric {
   min-height: 58px;
   padding: 9px 6px;
@@ -818,7 +821,7 @@
   flex-direction: column;
   justify-content: center;
 }
-.official-root .product-entry-card .card-metric .val { font-family: var(--font-heading); font-size: 18px; line-height: 1.15; font-weight: 700; letter-spacing: 0; word-break: keep-all; }
+.official-root .product-entry-card .card-metric .val { font-family: var(--font-heading); font-size: 16px; line-height: 1.2; font-weight: 700; letter-spacing: 0; word-break: break-word; overflow-wrap: anywhere; }
 .official-root .product-entry-card.geo .card-metric .val { color: var(--geo-blue); }
 .official-root .product-entry-card.szyq .card-metric .val { color: var(--szyq-purple); }
 .official-root .product-entry-card.aivoya .card-metric .val { color: #087f6d; }

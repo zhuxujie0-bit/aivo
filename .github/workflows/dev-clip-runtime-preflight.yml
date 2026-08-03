@@ -1,0 +1,128 @@
+name: Dev Clip Runtime Preflight
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Configure SSH
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          # Keep the same newline handling as the proven dev deployment workflow.
+          echo "$ECS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$ECS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Verify DEV clip runtime without retaining data
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$ECS_USER@$ECS_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          set -a
+          . /opt/engintel-dev/.env
+          set +a
+
+          required=(
+            DATABASE_URL
+            CLIP_LARGE_UPLOAD_ENABLED
+            CLIP_STORAGE_ENABLED
+            CLIP_STORAGE_ENDPOINT
+            CLIP_STORAGE_REGION
+            CLIP_STORAGE_ACCESS_KEY
+            CLIP_STORAGE_SECRET_KEY
+            CLIP_STORAGE_BUCKET
+            CLIP_STORAGE_FORCE_PATH_STYLE
+            OBJECT_STORAGE_ENABLED
+            OBJECT_STORAGE_ENDPOINT
+            OBJECT_STORAGE_ACCESS_KEY
+            OBJECT_STORAGE_SECRET_KEY
+            OBJECT_STORAGE_BUCKET
+          )
+          for name in "${required[@]}"; do
+            if [ -z "${!name:-}" ]; then
+              echo "MISSING:$name"
+              exit 1
+            fi
+          done
+          case "${CLIP_LARGE_UPLOAD_ENABLED,,}" in true|1|yes) ;; *) echo "DISABLED:CLIP_LARGE_UPLOAD_ENABLED"; exit 1;; esac
+          case "${CLIP_STORAGE_ENABLED,,}" in true|1|yes) ;; *) echo "DISABLED:CLIP_STORAGE_ENABLED"; exit 1;; esac
+          case "${OBJECT_STORAGE_ENABLED,,}" in true|1|yes) ;; *) echo "DISABLED:OBJECT_STORAGE_ENABLED"; exit 1;; esac
+
+          cd /opt/engintel-dev/app
+          node <<'NODE'
+          const { Client } = require('pg');
+          const {
+            S3Client,
+            HeadBucketCommand,
+            CreateMultipartUploadCommand,
+            AbortMultipartUploadCommand,
+            PutObjectCommand,
+            DeleteObjectCommand,
+          } = require('@aws-sdk/client-s3');
+
+          const enabled = (value) => /^(1|true|yes)$/i.test(value || '');
+          const s3 = (prefix, defaultRegion) => new S3Client({
+            endpoint: process.env[`${prefix}_ENDPOINT`],
+            region: process.env[`${prefix}_REGION`] || defaultRegion,
+            credentials: {
+              accessKeyId: process.env[`${prefix}_ACCESS_KEY`],
+              secretAccessKey: process.env[`${prefix}_SECRET_KEY`],
+            },
+            forcePathStyle: prefix === 'CLIP_STORAGE'
+              ? enabled(process.env.CLIP_STORAGE_FORCE_PATH_STYLE)
+              : !/^(0|false|no)$/i.test(process.env.OBJECT_STORAGE_FORCE_PATH_STYLE || ''),
+          });
+
+          (async () => {
+            const db = new Client({ connectionString: process.env.DATABASE_URL });
+            await db.connect();
+            const tables = await db.query("SELECT to_regclass('public.clip_uploads') AS uploads, to_regclass('public.clip_large_jobs') AS jobs");
+            await db.end();
+            if (!tables.rows[0].uploads || !tables.rows[0].jobs) throw new Error('DATABASE_TABLES_MISSING');
+            console.log('PASS:database');
+
+            const privateS3 = s3('CLIP_STORAGE', 'us-east-1');
+            const privateBucket = process.env.CLIP_STORAGE_BUCKET;
+            await privateS3.send(new HeadBucketCommand({ Bucket: privateBucket }));
+            const privateKey = `clip-preflight/${Date.now()}-${Math.random().toString(16).slice(2)}`;
+            const multipart = await privateS3.send(new CreateMultipartUploadCommand({ Bucket: privateBucket, Key: privateKey, ContentType: 'video/mp4' }));
+            if (!multipart.UploadId) throw new Error('PRIVATE_MULTIPART_INIT_FAILED');
+            await privateS3.send(new AbortMultipartUploadCommand({ Bucket: privateBucket, Key: privateKey, UploadId: multipart.UploadId }));
+            console.log('PASS:private-multipart');
+
+            const outputS3 = s3('OBJECT_STORAGE', 'us-east-1');
+            const outputBucket = process.env.OBJECT_STORAGE_BUCKET;
+            await outputS3.send(new HeadBucketCommand({ Bucket: outputBucket }));
+            const outputKey = `clip-preflight/${Date.now()}-${Math.random().toString(16).slice(2)}.txt`;
+            await outputS3.send(new PutObjectCommand({ Bucket: outputBucket, Key: outputKey, Body: 'preflight' }));
+            await outputS3.send(new DeleteObjectCommand({ Bucket: outputBucket, Key: outputKey }));
+            console.log('PASS:output-storage');
+          })().catch((error) => {
+            console.error(`FAIL:${error instanceof Error ? error.message : String(error)}`);
+            process.exitCode = 1;
+          });
+          NODE
+
+          work_dir="${CLIP_WORK_DIR:-/tmp}"
+          available_bytes=$(df -Pk "$work_dir" | awk 'NR==2 { print $4 * 1024 }')
+          if [ -z "$available_bytes" ] || [ "$available_bytes" -lt 32212254720 ]; then
+            echo "INSUFFICIENT_DISK:$work_dir"
+            exit 1
+          fi
+          command -v ffmpeg >/dev/null || test -x node_modules/@ffmpeg-installer/linux-x64/ffmpeg
+          echo "PASS:worker-runtime"
+          REMOTE
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

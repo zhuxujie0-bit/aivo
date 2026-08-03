@@ -709,10 +709,23 @@ function StackCard({
   const [ok, setOk] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
-  // autoPlay 属性在部分浏览器里对后插入/后解码完成的视频不会触发播放，这里显式补一次 play()。
+  // autoPlay 属性在部分浏览器里对后插入/后解码完成的视频不会触发播放，这里显式补一次 play()；
+  // 线上首次访问时 5 个视频共 ~46MB，metadata 预载易被浏览器中止，需 canplay 时再补播 + 卡住重载。
   useEffect(() => {
     if (!loaded) return;
-    videoRef.current?.play().catch(() => {});
+    const v = videoRef.current;
+    if (!v) return;
+    const tryPlay = () => v.play().catch(() => {});
+    tryPlay();
+    v.addEventListener("canplay", tryPlay);
+    const kick = setInterval(() => {
+      if (v.paused) tryPlay();
+      if (v.readyState < 2) v.load();
+    }, 4000);
+    return () => {
+      v.removeEventListener("canplay", tryPlay);
+      clearInterval(kick);
+    };
   }, [loaded]);
   const rank = (index - active + total) % total; // 0 = 最前
   const tone = index % 2 ? "purple" : "blue";
@@ -740,7 +753,7 @@ function StackCard({
           loop
           muted
           playsInline
-          preload="metadata"
+          preload="auto"
           aria-hidden
           onLoadedData={() => setLoaded(true)}
           onError={() => setOk(false)}

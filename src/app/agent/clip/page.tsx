@@ -1,10 +1,9 @@
 "use client";
 
-// AI 视频剪辑 / Video Studio — HeyGen 长视频自动切片向导。
+// AI 视频剪辑 / Video Studio — 私有大文件上传与异步剪辑向导。
 //
 // 一条长视频 → N 条带字幕的爆款短片，按 viralityScore 排序。异步（提交 → 轮询）。
-// Wired against .team/contracts/heygen-ai-clipping.md:
-//   ① 选择视频（上传 → /api/upload 存 fal 存储拿公开直链；失败 → 回退「粘贴链接」）
+//   ① 选择视频（本地文件 → 私有 multipart 上传；链接保留原有直链流程）
 //   ② 剪辑设置（时长 / 比例 / 字幕 / 语言 / 创意提示）
 //   ③ 生成中（POST /api/heygen/clip → 轮询 /api/heygen/clip-status）
 //   ④ 完成（按爆款分排序的片段网格 + 下载）
@@ -17,41 +16,27 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useI18n, useTheme, type ThemeTokens } from "@/components/uiPrefs";
 import type { SaveGenerationInput } from "@/lib/generations";
 import { downloadGeneratedVideo } from "@/lib/generated-media-download";
+import {
+  abortClipFileMultipart,
+  uploadClipFileMultipart,
+  type ClipMultipartUploadProgress,
+} from "@/lib/clip-large-upload-client";
 
 const FONT = "'Noto Sans SC', sans-serif";
 
-// 视频上传上限（与后端 fal-media MAX_VIDEO_BYTES 对齐：100MB）。
-const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
-
-// 上传视频 → 复用现有 /api/upload（音视频原样存入 fal.storage，返回公开 CDN 直链）。
-// 用 XHR 拿真实上传进度（fetch 无上传进度事件）。返回公开 https url 给 HeyGen 直取。
-function uploadVideo(file: File, onProgress: (pct: number) => void): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/upload");
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          const d = JSON.parse(xhr.responseText);
-          if (d && typeof d.url === "string" && d.url) resolve(d.url);
-          else reject(new Error(d?.error || "upload returned no url"));
-        } catch {
-          reject(new Error("bad upload response"));
-        }
-      } else {
-        reject(new Error(`upload failed: HTTP ${xhr.status}`));
-      }
-    };
-    xhr.onerror = () => reject(new Error("upload network error"));
-    xhr.send(fd);
-  });
-}
+const MAX_LOCAL_CLIP_BYTES = 10 * 1024 ** 3;
 const CLIP_COST = 150;
+
+function isSupportedLocalClip(file: File): boolean {
+  return /\.(mp4|mov|webm)$/i.test(file.name);
+}
+
+function formatTransferBytes(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${Math.max(0, Math.round(bytes))} B`;
+}
 
 // 选中态统一用紫色半透明（与侧栏 rgba(107,78,255,…) 一致），不引入新颜色。
 const ACCENT_TINT = "rgba(107,78,255,0.14)";
@@ -69,7 +54,9 @@ type JobStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
 interface MultiSource {
   id: string;
   name: string;
-  url: string;
+  url?: string;
+  uploadId?: string;
+  bytes?: number;
   kind: SourceMethod;
 }
 
@@ -175,13 +162,15 @@ export default function ClipStudioPage() {
   const [clipMode, setClipMode] = useState<ClipMode>("single");
   const [method, setMethod] = useState<SourceMethod>("upload");
   const [sourceUrl, setSourceUrl] = useState("");
+  const [sourceUploadId, setSourceUploadId] = useState("");
   const [linkInput, setLinkInput] = useState("");
   const [multiSources, setMultiSources] = useState<MultiSource[]>([]);
   const [title, setTitle] = useState("");
   const [uploading, setUploading] = useState(false);
-  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<ClipMultipartUploadProgress | null>(null);
   const [uploadedName, setUploadedName] = useState("");
   const [fallbackNote, setFallbackNote] = useState("");
+  const [canResumeUpload, setCanResumeUpload] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
   // ── ② 设置 ───────────────────────────────────────────────────────────────
@@ -217,6 +206,9 @@ export default function ClipStudioPage() {
   const jobIdRef = useRef<string>("");
   const assetIdRef = useRef<string>("");
   const persistedJobIdsRef = useRef<Set<string>>(new Set());
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const activeUploadIdRef = useRef("");
+  const retryFilesRef = useRef<File[]>([]);
 
   const stopPolling = useCallback(() => {
     if (pollRef.current) {
@@ -225,8 +217,14 @@ export default function ClipStudioPage() {
     }
   }, []);
 
-  // 卸载时清理轮询。
-  useEffect(() => () => stopPolling(), [stopPolling]);
+  // 卸载时停止轮询与当前浏览器传输；服务端会保留已完成分片供下次续传。
+  useEffect(
+    () => () => {
+      stopPolling();
+      uploadAbortRef.current?.abort();
+    },
+    [stopPolling],
+  );
 
   // 离开第③步（如用户跳回上一步）时停止轮询，避免任务完成把人「拽」到第④步。
   useEffect(() => {
@@ -263,7 +261,13 @@ export default function ClipStudioPage() {
     setMaxStep((m) => Math.max(m, n));
   }
 
-  const sourceReady = clipMode === "multi" ? multiSources.length >= 2 : !!sourceUrl;
+  const activeMultiSources = multiSources.filter((source) => source.kind === method);
+  const sourceReady =
+    clipMode === "multi"
+      ? activeMultiSources.length >= 2
+      : method === "upload"
+        ? Boolean(sourceUploadId)
+        : Boolean(sourceUrl);
 
   function switchClipMode(next: ClipMode) {
     setClipMode(next);
@@ -273,107 +277,138 @@ export default function ClipStudioPage() {
     setStep(1);
   }
 
-  // ── ① 上传（→ /api/upload → fal.storage 公开直链）+ 失败回退「粘贴链接」 ──────
+  // ── ① 本地文件仅走私有 multipart；公开链接继续沿用原有分支 ───────────────
+  const uploadLocalFiles = useCallback(
+    async (files: File[], mode: ClipMode) => {
+      const list = files.filter(isSupportedLocalClip);
+      if (list.length === 0 || list.length !== files.length) {
+        setError(t("仅支持 MP4、MOV 或 WebM 视频", "Only MP4, MOV, or WebM videos are supported"));
+        return;
+      }
+      const selectedBytes = list.reduce((sum, file) => sum + file.size, 0);
+      const existingBytes =
+        mode === "multi"
+          ? multiSources
+              .filter((source) => source.kind === "upload")
+              .reduce((sum, source) => sum + (source.bytes || 0), 0)
+          : 0;
+      if (selectedBytes + existingBytes > MAX_LOCAL_CLIP_BYTES) {
+        setError(
+          mode === "multi"
+            ? t("混剪本地素材合计不能超过 10GB", "Local remix sources cannot exceed 10GB in total")
+            : t("单个视频不能超过 10GB", "A single video cannot exceed 10GB"),
+        );
+        return;
+      }
+
+      const controller = new AbortController();
+      uploadAbortRef.current?.abort();
+      uploadAbortRef.current = controller;
+      retryFilesRef.current = list;
+      activeUploadIdRef.current = "";
+      setError("");
+      setFallbackNote("");
+      setCanResumeUpload(false);
+      setUploading(true);
+      setUploadProgress(null);
+
+      try {
+        for (let index = 0; index < list.length; index += 1) {
+          const file = list[index];
+          retryFilesRef.current = list.slice(index);
+          setUploadedName(file.name);
+          const result = await uploadClipFileMultipart(file, {
+            signal: controller.signal,
+            onProgress: (next) => {
+              activeUploadIdRef.current = next.uploadId;
+              setUploadProgress(next);
+            },
+          });
+          if (mode === "single") {
+            setSourceUploadId(result.uploadId);
+            if (!title.trim()) setTitle(file.name);
+          } else {
+            setMultiSources((previous) => {
+              if (previous.some((source) => source.uploadId === result.uploadId)) return previous;
+              return [
+                ...previous,
+                {
+                  id: `upload-${result.uploadId}`,
+                  name: file.name,
+                  uploadId: result.uploadId,
+                  bytes: file.size,
+                  kind: "upload",
+                },
+              ];
+            });
+            if (!title.trim() && index === 0) setTitle(file.name);
+          }
+        }
+        retryFilesRef.current = [];
+        setCanResumeUpload(false);
+      } catch (uploadError) {
+        const cancelled = uploadError instanceof DOMException && uploadError.name === "AbortError";
+        setCanResumeUpload(retryFilesRef.current.length > 0);
+        setFallbackNote(
+          cancelled
+            ? t(
+                "上传已暂停。可继续上传，或重新选择同一文件恢复已完成分片。",
+                "Upload paused. Resume now, or reselect the same file to reuse completed parts.",
+              )
+            : t(
+                "传输中断，已完成分片已保存。点击继续上传即可断点续传。",
+                "Transfer interrupted. Completed parts were saved; choose Resume upload to continue.",
+              ),
+        );
+        if (!cancelled) {
+          setError(uploadError instanceof Error ? uploadError.message : t("上传失败", "Upload failed"));
+        }
+      } finally {
+        if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
+        setUploading(false);
+      }
+    },
+    [multiSources, t, title],
+  );
+
   const handleFile = useCallback(
     async (file: File | undefined | null) => {
       if (!file) return;
-      if (!file.type.startsWith("video/")) {
-        setError(t("请选择视频文件", "Please choose a video file"));
-        return;
-      }
-      if (file.size > MAX_VIDEO_BYTES) {
-        setError(
-          t(
-            "视频超过 100MB 上限，请压缩后再传或改用「粘贴链接」。",
-            "Video exceeds the 100MB limit — compress it or use “Paste link”.",
-          ),
-        );
-        return;
-      }
-      setError("");
-      setFallbackNote("");
-      setUploading(true);
-      setUploadPct(0);
-      setUploadedName(file.name);
-      try {
-        const url = await uploadVideo(file, (pct) => setUploadPct(pct));
-        setSourceUrl(url);
-        if (!title.trim()) setTitle(file.name);
-      } catch {
-        // 上传失败 → 自动切到「粘贴链接」，用户不被卡住。
-        setMethod("link");
-        setSourceUrl("");
-        setUploadedName("");
-        setFallbackNote(
-          t(
-            "上传失败，请改用「粘贴链接」提供公开视频直链。",
-            "Upload failed — paste a public video link instead.",
-          ),
-        );
-      } finally {
-        setUploading(false);
-        setUploadPct(null);
-      }
+      setSourceUploadId("");
+      await uploadLocalFiles([file], "single");
     },
-    [t, title],
+    [uploadLocalFiles],
   );
 
   const handleMultiFiles = useCallback(
     async (files: FileList | File[] | undefined | null) => {
-      const list = Array.from(files || []).filter((file) => file.type.startsWith("video/"));
+      const list = Array.from(files || []);
       if (list.length === 0) {
         setError(t("请选择视频文件", "Please choose video files"));
         return;
       }
-      const tooLarge = list.find((file) => file.size > MAX_VIDEO_BYTES);
-      if (tooLarge) {
-        setError(
-          t(
-            `「${tooLarge.name}」超过 100MB 上限，请压缩后再传或改用「粘贴链接」。`,
-            `"${tooLarge.name}" exceeds the 100MB limit — compress it or use “Paste link”.`,
-          ),
-        );
-        return;
-      }
-
-      setError("");
-      setFallbackNote("");
-      setUploading(true);
-      setUploadPct(0);
-      try {
-        const uploaded: MultiSource[] = [];
-        for (let i = 0; i < list.length; i += 1) {
-          const file = list[i];
-          setUploadedName(file.name);
-          const url = await uploadVideo(file, (pct) => {
-            const totalPct = Math.round(((i + pct / 100) / list.length) * 100);
-            setUploadPct(totalPct);
-          });
-          uploaded.push({
-            id: `upload-${Date.now()}-${i}-${file.name}`,
-            name: file.name,
-            url,
-            kind: "upload",
-          });
-        }
-        setMultiSources((prev) => [...prev, ...uploaded]);
-        if (!title.trim() && uploaded[0]?.name) setTitle(uploaded[0].name);
-      } catch {
-        setMethod("link");
-        setFallbackNote(
-          t(
-            "部分素材上传失败，请改用「粘贴链接」提供公开视频直链。",
-            "Some uploads failed — paste public direct video links instead.",
-          ),
-        );
-      } finally {
-        setUploading(false);
-        setUploadPct(null);
-        setUploadedName("");
-      }
+      await uploadLocalFiles(list, "multi");
     },
-    [t, title],
+    [t, uploadLocalFiles],
   );
+
+  const resumeUpload = useCallback(() => {
+    const files = retryFilesRef.current;
+    if (files.length === 0) return;
+    void uploadLocalFiles(files, clipMode);
+  }, [clipMode, uploadLocalFiles]);
+
+  const cancelUpload = useCallback(async () => {
+    uploadAbortRef.current?.abort();
+    const uploadId = activeUploadIdRef.current;
+    if (uploadId) {
+      try {
+        await abortClipFileMultipart(uploadId);
+      } catch (abortError) {
+        setError(abortError instanceof Error ? abortError.message : t("取消上传失败", "Failed to cancel upload"));
+      }
+    }
+  }, [t]);
 
   function applyLink() {
     const url = linkInput.trim();
@@ -431,10 +466,16 @@ export default function ClipStudioPage() {
     try {
       const countHint = `Generate up to ${clipCount} distinct viral clips. Prioritize separate hooks, non-overlapping moments, product highlights, and direct calls to action.`;
       const promptText = [editorial.trim(), countHint].filter(Boolean).join("\n");
+      const localSources = multiSources.filter((source) => source.kind === "upload");
+      const linkSources = multiSources.filter((source) => source.kind === "link");
       const body: Record<string, unknown> = {
-        ...(clipMode === "multi"
-          ? { videoUrls: multiSources.map((source) => source.url) }
-          : { videoUrl: sourceUrl }),
+        ...(clipMode === "multi" && method === "upload"
+          ? { clipUploadIds: localSources.map((source) => source.uploadId).filter(Boolean) }
+          : clipMode === "multi"
+            ? { videoUrls: linkSources.map((source) => source.url).filter(Boolean) }
+            : method === "upload"
+              ? { clipUploadId: sourceUploadId }
+              : { videoUrl: sourceUrl }),
         clipCount,
         durationTypes: durationTypesForClipCount(duration, clipCount),
         aspectRatio: aspect,
@@ -871,9 +912,13 @@ export default function ClipStudioPage() {
                   <input
                     id="clip-file-input"
                     type="file"
-                    accept="video/*"
+                    accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm"
+                    disabled={uploading}
                     style={{ display: "none" }}
-                    onChange={(e) => handleFile(e.target.files?.[0])}
+                    onChange={(e) => {
+                      void handleFile(e.target.files?.[0]);
+                      e.currentTarget.value = "";
+                    }}
                   />
                   <label
                     htmlFor="clip-file-input"
@@ -895,9 +940,9 @@ export default function ClipStudioPage() {
                       gap: 10,
                       padding: isMobile ? "32px 16px" : "44px 20px",
                       borderRadius: 14,
-                      border: `1.5px dashed ${dragOver || sourceUrl ? ACCENT_BORDER : c.border}`,
-                      background: dragOver ? ACCENT_TINT : sourceUrl ? ACCENT_TINT_SOFT : c.card,
-                      cursor: "pointer",
+                      border: `1.5px dashed ${dragOver || sourceUploadId ? ACCENT_BORDER : c.border}`,
+                      background: dragOver ? ACCENT_TINT : sourceUploadId ? ACCENT_TINT_SOFT : c.card,
+                      cursor: uploading ? "wait" : "pointer",
                       textAlign: "center",
                       transition: "background 0.15s, border-color 0.15s",
                     }}
@@ -906,35 +951,10 @@ export default function ClipStudioPage() {
                       <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" />
                       <path d="M12 11v6M9 14l3-3 3 3" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
-                    {uploading ? (
-                      <div style={{ width: "100%", maxWidth: 320 }}>
-                        <div style={{ fontSize: 13, color: c.text, fontWeight: 600 }}>
-                          {t("上传中…", "Uploading…")} {uploadPct !== null ? `${uploadPct}%` : ""}
-                        </div>
-                        <div
-                          style={{
-                            marginTop: 10,
-                            height: 6,
-                            borderRadius: 999,
-                            background: c.card,
-                            overflow: "hidden",
-                            border: `1px solid ${c.border}`,
-                          }}
-                        >
-                          <div
-                            style={{
-                              width: `${uploadPct ?? 0}%`,
-                              height: "100%",
-                              background: c.accent,
-                              transition: "width 0.2s ease",
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ) : sourceUrl ? (
+                    {sourceUploadId ? (
                       <>
                         <div style={{ fontSize: 14, color: c.accent, fontWeight: 700 }}>
-                          ✓ {t("已上传", "Uploaded")}
+                          ✓ {t("私有视频已就绪", "Private video ready")}
                         </div>
                         <div style={{ fontSize: 12, color: c.sub, wordBreak: "break-all" }}>
                           {uploadedName}
@@ -950,13 +970,25 @@ export default function ClipStudioPage() {
                         </div>
                         <div style={{ fontSize: 11.5, color: c.faint, lineHeight: 1.5 }}>
                           {t(
-                            "支持 MP4 / MOV 等视频格式 · 大文件上传可能较慢",
-                            "MP4 / MOV and more · large files may take a while",
+                            "MP4/MOV/WebM，最大 10GB",
+                            "MP4/MOV/WebM, max 10GB",
                           )}
                         </div>
                       </>
                     )}
                   </label>
+                  {(uploading || canResumeUpload) && (
+                    <UploadTransferPanel
+                      progress={uploadProgress}
+                      fileName={uploadedName}
+                      uploading={uploading}
+                      canResume={canResumeUpload}
+                      onResume={resumeUpload}
+                      onCancel={() => void cancelUpload()}
+                      c={c}
+                      t={t}
+                    />
+                  )}
                 </div>
               )}
 
@@ -965,10 +997,14 @@ export default function ClipStudioPage() {
                   <input
                     id="clip-multi-file-input"
                     type="file"
-                    accept="video/*"
+                    accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm"
                     multiple
+                    disabled={uploading}
                     style={{ display: "none" }}
-                    onChange={(e) => handleMultiFiles(e.target.files)}
+                    onChange={(e) => {
+                      void handleMultiFiles(e.target.files);
+                      e.currentTarget.value = "";
+                    }}
                   />
                   <label
                     htmlFor="clip-multi-file-input"
@@ -992,7 +1028,7 @@ export default function ClipStudioPage() {
                       borderRadius: 14,
                       border: `1.5px dashed ${dragOver || multiSources.length > 0 ? ACCENT_BORDER : c.border}`,
                       background: dragOver ? ACCENT_TINT : multiSources.length > 0 ? ACCENT_TINT_SOFT : c.card,
-                      cursor: "pointer",
+                      cursor: uploading ? "wait" : "pointer",
                       textAlign: "center",
                       transition: "background 0.15s, border-color 0.15s",
                     }}
@@ -1001,46 +1037,30 @@ export default function ClipStudioPage() {
                       <path d="M15 10l4.55-2.28A1 1 0 0121 8.62v6.76a1 1 0 01-1.45.9L15 14M4 6h9a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2z" />
                       <path d="M8.5 9v6M5.5 12h6" strokeLinecap="round" />
                     </svg>
-                    {uploading ? (
-                      <div style={{ width: "100%", maxWidth: 320 }}>
-                        <div style={{ fontSize: 13, color: c.text, fontWeight: 600 }}>
-                          {t("上传素材中…", "Uploading sources…")} {uploadPct !== null ? `${uploadPct}%` : ""}
-                        </div>
-                        <div style={{ fontSize: 11, color: c.faint, marginTop: 4 }}>{uploadedName}</div>
-                        <div
-                          style={{
-                            marginTop: 10,
-                            height: 6,
-                            borderRadius: 999,
-                            background: c.card,
-                            overflow: "hidden",
-                            border: `1px solid ${c.border}`,
-                          }}
-                        >
-                          <div
-                            style={{
-                              width: `${uploadPct ?? 0}%`,
-                              height: "100%",
-                              background: c.accent,
-                              transition: "width 0.2s ease",
-                            }}
-                          />
-                        </div>
+                    <>
+                      <div style={{ fontSize: 14, color: c.text, fontWeight: 600 }}>
+                        {t("拖放多个短视频到此处，或点击选择", "Drag multiple short videos here, or click to choose")}
                       </div>
-                    ) : (
-                      <>
-                        <div style={{ fontSize: 14, color: c.text, fontWeight: 600 }}>
-                          {t("拖放多个短视频到此处，或点击选择", "Drag multiple short videos here, or click to choose")}
-                        </div>
-                        <div style={{ fontSize: 11.5, color: c.faint, lineHeight: 1.5 }}>
-                          {t(
-                            "支持一次选择多个 MP4 / MOV · 至少添加 2 个素材后继续",
-                            "Select multiple MP4 / MOV files · add at least 2 sources to continue",
-                          )}
-                        </div>
-                      </>
-                    )}
+                      <div style={{ fontSize: 11.5, color: c.faint, lineHeight: 1.5 }}>
+                        {t(
+                          "MP4/MOV/WebM，至少 2 个，合计最大 10GB",
+                          "MP4/MOV/WebM, at least 2 videos, 10GB total max",
+                        )}
+                      </div>
+                    </>
                   </label>
+                  {(uploading || canResumeUpload) && (
+                    <UploadTransferPanel
+                      progress={uploadProgress}
+                      fileName={uploadedName}
+                      uploading={uploading}
+                      canResume={canResumeUpload}
+                      onResume={resumeUpload}
+                      onCancel={() => void cancelUpload()}
+                      c={c}
+                      t={t}
+                    />
+                  )}
                 </div>
               )}
 
@@ -1100,7 +1120,7 @@ export default function ClipStudioPage() {
               )}
 
               {clipMode === "multi" && (
-                <SourceList sources={multiSources} onRemove={removeMultiSource} c={c} t={t} />
+                <SourceList sources={activeMultiSources} onRemove={removeMultiSource} c={c} t={t} />
               )}
 
               {/* optional title */}
@@ -1845,7 +1865,9 @@ function SourceList({
                   marginTop: 2,
                 }}
               >
-                {source.kind === "upload" ? t("上传素材", "Uploaded source") : t("链接素材", "Link source")} · {source.url}
+                {source.kind === "upload"
+                  ? t("私有上传已就绪", "Private upload ready")
+                  : `${t("链接素材", "Link source")} · ${source.url || ""}`}
               </div>
             </div>
             <button
@@ -1866,6 +1888,96 @@ function SourceList({
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function UploadTransferPanel({
+  progress,
+  fileName,
+  uploading,
+  canResume,
+  onResume,
+  onCancel,
+  c,
+  t,
+}: {
+  progress: ClipMultipartUploadProgress | null;
+  fileName: string;
+  uploading: boolean;
+  canResume: boolean;
+  onResume: () => void;
+  onCancel: () => void;
+  c: Colors;
+  t: (zh: string, en: string) => string;
+}) {
+  const uploadedBytes = progress?.uploadedBytes || 0;
+  const totalBytes = progress?.totalBytes || 0;
+  const bytesPerSecond = progress?.bytesPerSecond || 0;
+  const partNumber = progress?.partNumber || 0;
+  const partCount = progress?.partCount || 0;
+  const percent = totalBytes > 0 ? Math.min(100, Math.round((uploadedBytes / totalBytes) * 100)) : 0;
+
+  return (
+    <div
+      style={{
+        marginTop: 12,
+        padding: "12px 14px",
+        borderRadius: 12,
+        border: `1px solid ${ACCENT_BORDER}`,
+        background: ACCENT_TINT_SOFT,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ color: c.text, fontWeight: 700, fontSize: 13 }}>
+            {uploading ? t("正在上传", "Uploading") : t("上传已中断", "Upload interrupted")}
+            {fileName ? ` · ${fileName}` : ""}
+          </div>
+          <div style={{ color: c.sub, fontSize: 11.5, marginTop: 4 }}>
+            {formatTransferBytes(uploadedBytes)} / {formatTransferBytes(totalBytes)}
+            {bytesPerSecond > 0 ? ` · ${formatTransferBytes(bytesPerSecond)}/s` : ""}
+            {partCount > 0 ? ` · ${t("分片", "part")} ${partNumber}/${partCount}` : ""}
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          {canResume && !uploading && (
+            <button type="button" onClick={onResume} style={ghostBtnStyle(c, false)}>
+              {t("继续上传", "Resume upload")}
+            </button>
+          )}
+          <button type="button" onClick={onCancel} style={ghostBtnStyle(c, false)}>
+            {t("取消上传", "Cancel upload")}
+          </button>
+        </div>
+      </div>
+      <div
+        style={{
+          marginTop: 10,
+          height: 6,
+          borderRadius: 999,
+          background: c.card,
+          overflow: "hidden",
+          border: `1px solid ${c.border}`,
+        }}
+      >
+        <div
+          style={{
+            width: `${percent}%`,
+            height: "100%",
+            background: c.accent,
+            transition: "width 0.15s linear",
+          }}
+        />
+      </div>
+      {!uploading && canResume && (
+        <div style={{ color: c.faint, fontSize: 11, marginTop: 8 }}>
+          {t(
+            "也可以重新选择同一文件，系统会读取浏览器中保存的分片继续上传。",
+            "You can also reselect the same file; saved browser parts will be resumed.",
+          )}
+        </div>
+      )}
     </div>
   );
 }

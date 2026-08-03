@@ -27,6 +27,11 @@ import { publicBaseUrlFromHeaders, toPublicUrl } from "@/lib/public-url";
 import { generateLocalClipPack, generateLocalRemixClipPack, type ClipProgressEvent } from "@/lib/local-clip-pack";
 import { cleanup, downloadToTemp, probeLocalDurationSec, runFfmpeg, tempPath, uploadFileToFal } from "@/lib/ffmpeg-core";
 import { getLocalClipRuntimeJob } from "@/lib/local-clip-runtime";
+import { getClipLargeJobForUser } from "@/lib/clip-large-upload-store";
+import {
+  inactiveSessionResponse,
+  resolveActiveUserSession,
+} from "@/lib/user-session";
 
 export const maxDuration = 300;
 
@@ -509,6 +514,42 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "id is required" }, { status: 400 });
     }
     const jobId = id.trim();
+
+    if (jobId.startsWith("large-clip-")) {
+      const session = await resolveActiveUserSession(req);
+      if (!session.ok || !session.userId) return inactiveSessionResponse(session);
+      const durableId = jobId.slice("large-clip-".length);
+      const job = await getClipLargeJobForUser(durableId, session.userId);
+      if (!job) {
+        return NextResponse.json({ error: "Clip job not found" }, { status: 404 });
+      }
+      if (job.state === "completed") {
+        return NextResponse.json({
+          status: "completed",
+          progress: 100,
+          phase: "completed",
+          message: job.message,
+          clips: job.result,
+        });
+      }
+      if (job.state === "failed" || job.state === "cancelled") {
+        return NextResponse.json({
+          status: "failed",
+          progress: Math.min(99, job.progress),
+          phase: "failed",
+          message: job.message,
+          failureMessage: job.error || job.message,
+          clips: [],
+        });
+      }
+      return NextResponse.json({
+        status: "running",
+        progress: Math.min(99, job.progress),
+        phase: job.phase,
+        message: job.message,
+        clips: [],
+      });
+    }
 
     if (jobId.startsWith("local-clip-")) {
       const asset = await findByRequestId(jobId);

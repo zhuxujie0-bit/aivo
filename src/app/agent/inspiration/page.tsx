@@ -3223,7 +3223,8 @@ export default function InspirationPage() {
       const decoder = new TextDecoder();
       let buf = "";
       let total = shotsWithFrames.length;
-      let doneN = 0;
+      const submittedShots = new Set<number>();
+      const completedShots = new Set<number>();
       let finalUrl = "";
       for (;;) {
         const { done, value } = await reader.read();
@@ -3238,12 +3239,38 @@ export default function InspirationPage() {
           try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
           if (evt.event === "start") total = (evt.count as number) || total;
           else if (evt.event === "single") patchFilm({ filmStatus: t("直接生成整条中(≤15s 免拼接)…", "Generating in one take…") });
-          else if (evt.event === "clip" && evt.status === "done") { doneN += 1; patchFilm({ filmStatus: t(`逐镜出片 ${doneN}/${total}…`, `Clips ${doneN}/${total}…`) }); }
+          else if (evt.event === "clip" && evt.status === "submitted") {
+            const shotIndex = Number(evt.index);
+            if (Number.isInteger(shotIndex) && shotIndex >= 0) submittedShots.add(shotIndex);
+            patchFilm({ filmStatus: t(
+              `已提交第 ${Number.isInteger(shotIndex) ? shotIndex + 1 : "?"} 镜，等待模型出片（已提交 ${submittedShots.size}/${total}，已完成 ${completedShots.size}/${total}）…`,
+              `Shot ${Number.isInteger(shotIndex) ? shotIndex + 1 : "?"} submitted (submitted ${submittedShots.size}/${total}, completed ${completedShots.size}/${total})…`,
+            ) });
+          }
+          else if (evt.event === "clip" && evt.status === "done") {
+            const shotIndex = Number(evt.index);
+            if (Number.isInteger(shotIndex) && shotIndex >= 0) {
+              submittedShots.add(shotIndex);
+              completedShots.add(shotIndex);
+            }
+            patchFilm({ filmStatus: t(
+              `第 ${Number.isInteger(shotIndex) ? shotIndex + 1 : "?"} 镜已出片（已完成 ${completedShots.size}/${total}，已提交 ${submittedShots.size}/${total}）…`,
+              `Shot ${Number.isInteger(shotIndex) ? shotIndex + 1 : "?"} ready (completed ${completedShots.size}/${total}, submitted ${submittedShots.size}/${total})…`,
+            ) });
+          }
+          else if (evt.event === "clip" && evt.status === "retrying") {
+            const shotIndex = Number(evt.index);
+            patchFilm({ filmStatus: t(
+              `第 ${Number.isInteger(shotIndex) ? shotIndex + 1 : "?"} 镜正在重新提交（已提交 ${submittedShots.size}/${total}，已完成 ${completedShots.size}/${total}）…`,
+              `Retrying shot ${Number.isInteger(shotIndex) ? shotIndex + 1 : "?"} (submitted ${submittedShots.size}/${total}, completed ${completedShots.size}/${total})…`,
+            ) });
+          }
           else if (evt.event === "stitching") patchFilm({ filmStatus: t("拼接成片中…", "Stitching…") });
           else if (evt.event === "done") finalUrl = (evt.videoUrl as string) || "";
           else if (evt.event === "error") {
             errMsg = (evt.message as string) || t("成片失败", "Film failed");
             filmErrorStage = evt.stage === "stitching" ? "stitching" : undefined;
+            patchFilm({ filmStatus: errMsg });
           }
         }
       }

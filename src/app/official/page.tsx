@@ -155,7 +155,10 @@ export default async function OfficialPage() {
                 >
                   <div className="card-logo">
                     <div className="card-logo-icon">
-                      {p.theme === "szyq" ? (
+                      {p.theme === "aivoya" ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- 用户提供的静态品牌图
+                        <img src="/solutions/aivoya-compass-logo.png" alt={p.name} className="card-logo-img" />
+                      ) : p.theme === "szyq" ? (
                         // eslint-disable-next-line @next/next/no-img-element -- 本地静态品牌图
                         <img src="https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/AIVO_logo.jpg" alt={p.name} className="card-logo-img" />
                       ) : p.theme === "geo" ? (

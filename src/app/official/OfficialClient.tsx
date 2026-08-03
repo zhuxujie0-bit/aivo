@@ -652,7 +652,7 @@ export function OfficialStory({
   );
 }
 
-const STORY_ANCHORS = ["sol-1", "sol-2", "sol-3", "sol-4"];
+const STORY_ANCHORS = ["sol-1", "sol-2", "sol-3", "sol-4", "sol-5"];
 
 // ── About：01–04 步骤 + 联动的「堆叠景深」图片栈 ──
 // 左侧 01–04（实战赋能/产业赋能/商业闭环/国际布局）；右侧四张图片堆叠，当前 active
@@ -665,6 +665,10 @@ const STACK_COPY = [
   {
     title: "企业智脑 · Enterprise Brain",
     sub: "让 AI 成为企业经营的核心生产力——打通全域数据、沉淀数字资产，辅助工作、思考与经营决策。",
+  },
+  {
+    title: "Aivoya 智能获客 · 跨境内容驱动",
+    sub: "AI 自动提炼卖点、匹配客户并生成内容资产，多渠道触达让外贸获客形成增长闭环。",
   },
   {
     title: "GEO 精准获客 · 抢占 AI 流量入口",
@@ -704,9 +708,9 @@ function StackCard({
     opacity: 1 - rank * 0.16,
     pointerEvents: rank === 0 ? "auto" : "none",
   };
-  // 四个叠加块为 1:1 循环视频（about-1.mp4 … about-4.mp4）；缺片时降级为蓝/紫渐变占位 + 浅
+  // 五个叠加块为 1:1 循环视频（public/solutions/about-1.mp4 … about-5.mp4）；缺片时降级为蓝/紫渐变占位 + 浅
   // 图标，绝不破版。视频自动播放、静音、循环、内联（移动端不全屏）。
-  const src = `https://engintel-assets.oss-cn-beijing.aliyuncs.com/solutions/about-${index + 1}.mp4`;
+  const src = `/solutions/about-${index + 1}.mp4`;
   return (
     <div className={`stack-card ${tone}${rank === 0 ? " front" : ""}`} style={style}>
       <span className="stack-ghost" aria-hidden>
@@ -715,7 +719,7 @@ function StackCard({
       {ok && (
         <video
           src={src}
-          className={loaded ? "loaded" : ""}
+          className={`${loaded ? "loaded" : ""}${index === 1 ? " fit-contain" : ""}`}
           autoPlay
           loop
           muted

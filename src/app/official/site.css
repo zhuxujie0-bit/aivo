@@ -673,6 +673,9 @@
 }
 .official-root .stack-card img.loaded,
 .official-root .stack-card video.loaded { opacity: 1; }
+/* 02 Aivoya 宣传片为宽幅素材：轻微放大裁切，减少上下留边，整体稍压暗以保证底部白字可读。 */
+.official-root .stack-card video.fit-contain { object-fit: contain; background: #04070f; transform: scale(1.32); }
+.official-root .stack-card video.fit-contain.loaded { opacity: 0.88; }
 .official-root .stack-ghost {
   position: absolute;
   inset: 0;
@@ -790,6 +793,8 @@
   flex-shrink: 0;
 }
 .official-root .product-entry-card .card-logo-img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
+/* Aivoya 罗盘 logo：原图右半为透明留白，contain + 放大 1.6 让图形在圆角框内居中。 */
+.official-root .product-entry-card.aivoya .card-logo-img { object-fit: contain; transform: scale(1.6); transform-origin: center; }
 .official-root .product-entry-card.geo .card-logo-icon { background: rgba(47, 111, 235, 0.12); color: var(--geo-blue); }
 .official-root .product-entry-card.szyq .card-logo-icon { background: rgba(107, 78, 255, 0.12); color: var(--szyq-purple); }
 .official-root .product-entry-card .card-logo h3 { font-family: var(--font-heading); font-size: 23px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }

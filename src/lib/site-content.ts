@@ -195,6 +195,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     ],
     features: [
       { icon: "🧠", tone: "blue", title: "企业智脑", en: "Enterprise Brain", desc: "让 AI 成为企业经营的核心生产力——打通全域数据、沉淀数字资产，辅助工作、思考与经营决策。", tag: "Synix · 全球大模型统一接口站" },
+      { icon: "🧭", tone: "purple", title: "Aivoya 智能获客", en: "Content-led Outbound", desc: "跨境内容驱动获客——AI 自动提炼卖点、匹配客户并生成内容资产，多渠道触达让外贸获客形成增长闭环。", tag: "Aivoya · 跨境内容驱动获客平台" },
       { icon: "🎯", tone: "purple", title: "GEO 精准获客", en: "Generative Engine Optimization", desc: "抢占 AI 答案入口 + 海量媒体资源，一键生成网页、内容与投放，低成本、高曝光、精准获客。", tag: "上万家省区级 + 数十家国家级媒体资源" },
       { icon: "🎓", tone: "teal", title: "AI 商学院", en: "AI Business School", desc: "为企业家与中高管提升 AI 认知，为应届生培养职场技能与 AI 实操能力。", tag: "认知赋能 + 数字蓝领培育" },
       { icon: "🎬", tone: "dark", title: "AIGC & 数字人", en: "AIGC & Digital Human", desc: "用 AI 批量生产营销内容、用数字人换脸生视频复刻全网爆款，把内容变成增长引擎。", tag: "AIGC & 数字人 · 电商内容创作智能体" },

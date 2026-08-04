@@ -1,0 +1,204 @@
+name: Provision DEV Clip Private Storage
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+jobs:
+  provision-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Configure SSH
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          echo "$ECS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$ECS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Create isolated private bucket and verify runtime
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$ECS_USER@$ECS_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          set -a
+          . /opt/engintel-dev/.env
+          set +a
+          cd /opt/engintel-dev/app
+
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { Client } = require('pg');
+          const {
+            S3Client,
+            HeadBucketCommand,
+            CreateBucketCommand,
+            PutBucketCorsCommand,
+            GetBucketCorsCommand,
+            PutBucketLifecycleConfigurationCommand,
+            GetBucketLifecycleConfigurationCommand,
+            CreateMultipartUploadCommand,
+            AbortMultipartUploadCommand,
+          } = require('@aws-sdk/client-s3');
+
+          const required = [
+            'DATABASE_URL',
+            'OBJECT_STORAGE_ENABLED',
+            'OBJECT_STORAGE_ENDPOINT',
+            'OBJECT_STORAGE_ACCESS_KEY',
+            'OBJECT_STORAGE_SECRET_KEY',
+          ];
+          for (const name of required) {
+            if (!process.env[name]) throw new Error(`MISSING:${name}`);
+          }
+          if (!/^(1|true|yes)$/i.test(process.env.OBJECT_STORAGE_ENABLED)) {
+            throw new Error('DISABLED:OBJECT_STORAGE_ENABLED');
+          }
+
+          const region = process.env.OBJECT_STORAGE_REGION || 'us-east-1';
+          const forcePathStyle = !/^(0|false|no)$/i.test(process.env.OBJECT_STORAGE_FORCE_PATH_STYLE || '');
+          const bucket = 'aivo-dev-clip-uploads';
+          const storage = new S3Client({
+            endpoint: process.env.OBJECT_STORAGE_ENDPOINT,
+            region,
+            credentials: {
+              accessKeyId: process.env.OBJECT_STORAGE_ACCESS_KEY,
+              secretAccessKey: process.env.OBJECT_STORAGE_SECRET_KEY,
+            },
+            forcePathStyle,
+          });
+
+          async function ensureBucket() {
+            try {
+              await storage.send(new HeadBucketCommand({ Bucket: bucket }));
+              return;
+            } catch {
+              // The account may not yet own this isolated bucket. Creation failure is reported below.
+            }
+            try {
+              await storage.send(new CreateBucketCommand({
+                Bucket: bucket,
+                CreateBucketConfiguration: { LocationConstraint: region },
+              }));
+            } catch (error) {
+              const code = error && typeof error === 'object' ? error.name : 'unknown';
+              if (!['BucketAlreadyOwnedByYou', 'BucketAlreadyExists'].includes(code)) {
+                try {
+                  await storage.send(new CreateBucketCommand({ Bucket: bucket }));
+                } catch (fallbackError) {
+                  const fallbackCode = fallbackError && typeof fallbackError === 'object' ? fallbackError.name : 'unknown';
+                  throw new Error(`CREATE_PRIVATE_BUCKET_FAILED:${fallbackCode}`);
+                }
+              }
+            }
+            try {
+              await storage.send(new HeadBucketCommand({ Bucket: bucket }));
+            } catch (error) {
+              const code = error && typeof error === 'object' ? error.name : 'unknown';
+              throw new Error(`PRIVATE_BUCKET_UNAVAILABLE:${code}`);
+            }
+          }
+
+          function quoteEnv(value) {
+            return /^[A-Za-z0-9._:/@+=,?-]+$/.test(value) ? value : JSON.stringify(value);
+          }
+          function upsertEnv(source, key, value) {
+            const line = `${key}=${quoteEnv(String(value))}\n`;
+            const pattern = new RegExp(`^${key}=.*(?:\\r?\\n|$)`, 'm');
+            return pattern.test(source)
+              ? source.replace(pattern, () => line)
+              : `${source.endsWith('\n') ? source : `${source}\n`}${line}`;
+          }
+
+          (async () => {
+            await ensureBucket();
+            await storage.send(new PutBucketCorsCommand({
+              Bucket: bucket,
+              CORSConfiguration: {
+                CORSRules: [{
+                  AllowedOrigins: ['https://dev.szyqai.com'],
+                  AllowedMethods: ['PUT', 'GET', 'HEAD'],
+                  AllowedHeaders: ['*'],
+                  ExposeHeaders: ['ETag'],
+                  MaxAgeSeconds: 3600,
+                }],
+              },
+            }));
+            await storage.send(new PutBucketLifecycleConfigurationCommand({
+              Bucket: bucket,
+              LifecycleConfiguration: {
+                Rules: [
+                  {
+                    ID: 'abort-incomplete-clip-multipart-after-1-day',
+                    Status: 'Enabled',
+                    Filter: { Prefix: '' },
+                    AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+                  },
+                  {
+                    ID: 'delete-clip-source-after-7-days',
+                    Status: 'Enabled',
+                    Filter: { Prefix: '' },
+                    Expiration: { Days: 7 },
+                  },
+                ],
+              },
+            }));
+            await storage.send(new GetBucketCorsCommand({ Bucket: bucket }));
+            await storage.send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucket }));
+
+            const envPath = '/opt/engintel-dev/.env';
+            let envText = fs.readFileSync(envPath, 'utf8');
+            const config = {
+              CLIP_LARGE_UPLOAD_ENABLED: 'true',
+              CLIP_STORAGE_ENABLED: 'true',
+              CLIP_STORAGE_ENDPOINT: process.env.OBJECT_STORAGE_ENDPOINT,
+              CLIP_STORAGE_REGION: region,
+              CLIP_STORAGE_ACCESS_KEY: process.env.OBJECT_STORAGE_ACCESS_KEY,
+              CLIP_STORAGE_SECRET_KEY: process.env.OBJECT_STORAGE_SECRET_KEY,
+              CLIP_STORAGE_BUCKET: bucket,
+              CLIP_STORAGE_FORCE_PATH_STYLE: forcePathStyle ? 'true' : 'false',
+            };
+            for (const [key, value] of Object.entries(config)) envText = upsertEnv(envText, key, value);
+            fs.writeFileSync(envPath, envText, { mode: 0o600 });
+
+            const db = new Client({ connectionString: process.env.DATABASE_URL });
+            await db.connect();
+            const tables = await db.query("SELECT to_regclass('public.clip_uploads') AS uploads, to_regclass('public.clip_large_jobs') AS jobs");
+            await db.end();
+            if (!tables.rows[0].uploads || !tables.rows[0].jobs) throw new Error('DATABASE_TABLES_MISSING');
+
+            const key = `clip-preflight/${Date.now()}-${Math.random().toString(16).slice(2)}`;
+            const multipart = await storage.send(new CreateMultipartUploadCommand({
+              Bucket: bucket,
+              Key: key,
+              ContentType: 'video/mp4',
+            }));
+            if (!multipart.UploadId) throw new Error('PRIVATE_MULTIPART_INIT_FAILED');
+            await storage.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: multipart.UploadId }));
+            console.log('PASS:private-bucket-cors-lifecycle-database-multipart');
+          })().catch((error) => {
+            console.error(`FAIL:${error instanceof Error ? error.message : String(error)}`);
+            process.exitCode = 1;
+          });
+          NODE
+
+          pm2 reload engintel-dev --update-env
+          work_dir="${CLIP_WORK_DIR:-/tmp}"
+          available_bytes=$(df -Pk "$work_dir" | awk 'NR==2 { print $4 * 1024 }')
+          if [ -z "$available_bytes" ] || [ "$available_bytes" -lt 32212254720 ]; then
+            echo "INSUFFICIENT_DISK:$work_dir"
+            exit 1
+          fi
+          command -v ffmpeg >/dev/null || test -x node_modules/@ffmpeg-installer/linux-x64/ffmpeg
+          echo "PASS:worker-runtime"
+          REMOTE
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

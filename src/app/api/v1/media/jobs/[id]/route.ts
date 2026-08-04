@@ -6,30 +6,65 @@ import {
   requirePublicApiPrincipal,
   requirePublicApiScope,
 } from "@/lib/public-api/service-auth";
+import { publicJobResult, ServiceMediaError } from "@/lib/service-media/contracts";
+import { requireServiceAuth } from "@/lib/service-media/auth";
+import { findServiceMediaJob } from "@/lib/service-media/store";
+import { scheduleServiceMediaJob } from "@/lib/service-media/runner";
+
+export const runtime = "nodejs";
 
 function errorResponse(error: unknown): NextResponse {
+  if (error instanceof ServiceMediaError) {
+    return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
+  }
+  console.error("[service-media] get job failed", error);
+  return NextResponse.json({ code: "PROVIDER_REQUEST_FAILED", error: "Media task could not be read" }, { status: 502 });
+}
+
+function legacyErrorResponse(error: unknown): NextResponse {
   if (error instanceof PublicApiError) {
-    return NextResponse.json(
-      { code: error.code, error: error.message },
-      { status: error.status },
-    );
+    return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
   }
   console.error("[public-media-api] get job failed", error);
-  return NextResponse.json(
-    { code: "AIVO_INTERNAL_ERROR", error: "AIVO media request failed" },
-    { status: 500 },
-  );
+  return NextResponse.json({ code: "AIVO_INTERNAL_ERROR", error: "AIVO media request failed" }, { status: 500 });
 }
 
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const { id } = await context.params;
+  // Existing public API clients do not send a workspace header. AIVOYA always
+  // sends it, so its service-token contract cannot be confused with a browser
+  // session or an older account API key.
+  if (!request.headers.has("X-AIVO-Workspace")) {
+    try {
+      const principal = await requirePublicApiPrincipal(request.headers);
+      requirePublicApiScope(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE);
+      return NextResponse.json(await getPublicMediaJob(principal, id));
+    } catch (error) {
+      return legacyErrorResponse(error);
+    }
+  }
+
   try {
-    const principal = await requirePublicApiPrincipal(request.headers);
-    requirePublicApiScope(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE);
-    const { id } = await context.params;
-    return NextResponse.json(await getPublicMediaJob(principal, id));
+    const principal = requireServiceAuth(request.headers);
+    const job = await findServiceMediaJob(principal, id);
+    if (!job) throw new ServiceMediaError("JOB_NOT_FOUND", 404, "Media job was not found");
+    // If a self-hosted process restarted after persistence but before its
+    // in-process runner executed, AIVOYA's normal polling safely re-enqueues a
+    // still-queued job. Running jobs are never resubmitted here.
+    if (job.state === "queued") scheduleServiceMediaJob(job.id);
+    return NextResponse.json({
+      id: job.id,
+      state: job.state,
+      operation: job.operation,
+      created_at: job.createdAt,
+      updated_at: job.updatedAt,
+      status_url: `/api/v1/media/jobs/${job.id}`,
+      ...(job.state === "succeeded" && job.result ? { result: publicJobResult(job.result) } : {}),
+      ...(job.state === "failed" && job.errorCode ? { error: { code: job.errorCode, message: job.errorMessage } } : {}),
+    });
   } catch (error) {
     return errorResponse(error);
   }

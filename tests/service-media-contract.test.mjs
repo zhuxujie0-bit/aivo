@@ -30,6 +30,13 @@ test("service media contract exposes exactly the seven AIVOYA image operations",
   assert.match(contracts, /isSafePublicHttpsUrl/);
 });
 
+test("service media input URLs require an exact configured hostname", async () => {
+  const contracts = await source("src/lib/service-media/contracts.ts");
+
+  assert.match(contracts, /allowedHosts\.includes\(host\)/);
+  assert.doesNotMatch(contracts, /host\.endsWith\(/);
+});
+
 test("service media auth is bearer-token only and requires a workspace", async () => {
   const auth = await source("src/lib/service-media/auth.ts");
 

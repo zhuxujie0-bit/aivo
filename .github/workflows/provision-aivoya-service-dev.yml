@@ -1,0 +1,254 @@
+name: Provision AIVOYA Service DEV
+
+on:
+  workflow_dispatch:
+    inputs:
+      allowed_input_hosts:
+        description: "Comma-separated approved AIVOYA upload/CDN hosts. Leave empty to preserve the current allowlist."
+        required: false
+        default: ""
+        type: string
+      clear_allowed_input_hosts:
+        description: "Set true only to clear the existing input host allowlist."
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: provision-aivoya-service-dev
+  cancel-in-progress: false
+
+jobs:
+  provision-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Lock provisioning to DEV
+        run: |
+          test "$GITHUB_REF" = "refs/heads/dev" || {
+            echo "This workflow may only run from refs/heads/dev"
+            exit 1
+          }
+
+      - name: Checkout migration
+        uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+          ECS_KNOWN_HOSTS: ${{ secrets.ECS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          test -n "$ECS_SSH_KEY"
+          test -n "$ECS_KNOWN_HOSTS"
+          install -d -m 700 ~/.ssh
+          printf '%s' "$ECS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$ECS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Create protected service configuration
+        env:
+          AIVO_INTERNAL_SERVICE_TOKEN: ${{ secrets.AIVO_INTERNAL_SERVICE_TOKEN }}
+          ALLOWED_INPUT_HOSTS: ${{ inputs.allowed_input_hosts }}
+          CLEAR_ALLOWED_INPUT_HOSTS: ${{ inputs.clear_allowed_input_hosts }}
+        run: |
+          set -euo pipefail
+          test -n "$AIVO_INTERNAL_SERVICE_TOKEN"
+          if [[ "$AIVO_INTERNAL_SERVICE_TOKEN" == *$'\n'* || "$AIVO_INTERNAL_SERVICE_TOKEN" == *$'\r'* ]]; then
+            echo "AIVO_INTERNAL_SERVICE_TOKEN must be a single line"
+            exit 1
+          fi
+          if [[ "$CLEAR_ALLOWED_INPUT_HOSTS" != "true" && "$CLEAR_ALLOWED_INPUT_HOSTS" != "false" ]]; then
+            echo "clear_allowed_input_hosts must be true or false"
+            exit 1
+          fi
+          if [[ "$CLEAR_ALLOWED_INPUT_HOSTS" == "true" && -n "$ALLOWED_INPUT_HOSTS" ]]; then
+            echo "Set allowed_input_hosts empty when clear_allowed_input_hosts is true"
+            exit 1
+          fi
+          if [[ "$ALLOWED_INPUT_HOSTS" == *$'\n'* || "$ALLOWED_INPUT_HOSTS" == *$'\r'* ]]; then
+            echo "allowed_input_hosts must be a single line"
+            exit 1
+          fi
+          IFS=',' read -r -a hosts <<< "$ALLOWED_INPUT_HOSTS"
+          for raw_host in "${hosts[@]}"; do
+            host="$(printf '%s' "$raw_host" | tr '[:upper:]' '[:lower:]' | xargs)"
+            test -z "$host" && continue
+            if [[ ! "$host" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]]; then
+              echo "allowed_input_hosts contains an invalid hostname"
+              exit 1
+            fi
+          done
+          config_path="$(mktemp)"
+          chmod 600 "$config_path"
+          {
+            printf 'AIVO_INTERNAL_SERVICE_TOKEN=%s\n' "$AIVO_INTERNAL_SERVICE_TOKEN"
+            printf 'AIVO_INTERNAL_SERVICE_ACCOUNT_ID=aivoya-service\n'
+            printf 'AIVO_OPENAPI_DOCS_ENABLED=true\n'
+            if [[ -n "$ALLOWED_INPUT_HOSTS" || "$CLEAR_ALLOWED_INPUT_HOSTS" == "true" ]]; then
+              printf 'AIVO_SERVICE_ALLOWED_INPUT_HOSTS=%s\n' "$ALLOWED_INPUT_HOSTS"
+            fi
+          } > "$config_path"
+          echo "AIVOYA_SERVICE_CONFIG=$config_path" >> "$GITHUB_ENV"
+
+      - name: Transfer configuration and migration
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+        run: |
+          set -euo pipefail
+          remote_prefix="/tmp/aivoya-service-${GITHUB_RUN_ID}"
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "$AIVOYA_SERVICE_CONFIG" \
+            "${ECS_USER}@${ECS_HOST}:${remote_prefix}.env"
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            sql/0032_service_media_jobs.sql \
+            "${ECS_USER}@${ECS_HOST}:${remote_prefix}.sql"
+
+      - name: Configure DEV, migrate, reload, and smoke test
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+        run: |
+          set -euo pipefail
+          remote_prefix="/tmp/aivoya-service-${GITHUB_RUN_ID}"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "${ECS_USER}@${ECS_HOST}" \
+            "AIVOYA_CONFIG_PATH=${remote_prefix}.env AIVOYA_SQL_PATH=${remote_prefix}.sql bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -f "$AIVOYA_CONFIG_PATH" "$AIVOYA_SQL_PATH"' EXIT
+
+          cd /opt/engintel-dev/app
+          node <<'NODE'
+          const fs = require("node:fs");
+
+          const envPath = "/opt/engintel-dev/.env";
+          const configPath = process.env.AIVOYA_CONFIG_PATH;
+          const requiredKeys = new Set([
+            "AIVO_INTERNAL_SERVICE_TOKEN",
+            "AIVO_INTERNAL_SERVICE_ACCOUNT_ID",
+            "AIVO_OPENAPI_DOCS_ENABLED",
+          ]);
+          const mutableKeys = new Set([
+            ...requiredKeys,
+            "AIVO_SERVICE_ALLOWED_INPUT_HOSTS",
+          ]);
+
+          function parseSimpleEnv(text) {
+            const entries = new Map();
+            for (const line of text.split(/\r?\n/)) {
+              const match = /^([A-Z0-9_]+)=(.*)$/.exec(line);
+              if (match) entries.set(match[1], match[2]);
+            }
+            return entries;
+          }
+
+          const desired = parseSimpleEnv(fs.readFileSync(configPath, "utf8"));
+          for (const key of requiredKeys) {
+            if (!desired.has(key)) throw new Error(`MISSING_CONFIG:${key}`);
+          }
+          for (const key of desired.keys()) {
+            if (!mutableKeys.has(key)) throw new Error(`UNEXPECTED_CONFIG:${key}`);
+          }
+          if (!desired.get("AIVO_INTERNAL_SERVICE_TOKEN")) throw new Error("EMPTY_SERVICE_TOKEN");
+
+          if (desired.has("AIVO_SERVICE_ALLOWED_INPUT_HOSTS")) {
+            const hostList = desired.get("AIVO_SERVICE_ALLOWED_INPUT_HOSTS") || "";
+            for (const host of hostList.split(",").map((value) => value.trim()).filter(Boolean)) {
+              if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(host)) {
+                throw new Error("INVALID_ALLOWED_INPUT_HOST");
+              }
+            }
+          }
+
+          let next = fs.readFileSync(envPath, "utf8");
+          for (const [key, value] of desired) {
+            const line = `${key}=${value}\n`;
+            const pattern = new RegExp(`^${key}=.*(?:\\r?\\n|$)`, "m");
+            next = pattern.test(next)
+              ? next.replace(pattern, line)
+              : `${next.endsWith("\n") ? next : `${next}\n`}${line}`;
+          }
+          const tempPath = `${envPath}.aivoya-${process.pid}`;
+          fs.writeFileSync(tempPath, next, { mode: 0o600 });
+          fs.renameSync(tempPath, envPath);
+          NODE
+
+          set -a
+          . /opt/engintel-dev/.env
+          set +a
+          node <<'NODE'
+          const fs = require("node:fs");
+          const { Client } = require("pg");
+
+          (async () => {
+            if (!process.env.DATABASE_URL) throw new Error("MISSING:DATABASE_URL");
+            const db = new Client({ connectionString: process.env.DATABASE_URL });
+            await db.connect();
+            await db.query(fs.readFileSync(process.env.AIVOYA_SQL_PATH, "utf8"));
+            await db.end();
+            console.log("PASS:service-media-schema");
+          })().catch((error) => {
+            console.error(`FAIL:${error instanceof Error ? error.message : String(error)}`);
+            process.exitCode = 1;
+          });
+          NODE
+
+          pm2 reload engintel-dev --update-env
+          node <<'NODE'
+          const http = require("node:http");
+
+          async function requestOnce() {
+            return new Promise((resolve, reject) => {
+              const request = http.request({
+                hostname: "127.0.0.1",
+                port: 3001,
+                path: "/api/v1/media/jobs/smj_aivoya_service_smoke",
+                method: "GET",
+                headers: {
+                  Authorization: `Bearer ${process.env.AIVO_INTERNAL_SERVICE_TOKEN}`,
+                  "X-AIVO-Workspace": "aivoya-smoke",
+                },
+              }, (response) => {
+                let body = "";
+                response.setEncoding("utf8");
+                response.on("data", (chunk) => { body += chunk; });
+                response.on("end", () => resolve({ status: response.statusCode, body }));
+              });
+              request.once("error", reject);
+              request.end();
+            });
+          }
+
+          (async () => {
+            let lastError;
+            for (let attempt = 0; attempt < 12; attempt += 1) {
+              try {
+                const response = await requestOnce();
+                const payload = JSON.parse(response.body);
+                if (response.status === 404 && payload.code === "JOB_NOT_FOUND") {
+                  console.log("PASS:service-media-auth-smoke");
+                  return;
+                }
+                throw new Error(`UNEXPECTED_SMOKE_RESPONSE:${response.status}:${payload.code || "unknown"}`);
+              } catch (error) {
+                lastError = error;
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+              }
+            }
+            throw lastError;
+          })().catch((error) => {
+            console.error(`FAIL:${error instanceof Error ? error.message : String(error)}`);
+            process.exitCode = 1;
+          });
+          NODE
+          REMOTE
+
+      - name: Remove local credentials
+        if: always()
+        run: |
+          rm -f "${AIVOYA_SERVICE_CONFIG:-}" ~/.ssh/deploy_key ~/.ssh/known_hosts

@@ -1,6 +1,6 @@
 # AIVO 媒体能力 API 目录（供 AIVOYA 接入）
 
-更新日期：2026-08-04
+更新日期：2026-08-05
 
 ## 1. 先说结论
 
@@ -128,7 +128,7 @@ X-AIVO-Workspace: <aivoya-tenant-id>
 - AIVO 不返回 Fal、OpenAI、Ark、HeyGen 的原始字段、模型密钥或 Provider Job ID。
 - `X-AIVO-Workspace` 会记录到 Job 和内部审计账本，事件会按 Job 归属隔离；AIVOYA 必须从可信的服务端租户上下文写入它。
 - 每次 `POST` 必须带 `Idempotency-Key`。同一个服务账号、工作区、键和请求体会返回同一个 Job；同键但不同请求体返回 `409 IDEMPOTENCY_CONFLICT`。
-- 图片输入 URL 必须是公开 HTTPS 地址，并且主机名须在 AIVO 的 `AIVO_SERVICE_ALLOWED_INPUT_HOSTS` 环境变量白名单中。
+- 图片输入 URL 必须是公开 HTTPS 地址，并且主机名须与 AIVO 的 `AIVO_SERVICE_ALLOWED_INPUT_HOSTS` 环境变量白名单**精确匹配**；配置 `aivoya-cdn.example` 不会自动允许它的子域名。
 - 为兼容既有 AIVO 公开 API Key，未携带 `X-AIVO-Workspace` 的旧任务查询和取消请求仍走旧接口；AIVOYA 请求必须携带该 Header，因此只会进入本节的内部服务鉴权与独立账本。
 
 ### 4.2 创建统一媒体任务
@@ -277,9 +277,33 @@ POST /api/v1/media/jobs
 ### 6.1 AIVO 部署配置
 
 1. 在 AIVO 测试/生产环境分别设置 `AIVO_INTERNAL_SERVICE_TOKEN`，以及可选的 `AIVO_INTERNAL_SERVICE_ACCOUNT_ID`。
-2. 设置 `AIVO_SERVICE_ALLOWED_INPUT_HOSTS`，例如 `aivoya-storage.example,aivoya-cdn.example`；不要写入 `*`。
+2. 设置 `AIVO_SERVICE_ALLOWED_INPUT_HOSTS`，例如 `aivoya-storage.example,aivoya-cdn.example`；不要写入 `*`，每个域名均为精确匹配。
 3. 对目标 PostgreSQL 执行一次：`psql "$DATABASE_URL" -f sql/0032_service_media_jobs.sql`。
 4. AIVOYA 使用独立的服务端环境变量保存 Token，创建任务后轮询 `status_url` 或订阅 SSE；AIVO 内部只写审计账本，绝不扣任何 AIVO 网页用户算力。
+
+### 6.2 OpenAPI 和 Swagger
+
+服务 API 的机器可读合同和交互式测试界面默认关闭，只有在对应环境明确设置
+`AIVO_OPENAPI_DOCS_ENABLED=true` 后才可访问：
+
+| 地址 | 用途 |
+| --- | --- |
+| `GET /api/v1/openapi.json` | OpenAPI 3.1 JSON。AIVOYA 可导入 Postman、Apifox 或自己的 SDK 生成器。 |
+| `GET /api/v1/docs` | 同源 Swagger UI。仅供已获授权的后端开发者输入服务 Token 后调试，不可嵌入 AIVOYA 前端。 |
+
+Swagger UI 不会预填、保存或返回服务 Token。AIVOYA 的生产代码应从自己的服务端环境变量读取 Token，使用 `Authorization: Bearer <token>`、`X-AIVO-Workspace` 和每次创建任务的 `Idempotency-Key` 调用 API。
+
+### 6.3 DEV 安全启用步骤
+
+合并到 `dev` 后，在 GitHub repository secrets 配置以下值，再手动运行 `Provision AIVOYA Service DEV` workflow：
+
+| Secret | 用途 |
+| --- | --- |
+| `AIVO_INTERNAL_SERVICE_TOKEN` | AIVOYA 后端调用 AIVO 的独立服务 Token；不能放入浏览器、代码或聊天记录。 |
+| `ECS_KNOWN_HOSTS` | DEV 服务器的固定 SSH `known_hosts` 公钥行，用于阻止中间人攻击。 |
+| `ECS_HOST`、`ECS_USER`、`ECS_SSH_KEY` | 已有 DEV 部署连接信息。 |
+
+该 workflow 只能从 `dev` 分支手动运行。`allowed_input_hosts` 为空时会保留原白名单；只有显式启用 `clear_allowed_input_hosts` 才会清空它。运行成功后，DEV 可访问 `/api/v1/openapi.json` 和 `/api/v1/docs`。生产环境必须单独配置 Token、主机白名单和部署流程。
 
 相关实施计划见：[AIVO Media API 与 MCP Gateway 计划](./superpowers/plans/2026-07-24-aivo-media-api-mcp.md)。
 

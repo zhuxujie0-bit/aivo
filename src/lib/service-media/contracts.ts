@@ -114,7 +114,7 @@ function parseInputUrls(value: unknown): string[] {
       throw new ServiceMediaError("INPUT_URL_NOT_ALLOWED", 400, "Input URL is not a safe public HTTPS URL");
     }
     const host = new URL(raw).hostname.toLowerCase();
-    if (!allowedHosts.length || !allowedHosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`))) {
+    if (!allowedHosts.length || !allowedHosts.includes(host)) {
       throw new ServiceMediaError("INPUT_URL_NOT_ALLOWED", 400, "Input URL host is not allowed");
     }
     return raw;

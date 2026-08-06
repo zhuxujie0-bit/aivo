@@ -24,8 +24,26 @@ jobs:
         env:
           ECS_HOST: ${{ secrets.ECS_HOST }}
           ECS_USER: ${{ secrets.ECS_USER }}
+          CLIP_OSS_ACCESS_KEY: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_ID }}
+          CLIP_OSS_SECRET_KEY: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_SECRET }}
         run: |
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$ECS_USER@$ECS_HOST" 'bash -s' <<'REMOTE'
+          if [ -z "$CLIP_OSS_ACCESS_KEY" ] || [ -z "$CLIP_OSS_SECRET_KEY" ]; then
+            echo "MISSING:ALIYUN_OSS_ACTIONS_SECRETS"
+            exit 1
+          fi
+
+          clip_oss_config_b64="$(node -e '
+            const config = {
+              endpoint: "https://s3.oss-cn-beijing.aliyuncs.com",
+              region: "cn-beijing",
+              accessKeyId: process.env.CLIP_OSS_ACCESS_KEY,
+              secretAccessKey: process.env.CLIP_OSS_SECRET_KEY,
+              forcePathStyle: false,
+            };
+            process.stdout.write(Buffer.from(JSON.stringify(config)).toString("base64"));
+          ')"
+
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$ECS_USER@$ECS_HOST" "CLIP_OSS_CONFIG_B64=$clip_oss_config_b64 bash -s" <<'REMOTE'
           set -euo pipefail
           set -a
           . /opt/engintel-dev/.env
@@ -47,25 +65,21 @@ jobs:
             AbortMultipartUploadCommand,
           } = require('@aws-sdk/client-s3');
 
-          const required = [
-            'DATABASE_URL',
-            'OBJECT_STORAGE_ENDPOINT',
-            'OBJECT_STORAGE_ACCESS_KEY',
-            'OBJECT_STORAGE_SECRET_KEY',
-          ];
+          const required = ['DATABASE_URL', 'CLIP_OSS_CONFIG_B64'];
           for (const name of required) {
             if (!process.env[name]) throw new Error(`MISSING:${name}`);
           }
 
-          const region = process.env.OBJECT_STORAGE_REGION || 'us-east-1';
-          const forcePathStyle = !/^(0|false|no)$/i.test(process.env.OBJECT_STORAGE_FORCE_PATH_STYLE || '');
+          const bootstrap = JSON.parse(Buffer.from(process.env.CLIP_OSS_CONFIG_B64, 'base64').toString('utf8'));
+          const region = bootstrap.region;
+          const forcePathStyle = bootstrap.forcePathStyle === true;
           const bucket = 'aivo-dev-clip-uploads';
           const storage = new S3Client({
-            endpoint: process.env.OBJECT_STORAGE_ENDPOINT,
+            endpoint: bootstrap.endpoint,
             region,
             credentials: {
-              accessKeyId: process.env.OBJECT_STORAGE_ACCESS_KEY,
-              secretAccessKey: process.env.OBJECT_STORAGE_SECRET_KEY,
+              accessKeyId: bootstrap.accessKeyId,
+              secretAccessKey: bootstrap.secretAccessKey,
             },
             forcePathStyle,
           });
@@ -80,13 +94,14 @@ jobs:
             try {
               await storage.send(new CreateBucketCommand({
                 Bucket: bucket,
+                ACL: 'private',
                 CreateBucketConfiguration: { LocationConstraint: region },
               }));
             } catch (error) {
               const code = error && typeof error === 'object' ? error.name : 'unknown';
               if (!['BucketAlreadyOwnedByYou', 'BucketAlreadyExists'].includes(code)) {
                 try {
-                  await storage.send(new CreateBucketCommand({ Bucket: bucket }));
+                  await storage.send(new CreateBucketCommand({ Bucket: bucket, ACL: 'private' }));
                 } catch (fallbackError) {
                   const fallbackCode = fallbackError && typeof fallbackError === 'object' ? fallbackError.name : 'unknown';
                   throw new Error(`CREATE_PRIVATE_BUCKET_FAILED:${fallbackCode}`);
@@ -153,10 +168,10 @@ jobs:
             const config = {
               CLIP_LARGE_UPLOAD_ENABLED: 'true',
               CLIP_STORAGE_ENABLED: 'true',
-              CLIP_STORAGE_ENDPOINT: process.env.OBJECT_STORAGE_ENDPOINT,
+              CLIP_STORAGE_ENDPOINT: bootstrap.endpoint,
               CLIP_STORAGE_REGION: region,
-              CLIP_STORAGE_ACCESS_KEY: process.env.OBJECT_STORAGE_ACCESS_KEY,
-              CLIP_STORAGE_SECRET_KEY: process.env.OBJECT_STORAGE_SECRET_KEY,
+              CLIP_STORAGE_ACCESS_KEY: bootstrap.accessKeyId,
+              CLIP_STORAGE_SECRET_KEY: bootstrap.secretAccessKey,
               CLIP_STORAGE_BUCKET: bucket,
               CLIP_STORAGE_FORCE_PATH_STYLE: forcePathStyle ? 'true' : 'false',
             };

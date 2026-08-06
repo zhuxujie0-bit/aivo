@@ -1,4 +1,4 @@
-import { rehostAssetUrls } from "@/lib/object-storage";
+import { rehostAssetUrlsStrict } from "@/lib/object-storage";
 import {
   refundServiceMediaJobIfNeeded,
   startServiceMediaRefundReconciler,
@@ -6,14 +6,15 @@ import {
 import { executeServiceMediaOperation } from "@/lib/service-media/operations";
 import {
   claimServiceMediaJob,
+  failStaleRunningServiceMediaJobs,
   markServiceMediaJobFailed,
   markServiceMediaJobSucceeded,
   recordServiceMediaLedger,
+  type ServiceMediaJob,
 } from "@/lib/service-media/store";
+import type { ServiceMediaResult } from "@/lib/service-media/contracts";
 
 type ProviderFailure = "PROVIDER_NOT_CONFIGURED" | "PROVIDER_RATE_LIMITED" | "PROVIDER_REQUEST_FAILED";
-
-startServiceMediaRefundReconciler();
 
 function publicProviderFailure(error: unknown): { code: ProviderFailure; message: string } {
   const message = error instanceof Error ? error.message : String(error ?? "");
@@ -26,22 +27,108 @@ function publicProviderFailure(error: unknown): { code: ProviderFailure; message
   return { code: "PROVIDER_REQUEST_FAILED", message: "The media provider could not complete this request" };
 }
 
-/** Runs one queued job. All provider details remain inside the server process. */
-export async function runServiceMediaJob(jobId: string): Promise<void> {
-  const job = await claimServiceMediaJob(jobId);
-  if (!job || job.state !== "running") return;
-
-  try {
-    const result = await executeServiceMediaOperation(job);
-    const hosted = await rehostAssetUrls(job.id, result.outputUrls);
-    const finalJob = await markServiceMediaJobSucceeded(job.id, { ...result, outputUrls: hosted.urls });
-    if (finalJob?.state === "cancelled") await refundServiceMediaJobIfNeeded(job.id);
-  } catch (error) {
-    const failure = publicProviderFailure(error);
-    await markServiceMediaJobFailed(job.id, failure.code, failure.message);
-    await refundServiceMediaJobIfNeeded(job.id);
-  }
+export interface ServiceMediaRunnerDependencies {
+  claimJob(id: string): Promise<ServiceMediaJob | null>;
+  executeOperation(job: ServiceMediaJob): Promise<ServiceMediaResult>;
+  rehostOutputs(assetId: string, urls: string[]): Promise<{ urls: string[] }>;
+  markSucceeded(id: string, result: ServiceMediaResult): Promise<ServiceMediaJob | null>;
+  markFailed(
+    id: string,
+    code: ProviderFailure,
+    message: string,
+  ): Promise<ServiceMediaJob | null>;
+  refund(id: string): Promise<void>;
 }
+
+export function createServiceMediaRunner(dependencies: ServiceMediaRunnerDependencies) {
+  async function run(jobId: string): Promise<void> {
+    const job = await dependencies.claimJob(jobId);
+    if (!job || job.state !== "running") return;
+
+    try {
+      const result = await dependencies.executeOperation(job);
+      const hosted = await dependencies.rehostOutputs(job.id, result.outputUrls);
+      const finalJob = await dependencies.markSucceeded(job.id, {
+        ...result,
+        outputUrls: hosted.urls,
+      });
+      if (finalJob && ["failed", "cancelled"].includes(finalJob.state)) {
+        await dependencies.refund(job.id);
+      }
+    } catch (error) {
+      const failure = publicProviderFailure(error);
+      const finalJob = await dependencies.markFailed(job.id, failure.code, failure.message);
+      if (finalJob && ["failed", "cancelled"].includes(finalJob.state)) {
+        await dependencies.refund(job.id);
+      }
+    }
+  }
+
+  return { run };
+}
+
+const serviceMediaRunner = createServiceMediaRunner({
+  claimJob: claimServiceMediaJob,
+  executeOperation: executeServiceMediaOperation,
+  rehostOutputs: rehostAssetUrlsStrict,
+  markSucceeded: markServiceMediaJobSucceeded,
+  markFailed: markServiceMediaJobFailed,
+  refund: refundServiceMediaJobIfNeeded,
+});
+
+/** Runs one queued job. All provider details remain inside the server process. */
+export const runServiceMediaJob = serviceMediaRunner.run;
+
+export interface ServiceMediaRecoveryDependencies {
+  failStaleJobs(): Promise<string[]>;
+  refund(id: string): Promise<void>;
+}
+
+export function createServiceMediaRecovery(dependencies: ServiceMediaRecoveryDependencies) {
+  async function reconcile(): Promise<void> {
+    const failedIds = await dependencies.failStaleJobs();
+    for (const id of failedIds) {
+      await dependencies.refund(id);
+    }
+  }
+
+  return { reconcile };
+}
+
+function runningStaleSeconds(): number {
+  const configured = Number(process.env.SERVICE_MEDIA_RUNNING_STALE_SECONDS ?? "1800");
+  return Number.isFinite(configured) ? Math.max(60, Math.trunc(configured)) : 1_800;
+}
+
+const serviceMediaRecovery = createServiceMediaRecovery({
+  failStaleJobs: () => failStaleRunningServiceMediaJobs(runningStaleSeconds()),
+  refund: refundServiceMediaJobIfNeeded,
+});
+
+export const reconcileStaleServiceMediaJobs = serviceMediaRecovery.reconcile;
+
+type RecoveryGlobal = typeof globalThis & {
+  __aivoServiceMediaRecoveryReconciler?: ReturnType<typeof setInterval>;
+};
+
+export function startServiceMediaRecoveryReconciler(): void {
+  const shared = globalThis as RecoveryGlobal;
+  if (shared.__aivoServiceMediaRecoveryReconciler) return;
+
+  const run = () => {
+    void reconcileStaleServiceMediaJobs().catch((error) => {
+      console.error("[service-media] stale task reconciliation failed", error);
+    });
+  };
+  const initial = setTimeout(run, 0);
+  initial.unref?.();
+  const interval = setInterval(run, 60_000);
+  interval.unref?.();
+  shared.__aivoServiceMediaRecoveryReconciler = interval;
+}
+
+startServiceMediaRefundReconciler();
+startServiceMediaRecoveryReconciler();
 
 /**
  * Queue after the HTTP response path has persisted the job. The durable state

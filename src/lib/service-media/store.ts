@@ -460,7 +460,7 @@ export async function claimServiceMediaJob(id: string): Promise<ServiceMediaJob 
     );
     if (!locked.rows[0]) return null;
     const current = mapJob(locked.rows[0]);
-    if (current.state !== "queued") return current;
+    if (current.state !== "queued") return null;
     if (current.creditUserId && current.creditState !== "charged") return current;
     const updated = await client.query<JobRow>(
       `UPDATE service_media_jobs
@@ -687,12 +687,12 @@ export async function markServiceMediaJobSucceeded(id: string, result: ServiceMe
     const locked = await client.query<JobRow>(`SELECT ${JOB_COLUMNS} FROM service_media_jobs WHERE id = $1 FOR UPDATE`, [id]);
     if (!locked.rows[0]) return null;
     const current = mapJob(locked.rows[0]);
-    if (current.state === "cancelled") return current;
+    if (current.state !== "running") return current;
     const updated = await client.query<JobRow>(
       `UPDATE service_media_jobs
           SET state = 'succeeded', result = $2::jsonb, error_code = NULL, error_message = NULL,
               completed_at = now(), updated_at = now()
-        WHERE id = $1
+        WHERE id = $1 AND state = 'running'
         RETURNING ${JOB_COLUMNS}`,
       [id, JSON.stringify(result)],
     );
@@ -712,12 +712,12 @@ export async function markServiceMediaJobFailed(
     const locked = await client.query<JobRow>(`SELECT ${JOB_COLUMNS} FROM service_media_jobs WHERE id = $1 FOR UPDATE`, [id]);
     if (!locked.rows[0]) return null;
     const current = mapJob(locked.rows[0]);
-    if (current.state === "cancelled") return current;
+    if (current.state !== "running") return current;
     const updated = await client.query<JobRow>(
       `UPDATE service_media_jobs
           SET state = 'failed', error_code = $2, error_message = $3,
               completed_at = now(), updated_at = now()
-        WHERE id = $1
+        WHERE id = $1 AND state = 'running'
         RETURNING ${JOB_COLUMNS}`,
       [id, code, message.slice(0, 256)],
     );
@@ -725,6 +725,57 @@ export async function markServiceMediaJobFailed(
     await appendServiceMediaEvent(client, id, "failed", "failed", { code });
     await recordServiceMediaLedger(client, job, "failed", { code });
     return job;
+  });
+}
+
+export async function failStaleRunningServiceMediaJobs(
+  staleSeconds = 1_800,
+  limit = 50,
+): Promise<string[]> {
+  if (!getPool()) return [];
+  const safeStaleSeconds = Math.max(60, Math.trunc(staleSeconds));
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+
+  return transaction(async (client) => {
+    const stale = await client.query<JobRow>(
+      `SELECT ${JOB_COLUMNS}
+         FROM service_media_jobs
+        WHERE state = 'running'
+          AND started_at IS NOT NULL
+          AND started_at <= now() - ($1 * interval '1 second')
+        ORDER BY started_at ASC
+        LIMIT $2
+        FOR UPDATE SKIP LOCKED`,
+      [safeStaleSeconds, safeLimit],
+    );
+
+    const failedIds: string[] = [];
+    for (const row of stale.rows) {
+      const current = mapJob(row);
+      const updated = await client.query<JobRow>(
+        `UPDATE service_media_jobs
+            SET state = 'failed',
+                error_code = 'PROVIDER_REQUEST_FAILED',
+                error_message = 'Media task execution was interrupted',
+                completed_at = now(),
+                updated_at = now()
+          WHERE id = $1 AND state = 'running'
+          RETURNING ${JOB_COLUMNS}`,
+        [current.id],
+      );
+      if (!updated.rows[0]) continue;
+      const job = mapJob(updated.rows[0]);
+      await appendServiceMediaEvent(client, job.id, "failed", "failed", {
+        code: "PROVIDER_REQUEST_FAILED",
+        recovered: true,
+      });
+      await recordServiceMediaLedger(client, job, "failed", {
+        code: "PROVIDER_REQUEST_FAILED",
+        recovered: true,
+      });
+      failedIds.push(job.id);
+    }
+    return failedIds;
   });
 }
 

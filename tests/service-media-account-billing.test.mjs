@@ -77,6 +77,6 @@ test("service media billing persists pending debits, surfaces insufficient credi
   assert.doesNotMatch(billing, /refundEffectiveCredits\(/);
 
   assert.match(runner, /refundServiceMediaJobIfNeeded/);
-  assert.match(runner, /if \(finalJob\?\.state === "cancelled"\) await refundServiceMediaJobIfNeeded\(job\.id\)/);
-  assert.match(runner, /await refundServiceMediaJobIfNeeded\(job\.id\)/);
+  assert.match(runner, /refund:\s*refundServiceMediaJobIfNeeded/);
+  assert.match(runner, /\["failed", "cancelled"\]\.includes\(finalJob\.state\)/);
 });

@@ -165,6 +165,35 @@ async function rehostOne(url: string, keyHint: string, cfg: StorageConfig): Prom
   }
 }
 
+async function rehostOneStrict(url: string, keyHint: string, cfg: StorageConfig): Promise<string> {
+  if (!url) throw new Error("service_media_output_storage_failed");
+  if (url === cfg.publicBaseUrl || url.startsWith(`${cfg.publicBaseUrl}/`)) return url;
+
+  try {
+    const res = await fetch(url);
+    if (!res.ok || !res.body) throw new Error("output_download_failed");
+    const contentType = res.headers.get("content-type");
+    const ext = guessExt(url, contentType);
+    const key = `generated/${keyHint}.${ext}`;
+    const body = Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
+    await new Upload({
+      client: getClient(cfg),
+      params: {
+        Bucket: cfg.bucket,
+        Key: key,
+        Body: body,
+        ContentType: contentType || "application/octet-stream",
+        ...(cfg.acl ? { ACL: cfg.acl as never } : {}),
+      },
+    }).done();
+    return `${cfg.publicBaseUrl}/${key}`;
+  } catch {
+    // Public v1 media results must never expose the provider URL, including in
+    // an exception that may be normalized into an API response or server log.
+    throw new Error("service_media_output_storage_failed");
+  }
+}
+
 /**
  * Re-host a set of urls tied to one asset id. Returns a same-length array; any
  * url that can't be moved (or if storage is off) is passed through untouched.
@@ -192,4 +221,21 @@ export async function rehostAssetUrls(
     thumb = idx >= 0 ? mapped[idx] : await rehostOne(cleanThumb, `${assetId}/thumb`, cfg);
   }
   return { urls: mapped, thumbnailUrl: thumb };
+}
+
+/**
+ * Provider-neutral output hosting for the public v1 media API. Unlike the
+ * compatibility helper above, this fails closed when storage is unavailable
+ * or any output cannot be copied into AIVO-controlled object storage.
+ */
+export async function rehostAssetUrlsStrict(
+  assetId: string,
+  urls: string[],
+): Promise<{ urls: string[] }> {
+  const cfg = readConfig();
+  if (!cfg) throw new Error("service_media_output_storage_unavailable");
+  const mapped = await Promise.all(
+    urls.map((url, index) => rehostOneStrict(url, `${assetId}/${index}`, cfg)),
+  );
+  return { urls: mapped };
 }

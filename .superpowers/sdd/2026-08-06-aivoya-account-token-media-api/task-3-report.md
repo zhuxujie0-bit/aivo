@@ -79,3 +79,36 @@ Results:
 ## Remaining Concern
 
 - `chargeServiceMediaJob` is implemented but not yet wired into the create-route scheduling path in this task, because Task 3 scope did not permit route-file changes. The expected caller-facing `AIVO_INSUFFICIENT_CREDITS` behavior at request time should be completed when Task 4 updates the v1 media routes.
+
+## Fix round 1
+
+### Root cause
+
+`claimServiceMediaJob` only gated on `state === "queued"`, so account-billed jobs with a non-null `creditUserId` could still transition `queued -> running` while `creditState` was `unbilled` or `pending`. That allowed a race where a runner could start provider work before debit confirmation. The SQL `UPDATE` also lacked the same billing predicate, so the transition rule was not enforced at the persistence boundary.
+
+### Changes
+
+- Updated [`src/lib/service-media/store.ts`](/private/tmp/aivo-aivoya-swagger-dev/src/lib/service-media/store.ts):
+  - `claimServiceMediaJob` now returns the queued row unchanged when `creditUserId` is present and `creditState !== "charged"`.
+  - The `UPDATE ... SET state = 'running'` predicate now requires `state = 'queued' AND (credit_user_id IS NULL OR credit_state = 'charged')`.
+  - Legacy jobs with `credit_user_id IS NULL` keep the previous runnable behavior.
+
+- Updated [`tests/service-media-account-billing.test.mjs`](/private/tmp/aivo-aivoya-swagger-dev/tests/service-media-account-billing.test.mjs):
+  - Added a focused regression check proving account-billed jobs require `charged` before the runner claim can advance them.
+  - Added a companion assertion proving the SQL predicate still allows legacy jobs with no credit owner.
+  - Tests remain source-only and do not trigger provider or paid-credit activity.
+
+### Results
+
+Commands run for this fix round:
+
+```bash
+node --test tests/service-media-account-billing.test.mjs tests/service-media-persistence.test.mjs
+npx tsc --noEmit --pretty false
+git diff --check
+```
+
+Results:
+- Focused tests: pass (7/7)
+- TypeScript compile: pass
+- Patch hygiene: pass

@@ -420,13 +420,20 @@ export async function claimServiceMediaJob(id: string): Promise<ServiceMediaJob 
     if (!locked.rows[0]) return null;
     const current = mapJob(locked.rows[0]);
     if (current.state !== "queued") return current;
+    if (current.creditUserId && current.creditState !== "charged") return current;
     const updated = await client.query<JobRow>(
       `UPDATE service_media_jobs
           SET state = 'running', started_at = now(), updated_at = now()
         WHERE id = $1
+          AND state = 'queued'
+          AND (
+            credit_user_id IS NULL
+            OR credit_state = 'charged'
+          )
         RETURNING ${JOB_COLUMNS}`,
       [id],
     );
+    if (!updated.rows[0]) return current;
     const job = mapJob(updated.rows[0]!);
     await appendServiceMediaEvent(client, id, "running", "started", { operation: job.operation });
     await recordServiceMediaLedger(client, job, "started");

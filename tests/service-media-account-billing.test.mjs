@@ -43,6 +43,20 @@ test("service media settlement store methods enforce locked one-way charge and r
   assert.match(store, /creditAmount:\s*serviceMediaOperationCost\(command\.operation\)/);
 });
 
+test("service media runner claims only charged account jobs while preserving legacy queued jobs", async () => {
+  const store = await source("src/lib/service-media/store.ts");
+
+  assert.match(store, /if \(current\.state !== "queued"\) return current;/);
+  assert.match(
+    store,
+    /if \(current\.creditUserId && current\.creditState !== "charged"\) return current;/,
+  );
+  assert.match(
+    store,
+    /WHERE id = \$1\s+AND state = 'queued'\s+AND \(\s*credit_user_id IS NULL\s+OR credit_state = 'charged'\s*\)/s,
+  );
+});
+
 test("service media billing persists pending debits, surfaces insufficient credits, and refunds from the original source", async () => {
   const [billing, runner] = await Promise.all([
     source("src/lib/service-media/billing.ts"),

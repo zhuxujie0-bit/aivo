@@ -14,9 +14,11 @@ test("service media creates a unified job and returns the required 202 envelope"
     source("src/lib/service-media/auth.ts"),
   ]);
 
-  assert.match(mediaAuth, /requirePublicApiPrincipal\(headers\)/);
+  assert.match(mediaAuth, /serviceAccountId:\s*string/);
+  assert.match(mediaAuth, /export function requireServiceAuth\(headers: Headers\): ServiceMediaPrincipal/);
+  assert.match(mediaAuth, /AIVO_INTERNAL_SERVICE_TOKEN/);
+  assert.match(mediaAuth, /timingSafeEqual/);
   assert.match(mediaAuth, /requireAccountMediaPrincipal/);
-  assert.doesNotMatch(mediaAuth, /AIVO_INTERNAL_SERVICE_TOKEN/);
   assert.match(route, /requireServiceAuth/);
   assert.match(route, /Idempotency-Key/);
   assert.match(route, /status:\s*202/);
@@ -26,12 +28,16 @@ test("service media creates a unified job and returns the required 202 envelope"
 });
 
 test("service media status, cancellation and SSE use one service-authenticated job namespace", async () => {
-  const [status, cancel, events] = await Promise.all([
+  const [status, cancel, events, mediaAuth] = await Promise.all([
     source("src/app/api/v1/media/jobs/[id]/route.ts"),
     source("src/app/api/v1/media/jobs/[id]/cancel/route.ts"),
     source("src/app/api/v1/media/jobs/[id]/events/route.ts"),
+    source("src/lib/service-media/auth.ts"),
   ]);
 
+  assert.match(mediaAuth, /export type ServiceMediaPrincipal = \{/);
+  assert.match(mediaAuth, /serviceAccountId:\s*string/);
+  assert.match(mediaAuth, /workspaceId:\s*string/);
   assert.match(status, /requireServiceAuth/);
   assert.match(status, /JOB_NOT_FOUND/);
   assert.match(cancel, /requireServiceAuth/);

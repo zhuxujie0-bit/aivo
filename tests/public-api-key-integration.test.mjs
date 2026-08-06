@@ -33,7 +33,12 @@ test("account API keys are the same bearer keys accepted by the public media API
   assert.match(auth, /timingSafeEqual/);
   assert.match(mediaAuth, /requirePublicApiPrincipal\(headers\)/);
   assert.match(mediaAuth, /requireAccountMediaPrincipal/);
-  assert.doesNotMatch(mediaAuth, /AIVO_INTERNAL_SERVICE_TOKEN/);
+  assert.match(mediaAuth, /requireAccountMediaWriteScope/);
+  assert.match(mediaAuth, /PUBLIC_MEDIA_JOBS_WRITE_SCOPE/);
+  assert.match(mediaAuth, /operation === "poster"/);
+  assert.match(mediaAuth, /AIVO_INTERNAL_SERVICE_TOKEN/);
+  assert.match(mediaAuth, /export function requireServiceAuth\(headers: Headers\): ServiceMediaPrincipal/);
+  assert.doesNotMatch(mediaAuth, /export async function requireServiceAuth/);
 
   assert.match(metadataRoute, /resolveRequestSession/);
   assert.match(metadataRoute, /getAccountApiKeyMetadata/);

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { PublicApiError } from "@/lib/public-api/contracts";
 import {
   PUBLIC_MEDIA_JOBS_WRITE_SCOPE,
@@ -13,7 +14,10 @@ export type AccountMediaPrincipal = {
   scopes: readonly string[];
 };
 
-export type ServiceMediaPrincipal = AccountMediaPrincipal;
+export type ServiceMediaPrincipal = {
+  serviceAccountId: string;
+  workspaceId: string;
+};
 
 const WORKSPACE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 
@@ -23,6 +27,17 @@ function requireWorkspaceId(headers: Headers): string {
     throw new ServiceMediaError("VALIDATION_ERROR", 400, "X-AIVO-Workspace is required and invalid");
   }
   return workspaceId;
+}
+
+function invalidAuth(): never {
+  throw new ServiceMediaError("AIVO_SERVICE_AUTH_INVALID", 401, "Service authentication is invalid");
+}
+
+function bearer(headers: Headers): string {
+  const raw = headers.get("Authorization")?.trim() ?? "";
+  const match = /^Bearer ([^\s]+)$/i.exec(raw);
+  if (!match) invalidAuth();
+  return match[1]!;
 }
 
 export async function requireAccountMediaPrincipal(headers: Headers): Promise<AccountMediaPrincipal> {
@@ -58,6 +73,22 @@ export function requireAccountMediaWriteScope(
   );
 }
 
-export async function requireServiceAuth(headers: Headers): Promise<ServiceMediaPrincipal> {
-  return requireAccountMediaPrincipal(headers);
+export function requireServiceAuth(headers: Headers): ServiceMediaPrincipal {
+  const expected = process.env.AIVO_INTERNAL_SERVICE_TOKEN?.trim();
+  const actual = bearer(headers);
+  if (!expected) invalidAuth();
+
+  const expectedBuffer = Buffer.from(expected);
+  const actualBuffer = Buffer.from(actual);
+  if (
+    expectedBuffer.length !== actualBuffer.length ||
+    !crypto.timingSafeEqual(expectedBuffer, actualBuffer)
+  ) {
+    invalidAuth();
+  }
+
+  return {
+    serviceAccountId: process.env.AIVO_INTERNAL_SERVICE_ACCOUNT_ID?.trim() || "aivoya-service",
+    workspaceId: requireWorkspaceId(headers),
+  };
 }

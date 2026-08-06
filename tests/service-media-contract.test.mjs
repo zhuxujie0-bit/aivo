@@ -83,3 +83,10 @@ test("service media runner charges account-key owner credits and never browser-u
   assert.doesNotMatch(runner, /chargeForGeneration/);
   assert.doesNotMatch(operations, /runAiToolCharge/);
 });
+
+test("AIVOYA catalog documents account-key billing without an internal service token", async () => {
+  const catalog = await source("docs/aivoya-api-catalog.md");
+
+  assert.match(catalog, /Key 所属 AIVO 账号的有效算力余额/);
+  assert.doesNotMatch(catalog, /AIVO_INTERNAL_SERVICE_TOKEN/);
+});

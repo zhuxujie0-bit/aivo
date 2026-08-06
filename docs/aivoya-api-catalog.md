@@ -7,7 +7,7 @@
 本文件列出两层接口，不能混用：
 
 1. **当前 AIVO 内部路由**：已经被 AIVO 网页使用，但依赖浏览器登录 Cookie、AIVO 用户算力和页面数据结构。它们不能直接暴露给 AIVOYA，也不能把 Fal、OpenAI、Ark、HeyGen 密钥交给 AIVOYA。
-2. **AIVO 服务间 API**：AIVOYA 应调用这一层。统一使用服务间 Token、异步 Job、任务查询和稳定错误码。第一批图片任务已在 AIVO 的 `/api/v1/media/*` 落地。
+2. **AIVO 账号 Key 媒体 API**：AIVOYA 应调用这一层。统一使用 AIVO 账号生成的 `aivo_live_...` Key、异步 Job、任务查询和稳定错误码。第一批图片任务已在 AIVO 的 `/api/v1/media/*` 落地。
 
 推荐职责边界：
 
@@ -118,18 +118,20 @@ AIVO：供应商路由、供应商密钥、媒体 Job、结果标准化
 ### 4.1 认证和共用 Header
 
 ```http
-Authorization: Bearer <AIVO_INTERNAL_SERVICE_TOKEN>
+Authorization: Bearer aivo_live_...
 Content-Type: application/json
 Idempotency-Key: <aivoya-tenant-and-request-unique-key>
-X-AIVO-Workspace: <aivoya-tenant-id>
+X-AIVO-Workspace: aivoya
 ```
 
-- Token 只保存在 AIVOYA 后端/Worker 环境变量，绝不下发给浏览器或 Agent。AIVO 侧使用 `AIVO_INTERNAL_SERVICE_TOKEN` 校验；测试与生产必须配置不同的高随机 Token。
-- AIVO 不返回 Fal、OpenAI、Ark、HeyGen 的原始字段、模型密钥或 Provider Job ID。
-- `X-AIVO-Workspace` 会记录到 Job 和内部审计账本，事件会按 Job 归属隔离；AIVOYA 必须从可信的服务端租户上下文写入它。
-- 每次 `POST` 必须带 `Idempotency-Key`。同一个服务账号、工作区、键和请求体会返回同一个 Job；同键但不同请求体返回 `409 IDEMPOTENCY_CONFLICT`。
+- AIVO 账号持有人在 AIVO 账号设置中创建或轮换自己的 Key，把完整 Key 交给 AIVOYA 后端/Worker 保存；Key 不允许下发给浏览器或 Agent。
+- 新创建或轮换的 Key 应包含 `media.jobs.write` 和 `media.jobs.read`。`media.jobs.write` 可创建首批全部七个图片 operation；旧 Key 如果只有 `media.poster.write`，只能创建 `poster`，要创建 `product_image`、`scene_replace`、`cutout`、`upscale`、`recolor`、`image_translate` 必须轮换 Key。查询状态和 SSE 必须有 `media.jobs.read`。
+- AIVO 不需要 AIVOYA 共享服务 Token；AIVO 不返回 Fal、OpenAI、Ark、HeyGen 的原始字段、供应商密钥、供应商 Job ID 或供应商原始错误。
+- `X-AIVO-Workspace: aivoya` 只作为审计、事件隔离和幂等命名空间，永远不是扣费主体，也不能选择或冒充被扣费账号。
+- 计费主体只来自 `Authorization` 中 Key 所属 AIVO 账号的有效算力余额（个人余额或企业有效权益）。AIVO 服务端按 operation 计算成本，在调度供应商前扣费；失败或取消进入终态的已扣费 Job 会退回原扣费来源。
+- 每次 `POST` 必须带唯一 `Idempotency-Key`。同一个 Key、工作区、键和请求体会返回同一个 Job；同键但不同请求体返回 `409 IDEMPOTENCY_CONFLICT`。
 - 图片输入 URL 必须是公开 HTTPS 地址，并且主机名须与 AIVO 的 `AIVO_SERVICE_ALLOWED_INPUT_HOSTS` 环境变量白名单**精确匹配**；配置 `aivoya-cdn.example` 不会自动允许它的子域名。
-- 为兼容既有 AIVO 公开 API Key，未携带 `X-AIVO-Workspace` 的旧任务查询和取消请求仍走旧接口；AIVOYA 请求必须携带该 Header，因此只会进入本节的内部服务鉴权与独立账本。
+- 为兼容既有 AIVO 公开 API Key，未携带 `X-AIVO-Workspace` 的旧任务查询和取消请求仍走旧接口；AIVOYA 请求必须携带该 Header，因此只会进入本节的账号 Key 媒体 Job 账本。
 
 ### 4.2 创建统一媒体任务
 
@@ -265,10 +267,10 @@ POST /api/v1/media/jobs
 | 项目 | 状态 |
 | --- | --- |
 | AIVO 内部媒体能力 | 已存在，可复用 |
-| AIVO 用户 API Key 的生成/哈希验证函数 | 已存在，但未接入外部媒体路由 |
-| AIVO 服务间 Token 鉴权 | 已实现：`Authorization: Bearer` + `X-AIVO-Workspace`，与浏览器会话隔离 |
+| AIVO 用户 API Key 的生成/哈希验证函数 | 已接入外部媒体路由；新 Key 支持 `media.jobs.write` / `media.jobs.read` |
+| AIVO 账号 Key 鉴权 | 已实现：`Authorization: Bearer aivo_live_...` + `X-AIVO-Workspace`，与浏览器会话隔离 |
 | `/api/v1/media/jobs` 创建接口 | 已实现：入队后返回 `202` |
-| AIVO 媒体 Job 表、幂等记录、事件表 | 已实现：运行 `sql/0032_service_media_jobs.sql` 后启用 |
+| AIVO 媒体 Job 表、幂等记录、事件表 | 已实现：先运行 `sql/0032_service_media_jobs.sql`，再运行 `sql/0033_service_media_account_billing.sql` |
 | AIVO 统一查询、取消、SSE 接口 | 已实现：状态、取消、`Last-Event-ID` 续传 |
 | AIVOYA `AivoApiProvider` | 未实现 |
 | AIVOYA Worker 下载结果并创建 `ContentAsset` | 未实现 |
@@ -276,10 +278,10 @@ POST /api/v1/media/jobs
 
 ### 6.1 AIVO 部署配置
 
-1. 在 AIVO 测试/生产环境分别设置 `AIVO_INTERNAL_SERVICE_TOKEN`，以及可选的 `AIVO_INTERNAL_SERVICE_ACCOUNT_ID`。
+1. 不配置 AIVOYA 共享服务 Token，也不配置共享服务账号；AIVOYA 保存 AIVO 账号持有人提供的 `aivo_live_...` Key。
 2. 设置 `AIVO_SERVICE_ALLOWED_INPUT_HOSTS`，例如 `aivoya-storage.example,aivoya-cdn.example`；不要写入 `*`，每个域名均为精确匹配。
-3. 对目标 PostgreSQL 执行一次：`psql "$DATABASE_URL" -f sql/0032_service_media_jobs.sql`。
-4. AIVOYA 使用独立的服务端环境变量保存 Token，创建任务后轮询 `status_url` 或订阅 SSE；AIVO 内部只写审计账本，绝不扣任何 AIVO 网页用户算力。
+3. 对目标 PostgreSQL 依次执行：`psql "$DATABASE_URL" -f sql/0032_service_media_jobs.sql`，再执行 `psql "$DATABASE_URL" -f sql/0033_service_media_account_billing.sql`。
+4. AIVOYA 创建任务后轮询 `status_url` 或订阅 SSE；AIVO 工作区字段只写审计和幂等命名空间，扣费只扣 Key 所属账号的有效算力。
 
 ### 6.2 OpenAPI 和 Swagger
 
@@ -289,28 +291,27 @@ POST /api/v1/media/jobs
 | 地址 | 用途 |
 | --- | --- |
 | `GET /api/v1/openapi.json` | OpenAPI 3.1 JSON。AIVOYA 可导入 Postman、Apifox 或自己的 SDK 生成器。 |
-| `GET /api/v1/docs` | 同源 Swagger UI。仅供已获授权的后端开发者输入服务 Token 后调试，不可嵌入 AIVOYA 前端。 |
+| `GET /api/v1/docs` | 同源 Swagger UI。仅供已获授权的后端开发者输入 AIVO 账号 Key 后调试，不可嵌入 AIVOYA 前端。 |
 
-Swagger UI 不会预填、保存或返回服务 Token。AIVOYA 的生产代码应从自己的服务端环境变量读取 Token，使用 `Authorization: Bearer <token>`、`X-AIVO-Workspace` 和每次创建任务的 `Idempotency-Key` 调用 API。
+Swagger UI 不会预填、保存或返回 AIVO 账号 Key。AIVOYA 的生产代码应从自己的服务端环境变量读取 Key，使用 `Authorization: Bearer aivo_live_...`、`X-AIVO-Workspace: aivoya` 和每次创建任务的唯一 `Idempotency-Key` 调用 API。
 
 ### 6.3 DEV 安全启用步骤
 
-合并到 `dev` 后，在 GitHub repository secrets 配置以下值，再手动运行 `Provision AIVOYA Service DEV` workflow：
+合并到 `dev` 后，如需启用 DEV 文档和白名单，只使用现有 ECS SSH 部署密钥手动运行 `Provision AIVOYA Service DEV` workflow；本任务不部署。
 
 | Secret | 用途 |
 | --- | --- |
-| `AIVO_INTERNAL_SERVICE_TOKEN` | AIVOYA 后端调用 AIVO 的独立服务 Token；不能放入浏览器、代码或聊天记录。 |
 | `ECS_KNOWN_HOSTS` | DEV 服务器的固定 SSH `known_hosts` 公钥行，用于阻止中间人攻击。 |
 | `ECS_HOST`、`ECS_USER`、`ECS_SSH_KEY` | 已有 DEV 部署连接信息。 |
 
-该 workflow 只能从 `dev` 分支手动运行。`allowed_input_hosts` 为空时会保留原白名单；只有显式启用 `clear_allowed_input_hosts` 才会清空它。运行成功后，DEV 可访问 `/api/v1/openapi.json` 和 `/api/v1/docs`。生产环境必须单独配置 Token、主机白名单和部署流程。
+该 workflow 只能从 `dev` 分支手动运行。它应按 `0032`、`0033` 的顺序执行迁移；`allowed_input_hosts` 为空时会保留原白名单；只有显式启用 `clear_allowed_input_hosts` 才会清空它。运行成功后，DEV 可访问 `/api/v1/openapi.json` 和 `/api/v1/docs`。生产环境必须单独配置主机白名单、文档开关和部署流程。
 
 相关实施计划见：[AIVO Media API 与 MCP Gateway 计划](./superpowers/plans/2026-07-24-aivo-media-api-mcp.md)。
 
 ## 7. 给 AIVOYA 开发者的最低接入规则
 
 1. AIVOYA 只从自己的服务端/Worker 调用 AIVO，不允许 Vite 前端直接请求 AIVO。
-2. AIVOYA 不保存 Fal、OpenAI、Ark、HeyGen 的密钥；所有供应商密钥只留在 AIVO。
+2. AIVOYA 不保存 Fal、OpenAI、Ark、HeyGen 的密钥；所有供应商密钥只留在 AIVO，AIVO 也不会返回供应商 Job ID 或供应商原始错误。
 3. AIVOYA 创建任务后只保存 `aivo_job_id`，持续查询状态或消费 SSE；成功后立即下载并归档结果，不能长期依赖供应商临时 URL。
 4. 每一个创建请求都必须带幂等键；同一业务动作重复提交只能得到同一个 Job。
-5. AIVOYA 自己保存 tenant、用户、内容计划和业务配额；AIVO 只保存为媒体执行、审计和成本归属所必需的关联信息。
+5. AIVOYA 自己保存 tenant、用户、内容计划和业务配额；AIVO 只保存为媒体执行、审计和成本归属所必需的关联信息，扣费主体始终是 Key 所属 AIVO 账号。

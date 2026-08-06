@@ -51,10 +51,21 @@ It supports `poster`, `product_image`, `scene_replace`, `cutout`, `upscale`,
 
 - Existing browser routes and their Cookie authentication are unchanged.
 - Existing public poster API callers continue using their current scope.
-- The new `AIVO_INTERNAL_SERVICE_TOKEN` requirement is removed from this media
-  API design. Provider keys remain server-only.
+- Any AIVOYA-shared service-token requirement is removed from this media API
+  design. Provider keys remain server-only.
 - API clients should use HTTPS, keep their account key in server-side secrets,
   and send a new `Idempotency-Key` for every logical creation request.
+
+## DEV Deployment Notes
+
+- Do not deploy this task directly; final branch review happens first.
+- DEV provisioning only needs the current ECS SSH deployment secrets:
+  `ECS_HOST`, `ECS_USER`, `ECS_SSH_KEY`, and pinned `ECS_KNOWN_HOSTS`.
+- Apply migrations in order: `sql/0032_service_media_jobs.sql`, then
+  `sql/0033_service_media_account_billing.sql`.
+- The OpenAPI docs flag and input-host allowlist remain controlled by the
+  existing documented DEV workflow inputs; they do not introduce a shared AIVOYA
+  service token.
 
 ## Validation
 

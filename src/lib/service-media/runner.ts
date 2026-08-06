@@ -1,5 +1,8 @@
 import { rehostAssetUrls } from "@/lib/object-storage";
-import { refundServiceMediaJobIfNeeded } from "@/lib/service-media/billing";
+import {
+  refundServiceMediaJobIfNeeded,
+  startServiceMediaRefundReconciler,
+} from "@/lib/service-media/billing";
 import { executeServiceMediaOperation } from "@/lib/service-media/operations";
 import {
   claimServiceMediaJob,
@@ -9,6 +12,8 @@ import {
 } from "@/lib/service-media/store";
 
 type ProviderFailure = "PROVIDER_NOT_CONFIGURED" | "PROVIDER_RATE_LIMITED" | "PROVIDER_REQUEST_FAILED";
+
+startServiceMediaRefundReconciler();
 
 function publicProviderFailure(error: unknown): { code: ProviderFailure; message: string } {
   const message = error instanceof Error ? error.message : String(error ?? "");

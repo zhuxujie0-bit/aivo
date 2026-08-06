@@ -28,7 +28,7 @@ test("service media settlement store methods enforce locked one-way charge and r
   assert.match(store, /export async function markServiceMediaJobCharged/);
   assert.match(store, /export async function claimServiceMediaJobRefund/);
   assert.match(store, /export async function markServiceMediaJobRefunded/);
-  assert.match(store, /export async function deletePendingServiceMediaJob/);
+  assert.match(store, /export async function confirmOrDeletePendingServiceMediaJob/);
   assert.match(store, /FOR UPDATE/);
   assert.match(store, /credit_state = 'pending'/);
   assert.match(store, /credit_state = 'charged'/);
@@ -63,13 +63,13 @@ test("service media billing persists pending debits, surfaces insufficient credi
     source("src/lib/service-media/runner.ts"),
   ]);
 
-  assert.match(billing, /serviceMediaOperationCost\(job\.operation\)/);
-  assert.match(billing, /getEffectiveCreditBalance\(job\.creditUserId\)/);
+  assert.match(billing, /serviceMediaOperationCost\(current\.operation\)/);
+  assert.match(billing, /getEffectiveBalance\(current\.creditUserId\)/);
   assert.match(billing, /prepareServiceMediaJobCharge/);
   assert.match(billing, /markServiceMediaJobCharged/);
-  assert.match(billing, /deletePendingServiceMediaJob/);
-  assert.match(billing, /chargeCreditsFromSource\(/);
-  assert.match(billing, /refundCreditsToSource\(/);
+  assert.match(billing, /confirmOrDeletePendingServiceMediaJob/);
+  assert.match(billing, /chargeCredits:\s*chargeCreditsFromSource/);
+  assert.match(billing, /refundCredits:\s*refundCreditsToSource/);
   assert.match(billing, /InsufficientCreditsError/);
   assert.match(billing, /AIVO_INSUFFICIENT_CREDITS/);
   assert.match(billing, /service-media:\$\{job\.id\}:charge/);

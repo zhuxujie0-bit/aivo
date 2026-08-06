@@ -37,6 +37,8 @@ LANGUAGE plpgsql AS $$
 DECLARE
   v_balance BIGINT;
   v_existing BIGINT;
+  v_existing_user UUID;
+  v_existing_delta BIGINT;
 BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN
     RAISE EXCEPTION 'invalid_amount';
@@ -44,9 +46,14 @@ BEGIN
 
   -- 幂等短路：同一 ref 已有流水 → 返回当前余额，不重复扣。
   IF p_ref IS NOT NULL THEN
-    SELECT balance_after INTO v_existing
+    SELECT user_id, delta, balance_after
+      INTO v_existing_user, v_existing_delta, v_existing
       FROM credit_ledger WHERE ref = p_ref LIMIT 1;
     IF FOUND THEN
+      IF v_existing_user IS DISTINCT FROM p_user_id
+         OR v_existing_delta IS DISTINCT FROM -p_amount THEN
+        RAISE EXCEPTION 'credit_ref_mismatch';
+      END IF;
       RETURN v_existing;
     END IF;
   END IF;
@@ -55,6 +62,20 @@ BEGIN
   SELECT credits INTO v_balance FROM users WHERE id = p_user_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'user_not_found';
+  END IF;
+
+  -- 等待余额行锁期间，另一个同 ref 请求可能已完成扣费；锁后必须重查。
+  IF p_ref IS NOT NULL THEN
+    SELECT user_id, delta, balance_after
+      INTO v_existing_user, v_existing_delta, v_existing
+      FROM credit_ledger WHERE ref = p_ref LIMIT 1;
+    IF FOUND THEN
+      IF v_existing_user IS DISTINCT FROM p_user_id
+         OR v_existing_delta IS DISTINCT FROM -p_amount THEN
+        RAISE EXCEPTION 'credit_ref_mismatch';
+      END IF;
+      RETURN v_existing;
+    END IF;
   END IF;
 
   IF v_balance < p_amount THEN
@@ -86,6 +107,8 @@ LANGUAGE plpgsql AS $$
 DECLARE
   v_balance BIGINT;
   v_existing BIGINT;
+  v_existing_user UUID;
+  v_existing_delta BIGINT;
 BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN
     RAISE EXCEPTION 'invalid_amount';
@@ -93,9 +116,14 @@ BEGIN
 
   -- 幂等短路：同一 ref 已退过 → 返回当前余额。
   IF p_ref IS NOT NULL THEN
-    SELECT balance_after INTO v_existing
+    SELECT user_id, delta, balance_after
+      INTO v_existing_user, v_existing_delta, v_existing
       FROM credit_ledger WHERE ref = p_ref LIMIT 1;
     IF FOUND THEN
+      IF v_existing_user IS DISTINCT FROM p_user_id
+         OR v_existing_delta IS DISTINCT FROM p_amount THEN
+        RAISE EXCEPTION 'credit_ref_mismatch';
+      END IF;
       RETURN v_existing;
     END IF;
   END IF;
@@ -103,6 +131,20 @@ BEGIN
   SELECT credits INTO v_balance FROM users WHERE id = p_user_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'user_not_found';
+  END IF;
+
+  -- 等待余额行锁期间，另一个同 ref 请求可能已完成退款；锁后必须重查。
+  IF p_ref IS NOT NULL THEN
+    SELECT user_id, delta, balance_after
+      INTO v_existing_user, v_existing_delta, v_existing
+      FROM credit_ledger WHERE ref = p_ref LIMIT 1;
+    IF FOUND THEN
+      IF v_existing_user IS DISTINCT FROM p_user_id
+         OR v_existing_delta IS DISTINCT FROM p_amount THEN
+        RAISE EXCEPTION 'credit_ref_mismatch';
+      END IF;
+      RETURN v_existing;
+    END IF;
   END IF;
 
   UPDATE users SET credits = credits + p_amount

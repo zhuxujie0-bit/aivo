@@ -51,15 +51,20 @@ export async function chargeCreditsFromSource(
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const prior = await client.query(
-      `SELECT organization_id, balance_after
+    const findPrior = () => client.query(
+      `SELECT organization_id, actor_user_id, delta, balance_after
          FROM enterprise_credit_ledger
         WHERE ref = $1
         LIMIT 1`,
       [ref],
     );
+    const prior = await findPrior();
     if (prior.rows[0]) {
-      if (String(prior.rows[0].organization_id) !== organizationId) {
+      if (
+        String(prior.rows[0].organization_id) !== organizationId
+        || String(prior.rows[0].actor_user_id) !== userId
+        || Number(prior.rows[0].delta) !== -amount
+      ) {
         throw new Error("enterprise_credit_ref_source_mismatch");
       }
       await client.query("COMMIT");
@@ -74,6 +79,18 @@ export async function chargeCreditsFromSource(
         FOR UPDATE`,
       [organizationId],
     );
+    const committedWhileWaiting = await findPrior();
+    if (committedWhileWaiting.rows[0]) {
+      if (
+        String(committedWhileWaiting.rows[0].organization_id) !== organizationId
+        || String(committedWhileWaiting.rows[0].actor_user_id) !== userId
+        || Number(committedWhileWaiting.rows[0].delta) !== -amount
+      ) {
+        throw new Error("enterprise_credit_ref_source_mismatch");
+      }
+      await client.query("COMMIT");
+      return Number(committedWhileWaiting.rows[0].balance_after);
+    }
     const balance = Number(locked.rows[0]?.shared_credits ?? -1);
     if (balance < amount) {
       throw new InsufficientCreditsError(Math.max(0, balance), amount);
@@ -111,6 +128,22 @@ export async function refundCreditsToSource(
   organizationId: string | null,
 ): Promise<number | null> {
   if (source === "personal") {
+    const pool = getPool();
+    if (!pool) return null;
+    const original = await pool.query(
+      `SELECT user_id, delta
+         FROM credit_ledger
+        WHERE ref = $1
+        LIMIT 1`,
+      [chargeRef],
+    );
+    if (
+      !original.rows[0]
+      || String(original.rows[0].user_id) !== userId
+      || Number(original.rows[0].delta) !== -amount
+    ) {
+      return null;
+    }
     return refundCredits(userId, amount, reason, refundRef);
   }
   if (!organizationId) return null;
@@ -134,15 +167,20 @@ export async function refundCreditsToSource(
       await client.query("ROLLBACK");
       return null;
     }
-    const prior = await client.query(
-      `SELECT organization_id, balance_after
+    const findPrior = () => client.query(
+      `SELECT organization_id, actor_user_id, delta, balance_after
          FROM enterprise_credit_ledger
         WHERE ref = $1
         LIMIT 1`,
       [refundRef],
     );
+    const prior = await findPrior();
     if (prior.rows[0]) {
-      if (String(prior.rows[0].organization_id) !== organizationId) {
+      if (
+        String(prior.rows[0].organization_id) !== organizationId
+        || String(prior.rows[0].actor_user_id) !== userId
+        || Number(prior.rows[0].delta) !== amount
+      ) {
         throw new Error("enterprise_refund_ref_source_mismatch");
       }
       await client.query("COMMIT");
@@ -156,6 +194,18 @@ export async function refundCreditsToSource(
       [organizationId],
     );
     if (!locked.rows[0]) throw new Error("enterprise_not_found");
+    const committedWhileWaiting = await findPrior();
+    if (committedWhileWaiting.rows[0]) {
+      if (
+        String(committedWhileWaiting.rows[0].organization_id) !== organizationId
+        || String(committedWhileWaiting.rows[0].actor_user_id) !== userId
+        || Number(committedWhileWaiting.rows[0].delta) !== amount
+      ) {
+        throw new Error("enterprise_refund_ref_source_mismatch");
+      }
+      await client.query("COMMIT");
+      return Number(committedWhileWaiting.rows[0].balance_after);
+    }
     const next = Number(locked.rows[0].shared_credits) + amount;
     await client.query(
       `UPDATE enterprise_organizations

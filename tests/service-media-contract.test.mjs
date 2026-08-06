@@ -75,9 +75,9 @@ test("service media runner charges account-key owner credits and never browser-u
   assert.match(runner, /PROVIDER_RATE_LIMITED/);
   assert.match(runner, /PROVIDER_REQUEST_FAILED/);
   assert.match(runner, /recordServiceMediaLedger/);
-  assert.match(billing, /getEffectiveCreditBalance\(job\.creditUserId\)/);
-  assert.match(billing, /chargeCreditsFromSource\(/);
-  assert.match(billing, /refundCreditsToSource\(/);
+  assert.match(billing, /getEffectiveBalance\(current\.creditUserId\)/);
+  assert.match(billing, /chargeCredits:\s*chargeCreditsFromSource/);
+  assert.match(billing, /refundCredits:\s*refundCreditsToSource/);
   assert.match(store, /api_client_id = \$1 AND workspace_id = \$2/);
   assert.match(store, /credit_state/);
   assert.doesNotMatch(runner, /chargeForGeneration/);

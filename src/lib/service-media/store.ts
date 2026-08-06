@@ -109,6 +109,22 @@ const JOB_COLUMNS = `
   credit_state, created_at, updated_at, started_at, completed_at,
   cancelled_at`;
 
+let localSettlementQueue: Promise<void> = Promise.resolve();
+
+async function withLocalSettlementSlot<T>(action: () => Promise<T>): Promise<T> {
+  const previous = localSettlementQueue;
+  let release!: () => void;
+  localSettlementQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    return await action();
+  } finally {
+    release();
+  }
+}
+
 function storageUnavailable(): never {
   throw new ServiceMediaError("PROVIDER_REQUEST_FAILED", 502, "Service task storage is unavailable");
 }
@@ -411,6 +427,31 @@ export async function findServiceMediaJobForRunner(id: string): Promise<ServiceM
   return rows[0] ? mapJob(rows[0]) : null;
 }
 
+export async function withServiceMediaJobSettlementLock<T>(
+  id: string,
+  action: () => Promise<T>,
+): Promise<T> {
+  return withLocalSettlementSlot(async () => {
+    const pool = getPool();
+    if (!pool) storageUnavailable();
+    const client = await pool.connect();
+    const lockNamespace = "service-media-settlement";
+    try {
+      await client.query(
+        "SELECT pg_advisory_lock(hashtext($1), hashtext($2))",
+        [lockNamespace, id],
+      );
+      return await action();
+    } finally {
+      await client.query(
+        "SELECT pg_advisory_unlock(hashtext($1), hashtext($2))",
+        [lockNamespace, id],
+      ).catch(() => undefined);
+      client.release();
+    }
+  });
+}
+
 export async function claimServiceMediaJob(id: string): Promise<ServiceMediaJob | null> {
   return transaction(async (client) => {
     const locked = await client.query<JobRow>(
@@ -508,17 +549,65 @@ export async function markServiceMediaJobCharged(id: string): Promise<ServiceMed
   });
 }
 
-export async function deletePendingServiceMediaJob(id: string): Promise<void> {
-  await transaction(async (client) => {
+export async function confirmOrDeletePendingServiceMediaJob(
+  id: string,
+): Promise<ServiceMediaJob | null> {
+  return transaction(async (client) => {
     const locked = await client.query<JobRow>(
       `SELECT ${JOB_COLUMNS} FROM service_media_jobs WHERE id = $1 FOR UPDATE`,
       [id],
     );
-    if (!locked.rows[0]) return;
+    if (!locked.rows[0]) return null;
 
     const current = mapJob(locked.rows[0]);
-    if (current.state !== "queued") return;
-    if (current.creditState !== "pending") return;
+    if (current.state !== "queued") return current;
+    if (current.creditState === "charged") return current;
+    if (current.creditState !== "pending") return current;
+    if (
+      !current.creditUserId
+      || !current.creditRef
+      || !current.creditSource
+      || current.creditAmount <= 0
+    ) {
+      throw new Error("service_media_pending_charge_metadata_missing");
+    }
+
+    const ledger = current.creditSource === "personal"
+      ? await client.query<{ owner_id: string; actor_user_id: string | null; delta: number | string }>(
+          `SELECT user_id::text AS owner_id, NULL::text AS actor_user_id, delta
+             FROM credit_ledger
+            WHERE ref = $1
+            LIMIT 1`,
+          [current.creditRef],
+        )
+      : await client.query<{ owner_id: string; actor_user_id: string | null; delta: number | string }>(
+          `SELECT organization_id::text AS owner_id, actor_user_id::text, delta
+             FROM enterprise_credit_ledger
+            WHERE ref = $1
+            LIMIT 1`,
+          [current.creditRef],
+        );
+
+    const entry = ledger.rows[0];
+    if (entry) {
+      const expectedOwner = current.creditSource === "personal"
+        ? current.creditUserId
+        : current.creditOrganizationId;
+      const ownerMatches = expectedOwner !== null && entry.owner_id === expectedOwner;
+      const actorMatches = current.creditSource === "personal"
+        || entry.actor_user_id === current.creditUserId;
+      if (!ownerMatches || !actorMatches || Number(entry.delta) !== -current.creditAmount) {
+        throw new Error("service_media_credit_ref_mismatch");
+      }
+      const updated = await client.query<JobRow>(
+        `UPDATE service_media_jobs
+            SET credit_state = 'charged', updated_at = now()
+          WHERE id = $1 AND credit_state = 'pending'
+          RETURNING ${JOB_COLUMNS}`,
+        [id],
+      );
+      return updated.rows[0] ? mapJob(updated.rows[0]) : current;
+    }
 
     await client.query(`DELETE FROM service_media_idempotency WHERE job_id = $1`, [id]);
     await client.query(
@@ -528,6 +617,7 @@ export async function deletePendingServiceMediaJob(id: string): Promise<void> {
           AND credit_state = 'pending'`,
       [id],
     );
+    return null;
   });
 }
 
@@ -553,6 +643,22 @@ export async function claimServiceMediaJobRefund(id: string): Promise<Refundable
     }
     return null;
   });
+}
+
+export async function listServiceMediaJobsNeedingRefund(limit = 50): Promise<string[]> {
+  const pool = getPool();
+  if (!pool) return [];
+  const boundedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id
+       FROM service_media_jobs
+      WHERE state IN ('failed', 'cancelled')
+        AND credit_state IN ('charged', 'refunding')
+      ORDER BY updated_at ASC
+      LIMIT $1`,
+    [boundedLimit],
+  );
+  return rows.map((row) => row.id);
 }
 
 export async function markServiceMediaJobRefunded(id: string): Promise<void> {

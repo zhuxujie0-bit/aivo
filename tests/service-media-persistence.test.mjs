@@ -46,6 +46,7 @@ test("service media account billing migration adds api-client ownership and dura
   assert.match(migration, /credit_organization_id UUID/i);
   assert.match(migration, /credit_state VARCHAR\(16\) NOT NULL DEFAULT 'unbilled'/i);
   assert.match(migration, /CHECK\s*\(credit_state IN \('unbilled', 'pending', 'charged', 'refunding', 'refunded'\)\)/i);
+  assert.match(migration, /DROP CONSTRAINT IF EXISTS service_media_jobs_credit_state_check/i);
   assert.match(migration, /UNIQUE INDEX .*credit_ref/i);
   assert.doesNotMatch(migration, /RENAME COLUMN service_account_id TO api_client_id/i);
 

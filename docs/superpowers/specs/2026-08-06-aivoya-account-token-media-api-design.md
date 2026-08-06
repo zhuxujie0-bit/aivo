@@ -22,16 +22,21 @@ It supports `poster`, `product_image`, `scene_replace`, `cutout`, `upscale`,
 
 ## Authentication And Authorization
 
-1. AIVOYA calls AIVO from its backend with `Authorization: Bearer aivo_live_...`.
+1. The AIVO account holder creates or rotates a normal AIVO Key in account
+   settings, gives it to AIVOYA, and AIVOYA calls AIVO from its backend with
+   `Authorization: Bearer aivo_live_...`.
 2. The API verifies the key through the existing `public_api_keys` and
    `api_clients` records. Raw keys are never stored or returned.
 3. The principal bound to the key supplies the billing account. A user-owned key
-   may run paid media work; unaffiliated or revoked keys are rejected.
+   may run paid media work from the Key owner's effective personal or enterprise
+   credit balance; unaffiliated or revoked keys are rejected.
 4. New account-generated keys receive `media.jobs.write` and
    `media.jobs.read`. Existing `media.poster.write` keys retain poster-only
    compatibility and must be rotated to access the additional operations.
-5. `X-AIVO-Workspace` remains required for AIVOYA requests, but is audit-only.
-   It cannot select or impersonate the account that is billed.
+5. `X-AIVO-Workspace: aivoya` remains required for AIVOYA requests, but the
+   workspace is an audit and idempotency namespace, not a billing owner. It
+   cannot select or impersonate the account that is billed.
+6. Each create request sends a unique `Idempotency-Key`.
 
 ## Billing And Job Lifecycle
 
@@ -41,9 +46,10 @@ It supports `poster`, `product_image`, `scene_replace`, `cutout`, `upscale`,
    charge the authenticated account through `chargeEffectiveCredits` or its
    existing exact-source equivalent.
 4. Return `202` with a stable job ID and status URL.
-5. Submit the existing internal operation without exposing supplier job IDs or
-   credentials. On an unsuccessful terminal outcome, refund exactly the initial
-   charge using the job-specific idempotent credit reference.
+5. Submit the existing internal operation without exposing supplier job IDs,
+   provider credentials, or raw provider errors. On a failed or cancelled
+   terminal outcome, refund exactly the initial charge to the original credit
+   source using the job-specific idempotent credit reference.
 6. The status and SSE endpoints only return records belonging to the same API
    client and workspace.
 

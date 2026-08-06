@@ -25,3 +25,11 @@ All verification was static/build/test only and did not submit provider generati
 - Did not deploy and did not push, per controller instruction.
 - Existing Node warnings appeared during verification: `[UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental`; `npm test` also emitted existing module-type warnings for a couple of ES-module parsed files. No command failed because of these warnings.
 - Pre-existing untracked file left untouched and unstaged: `docs/superpowers/plans/2026-08-06-aivoya-account-token-media-api.md`.
+
+## Fix Round 1
+
+- Addressed P2 review feedback by expanding `tests/service-media-contract.test.mjs` with targeted positive and negative contract assertions across all three AIVOYA-facing docs: the catalog, API route table, and design spec.
+- The new assertions cover Key creation/rotation, `Authorization: Bearer aivo_live_...`, `X-AIVO-Workspace: aivoya`, unique `Idempotency-Key`, `media.jobs.write` / `media.jobs.read`, legacy `media.poster.write` poster-only compatibility, Key-owner effective credits, pre-schedule charging, fail/cancel refund to original source, audit-only workspace behavior, provider isolation, and ECS SSH-only DEV prerequisites including `ECS_KNOWN_HOSTS`.
+- Focused test RED exposed two documentation gaps: the API route table did not mention the ECS SSH prerequisites, and the design spec did not explicitly spell out account-holder Key rotation, `aivoya` workspace value, unique idempotency, original-source refund, and raw provider error isolation. Patched those docs.
+- Verification after the fix: `node --test tests/service-media-contract.test.mjs` passed 9/9; `npm test` passed 266/266; `npx tsc --noEmit` passed; `npm run build` passed; `git diff --check` passed.
+- No provider calls were made.

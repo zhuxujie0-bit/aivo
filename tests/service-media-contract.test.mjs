@@ -90,3 +90,94 @@ test("AIVOYA catalog documents account-key billing without an internal service t
   assert.match(catalog, /Key 所属 AIVO 账号的有效算力余额/);
   assert.doesNotMatch(catalog, /AIVO_INTERNAL_SERVICE_TOKEN/);
 });
+
+test("AIVOYA-facing docs preserve the account-key integration contract", async (t) => {
+  const documents = [
+    {
+      name: "AIVOYA API catalog",
+      path: "docs/aivoya-api-catalog.md",
+      required: [
+        [/账号设置中创建或轮换自己的 Key/, "says the AIVO account holder creates or rotates a Key"],
+        [/Authorization: Bearer aivo_live_\.\.\./, "shows the account-key bearer header"],
+        [/X-AIVO-Workspace: aivoya/, "requires the AIVOYA workspace header value"],
+        [/唯一 `Idempotency-Key`/, "requires a unique idempotency key for creates"],
+        [/`media\.jobs\.write` 可创建首批全部七个图片 operation/, "documents write scope for all seven operations"],
+        [/`media\.poster\.write`，只能创建 `poster`/, "documents legacy poster-only exception"],
+        [/查询状态和 SSE 必须有 `media\.jobs\.read`/, "documents read scope for status and SSE"],
+        [/Key 所属 AIVO 账号的有效算力余额（个人余额或企业有效权益）/, "documents Key-owner effective personal or enterprise credits"],
+        [/在调度供应商前扣费/, "documents pre-schedule charging"],
+        [/失败或取消进入终态的已扣费 Job 会退回原扣费来源/, "documents failed or cancelled refunds to the original source"],
+        [/只作为审计、事件隔离和幂等命名空间，永远不是扣费主体/, "documents audit-only workspace namespace"],
+        [/不返回 Fal、OpenAI、Ark、HeyGen 的原始字段、供应商密钥、供应商 Job ID 或供应商原始错误/, "documents provider isolation"],
+        [/ECS_KNOWN_HOSTS/, "documents pinned ECS known hosts"],
+        [/`ECS_HOST`、`ECS_USER`、\s*`ECS_SSH_KEY`/, "documents existing ECS SSH prerequisites"],
+      ],
+      forbidden: [
+        [/AIVO_INTERNAL_SERVICE_TOKEN/, "does not mention the obsolete internal service token"],
+        [/AIVO_INTERNAL_SERVICE_ACCOUNT_ID/, "does not mention an obsolete shared service account"],
+      ],
+    },
+    {
+      name: "AIVO API route table",
+      path: "docs/AIVO_API_接口总表_2026-07-27.md",
+      required: [
+        [/账号设置中创建或轮换的 Key/, "says the AIVO account holder creates or rotates a Key"],
+        [/Authorization: Bearer aivo_live_\.\.\./, "shows the account-key bearer header"],
+        [/X-AIVO-Workspace: aivoya/, "requires the AIVOYA workspace header value"],
+        [/唯一\s*\n?> `Idempotency-Key`/, "requires a unique idempotency key for creates"],
+        [/需要 `media\.jobs\.write`/, "documents write scope for media jobs"],
+        [/旧 `media\.poster\.write` Key 只能创建 `poster`/, "documents legacy poster-only exception"],
+        [/需要 `media\.jobs\.read`/, "documents read scope for status and SSE"],
+        [/Key 所属 AIVO 账号的有效个人或企业算力余额/, "documents Key-owner effective personal or enterprise credits"],
+        [/成本在调度前扣除/, "documents pre-schedule charging"],
+        [/失败或取消进入终态的已扣费 Job 退回原扣费来源/, "documents failed or cancelled refunds to the original source"],
+        [/只作为审计和幂等命名空间，不是扣费主体/, "documents audit-only workspace namespace"],
+        [/不会返回供应商 Job ID、供应商密钥或供应商原始错误/, "documents provider isolation"],
+        [/ECS_KNOWN_HOSTS/, "documents pinned ECS known hosts"],
+        [/`ECS_HOST`、`ECS_USER`、\s*`ECS_SSH_KEY`/, "documents existing ECS SSH prerequisites"],
+      ],
+      forbidden: [
+        [/AIVO_INTERNAL_SERVICE_TOKEN/, "does not mention the obsolete internal service token"],
+        [/AIVO_INTERNAL_SERVICE_ACCOUNT_ID/, "does not mention an obsolete shared service account"],
+      ],
+    },
+    {
+      name: "AIVOYA account-token design spec",
+      path: "docs/superpowers/specs/2026-08-06-aivoya-account-token-media-api-design.md",
+      required: [
+        [/account holder creates or rotates a normal AIVO Key/i, "says the AIVO account holder creates or rotates a Key"],
+        [/Authorization: Bearer aivo_live_\.\.\./, "shows the account-key bearer header"],
+        [/X-AIVO-Workspace: aivoya/, "requires the AIVOYA workspace header value"],
+        [/unique `Idempotency-Key`/, "requires a unique idempotency key for creates"],
+        [/`media\.jobs\.write`/, "documents write scope for media jobs"],
+        [/`media\.jobs\.read`/, "documents read scope for status and SSE"],
+        [/`media\.poster\.write`[^.]+poster-only/, "documents legacy poster-only exception"],
+        [/Key owner's effective personal or enterprise\s+credit balance/i, "documents Key-owner effective personal or enterprise credits"],
+        [/Before provider submission[^.]+charge the authenticated account/i, "documents pre-schedule charging"],
+        [/failed or cancelled[^.]+refund[^.]+original credit\s+source/i, "documents failed or cancelled refunds to the original source"],
+        [/workspace[^.]+audit[^.]+idempotency namespace[^.]+not a billing owner/i, "documents audit-only workspace namespace"],
+        [/without exposing (?:supplier|provider) job IDs,\s+provider credentials, or raw provider errors/i, "documents provider isolation"],
+        [/ECS_KNOWN_HOSTS/, "documents pinned ECS known hosts"],
+        [/`ECS_HOST`, `ECS_USER`, `ECS_SSH_KEY`/, "documents existing ECS SSH prerequisites"],
+      ],
+      forbidden: [
+        [/AIVO_INTERNAL_SERVICE_TOKEN/, "does not mention the obsolete internal service token"],
+        [/AIVO_INTERNAL_SERVICE_ACCOUNT_ID/, "does not mention an obsolete shared service account"],
+      ],
+    },
+  ];
+
+  for (const document of documents) {
+    await t.test(document.name, async () => {
+      const text = await source(document.path);
+
+      for (const [pattern, label] of document.required) {
+        assert.match(text, pattern, `${document.name}: ${label}`);
+      }
+
+      for (const [pattern, label] of document.forbidden) {
+        assert.doesNotMatch(text, pattern, `${document.name}: ${label}`);
+      }
+    });
+  }
+});

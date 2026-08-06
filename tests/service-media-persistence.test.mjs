@@ -31,3 +31,30 @@ test("service media store serializes idempotency, state changes and event replay
   assert.match(store, /recordServiceMediaLedger/);
   assert.match(store, /JOB_NOT_CANCELLABLE/);
 });
+
+test("service media account billing migration adds api-client ownership and durable settlement columns", async () => {
+  const [migration, store] = await Promise.all([
+    source("sql/0033_service_media_account_billing.sql"),
+    source("src/lib/service-media/store.ts"),
+  ]);
+
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS api_client_id UUID/i);
+  assert.match(migration, /credit_user_id UUID/i);
+  assert.match(migration, /credit_amount INTEGER NOT NULL DEFAULT 0/i);
+  assert.match(migration, /credit_ref VARCHAR\(160\)/i);
+  assert.match(migration, /credit_source VARCHAR\(32\)/i);
+  assert.match(migration, /credit_organization_id UUID/i);
+  assert.match(migration, /credit_state VARCHAR\(16\) NOT NULL DEFAULT 'unbilled'/i);
+  assert.match(migration, /CHECK\s*\(credit_state IN \('unbilled', 'charged', 'refunding', 'refunded'\)\)/i);
+  assert.match(migration, /UNIQUE INDEX .*credit_ref/i);
+  assert.doesNotMatch(migration, /RENAME COLUMN service_account_id TO api_client_id/i);
+
+  assert.match(store, /api_client_id/);
+  assert.match(store, /credit_user_id/);
+  assert.match(store, /credit_amount/);
+  assert.match(store, /credit_ref/);
+  assert.match(store, /credit_source/);
+  assert.match(store, /credit_organization_id/);
+  assert.match(store, /credit_state/);
+  assert.match(store, /api_client_id = \$1 AND workspace_id = \$2/);
+});

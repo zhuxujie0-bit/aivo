@@ -9,14 +9,21 @@ import {
   type ServiceMediaState,
   ServiceMediaError,
 } from "@/lib/service-media/contracts";
-import type { ServiceMediaPrincipal } from "@/lib/service-media/auth";
+import {
+  type AccountMediaPrincipal,
+  type ServiceMediaPrincipal,
+} from "@/lib/service-media/auth";
+import { serviceMediaOperationCost } from "@/lib/service-media/costs";
 
 type Queryable = Pool | PoolClient;
+type ServiceMediaOwnerPrincipal = AccountMediaPrincipal | ServiceMediaPrincipal;
 export type ServiceMediaEventType = "queued" | "started" | "succeeded" | "failed" | "cancelled" | "heartbeat";
+export type ServiceMediaCreditState = "unbilled" | "charged" | "refunding" | "refunded";
 
 export type ServiceMediaJob = {
   id: string;
   serviceAccountId: string;
+  apiClientId: string | null;
   workspaceId: string;
   operation: ServiceMediaOperation;
   state: ServiceMediaState;
@@ -24,11 +31,32 @@ export type ServiceMediaJob = {
   result: ServiceMediaResult | null;
   errorCode: ServiceMediaErrorCode | null;
   errorMessage: string | null;
+  creditUserId: string | null;
+  creditAmount: number;
+  creditRef: string | null;
+  creditSource: string | null;
+  creditOrganizationId: string | null;
+  creditState: ServiceMediaCreditState;
   createdAt: string;
   updatedAt: string;
   startedAt: string | null;
   completedAt: string | null;
   cancelledAt: string | null;
+};
+
+export type RefundableServiceMediaJob = ServiceMediaJob & {
+  creditUserId: string;
+  creditRef: string;
+  creditSource: string;
+  creditState: "refunding";
+};
+
+export type ServiceMediaCharge = {
+  userId: string;
+  amount: number;
+  ref: string;
+  source: string;
+  organizationId: string | null;
 };
 
 export type ServiceMediaEvent = {
@@ -43,6 +71,7 @@ export type ServiceMediaEvent = {
 type JobRow = {
   id: string;
   service_account_id: string;
+  api_client_id: string | null;
   workspace_id: string;
   operation: ServiceMediaOperation;
   state: ServiceMediaState;
@@ -50,6 +79,12 @@ type JobRow = {
   result: ServiceMediaResult | string | null;
   error_code: ServiceMediaErrorCode | null;
   error_message: string | null;
+  credit_user_id: string | null;
+  credit_amount: number | string;
+  credit_ref: string | null;
+  credit_source: string | null;
+  credit_organization_id: string | null;
+  credit_state: ServiceMediaCreditState;
   created_at: Date | string;
   updated_at: Date | string;
   started_at: Date | string | null;
@@ -67,12 +102,48 @@ type EventRow = {
 };
 
 const JOB_COLUMNS = `
-  id, service_account_id, workspace_id, operation, state, request_snapshot,
-  result, error_code, error_message, created_at, updated_at, started_at,
-  completed_at, cancelled_at`;
+  id, service_account_id, api_client_id, workspace_id, operation, state,
+  request_snapshot, result, error_code, error_message, credit_user_id,
+  credit_amount, credit_ref, credit_source, credit_organization_id,
+  credit_state, created_at, updated_at, started_at, completed_at,
+  cancelled_at`;
 
 function storageUnavailable(): never {
   throw new ServiceMediaError("PROVIDER_REQUEST_FAILED", 502, "Service task storage is unavailable");
+}
+
+function isAccountMediaPrincipal(principal: ServiceMediaOwnerPrincipal): principal is AccountMediaPrincipal {
+  return "clientId" in principal;
+}
+
+function ownerScope(principal: ServiceMediaOwnerPrincipal): {
+  apiClientId: string | null;
+  serviceAccountId: string;
+  workspaceId: string;
+} {
+  if (isAccountMediaPrincipal(principal)) {
+    return {
+      apiClientId: principal.clientId,
+      serviceAccountId: principal.clientId,
+      workspaceId: principal.workspaceId,
+    };
+  }
+
+  return {
+    apiClientId: null,
+    serviceAccountId: principal.serviceAccountId,
+    workspaceId: principal.workspaceId,
+  };
+}
+
+function accountBillingDefaults(principal: AccountMediaPrincipal, command: CreateServiceMediaJob): {
+  creditUserId: string;
+  creditAmount: number;
+} {
+  return {
+    creditUserId: principal.userId,
+    creditAmount: serviceMediaOperationCost(command.operation),
+  };
 }
 
 function toIso(value: Date | string | null): string | null {
@@ -89,6 +160,7 @@ function mapJob(row: JobRow): ServiceMediaJob {
   return {
     id: row.id,
     serviceAccountId: row.service_account_id,
+    apiClientId: row.api_client_id,
     workspaceId: row.workspace_id,
     operation: row.operation,
     state: row.state,
@@ -96,6 +168,12 @@ function mapJob(row: JobRow): ServiceMediaJob {
     result: json<ServiceMediaResult>(row.result),
     errorCode: row.error_code,
     errorMessage: row.error_message,
+    creditUserId: row.credit_user_id,
+    creditAmount: Number(row.credit_amount ?? 0),
+    creditRef: row.credit_ref,
+    creditSource: row.credit_source,
+    creditOrganizationId: row.credit_organization_id,
+    creditState: row.credit_state,
     createdAt: toIso(row.created_at)!,
     updatedAt: toIso(row.updated_at)!,
     startedAt: toIso(row.started_at),
@@ -168,34 +246,95 @@ export async function appendServiceMediaEvent(
   return mapEvent(rows[0]!);
 }
 
-/** Audit only.  AIVOYA owns customer quota; no browser-user credit code is used. */
+/** Audit only. AIVOYA owns customer quota; no public Job view includes billing fields. */
 export async function recordServiceMediaLedger(
   db: Queryable,
-  job: Pick<ServiceMediaJob, "id" | "serviceAccountId" | "workspaceId" | "operation">,
+  job: Pick<ServiceMediaJob, "id" | "serviceAccountId" | "apiClientId" | "workspaceId" | "operation">,
   entryType: "queued" | "started" | "succeeded" | "failed" | "cancelled",
   costMetadata: Record<string, unknown> = {},
 ): Promise<void> {
   await db.query(
     `INSERT INTO service_media_ledger
-      (job_id, service_account_id, workspace_id, operation, entry_type, cost_metadata)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
-    [job.id, job.serviceAccountId, job.workspaceId, job.operation, entryType, JSON.stringify(costMetadata)],
+      (job_id, service_account_id, api_client_id, workspace_id, operation, entry_type, cost_metadata)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+    [
+      job.id,
+      job.serviceAccountId,
+      job.apiClientId,
+      job.workspaceId,
+      job.operation,
+      entryType,
+      JSON.stringify(costMetadata),
+    ],
   );
 }
 
 export async function createOrReplayServiceMediaJob(
-  principal: ServiceMediaPrincipal,
+  principal: ServiceMediaOwnerPrincipal,
   command: CreateServiceMediaJob,
   idempotencyKey: string,
 ): Promise<{ job: ServiceMediaJob; replayed: boolean }> {
   const requestFingerprint = fingerprint(command);
+  const owner = ownerScope(principal);
+
   return transaction(async (client) => {
-    // Serialize a key across concurrent requests before reading it.  The
-    // database unique constraint remains the final protection.
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtext($1))",
-      [`${principal.serviceAccountId}:${principal.workspaceId}:${idempotencyKey}`],
+      [`${owner.apiClientId ?? owner.serviceAccountId}:${owner.workspaceId}:${idempotencyKey}`],
     );
+
+    if (isAccountMediaPrincipal(principal)) {
+      const billing = accountBillingDefaults(principal, command);
+      const existing = await client.query<{ request_fingerprint: string; job_id: string }>(
+        `SELECT request_fingerprint, job_id
+           FROM service_media_idempotency
+          WHERE api_client_id = $1 AND workspace_id = $2 AND idempotency_key = $3
+          FOR UPDATE`,
+        [principal.clientId, principal.workspaceId, idempotencyKey],
+      );
+      if (existing.rows[0]) {
+        if (existing.rows[0].request_fingerprint !== requestFingerprint) {
+          throw new ServiceMediaError("IDEMPOTENCY_CONFLICT", 409, "Idempotency-Key was already used with a different request");
+        }
+        const replay = await client.query<JobRow>(
+          `SELECT ${JOB_COLUMNS} FROM service_media_jobs WHERE id = $1 FOR UPDATE`,
+          [existing.rows[0].job_id],
+        );
+        if (!replay.rows[0]) storageUnavailable();
+        return { job: mapJob(replay.rows[0]!), replayed: true };
+      }
+
+      const id = jobId();
+      const inserted = await client.query<JobRow>(
+        `INSERT INTO service_media_jobs
+         (id, service_account_id, api_client_id, workspace_id, operation, request_snapshot,
+          credit_user_id, credit_amount, credit_state)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 'unbilled')
+         RETURNING ${JOB_COLUMNS}`,
+        [
+          id,
+          principal.clientId,
+          principal.clientId,
+          principal.workspaceId,
+          command.operation,
+          JSON.stringify(command),
+          billing.creditUserId,
+          billing.creditAmount,
+        ],
+      );
+      const job = mapJob(inserted.rows[0]!);
+      await client.query(
+        `INSERT INTO service_media_idempotency
+         (service_account_id, api_client_id, workspace_id, idempotency_key, request_fingerprint, job_id)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (service_account_id, workspace_id, idempotency_key) DO NOTHING`,
+        [principal.clientId, principal.clientId, principal.workspaceId, idempotencyKey, requestFingerprint, id],
+      );
+      await appendServiceMediaEvent(client, id, "queued", "queued", { operation: job.operation });
+      await recordServiceMediaLedger(client, job, "queued");
+      return { job, replayed: false };
+    }
+
     const existing = await client.query<{ request_fingerprint: string; job_id: string }>(
       `SELECT request_fingerprint, job_id
          FROM service_media_idempotency
@@ -218,16 +357,17 @@ export async function createOrReplayServiceMediaJob(
     const id = jobId();
     const inserted = await client.query<JobRow>(
       `INSERT INTO service_media_jobs
-       (id, service_account_id, workspace_id, operation, request_snapshot)
-       VALUES ($1, $2, $3, $4, $5::jsonb)
+       (id, service_account_id, api_client_id, workspace_id, operation, request_snapshot,
+        credit_amount, credit_state)
+       VALUES ($1, $2, NULL, $3, $4, $5::jsonb, 0, 'unbilled')
        RETURNING ${JOB_COLUMNS}`,
       [id, principal.serviceAccountId, principal.workspaceId, command.operation, JSON.stringify(command)],
     );
     const job = mapJob(inserted.rows[0]!);
     await client.query(
       `INSERT INTO service_media_idempotency
-       (service_account_id, workspace_id, idempotency_key, request_fingerprint, job_id)
-       VALUES ($1, $2, $3, $4, $5)
+       (service_account_id, api_client_id, workspace_id, idempotency_key, request_fingerprint, job_id)
+       VALUES ($1, NULL, $2, $3, $4, $5)
        ON CONFLICT (service_account_id, workspace_id, idempotency_key) DO NOTHING`,
       [principal.serviceAccountId, principal.workspaceId, idempotencyKey, requestFingerprint, id],
     );
@@ -237,9 +377,23 @@ export async function createOrReplayServiceMediaJob(
   });
 }
 
-export async function findServiceMediaJob(principal: ServiceMediaPrincipal, id: string): Promise<ServiceMediaJob | null> {
+export async function findServiceMediaJob(
+  principal: ServiceMediaOwnerPrincipal,
+  id: string,
+): Promise<ServiceMediaJob | null> {
   const pool = getPool();
   if (!pool) storageUnavailable();
+
+  if (isAccountMediaPrincipal(principal)) {
+    const { rows } = await pool.query<JobRow>(
+      `SELECT ${JOB_COLUMNS}
+         FROM service_media_jobs
+        WHERE api_client_id = $1 AND workspace_id = $2 AND id = $3`,
+      [principal.clientId, principal.workspaceId, id],
+    );
+    return rows[0] ? mapJob(rows[0]) : null;
+  }
+
   const { rows } = await pool.query<JobRow>(
     `SELECT ${JOB_COLUMNS}
        FROM service_media_jobs
@@ -276,6 +430,81 @@ export async function claimServiceMediaJob(id: string): Promise<ServiceMediaJob 
     await appendServiceMediaEvent(client, id, "running", "started", { operation: job.operation });
     await recordServiceMediaLedger(client, job, "started");
     return job;
+  });
+}
+
+export async function markServiceMediaJobCharged(
+  id: string,
+  charge: ServiceMediaCharge,
+): Promise<ServiceMediaJob | null> {
+  return transaction(async (client) => {
+    const locked = await client.query<JobRow>(
+      `SELECT ${JOB_COLUMNS} FROM service_media_jobs WHERE id = $1 FOR UPDATE`,
+      [id],
+    );
+    if (!locked.rows[0]) return null;
+
+    const current = mapJob(locked.rows[0]);
+    if (current.creditState !== "unbilled") return null;
+    if (current.creditAmount !== charge.amount) return null;
+    if (current.creditUserId && current.creditUserId !== charge.userId) return null;
+
+    const updated = await client.query<JobRow>(
+      `UPDATE service_media_jobs
+          SET credit_user_id = $2,
+              credit_amount = $3,
+              credit_ref = $4,
+              credit_source = $5,
+              credit_organization_id = $6,
+              credit_state = 'charged',
+              updated_at = now()
+        WHERE id = $1
+        RETURNING ${JOB_COLUMNS}`,
+      [id, charge.userId, charge.amount, charge.ref, charge.source, charge.organizationId],
+    );
+    return updated.rows[0] ? mapJob(updated.rows[0]) : null;
+  });
+}
+
+export async function claimServiceMediaJobRefund(id: string): Promise<RefundableServiceMediaJob | null> {
+  return transaction(async (client) => {
+    const updated = await client.query<JobRow>(
+      `UPDATE service_media_jobs
+          SET credit_state = 'refunding', updated_at = now()
+        WHERE id = $1
+          AND credit_state = 'charged'
+          AND state IN ('failed', 'cancelled')
+        RETURNING ${JOB_COLUMNS}`,
+      [id],
+    );
+    if (!updated.rows[0]) return null;
+
+    const job = mapJob(updated.rows[0]);
+    if (!job.creditUserId || !job.creditRef || !job.creditSource || job.creditState !== "refunding") {
+      return null;
+    }
+    return job as RefundableServiceMediaJob;
+  });
+}
+
+export async function markServiceMediaJobRefunded(id: string): Promise<void> {
+  await transaction(async (client) => {
+    const locked = await client.query<JobRow>(
+      `SELECT ${JOB_COLUMNS} FROM service_media_jobs WHERE id = $1 FOR UPDATE`,
+      [id],
+    );
+    if (!locked.rows[0]) return;
+
+    const current = mapJob(locked.rows[0]);
+    if (current.creditState === "refunded") return;
+    if (current.creditState !== "refunding") return;
+
+    await client.query(
+      `UPDATE service_media_jobs
+          SET credit_state = 'refunded', updated_at = now()
+        WHERE id = $1`,
+      [id],
+    );
   });
 }
 
@@ -325,15 +554,30 @@ export async function markServiceMediaJobFailed(
   });
 }
 
-export async function cancelServiceMediaJob(principal: ServiceMediaPrincipal, id: string): Promise<ServiceMediaJob> {
+export async function cancelServiceMediaJob(
+  principal: ServiceMediaOwnerPrincipal,
+  id: string,
+): Promise<ServiceMediaJob> {
   return transaction(async (client) => {
-    const locked = await client.query<JobRow>(
-      `SELECT ${JOB_COLUMNS}
-         FROM service_media_jobs
-        WHERE id = $1 AND service_account_id = $2 AND workspace_id = $3
-        FOR UPDATE`,
-      [id, principal.serviceAccountId, principal.workspaceId],
-    );
+    let locked;
+    if (isAccountMediaPrincipal(principal)) {
+      locked = await client.query<JobRow>(
+        `SELECT ${JOB_COLUMNS}
+           FROM service_media_jobs
+          WHERE api_client_id = $1 AND workspace_id = $2 AND id = $3
+          FOR UPDATE`,
+        [principal.clientId, principal.workspaceId, id],
+      );
+    } else {
+      locked = await client.query<JobRow>(
+        `SELECT ${JOB_COLUMNS}
+           FROM service_media_jobs
+          WHERE id = $1 AND service_account_id = $2 AND workspace_id = $3
+          FOR UPDATE`,
+        [id, principal.serviceAccountId, principal.workspaceId],
+      );
+    }
+
     if (!locked.rows[0]) throw new ServiceMediaError("JOB_NOT_FOUND", 404, "Media job was not found");
     const current = mapJob(locked.rows[0]);
     if (["succeeded", "failed", "cancelled"].includes(current.state)) {
@@ -354,13 +598,27 @@ export async function cancelServiceMediaJob(principal: ServiceMediaPrincipal, id
 }
 
 export async function listServiceMediaEventsAfter(
-  principal: ServiceMediaPrincipal,
+  principal: ServiceMediaOwnerPrincipal,
   id: string,
   lastEventId: string | null,
 ): Promise<ServiceMediaEvent[]> {
   const pool = getPool();
   if (!pool) storageUnavailable();
   const eventId = lastEventId && /^\d+$/.test(lastEventId) ? lastEventId : "0";
+
+  if (isAccountMediaPrincipal(principal)) {
+    const { rows } = await pool.query<EventRow>(
+      `SELECT e.id, e.job_id, e.state, e.type, e.data, e.created_at
+         FROM service_media_events e
+         INNER JOIN service_media_jobs j ON j.id = e.job_id
+        WHERE e.job_id = $1 AND e.id > $2
+          AND j.api_client_id = $3 AND j.workspace_id = $4
+        ORDER BY e.id ASC`,
+      [id, eventId, principal.clientId, principal.workspaceId],
+    );
+    return rows.map(mapEvent);
+  }
+
   const { rows } = await pool.query<EventRow>(
     `SELECT e.id, e.job_id, e.state, e.type, e.data, e.created_at
        FROM service_media_events e

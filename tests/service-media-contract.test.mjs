@@ -63,14 +63,23 @@ test("service media auth uses account API keys and requires a workspace", async 
   assert.doesNotMatch(auth, /resolveActiveUserSession/);
 });
 
-test("service media runner uses a service ledger and never browser-user credits", async () => {
-  const runner = await source("src/lib/service-media/runner.ts");
-  const operations = await source("src/lib/service-media/operations.ts");
+test("service media runner charges account-key owner credits and never browser-user credits", async () => {
+  const [runner, billing, store, operations] = await Promise.all([
+    source("src/lib/service-media/runner.ts"),
+    source("src/lib/service-media/billing.ts"),
+    source("src/lib/service-media/store.ts"),
+    source("src/lib/service-media/operations.ts"),
+  ]);
 
   assert.match(runner, /PROVIDER_NOT_CONFIGURED/);
   assert.match(runner, /PROVIDER_RATE_LIMITED/);
   assert.match(runner, /PROVIDER_REQUEST_FAILED/);
   assert.match(runner, /recordServiceMediaLedger/);
+  assert.match(billing, /getEffectiveCreditBalance\(job\.creditUserId\)/);
+  assert.match(billing, /chargeCreditsFromSource\(/);
+  assert.match(billing, /refundCreditsToSource\(/);
+  assert.match(store, /api_client_id = \$1 AND workspace_id = \$2/);
+  assert.match(store, /credit_state/);
   assert.doesNotMatch(runner, /chargeForGeneration/);
   assert.doesNotMatch(operations, /runAiToolCharge/);
 });

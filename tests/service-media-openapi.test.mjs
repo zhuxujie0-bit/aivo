@@ -27,7 +27,10 @@ test("service media OpenAPI contract documents every public job route without pr
     assert.match(spec, new RegExp(operation));
   }
   assert.match(spec, /bearerAuth/);
+  assert.match(spec, /bearerFormat:\s*["']AIVO account API key["']/);
+  assert.match(spec, /Authorization:\s*Bearer aivo_live_/);
   assert.match(spec, /workspaceHeader/);
+  assert.match(spec, /X-AIVO-Workspace/);
   assert.match(spec, /Idempotency-Key/);
   assert.match(spec, /\/api\/v1\/media\/jobs/);
   assert.match(spec, /\/api\/v1\/media\/jobs\/\{id\}/);
@@ -49,9 +52,18 @@ test("service media OpenAPI contract documents every public job route without pr
   assert.match(spec, /required:\s*\["prompt", "input_urls"\]/);
   assert.match(spec, /required:\s*\["target_language", "input_urls"\]/);
   assert.match(spec, /minItems:\s*1/);
+  assert.match(spec, /const invalidApiKeyResponse = \{\s*description:\s*["']Invalid AIVO account API key["']/);
+  assert.match(spec, /const scopeDeniedResponse = \{\s*description:\s*["']AIVO API key scope denied["']/);
+  assert.match(spec, /const insufficientCreditsResponse = \{\s*description:\s*["']Insufficient account credits["']/);
+  assert.match(spec, /"401":\s*invalidApiKeyResponse/);
+  assert.match(spec, /"403":\s*scopeDeniedResponse/);
+  assert.match(spec, /"402":\s*insufficientCreditsResponse/);
+  assert.match(spec, /AIVO_API_KEY_INVALID/);
+  assert.match(spec, /AIVO_API_SCOPE_DENIED/);
+  assert.match(spec, /AIVO_INSUFFICIENT_CREDITS/);
   assert.match(route, /AIVO_OPENAPI_DOCS_ENABLED/);
   assert.match(route, /DOCS_DISABLED/);
-  assert.doesNotMatch(spec, /FAL_KEY|OPENAI_API_KEY|HEYGEN_API_KEY|provider_job/i);
+  assert.doesNotMatch(spec, /FAL_KEY|OPENAI_API_KEY|HEYGEN_API_KEY|AIVO_INTERNAL_SERVICE_TOKEN|AIVO_INTERNAL_SERVICE_ACCOUNT_ID|Service API key|private service|provider_job/i);
 });
 
 test("Swagger UI is same-origin, opt-in, and never ships an embedded service token", async () => {
@@ -74,22 +86,27 @@ test("Swagger UI keeps a TypeScript declaration in the development toolchain", a
   assert.equal(packageJson.devDependencies["@types/swagger-ui-react"], "5.18.0");
 });
 
-test("DEV provisioning is manual, secret-backed, and only performs a non-billable smoke check", async () => {
+test("DEV provisioning is manual, token-free, and only performs an unauthenticated non-billable smoke check", async () => {
   const workflow = await source(".github/workflows/provision-aivoya-service-dev.yml");
 
   assert.match(workflow, /^\s*workflow_dispatch:/m);
   assert.doesNotMatch(workflow, /^\s*push:/m);
-  assert.match(workflow, /secrets\.AIVO_INTERNAL_SERVICE_TOKEN/);
+  assert.doesNotMatch(workflow, /AIVO_INTERNAL_SERVICE_TOKEN|AIVO_INTERNAL_SERVICE_ACCOUNT_ID|requireServiceAuth|AIVO_SERVICE_AUTH_INVALID/);
   assert.match(workflow, /secrets\.ECS_KNOWN_HOSTS/);
+  assert.match(workflow, /StrictHostKeyChecking=yes/);
   assert.match(workflow, /refs\/heads\/dev/);
   assert.match(workflow, /clear_allowed_input_hosts/);
+  assert.match(workflow, /AIVO_OPENAPI_DOCS_ENABLED=true/);
   assert.match(workflow, /sql\/0032_service_media_jobs\.sql/);
+  assert.match(workflow, /sql\/0033_service_media_account_billing\.sql/);
+  assert.match(workflow, /AIVOYA_SQL_0032_PATH/);
+  assert.match(workflow, /AIVOYA_SQL_0033_PATH/);
   assert.match(workflow, /require\(["']pg["']\)/);
   assert.match(workflow, /pm2 reload engintel-dev --update-env/);
-  assert.match(workflow, /JOB_NOT_FOUND/);
-  assert.doesNotMatch(workflow, /console\.(?:log|error).*AIVO_INTERNAL_SERVICE_TOKEN/);
+  assert.match(workflow, /AIVO_API_KEY_INVALID/);
+  assert.match(workflow, /response\.status === 401/);
+  assert.doesNotMatch(workflow, /Authorization:\s*`Bearer|\bPOST\b.*\/api\/v1\/media\/jobs/);
   assert.doesNotMatch(workflow, /ssh-keyscan/);
-  assert.doesNotMatch(workflow, /POST \/api\/v1\/media\/jobs/);
 });
 
 test("AIVOYA handoff catalogue identifies the gated OpenAPI and Swagger endpoints", async () => {

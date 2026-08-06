@@ -25,6 +25,44 @@ const errorSchema = {
   },
 };
 
+const invalidApiKeyResponse = {
+  description: "Invalid AIVO account API key",
+  content: {
+    "application/json": {
+      schema: errorSchema,
+      examples: {
+        invalidKey: { value: { code: "AIVO_API_KEY_INVALID", error: "AIVO API key is invalid" } },
+      },
+    },
+  },
+};
+
+const scopeDeniedResponse = {
+  description: "AIVO API key scope denied",
+  content: {
+    "application/json": {
+      schema: errorSchema,
+      examples: {
+        scopeDenied: { value: { code: "AIVO_API_SCOPE_DENIED", error: "AIVO API key is missing the required scope" } },
+      },
+    },
+  },
+};
+
+const insufficientCreditsResponse = {
+  description: "Insufficient account credits",
+  content: {
+    "application/json": {
+      schema: errorSchema,
+      examples: {
+        insufficientCredits: {
+          value: { code: "AIVO_INSUFFICIENT_CREDITS", error: "AIVO account has insufficient credits" },
+        },
+      },
+    },
+  },
+};
+
 const commonRequestProperties = {
   prompt: { type: "string", maxLength: 4000 },
   input_urls: {
@@ -123,19 +161,20 @@ const jobSchema = {
   },
 };
 
-const serviceSecurity = [{ bearerAuth: [], workspaceHeader: [] }];
+const accountKeySecurity = [{ bearerAuth: [], workspaceHeader: [] }];
 
 /**
- * Builds the private service contract without exposing implementation-specific
- * provider fields. The supplied origin keeps the docs correct in DEV and prod.
+ * Builds the account-key media contract without exposing implementation details.
+ * The supplied origin keeps the docs correct in DEV and prod.
  */
 export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocument {
   return {
     openapi: "3.1.0",
     info: {
-      title: "AIVO Service Media API",
+      title: "AIVO Account Media API",
       version: "v1",
-      description: "Private asynchronous media API for approved AIVO service integrations.",
+      description:
+        "Asynchronous media API for approved AIVOYA workspaces. Authenticate with `Authorization: Bearer aivo_live_...`; accepted jobs bill the AIVO account that owns the API key.",
     },
     servers: [{ url: origin }],
     tags: [{ name: "Media jobs", description: "Asynchronous media generation and transformation jobs." }],
@@ -144,14 +183,14 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
         post: {
           tags: ["Media jobs"],
           summary: "Create a media job",
-          security: serviceSecurity,
+          security: accountKeySecurity,
           parameters: [
             {
               name: "Idempotency-Key",
               in: "header",
               required: true,
               schema: { type: "string", maxLength: 200 },
-              description: "Reuse the same key to safely replay a create request.",
+              description: "Required for job creation. Reuse the same key to safely replay a create request.",
             },
           ],
           requestBody: {
@@ -162,7 +201,9 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
             "202": { description: "Queued", content: { "application/json": { schema: jobSchema } } },
             "200": { description: "Idempotent replay", content: { "application/json": { schema: jobSchema } } },
             "400": { description: "Invalid request", content: { "application/json": { schema: errorSchema } } },
-            "401": { description: "Invalid service authorization", content: { "application/json": { schema: errorSchema } } },
+            "401": invalidApiKeyResponse,
+            "402": insufficientCreditsResponse,
+            "403": scopeDeniedResponse,
             "409": { description: "Idempotency conflict", content: { "application/json": { schema: errorSchema } } },
             "429": { description: "Provider rate limited", content: { "application/json": { schema: errorSchema } } },
             "502": { description: "Provider request failed", content: { "application/json": { schema: errorSchema } } },
@@ -173,11 +214,12 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
         get: {
           tags: ["Media jobs"],
           summary: "Get a media job",
-          security: serviceSecurity,
+          security: accountKeySecurity,
           parameters: [{ $ref: "#/components/parameters/JobId" }],
           responses: {
             "200": { description: "Current job state", content: { "application/json": { schema: jobSchema } } },
-            "401": { description: "Invalid service authorization", content: { "application/json": { schema: errorSchema } } },
+            "401": invalidApiKeyResponse,
+            "403": scopeDeniedResponse,
             "404": { description: "Job not found", content: { "application/json": { schema: errorSchema } } },
           },
         },
@@ -186,11 +228,12 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
         post: {
           tags: ["Media jobs"],
           summary: "Cancel a queued or running media job",
-          security: serviceSecurity,
+          security: accountKeySecurity,
           parameters: [{ $ref: "#/components/parameters/JobId" }],
           responses: {
             "200": { description: "Cancellation result", content: { "application/json": { schema: jobSchema } } },
-            "401": { description: "Invalid service authorization", content: { "application/json": { schema: errorSchema } } },
+            "401": invalidApiKeyResponse,
+            "403": scopeDeniedResponse,
             "404": { description: "Job not found", content: { "application/json": { schema: errorSchema } } },
             "409": { description: "Job cannot be cancelled", content: { "application/json": { schema: errorSchema } } },
           },
@@ -200,7 +243,7 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
         get: {
           tags: ["Media jobs"],
           summary: "Stream job progress events",
-          security: serviceSecurity,
+          security: accountKeySecurity,
           parameters: [
             { $ref: "#/components/parameters/JobId" },
             {
@@ -220,7 +263,8 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
                 },
               },
             },
-            "401": { description: "Invalid service authorization", content: { "application/json": { schema: errorSchema } } },
+            "401": invalidApiKeyResponse,
+            "403": scopeDeniedResponse,
             "404": { description: "Job not found", content: { "application/json": { schema: errorSchema } } },
           },
         },
@@ -228,8 +272,18 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
     },
     components: {
       securitySchemes: {
-        bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "Service API key" },
-        workspaceHeader: { type: "apiKey", in: "header", name: "X-AIVO-Workspace" },
+        bearerAuth: {
+          type: "http",
+          scheme: "bearer",
+          bearerFormat: "AIVO account API key",
+          description: "Send `Authorization: Bearer aivo_live_...` for an active AIVO account API key.",
+        },
+        workspaceHeader: {
+          type: "apiKey",
+          in: "header",
+          name: "X-AIVO-Workspace",
+          description: "Required workspace namespace for AIVOYA audit and idempotency, for example `aivoya`.",
+        },
       },
       parameters: {
         JobId: {

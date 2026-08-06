@@ -50,18 +50,12 @@ jobs:
           printf '%s\n' "$ECS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Create protected service configuration
+      - name: Create protected DEV media configuration
         env:
-          AIVO_INTERNAL_SERVICE_TOKEN: ${{ secrets.AIVO_INTERNAL_SERVICE_TOKEN }}
           ALLOWED_INPUT_HOSTS: ${{ inputs.allowed_input_hosts }}
           CLEAR_ALLOWED_INPUT_HOSTS: ${{ inputs.clear_allowed_input_hosts }}
         run: |
           set -euo pipefail
-          test -n "$AIVO_INTERNAL_SERVICE_TOKEN"
-          if [[ "$AIVO_INTERNAL_SERVICE_TOKEN" == *$'\n'* || "$AIVO_INTERNAL_SERVICE_TOKEN" == *$'\r'* ]]; then
-            echo "AIVO_INTERNAL_SERVICE_TOKEN must be a single line"
-            exit 1
-          fi
           if [[ "$CLEAR_ALLOWED_INPUT_HOSTS" != "true" && "$CLEAR_ALLOWED_INPUT_HOSTS" != "false" ]]; then
             echo "clear_allowed_input_hosts must be true or false"
             exit 1
@@ -86,8 +80,6 @@ jobs:
           config_path="$(mktemp)"
           chmod 600 "$config_path"
           {
-            printf 'AIVO_INTERNAL_SERVICE_TOKEN=%s\n' "$AIVO_INTERNAL_SERVICE_TOKEN"
-            printf 'AIVO_INTERNAL_SERVICE_ACCOUNT_ID=aivoya-service\n'
             printf 'AIVO_OPENAPI_DOCS_ENABLED=true\n'
             if [[ -n "$ALLOWED_INPUT_HOSTS" || "$CLEAR_ALLOWED_INPUT_HOSTS" == "true" ]]; then
               printf 'AIVO_SERVICE_ALLOWED_INPUT_HOSTS=%s\n' "$ALLOWED_INPUT_HOSTS"
@@ -95,7 +87,7 @@ jobs:
           } > "$config_path"
           echo "AIVOYA_SERVICE_CONFIG=$config_path" >> "$GITHUB_ENV"
 
-      - name: Transfer configuration and migration
+      - name: Transfer configuration and migrations
         env:
           ECS_HOST: ${{ secrets.ECS_HOST }}
           ECS_USER: ${{ secrets.ECS_USER }}
@@ -107,7 +99,10 @@ jobs:
             "${ECS_USER}@${ECS_HOST}:${remote_prefix}.env"
           scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             sql/0032_service_media_jobs.sql \
-            "${ECS_USER}@${ECS_HOST}:${remote_prefix}.sql"
+            "${ECS_USER}@${ECS_HOST}:${remote_prefix}-0032.sql"
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            sql/0033_service_media_account_billing.sql \
+            "${ECS_USER}@${ECS_HOST}:${remote_prefix}-0033.sql"
 
       - name: Configure DEV, migrate, reload, and smoke test
         env:
@@ -118,9 +113,9 @@ jobs:
           remote_prefix="/tmp/aivoya-service-${GITHUB_RUN_ID}"
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${ECS_USER}@${ECS_HOST}" \
-            "AIVOYA_CONFIG_PATH=${remote_prefix}.env AIVOYA_SQL_PATH=${remote_prefix}.sql bash -s" <<'REMOTE'
+            "AIVOYA_CONFIG_PATH=${remote_prefix}.env AIVOYA_SQL_0032_PATH=${remote_prefix}-0032.sql AIVOYA_SQL_0033_PATH=${remote_prefix}-0033.sql bash -s" <<'REMOTE'
           set -euo pipefail
-          trap 'rm -f "$AIVOYA_CONFIG_PATH" "$AIVOYA_SQL_PATH"' EXIT
+          trap 'rm -f "$AIVOYA_CONFIG_PATH" "$AIVOYA_SQL_0032_PATH" "$AIVOYA_SQL_0033_PATH"' EXIT
 
           cd /opt/engintel-dev/app
           node <<'NODE'
@@ -129,8 +124,6 @@ jobs:
           const envPath = "/opt/engintel-dev/.env";
           const configPath = process.env.AIVOYA_CONFIG_PATH;
           const requiredKeys = new Set([
-            "AIVO_INTERNAL_SERVICE_TOKEN",
-            "AIVO_INTERNAL_SERVICE_ACCOUNT_ID",
             "AIVO_OPENAPI_DOCS_ENABLED",
           ]);
           const mutableKeys = new Set([
@@ -154,7 +147,6 @@ jobs:
           for (const key of desired.keys()) {
             if (!mutableKeys.has(key)) throw new Error(`UNEXPECTED_CONFIG:${key}`);
           }
-          if (!desired.get("AIVO_INTERNAL_SERVICE_TOKEN")) throw new Error("EMPTY_SERVICE_TOKEN");
 
           if (desired.has("AIVO_SERVICE_ALLOWED_INPUT_HOSTS")) {
             const hostList = desired.get("AIVO_SERVICE_ALLOWED_INPUT_HOSTS") || "";
@@ -189,7 +181,8 @@ jobs:
             if (!process.env.DATABASE_URL) throw new Error("MISSING:DATABASE_URL");
             const db = new Client({ connectionString: process.env.DATABASE_URL });
             await db.connect();
-            await db.query(fs.readFileSync(process.env.AIVOYA_SQL_PATH, "utf8"));
+            await db.query(fs.readFileSync(process.env.AIVOYA_SQL_0032_PATH, "utf8"));
+            await db.query(fs.readFileSync(process.env.AIVOYA_SQL_0033_PATH, "utf8"));
             await db.end();
             console.log("PASS:service-media-schema");
           })().catch((error) => {
@@ -210,7 +203,6 @@ jobs:
                 path: "/api/v1/media/jobs/smj_aivoya_service_smoke",
                 method: "GET",
                 headers: {
-                  Authorization: `Bearer ${process.env.AIVO_INTERNAL_SERVICE_TOKEN}`,
                   "X-AIVO-Workspace": "aivoya-smoke",
                 },
               }, (response) => {
@@ -230,8 +222,8 @@ jobs:
               try {
                 const response = await requestOnce();
                 const payload = JSON.parse(response.body);
-                if (response.status === 404 && payload.code === "JOB_NOT_FOUND") {
-                  console.log("PASS:service-media-auth-smoke");
+                if (response.status === 401 && payload.code === "AIVO_API_KEY_INVALID") {
+                  console.log("PASS:service-media-unauthenticated-smoke");
                   return;
                 }
                 throw new Error(`UNEXPECTED_SMOKE_RESPONSE:${response.status}:${payload.code || "unknown"}`);

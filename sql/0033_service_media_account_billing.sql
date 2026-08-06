@@ -26,7 +26,7 @@ BEGIN
   ) THEN
     ALTER TABLE service_media_jobs
       ADD CONSTRAINT service_media_jobs_credit_state_check
-      CHECK (credit_state IN ('unbilled', 'charged', 'refunding', 'refunded'));
+      CHECK (credit_state IN ('unbilled', 'pending', 'charged', 'refunding', 'refunded'));
   END IF;
 END $$;
 

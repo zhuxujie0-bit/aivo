@@ -24,16 +24,45 @@ test("service media operation costs are server-side constants for every supporte
 test("service media settlement store methods enforce locked one-way charge and refund transitions", async () => {
   const store = await source("src/lib/service-media/store.ts");
 
+  assert.match(store, /export async function prepareServiceMediaJobCharge/);
   assert.match(store, /export async function markServiceMediaJobCharged/);
   assert.match(store, /export async function claimServiceMediaJobRefund/);
   assert.match(store, /export async function markServiceMediaJobRefunded/);
+  assert.match(store, /export async function deletePendingServiceMediaJob/);
   assert.match(store, /FOR UPDATE/);
+  assert.match(store, /credit_state = 'pending'/);
   assert.match(store, /credit_state = 'charged'/);
   assert.match(store, /credit_state = 'refunding'/);
   assert.match(store, /credit_state = 'refunded'/);
   assert.match(store, /serviceAccountId:\s*`account:\$\{principal\.clientId\}`/);
   assert.match(store, /credit_state IN \('charged', 'refunding'\)/);
+  assert.match(store, /current\.creditState !== "pending"/);
   assert.match(store, /current\.creditState === "refunding"/);
   assert.match(store, /state IN \('failed', 'cancelled'\)/);
+  assert.match(store, /state = 'queued'/);
   assert.match(store, /creditAmount:\s*serviceMediaOperationCost\(command\.operation\)/);
+});
+
+test("service media billing persists pending debits, surfaces insufficient credits, and refunds from the original source", async () => {
+  const [billing, runner] = await Promise.all([
+    source("src/lib/service-media/billing.ts"),
+    source("src/lib/service-media/runner.ts"),
+  ]);
+
+  assert.match(billing, /serviceMediaOperationCost\(job\.operation\)/);
+  assert.match(billing, /getEffectiveCreditBalance\(job\.creditUserId\)/);
+  assert.match(billing, /prepareServiceMediaJobCharge/);
+  assert.match(billing, /markServiceMediaJobCharged/);
+  assert.match(billing, /deletePendingServiceMediaJob/);
+  assert.match(billing, /chargeCreditsFromSource\(/);
+  assert.match(billing, /refundCreditsToSource\(/);
+  assert.match(billing, /InsufficientCreditsError/);
+  assert.match(billing, /AIVO_INSUFFICIENT_CREDITS/);
+  assert.match(billing, /service-media:\$\{job\.id\}:charge/);
+  assert.match(billing, /service-media:\$\{job\.id\}:refund/);
+  assert.doesNotMatch(billing, /refundEffectiveCredits\(/);
+
+  assert.match(runner, /refundServiceMediaJobIfNeeded/);
+  assert.match(runner, /if \(finalJob\?\.state === "cancelled"\) await refundServiceMediaJobIfNeeded\(job\.id\)/);
+  assert.match(runner, /await refundServiceMediaJobIfNeeded\(job\.id\)/);
 });

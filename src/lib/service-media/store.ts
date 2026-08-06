@@ -18,7 +18,8 @@ import { serviceMediaOperationCost } from "@/lib/service-media/costs";
 type Queryable = Pool | PoolClient;
 type ServiceMediaOwnerPrincipal = AccountMediaPrincipal | ServiceMediaPrincipal;
 export type ServiceMediaEventType = "queued" | "started" | "succeeded" | "failed" | "cancelled" | "heartbeat";
-export type ServiceMediaCreditState = "unbilled" | "charged" | "refunding" | "refunded";
+export type ServiceMediaCreditState = "unbilled" | "pending" | "charged" | "refunding" | "refunded";
+export type ServiceMediaCreditSource = "enterprise" | "personal";
 
 export type ServiceMediaJob = {
   id: string;
@@ -34,7 +35,7 @@ export type ServiceMediaJob = {
   creditUserId: string | null;
   creditAmount: number;
   creditRef: string | null;
-  creditSource: string | null;
+  creditSource: ServiceMediaCreditSource | null;
   creditOrganizationId: string | null;
   creditState: ServiceMediaCreditState;
   createdAt: string;
@@ -47,7 +48,7 @@ export type ServiceMediaJob = {
 export type RefundableServiceMediaJob = ServiceMediaJob & {
   creditUserId: string;
   creditRef: string;
-  creditSource: string;
+  creditSource: ServiceMediaCreditSource;
   creditState: "refunding";
 };
 
@@ -55,7 +56,7 @@ export type ServiceMediaCharge = {
   userId: string;
   amount: number;
   ref: string;
-  source: string;
+  source: ServiceMediaCreditSource;
   organizationId: string | null;
 };
 
@@ -82,7 +83,7 @@ type JobRow = {
   credit_user_id: string | null;
   credit_amount: number | string;
   credit_ref: string | null;
-  credit_source: string | null;
+  credit_source: ServiceMediaCreditSource | null;
   credit_organization_id: string | null;
   credit_state: ServiceMediaCreditState;
   created_at: Date | string;
@@ -433,7 +434,7 @@ export async function claimServiceMediaJob(id: string): Promise<ServiceMediaJob 
   });
 }
 
-export async function markServiceMediaJobCharged(
+export async function prepareServiceMediaJobCharge(
   id: string,
   charge: ServiceMediaCharge,
 ): Promise<ServiceMediaJob | null> {
@@ -445,9 +446,18 @@ export async function markServiceMediaJobCharged(
     if (!locked.rows[0]) return null;
 
     const current = mapJob(locked.rows[0]);
-    if (current.creditState !== "unbilled") return null;
+    if (current.state !== "queued") return null;
     if (current.creditAmount !== charge.amount) return null;
     if (current.creditUserId && current.creditUserId !== charge.userId) return null;
+    if (
+      current.creditState === "pending"
+      && current.creditRef === charge.ref
+      && current.creditSource === charge.source
+      && current.creditOrganizationId === charge.organizationId
+    ) {
+      return current;
+    }
+    if (current.creditState !== "unbilled") return null;
 
     const updated = await client.query<JobRow>(
       `UPDATE service_media_jobs
@@ -456,13 +466,61 @@ export async function markServiceMediaJobCharged(
               credit_ref = $4,
               credit_source = $5,
               credit_organization_id = $6,
-              credit_state = 'charged',
+              credit_state = 'pending',
               updated_at = now()
         WHERE id = $1
+          AND state = 'queued'
         RETURNING ${JOB_COLUMNS}`,
       [id, charge.userId, charge.amount, charge.ref, charge.source, charge.organizationId],
     );
     return updated.rows[0] ? mapJob(updated.rows[0]) : null;
+  });
+}
+
+export async function markServiceMediaJobCharged(id: string): Promise<ServiceMediaJob | null> {
+  return transaction(async (client) => {
+    const locked = await client.query<JobRow>(
+      `SELECT ${JOB_COLUMNS} FROM service_media_jobs WHERE id = $1 FOR UPDATE`,
+      [id],
+    );
+    if (!locked.rows[0]) return null;
+
+    const current = mapJob(locked.rows[0]);
+    if (current.creditState === "charged") return current;
+    if (current.creditState !== "pending") return null;
+
+    const updated = await client.query<JobRow>(
+      `UPDATE service_media_jobs
+          SET credit_state = 'charged', updated_at = now()
+        WHERE id = $1
+          AND credit_state = 'pending'
+        RETURNING ${JOB_COLUMNS}`,
+      [id],
+    );
+    return updated.rows[0] ? mapJob(updated.rows[0]) : null;
+  });
+}
+
+export async function deletePendingServiceMediaJob(id: string): Promise<void> {
+  await transaction(async (client) => {
+    const locked = await client.query<JobRow>(
+      `SELECT ${JOB_COLUMNS} FROM service_media_jobs WHERE id = $1 FOR UPDATE`,
+      [id],
+    );
+    if (!locked.rows[0]) return;
+
+    const current = mapJob(locked.rows[0]);
+    if (current.state !== "queued") return;
+    if (current.creditState !== "pending") return;
+
+    await client.query(`DELETE FROM service_media_idempotency WHERE job_id = $1`, [id]);
+    await client.query(
+      `DELETE FROM service_media_jobs
+        WHERE id = $1
+          AND state = 'queued'
+          AND credit_state = 'pending'`,
+      [id],
+    );
   });
 }
 

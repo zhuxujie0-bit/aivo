@@ -1,4 +1,5 @@
 import { rehostAssetUrls } from "@/lib/object-storage";
+import { refundServiceMediaJobIfNeeded } from "@/lib/service-media/billing";
 import { executeServiceMediaOperation } from "@/lib/service-media/operations";
 import {
   claimServiceMediaJob,
@@ -28,10 +29,12 @@ export async function runServiceMediaJob(jobId: string): Promise<void> {
   try {
     const result = await executeServiceMediaOperation(job);
     const hosted = await rehostAssetUrls(job.id, result.outputUrls);
-    await markServiceMediaJobSucceeded(job.id, { ...result, outputUrls: hosted.urls });
+    const finalJob = await markServiceMediaJobSucceeded(job.id, { ...result, outputUrls: hosted.urls });
+    if (finalJob?.state === "cancelled") await refundServiceMediaJobIfNeeded(job.id);
   } catch (error) {
     const failure = publicProviderFailure(error);
     await markServiceMediaJobFailed(job.id, failure.code, failure.message);
+    await refundServiceMediaJobIfNeeded(job.id);
   }
 }
 

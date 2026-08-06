@@ -31,6 +31,13 @@ function requireWorkspaceId(headers: Headers): string {
 
 export async function requireAccountMediaPrincipal(headers: Headers): Promise<AccountMediaPrincipal> {
   const principal = await requirePublicApiPrincipal(headers);
+  return accountMediaPrincipalFromPublicPrincipal(headers, principal);
+}
+
+export function accountMediaPrincipalFromPublicPrincipal(
+  headers: Headers,
+  principal: PublicApiPrincipal,
+): AccountMediaPrincipal {
   if (principal.principalType !== "user" || !principal.principalId) {
     throw new PublicApiError("AIVO_API_SCOPE_DENIED", 403, "AIVO API key must belong to a user account");
   }

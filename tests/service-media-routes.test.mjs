@@ -50,13 +50,15 @@ test("service media workspace status, cancellation and SSE use account-key scope
 
   assert.match(mediaAuth, /export type AccountMediaPrincipal = PublicApiPrincipal & \{/);
   assert.match(mediaAuth, /workspaceId:\s*string/);
-  assert.match(status, /await requireAccountMediaPrincipal\(request\.headers\)/);
+  assert.match(status, /await requirePublicApiPrincipal\(request\.headers\)/);
+  assert.match(status, /accountMediaPrincipalFromPublicPrincipal\(request\.headers, publicPrincipal\)/);
   assert.match(status, /requirePublicApiScope\(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE\)/);
   assert.match(status, /findServiceMediaJob\(principal, id\)/);
   assert.match(status, /job\.state === "queued" && job\.creditState === "charged"/);
   assert.match(status, /scheduleServiceMediaJob\(job\.id\)/);
   assert.match(status, /JOB_NOT_FOUND/);
-  assert.match(cancel, /await requireAccountMediaPrincipal\(request\.headers\)/);
+  assert.match(cancel, /await requirePublicApiPrincipal\(request\.headers\)/);
+  assert.match(cancel, /accountMediaPrincipalFromPublicPrincipal\(request\.headers, publicPrincipal\)/);
   assert.match(cancel, /findServiceMediaJob\(principal, id\)/);
   assert.match(cancel, /requireAccountMediaWriteScope\(principal, job\.operation\)/);
   assert.match(cancel, /cancelServiceMediaJob\(principal, id\)/);
@@ -81,10 +83,10 @@ test("service media legacy no-workspace poster status and cancel path stays publ
   assert.match(status, /routeKind === "legacy-public-poster"/);
   assert.match(status, /await requirePublicApiPrincipal\(request\.headers\)/);
   assert.match(status, /requirePublicApiScope\(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE\)/);
-  assert.match(status, /getPublicMediaJob\(principal, id\)/);
+  assert.match(status, /getPublicMediaJob\(publicPrincipal, id\)/);
   assert.match(cancel, /classifyMediaJobRoute\(id, request\.headers\.get\("X-AIVO-Workspace"\)\)/);
   assert.match(cancel, /routeKind === "legacy-public-poster"/);
   assert.match(cancel, /await requirePublicApiPrincipal\(request\.headers\)/);
-  assert.match(cancel, /requirePublicApiScope\(principal, PUBLIC_MEDIA_POSTER_WRITE_SCOPE\)/);
-  assert.match(cancel, /cancelPublicMediaJob\(principal, id\)/);
+  assert.match(cancel, /requirePublicApiScope\(publicPrincipal, PUBLIC_MEDIA_POSTER_WRITE_SCOPE\)/);
+  assert.match(cancel, /cancelPublicMediaJob\(publicPrincipal, id\)/);
 });

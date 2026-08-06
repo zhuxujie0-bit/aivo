@@ -14,6 +14,7 @@ import {
   type ServiceMediaPrincipal,
 } from "@/lib/service-media/auth";
 import { serviceMediaOperationCost } from "@/lib/service-media/costs";
+import { KeyedMutex } from "@/lib/service-media/keyed-mutex";
 
 type Queryable = Pool | PoolClient;
 type ServiceMediaOwnerPrincipal = AccountMediaPrincipal | ServiceMediaPrincipal;
@@ -109,21 +110,7 @@ const JOB_COLUMNS = `
   credit_state, created_at, updated_at, started_at, completed_at,
   cancelled_at`;
 
-let localSettlementQueue: Promise<void> = Promise.resolve();
-
-async function withLocalSettlementSlot<T>(action: () => Promise<T>): Promise<T> {
-  const previous = localSettlementQueue;
-  let release!: () => void;
-  localSettlementQueue = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await previous;
-  try {
-    return await action();
-  } finally {
-    release();
-  }
-}
+const localSettlementMutex = new KeyedMutex();
 
 function storageUnavailable(): never {
   throw new ServiceMediaError("PROVIDER_REQUEST_FAILED", 502, "Service task storage is unavailable");
@@ -431,7 +418,7 @@ export async function withServiceMediaJobSettlementLock<T>(
   id: string,
   action: () => Promise<T>,
 ): Promise<T> {
-  return withLocalSettlementSlot(async () => {
+  return localSettlementMutex.run(id, async () => {
     const pool = getPool();
     if (!pool) storageUnavailable();
     const client = await pool.connect();

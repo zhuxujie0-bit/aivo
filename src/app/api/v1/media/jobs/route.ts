@@ -43,8 +43,8 @@ function errorResponse(error: unknown): NextResponse {
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
+    const principal = await requireAccountMediaPrincipal(request.headers);
     return await withServiceMediaJsonBody(request, async (body) => {
-      const principal = await requireAccountMediaPrincipal(request.headers);
       const idempotencyKey = parseIdempotencyKey(request.headers.get("Idempotency-Key"));
       const command = parseCreateServiceMediaJob(body);
       requireAccountMediaWriteScope(principal, command.operation);

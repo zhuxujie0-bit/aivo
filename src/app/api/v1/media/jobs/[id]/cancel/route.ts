@@ -7,7 +7,10 @@ import {
   requirePublicApiScope,
 } from "@/lib/public-api/service-auth";
 import { ServiceMediaError } from "@/lib/service-media/contracts";
-import { requireAccountMediaPrincipal, requireAccountMediaWriteScope } from "@/lib/service-media/auth";
+import {
+  accountMediaPrincipalFromPublicPrincipal,
+  requireAccountMediaWriteScope,
+} from "@/lib/service-media/auth";
 import { refundServiceMediaJobIfNeeded } from "@/lib/service-media/billing";
 import { classifyMediaJobRoute } from "@/lib/service-media/route-boundary";
 import { cancelServiceMediaJob, findServiceMediaJob } from "@/lib/service-media/store";
@@ -40,6 +43,13 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  let publicPrincipal;
+  try {
+    publicPrincipal = await requirePublicApiPrincipal(request.headers);
+  } catch (error) {
+    return errorResponse(error);
+  }
+
   const { id } = await context.params;
   let routeKind;
   try {
@@ -49,16 +59,15 @@ export async function POST(
   }
   if (routeKind === "legacy-public-poster") {
     try {
-      const principal = await requirePublicApiPrincipal(request.headers);
-      requirePublicApiScope(principal, PUBLIC_MEDIA_POSTER_WRITE_SCOPE);
-      return NextResponse.json(await cancelPublicMediaJob(principal, id));
+      requirePublicApiScope(publicPrincipal, PUBLIC_MEDIA_POSTER_WRITE_SCOPE);
+      return NextResponse.json(await cancelPublicMediaJob(publicPrincipal, id));
     } catch (error) {
       return legacyErrorResponse(error);
     }
   }
 
   try {
-    const principal = await requireAccountMediaPrincipal(request.headers);
+    const principal = accountMediaPrincipalFromPublicPrincipal(request.headers, publicPrincipal);
     const job = await findServiceMediaJob(principal, id);
     if (!job) throw new ServiceMediaError("JOB_NOT_FOUND", 404, "Media job was not found");
     requireAccountMediaWriteScope(principal, job.operation);

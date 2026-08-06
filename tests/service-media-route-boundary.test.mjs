@@ -91,42 +91,56 @@ test("service-media IDs require a workspace before route dispatch", async () => 
   });
 });
 
-test("v1 media routes return stable validation responses at the HTTP boundary", async () => {
+test("v1 media routes authenticate before parsing bodies, IDs, or workspaces", async () => {
   const result = await runTypeScriptScenario(`
     import createRoute from "./src/app/api/v1/media/jobs/route.ts";
     import statusRoute from "./src/app/api/v1/media/jobs/[id]/route.ts";
     import cancelRoute from "./src/app/api/v1/media/jobs/[id]/cancel/route.ts";
+    import eventsRoute from "./src/app/api/v1/media/jobs/[id]/events/route.ts";
     import nextServer from "next/server";
 
     const { NextRequest } = nextServer;
     const serviceMediaId = "smj_0123456789abcdef0123456789abcdef";
-    const malformed = new NextRequest("http://localhost/api/v1/media/jobs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: '{"operation":',
-    });
-    const malformedResponse = await createRoute.POST(malformed);
-
-    const statusResponse = await statusRoute.GET(
-      new NextRequest("http://localhost/api/v1/media/jobs/" + serviceMediaId),
-      { params: Promise.resolve({ id: serviceMediaId }) },
-    );
-    const cancelResponse = await cancelRoute.POST(
-      new NextRequest("http://localhost/api/v1/media/jobs/" + serviceMediaId + "/cancel", { method: "POST" }),
-      { params: Promise.resolve({ id: serviceMediaId }) },
-    );
+    async function exercise(authorization) {
+      const authHeaders = authorization ? { Authorization: authorization } : {};
+      const malformedResponse = await createRoute.POST(new NextRequest("http://localhost/api/v1/media/jobs", {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: '{"operation":',
+      }));
+      const statusResponse = await statusRoute.GET(
+        new NextRequest("http://localhost/api/v1/media/jobs/" + serviceMediaId, { headers: authHeaders }),
+        { params: Promise.resolve({ id: serviceMediaId }) },
+      );
+      const cancelResponse = await cancelRoute.POST(
+        new NextRequest("http://localhost/api/v1/media/jobs/" + serviceMediaId + "/cancel", {
+          method: "POST",
+          headers: authHeaders,
+        }),
+        { params: Promise.resolve({ id: serviceMediaId }) },
+      );
+      const eventsResponse = await eventsRoute.GET(
+        new NextRequest("http://localhost/api/v1/media/jobs/" + serviceMediaId + "/events", { headers: authHeaders }),
+        { params: Promise.resolve({ id: serviceMediaId }) },
+      );
+      return {
+        create: { status: malformedResponse.status, body: await malformedResponse.json() },
+        status: { status: statusResponse.status, body: await statusResponse.json() },
+        cancel: { status: cancelResponse.status, body: await cancelResponse.json() },
+        events: { status: eventsResponse.status, body: await eventsResponse.json() },
+      };
+    }
 
     console.log(JSON.stringify({
-      malformed: { status: malformedResponse.status, body: await malformedResponse.json() },
-      status: { status: statusResponse.status, body: await statusResponse.json() },
-      cancel: { status: cancelResponse.status, body: await cancelResponse.json() },
+      missing: await exercise(null),
+      invalid: await exercise("Bearer not-an-aivo-key"),
     }));
   `);
 
-  assert.equal(result.malformed.status, 400);
-  assert.equal(result.malformed.body.code, "VALIDATION_ERROR");
-  assert.equal(result.status.status, 400);
-  assert.equal(result.status.body.code, "VALIDATION_ERROR");
-  assert.equal(result.cancel.status, 400);
-  assert.equal(result.cancel.body.code, "VALIDATION_ERROR");
+  for (const scenario of [result.missing, result.invalid]) {
+    for (const response of Object.values(scenario)) {
+      assert.equal(response.status, 401);
+      assert.equal(response.body.code, "AIVO_API_KEY_INVALID");
+    }
+  }
 });

@@ -57,4 +57,6 @@ test("service media account billing migration adds api-client ownership and dura
   assert.match(store, /credit_organization_id/);
   assert.match(store, /credit_state/);
   assert.match(store, /api_client_id = \$1 AND workspace_id = \$2/);
+  assert.match(store, /`account:\$\{principal\.clientId\}`/);
+  assert.doesNotMatch(store, /serviceAccountId:\s*principal\.clientId/);
 });

@@ -124,7 +124,7 @@ function ownerScope(principal: ServiceMediaOwnerPrincipal): {
   if (isAccountMediaPrincipal(principal)) {
     return {
       apiClientId: principal.clientId,
-      serviceAccountId: principal.clientId,
+      serviceAccountId: `account:${principal.clientId}`,
       workspaceId: principal.workspaceId,
     };
   }
@@ -313,7 +313,7 @@ export async function createOrReplayServiceMediaJob(
          RETURNING ${JOB_COLUMNS}`,
         [
           id,
-          principal.clientId,
+          owner.serviceAccountId,
           principal.clientId,
           principal.workspaceId,
           command.operation,
@@ -328,7 +328,7 @@ export async function createOrReplayServiceMediaJob(
          (service_account_id, api_client_id, workspace_id, idempotency_key, request_fingerprint, job_id)
          VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (service_account_id, workspace_id, idempotency_key) DO NOTHING`,
-        [principal.clientId, principal.clientId, principal.workspaceId, idempotencyKey, requestFingerprint, id],
+        [owner.serviceAccountId, principal.clientId, principal.workspaceId, idempotencyKey, requestFingerprint, id],
       );
       await appendServiceMediaEvent(client, id, "queued", "queued", { operation: job.operation });
       await recordServiceMediaLedger(client, job, "queued");
@@ -472,18 +472,21 @@ export async function claimServiceMediaJobRefund(id: string): Promise<Refundable
       `UPDATE service_media_jobs
           SET credit_state = 'refunding', updated_at = now()
         WHERE id = $1
-          AND credit_state = 'charged'
+          AND credit_state IN ('charged', 'refunding')
           AND state IN ('failed', 'cancelled')
         RETURNING ${JOB_COLUMNS}`,
       [id],
     );
     if (!updated.rows[0]) return null;
 
-    const job = mapJob(updated.rows[0]);
-    if (!job.creditUserId || !job.creditRef || !job.creditSource || job.creditState !== "refunding") {
+    const current = mapJob(updated.rows[0]);
+    if (!current.creditUserId || !current.creditRef || !current.creditSource || current.creditState !== "refunding") {
       return null;
     }
-    return job as RefundableServiceMediaJob;
+    if (current.creditState === "refunding") {
+      return current as RefundableServiceMediaJob;
+    }
+    return null;
   });
 }
 

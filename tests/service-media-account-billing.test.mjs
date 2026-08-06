@@ -31,6 +31,9 @@ test("service media settlement store methods enforce locked one-way charge and r
   assert.match(store, /credit_state = 'charged'/);
   assert.match(store, /credit_state = 'refunding'/);
   assert.match(store, /credit_state = 'refunded'/);
+  assert.match(store, /serviceAccountId:\s*`account:\$\{principal\.clientId\}`/);
+  assert.match(store, /credit_state IN \('charged', 'refunding'\)/);
+  assert.match(store, /current\.creditState === "refunding"/);
   assert.match(store, /state IN \('failed', 'cancelled'\)/);
   assert.match(store, /creditAmount:\s*serviceMediaOperationCost\(command\.operation\)/);
 });

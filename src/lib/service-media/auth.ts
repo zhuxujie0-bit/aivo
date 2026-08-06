@@ -1,17 +1,17 @@
-import crypto from "crypto";
 import { PublicApiError } from "@/lib/public-api/contracts";
 import {
   PUBLIC_MEDIA_JOBS_WRITE_SCOPE,
   PUBLIC_MEDIA_POSTER_WRITE_SCOPE,
+  type PublicApiPrincipal,
   requirePublicApiPrincipal,
 } from "@/lib/public-api/service-auth";
 import { ServiceMediaError } from "@/lib/service-media/contracts";
 
-export type AccountMediaPrincipal = {
-  clientId: string;
+export type AccountMediaPrincipal = PublicApiPrincipal & {
+  principalType: "user";
+  principalId: string;
   userId: string;
   workspaceId: string;
-  scopes: readonly string[];
 };
 
 export type ServiceMediaPrincipal = {
@@ -29,17 +29,6 @@ function requireWorkspaceId(headers: Headers): string {
   return workspaceId;
 }
 
-function invalidAuth(): never {
-  throw new ServiceMediaError("AIVO_SERVICE_AUTH_INVALID", 401, "Service authentication is invalid");
-}
-
-function bearer(headers: Headers): string {
-  const raw = headers.get("Authorization")?.trim() ?? "";
-  const match = /^Bearer ([^\s]+)$/i.exec(raw);
-  if (!match) invalidAuth();
-  return match[1]!;
-}
-
 export async function requireAccountMediaPrincipal(headers: Headers): Promise<AccountMediaPrincipal> {
   const principal = await requirePublicApiPrincipal(headers);
   if (principal.principalType !== "user" || !principal.principalId) {
@@ -47,10 +36,11 @@ export async function requireAccountMediaPrincipal(headers: Headers): Promise<Ac
   }
 
   return {
-    clientId: principal.clientId,
+    ...principal,
+    principalType: "user",
+    principalId: principal.principalId,
     userId: principal.principalId,
     workspaceId: requireWorkspaceId(headers),
-    scopes: principal.scopes,
   };
 }
 
@@ -71,24 +61,4 @@ export function requireAccountMediaWriteScope(
     403,
     "AIVO API key does not have the required scope",
   );
-}
-
-export function requireServiceAuth(headers: Headers): ServiceMediaPrincipal {
-  const expected = process.env.AIVO_INTERNAL_SERVICE_TOKEN?.trim();
-  const actual = bearer(headers);
-  if (!expected) invalidAuth();
-
-  const expectedBuffer = Buffer.from(expected);
-  const actualBuffer = Buffer.from(actual);
-  if (
-    expectedBuffer.length !== actualBuffer.length ||
-    !crypto.timingSafeEqual(expectedBuffer, actualBuffer)
-  ) {
-    invalidAuth();
-  }
-
-  return {
-    serviceAccountId: process.env.AIVO_INTERNAL_SERVICE_ACCOUNT_ID?.trim() || "aivoya-service",
-    workspaceId: requireWorkspaceId(headers),
-  };
 }

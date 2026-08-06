@@ -7,13 +7,16 @@ import {
   requirePublicApiScope,
 } from "@/lib/public-api/service-auth";
 import { publicJobResult, ServiceMediaError } from "@/lib/service-media/contracts";
-import { requireServiceAuth } from "@/lib/service-media/auth";
+import { requireAccountMediaPrincipal } from "@/lib/service-media/auth";
 import { findServiceMediaJob } from "@/lib/service-media/store";
 import { scheduleServiceMediaJob } from "@/lib/service-media/runner";
 
 export const runtime = "nodejs";
 
 function errorResponse(error: unknown): NextResponse {
+  if (error instanceof PublicApiError) {
+    return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
+  }
   if (error instanceof ServiceMediaError) {
     return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
   }
@@ -48,13 +51,14 @@ export async function GET(
   }
 
   try {
-    const principal = requireServiceAuth(request.headers);
+    const principal = await requireAccountMediaPrincipal(request.headers);
+    requirePublicApiScope(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE);
     const job = await findServiceMediaJob(principal, id);
     if (!job) throw new ServiceMediaError("JOB_NOT_FOUND", 404, "Media job was not found");
     // If a self-hosted process restarted after persistence but before its
     // in-process runner executed, AIVOYA's normal polling safely re-enqueues a
-    // still-queued job. Running jobs are never resubmitted here.
-    if (job.state === "queued") scheduleServiceMediaJob(job.id);
+    // still-queued, charged job. Running or uncharged jobs are never resubmitted here.
+    if (job.state === "queued" && job.creditState === "charged") scheduleServiceMediaJob(job.id);
     return NextResponse.json({
       id: job.id,
       state: job.state,

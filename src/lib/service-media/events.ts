@@ -1,5 +1,5 @@
 import { findServiceMediaJob, listServiceMediaEventsAfter, type ServiceMediaEvent } from "@/lib/service-media/store";
-import type { ServiceMediaPrincipal } from "@/lib/service-media/auth";
+import type { AccountMediaPrincipal } from "@/lib/service-media/auth";
 import { ServiceMediaError } from "@/lib/service-media/contracts";
 
 const encoder = new TextEncoder();
@@ -29,7 +29,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /** A replayable, bounded-poll SSE stream. `lastEventId` maps to Last-Event-ID. */
 export async function createServiceMediaEventStream(input: {
-  principal: ServiceMediaPrincipal;
+  principal: AccountMediaPrincipal;
   jobId: string;
   lastEventId: string | null;
   signal: AbortSignal;

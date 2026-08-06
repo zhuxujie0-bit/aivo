@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { PublicApiError } from "@/lib/public-api/contracts";
 import {
   parseCreateServiceMediaJob,
   parseIdempotencyKey,
   ServiceMediaError,
 } from "@/lib/service-media/contracts";
-import { requireServiceAuth } from "@/lib/service-media/auth";
+import { requireAccountMediaPrincipal, requireAccountMediaWriteScope } from "@/lib/service-media/auth";
+import { chargeServiceMediaJob } from "@/lib/service-media/billing";
 import { createOrReplayServiceMediaJob, type ServiceMediaJob } from "@/lib/service-media/store";
 import { scheduleServiceMediaJob } from "@/lib/service-media/runner";
 
@@ -25,6 +27,9 @@ function jobEnvelope(job: ServiceMediaJob) {
 }
 
 function errorResponse(error: unknown): NextResponse {
+  if (error instanceof PublicApiError) {
+    return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
+  }
   if (error instanceof ServiceMediaError) {
     return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
   }
@@ -37,16 +42,27 @@ function errorResponse(error: unknown): NextResponse {
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
-    const principal = requireServiceAuth(request.headers);
+    const principal = await requireAccountMediaPrincipal(request.headers);
     const idempotencyKey = parseIdempotencyKey(request.headers.get("Idempotency-Key"));
     const command = parseCreateServiceMediaJob(await request.json());
+    requireAccountMediaWriteScope(principal, command.operation);
     const { job, replayed } = await createOrReplayServiceMediaJob(principal, command, idempotencyKey);
-    if (!replayed) scheduleServiceMediaJob(job.id);
+    let chargedJob = job;
+    if (replayed && job.creditState === "pending") {
+      chargedJob = await chargeServiceMediaJob(job);
+    }
+    if (replayed && job.creditState === "unbilled") {
+      chargedJob = await chargeServiceMediaJob(job);
+    }
+    if (!replayed) {
+      chargedJob = await chargeServiceMediaJob(job);
+      scheduleServiceMediaJob(chargedJob.id);
+    }
 
     if (!replayed) {
-      return NextResponse.json(jobEnvelope(job), { status: 202 });
+      return NextResponse.json(jobEnvelope(chargedJob), { status: 202 });
     }
-    return NextResponse.json(jobEnvelope(job), { status: 200 });
+    return NextResponse.json(jobEnvelope(chargedJob), { status: 200 });
   } catch (error) {
     return errorResponse(error);
   }

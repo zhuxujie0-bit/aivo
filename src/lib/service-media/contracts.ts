@@ -21,7 +21,6 @@ export const SERVICE_MEDIA_STATES = [
 export type ServiceMediaOperation = (typeof SERVICE_MEDIA_OPERATIONS)[number];
 export type ServiceMediaState = (typeof SERVICE_MEDIA_STATES)[number];
 export type ServiceMediaErrorCode =
-  | "AIVO_SERVICE_AUTH_INVALID"
   | "VALIDATION_ERROR"
   | "INPUT_URL_NOT_ALLOWED"
   | "IDEMPOTENCY_CONFLICT"

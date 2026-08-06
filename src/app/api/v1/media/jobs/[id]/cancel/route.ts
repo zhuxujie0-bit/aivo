@@ -7,12 +7,16 @@ import {
   requirePublicApiScope,
 } from "@/lib/public-api/service-auth";
 import { ServiceMediaError } from "@/lib/service-media/contracts";
-import { requireServiceAuth } from "@/lib/service-media/auth";
-import { cancelServiceMediaJob } from "@/lib/service-media/store";
+import { requireAccountMediaPrincipal, requireAccountMediaWriteScope } from "@/lib/service-media/auth";
+import { refundServiceMediaJobIfNeeded } from "@/lib/service-media/billing";
+import { cancelServiceMediaJob, findServiceMediaJob } from "@/lib/service-media/store";
 
 export const runtime = "nodejs";
 
 function errorResponse(error: unknown): NextResponse {
+  if (error instanceof PublicApiError) {
+    return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
+  }
   if (error instanceof ServiceMediaError) {
     if (error.code === "JOB_NOT_CANCELLABLE") {
       return NextResponse.json({ code: "JOB_NOT_CANCELLABLE", error: error.message }, { status: error.status });
@@ -47,14 +51,18 @@ export async function POST(
   }
 
   try {
-    const principal = requireServiceAuth(request.headers);
-    const job = await cancelServiceMediaJob(principal, id);
+    const principal = await requireAccountMediaPrincipal(request.headers);
+    const job = await findServiceMediaJob(principal, id);
+    if (!job) throw new ServiceMediaError("JOB_NOT_FOUND", 404, "Media job was not found");
+    requireAccountMediaWriteScope(principal, job.operation);
+    const cancelledJob = await cancelServiceMediaJob(principal, id);
+    await refundServiceMediaJobIfNeeded(job.id);
     return NextResponse.json({
-      id: job.id,
-      state: job.state,
-      operation: job.operation,
-      created_at: job.createdAt,
-      status_url: `/api/v1/media/jobs/${job.id}`,
+      id: cancelledJob.id,
+      state: cancelledJob.state,
+      operation: cancelledJob.operation,
+      created_at: cancelledJob.createdAt,
+      status_url: `/api/v1/media/jobs/${cancelledJob.id}`,
     });
   } catch (error) {
     return errorResponse(error);

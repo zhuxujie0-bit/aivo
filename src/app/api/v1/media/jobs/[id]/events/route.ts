@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireServiceAuth } from "@/lib/service-media/auth";
+import { PublicApiError } from "@/lib/public-api/contracts";
+import {
+  PUBLIC_MEDIA_JOBS_READ_SCOPE,
+  requirePublicApiScope,
+} from "@/lib/public-api/service-auth";
+import { requireAccountMediaPrincipal } from "@/lib/service-media/auth";
 import { ServiceMediaError } from "@/lib/service-media/contracts";
 import { createServiceMediaEventStream } from "@/lib/service-media/events";
 import { listServiceMediaEventsAfter } from "@/lib/service-media/store";
@@ -8,6 +13,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function errorResponse(error: unknown): NextResponse {
+  if (error instanceof PublicApiError) {
+    return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
+  }
   if (error instanceof ServiceMediaError) {
     return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
   }
@@ -20,7 +28,8 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   try {
-    const principal = requireServiceAuth(request.headers);
+    const principal = await requireAccountMediaPrincipal(request.headers);
+    requirePublicApiScope(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE);
     const { id } = await context.params;
     const lastEventId = request.headers.get("Last-Event-ID");
     // Keep the imported named persistence seam explicit for observability and

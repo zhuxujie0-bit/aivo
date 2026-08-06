@@ -37,3 +37,13 @@
 - `credit_state` includes a persisted `refunding` sentinel so refund claims can survive concurrent workers and crash retries; Task 3 should keep using that sentinel rather than assuming a three-state model.
 - Legacy `ServiceMediaPrincipal` compatibility paths remain in `store.ts` until Task 4 migrates routes, so mixed old/new caller behavior is still present by design.
 - This task only added source-level tests; Task 3 should add executable settlement-path coverage once billing calls are wired in.
+
+## Review Fix Round 1
+
+- Findings addressed:
+  - account-key jobs now write `account:${clientId}` into legacy `service_account_id` instead of the bare client UUID.
+  - refund claims now explicitly allow re-claim from persisted `refunding` state so crash recovery can resume the same refundable job.
+- RED command: `node --test tests/service-media-persistence.test.mjs tests/service-media-account-billing.test.mjs`
+- RED result: failed as expected after tightening tests, because the store still used bare `principal.clientId` in the legacy owner slot and `claimServiceMediaJobRefund` only matched `credit_state = 'charged'`.
+- GREEN command: `node --test tests/service-media-persistence.test.mjs tests/service-media-account-billing.test.mjs`
+- GREEN result: passed with `5` tests, `0` failures, after switching the legacy owner namespace to `account:${principal.clientId}` and making refund claim re-entrant from `charged` or `refunding`.

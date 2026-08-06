@@ -7,9 +7,10 @@ async function read(path) {
 }
 
 test("account API keys are the same bearer keys accepted by the public media API", async () => {
-  const [accountKeys, auth, metadataRoute, rotateRoute, migration] = await Promise.all([
+  const [accountKeys, auth, mediaAuth, metadataRoute, rotateRoute, migration] = await Promise.all([
     read("src/lib/public-api/account-keys.ts"),
     read("src/lib/public-api/service-auth.ts"),
+    read("src/lib/service-media/auth.ts"),
     read("src/app/api/api-key/route.ts"),
     read("src/app/api/api-key/rotate/route.ts"),
     read("supabase/migrations/0026_public_media_api.sql"),
@@ -20,13 +21,19 @@ test("account API keys are the same bearer keys accepted by the public media API
   assert.match(accountKeys, /api_clients/);
   assert.match(accountKeys, /PUBLIC_MEDIA_POSTER_WRITE_SCOPE/);
   assert.match(accountKeys, /PUBLIC_MEDIA_JOBS_READ_SCOPE/);
+  assert.match(accountKeys, /PUBLIC_MEDIA_JOBS_WRITE_SCOPE/);
   assert.match(auth, /media\.poster\.write/);
   assert.match(auth, /media\.jobs\.read/);
+  assert.match(auth, /export const PUBLIC_MEDIA_JOBS_WRITE_SCOPE = "media\.jobs\.write"/);
   assert.match(accountKeys, /BEGIN/);
   assert.match(accountKeys, /COMMIT/);
+  assert.match(accountKeys, /\[\.\.\.DEFAULT_SCOPES\]/);
 
   assert.match(auth, /startsWith\("aivo_live_"\)/);
   assert.match(auth, /timingSafeEqual/);
+  assert.match(mediaAuth, /requirePublicApiPrincipal\(headers\)/);
+  assert.match(mediaAuth, /requireAccountMediaPrincipal/);
+  assert.doesNotMatch(mediaAuth, /AIVO_INTERNAL_SERVICE_TOKEN/);
 
   assert.match(metadataRoute, /resolveRequestSession/);
   assert.match(metadataRoute, /getAccountApiKeyMetadata/);

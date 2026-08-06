@@ -9,8 +9,14 @@ async function source(path) {
 }
 
 test("service media creates a unified job and returns the required 202 envelope", async () => {
-  const route = await source("src/app/api/v1/media/jobs/route.ts");
+  const [route, mediaAuth] = await Promise.all([
+    source("src/app/api/v1/media/jobs/route.ts"),
+    source("src/lib/service-media/auth.ts"),
+  ]);
 
+  assert.match(mediaAuth, /requirePublicApiPrincipal\(headers\)/);
+  assert.match(mediaAuth, /requireAccountMediaPrincipal/);
+  assert.doesNotMatch(mediaAuth, /AIVO_INTERNAL_SERVICE_TOKEN/);
   assert.match(route, /requireServiceAuth/);
   assert.match(route, /Idempotency-Key/);
   assert.match(route, /status:\s*202/);

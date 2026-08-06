@@ -3,6 +3,7 @@ import { getPool } from "@/lib/pg";
 import { PublicApiError } from "@/lib/public-api/contracts";
 
 export const PUBLIC_MEDIA_POSTER_WRITE_SCOPE = "media.poster.write";
+export const PUBLIC_MEDIA_JOBS_WRITE_SCOPE = "media.jobs.write";
 export const PUBLIC_MEDIA_JOBS_READ_SCOPE = "media.jobs.read";
 
 export interface PublicApiPrincipal {

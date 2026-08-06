@@ -109,25 +109,30 @@ test("ambient and visibility animations are observed independently", () => {
 test("light UI keeps restrained navigation and accessible motion fallbacks", () => {
   const navigation = html.match(/<ul class="nav-links">([\s\S]*?)<\/ul>/)?.[1] ?? "";
   assert.equal((navigation.match(/<li>/g) ?? []).length, 3);
-  for (const label of ["工作原理", "核心能力", "方案价格"]) {
+  for (const label of ["实施方法", "核心能力", "方案价格"]) {
     assert.match(navigation, new RegExp(`>${label}<`), `missing navigation label: ${label}`);
   }
+  assert.match(navigation, /href="#method">实施方法</);
   assert.match(html, /prefers-reduced-motion:\s*reduce/);
   assert.match(html, /motionQuery\.matches/);
   assert.match(html, /@media \(max-width:\s*720px\)/);
   assert.match(html, /:focus-visible/);
   assert.match(html, /class="nav-menu-toggle"/);
   assert.match(html, /class="mobile-nav-panel"/);
-  assert.match(html, /class="journey-band"/);
+  assert.match(html, /section\[id\]\s*\{\s*scroll-margin-top:\s*110px/);
+  assert.doesNotMatch(html, /class="journey-band"/);
   assert.match(html, /stageVisible/);
   assert.match(html, /visibilitychange/);
   assert.match(html, /event\.key === 'Escape'/);
 });
 
 test("supporting sections preserve concise, scannable content", () => {
-  assert.match(visibleText, /训练 · 创作 · 发布 · 收录/);
-  assert.match(visibleText, /一条自动增长路径/);
-  assert.equal((html.match(/class="journey-step"/g) ?? []).length, 4);
+  const method = html.match(/<section class="content-section service-section" id="method">([\s\S]*?)<\/section>/)?.[1] ?? "";
+  assert.match(method, /五步建立可持续的企业 GEO 资产/);
+  assert.equal((method.match(/class="method-step"/g) ?? []).length, 5);
+  for (const step of ["立身份", "建资产", "布信源", "发全域", "盯数据"]) {
+    assert.match(method, new RegExp(`<h3>${step}</h3>`));
+  }
   assert.equal((html.match(/class="pain-solution"/g) ?? []).length, 3);
   for (const label of ["让 AI 理解品牌", "覆盖真实提问", "持续铺设信源", "追踪曝光与推荐", "看清增长变化", "全天自动运转"]) {
     assert.match(visibleText, new RegExp(label));

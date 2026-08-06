@@ -37,13 +37,28 @@ test("service media input URLs require an exact configured hostname", async () =
   assert.doesNotMatch(contracts, /host\.endsWith\(/);
 });
 
-test("service media auth is bearer-token only and requires a workspace", async () => {
-  const auth = await source("src/lib/service-media/auth.ts");
+test("service media auth uses account API keys and requires a workspace", async () => {
+  const [auth, publicAuth, createRoute, statusRoute, cancelRoute, eventsRoute] = await Promise.all([
+    source("src/lib/service-media/auth.ts"),
+    source("src/lib/public-api/service-auth.ts"),
+    source("src/app/api/v1/media/jobs/route.ts"),
+    source("src/app/api/v1/media/jobs/[id]/route.ts"),
+    source("src/app/api/v1/media/jobs/[id]/cancel/route.ts"),
+    source("src/app/api/v1/media/jobs/[id]/events/route.ts"),
+  ]);
 
-  assert.match(auth, /AIVO_INTERNAL_SERVICE_TOKEN/);
-  assert.match(auth, /timingSafeEqual/);
-  assert.match(auth, /AIVO_SERVICE_AUTH_INVALID/);
+  const v1MediaAuthPath = [auth, createRoute, statusRoute, cancelRoute, eventsRoute].join("\n");
+  assert.doesNotMatch(v1MediaAuthPath, /AIVO_INTERNAL_SERVICE_TOKEN|requireServiceAuth|AIVO_SERVICE_AUTH_INVALID/);
+  assert.match(publicAuth, /startsWith\("aivo_live_"\)/);
+  assert.match(publicAuth, /timingSafeEqual/);
+  assert.match(auth, /requirePublicApiPrincipal\(headers\)/);
+  assert.match(auth, /principal\.principalType !== "user"/);
   assert.match(auth, /X-AIVO-Workspace/);
+  assert.match(createRoute, /await requireAccountMediaPrincipal\(request\.headers\)/);
+  assert.match(createRoute, /requireAccountMediaWriteScope\(principal, command\.operation\)/);
+  assert.match(statusRoute, /requirePublicApiScope\(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE\)/);
+  assert.match(cancelRoute, /requireAccountMediaWriteScope\(principal, job\.operation\)/);
+  assert.match(eventsRoute, /requirePublicApiScope\(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE\)/);
   assert.doesNotMatch(auth, /szyqai_auth/);
   assert.doesNotMatch(auth, /resolveActiveUserSession/);
 });

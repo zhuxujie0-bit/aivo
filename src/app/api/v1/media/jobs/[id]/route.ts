@@ -38,8 +38,8 @@ export async function GET(
 ): Promise<NextResponse> {
   const { id } = await context.params;
   // Existing public API clients do not send a workspace header. AIVOYA always
-  // sends it, so its service-token contract cannot be confused with a browser
-  // session or an older account API key.
+  // sends it with an account API key, so workspace media jobs cannot be
+  // confused with a browser session or the older no-workspace poster API.
   if (!request.headers.has("X-AIVO-Workspace")) {
     try {
       const principal = await requirePublicApiPrincipal(request.headers);

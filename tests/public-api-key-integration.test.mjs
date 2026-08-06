@@ -7,10 +7,14 @@ async function read(path) {
 }
 
 test("account API keys are the same bearer keys accepted by the public media API", async () => {
-  const [accountKeys, auth, mediaAuth, metadataRoute, rotateRoute, migration] = await Promise.all([
+  const [accountKeys, auth, mediaAuth, createRoute, statusRoute, cancelRoute, eventsRoute, metadataRoute, rotateRoute, migration] = await Promise.all([
     read("src/lib/public-api/account-keys.ts"),
     read("src/lib/public-api/service-auth.ts"),
     read("src/lib/service-media/auth.ts"),
+    read("src/app/api/v1/media/jobs/route.ts"),
+    read("src/app/api/v1/media/jobs/[id]/route.ts"),
+    read("src/app/api/v1/media/jobs/[id]/cancel/route.ts"),
+    read("src/app/api/v1/media/jobs/[id]/events/route.ts"),
     read("src/app/api/api-key/route.ts"),
     read("src/app/api/api-key/rotate/route.ts"),
     read("supabase/migrations/0026_public_media_api.sql"),
@@ -36,9 +40,17 @@ test("account API keys are the same bearer keys accepted by the public media API
   assert.match(mediaAuth, /requireAccountMediaWriteScope/);
   assert.match(mediaAuth, /PUBLIC_MEDIA_JOBS_WRITE_SCOPE/);
   assert.match(mediaAuth, /operation === "poster"/);
-  assert.match(mediaAuth, /AIVO_INTERNAL_SERVICE_TOKEN/);
-  assert.match(mediaAuth, /export function requireServiceAuth\(headers: Headers\): ServiceMediaPrincipal/);
-  assert.doesNotMatch(mediaAuth, /export async function requireServiceAuth/);
+  assert.match(mediaAuth, /X-AIVO-Workspace/);
+  assert.match(mediaAuth, /principal\.principalType !== "user"/);
+  assert.match(mediaAuth, /\.\.\.principal/);
+
+  const v1MediaAuthPath = [mediaAuth, createRoute, statusRoute, cancelRoute, eventsRoute].join("\n");
+  assert.doesNotMatch(v1MediaAuthPath, /AIVO_INTERNAL_SERVICE_TOKEN|requireServiceAuth|AIVO_SERVICE_AUTH_INVALID/);
+  assert.match(createRoute, /await requireAccountMediaPrincipal\(request\.headers\)/);
+  assert.match(createRoute, /requireAccountMediaWriteScope\(principal, command\.operation\)/);
+  assert.match(statusRoute, /requirePublicApiScope\(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE\)/);
+  assert.match(cancelRoute, /requireAccountMediaWriteScope\(principal, job\.operation\)/);
+  assert.match(eventsRoute, /requirePublicApiScope\(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE\)/);
 
   assert.match(metadataRoute, /resolveRequestSession/);
   assert.match(metadataRoute, /getAccountApiKeyMetadata/);

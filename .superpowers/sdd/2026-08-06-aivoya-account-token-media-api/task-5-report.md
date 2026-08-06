@@ -39,3 +39,15 @@ Updated the v1 service-media OpenAPI and DEV provisioning workflow to match the 
 - The requested brief file `.superpowers/sdd/2026-08-06-aivoya-account-token-media-api/task-5-brief.md` was not present in this worktree. I used the explicit user requirements, the Task 5 section in `docs/superpowers/plans/2026-08-06-aivoya-account-token-media-api.md`, and the Task 4 report instead.
 - No production deployment was created.
 - No real provider calls or paid media job creation were performed.
+
+## Fix Round 1
+
+- Review finding addressed: generated OpenAPI operations now document required API Key scopes.
+- `POST /api/v1/media/jobs` documents `media.jobs.write`, notes legacy `media.poster.write supports poster only`, and says older keys may require rotation.
+- Workspace `GET /api/v1/media/jobs/{id}` and `GET /api/v1/media/jobs/{id}/events` document `media.jobs.read`.
+- `POST /api/v1/media/jobs/{id}/cancel` documents the operation-specific write scope, `media.jobs.write`, legacy poster compatibility, and possible older-key rotation.
+- Strengthened `tests/service-media-openapi.test.mjs` to build the generated OpenAPI document from the actual TypeScript builder and assert route operation descriptions, not only source text.
+- Verification: `node --test tests/service-media-openapi.test.mjs tests/service-media-contract.test.mjs` passed with 10/10 tests.
+- Verification: `npx tsc --noEmit --pretty false` exited 0.
+- Verification: `git diff --check` exited 0.
+- No workflow changes were made in this fix round, and no provider calls were made.

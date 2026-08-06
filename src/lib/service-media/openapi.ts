@@ -162,6 +162,11 @@ const jobSchema = {
 };
 
 const accountKeySecurity = [{ bearerAuth: [], workspaceHeader: [] }];
+const createScopeDescription =
+  "Requires API key scope media.jobs.write. Legacy media.poster.write supports poster only; older keys may require rotation for non-poster operations.";
+const readScopeDescription = "Requires API key scope `media.jobs.read` for workspace-scoped status and event access.";
+const cancelScopeDescription =
+  "Requires the operation-specific write scope: media.jobs.write for media jobs. Legacy media.poster.write supports poster only; older keys may require rotation for non-poster cancellation.";
 
 /**
  * Builds the account-key media contract without exposing implementation details.
@@ -183,6 +188,7 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
         post: {
           tags: ["Media jobs"],
           summary: "Create a media job",
+          description: createScopeDescription,
           security: accountKeySecurity,
           parameters: [
             {
@@ -214,6 +220,7 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
         get: {
           tags: ["Media jobs"],
           summary: "Get a media job",
+          description: readScopeDescription,
           security: accountKeySecurity,
           parameters: [{ $ref: "#/components/parameters/JobId" }],
           responses: {
@@ -228,6 +235,7 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
         post: {
           tags: ["Media jobs"],
           summary: "Cancel a queued or running media job",
+          description: cancelScopeDescription,
           security: accountKeySecurity,
           parameters: [{ $ref: "#/components/parameters/JobId" }],
           responses: {
@@ -243,6 +251,7 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
         get: {
           tags: ["Media jobs"],
           summary: "Stream job progress events",
+          description: readScopeDescription,
           security: accountKeySecurity,
           parameters: [
             { $ref: "#/components/parameters/JobId" },

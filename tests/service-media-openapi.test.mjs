@@ -1,11 +1,52 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
+import ts from "typescript";
 
 const root = new URL("..", import.meta.url);
 
 async function source(path) {
   return readFile(new URL(path, root), "utf8");
+}
+
+async function buildGeneratedOpenApiDocument() {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), "service-media-openapi-"));
+  try {
+    const [contractsSource, openapiSource] = await Promise.all([
+      source("src/lib/service-media/contracts.ts"),
+      source("src/lib/service-media/openapi.ts"),
+    ]);
+    const compilerOptions = {
+      module: ts.ModuleKind.ES2022,
+      target: ts.ScriptTarget.ES2022,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    };
+    const contractsJs = ts.transpileModule(
+      contractsSource.replace(
+        'import { isSafePublicHttpsUrl } from "@/lib/url-guard";',
+        "const isSafePublicHttpsUrl = () => true;",
+      ),
+      { compilerOptions },
+    ).outputText;
+    const openapiJs = ts.transpileModule(
+      openapiSource.replace("@/lib/service-media/contracts", "./contracts.mjs"),
+      { compilerOptions },
+    ).outputText;
+
+    await Promise.all([
+      writeFile(path.join(tempDir, "contracts.mjs"), contractsJs),
+      writeFile(path.join(tempDir, "openapi.mjs"), openapiJs),
+    ]);
+    const moduleUrl = pathToFileURL(path.join(tempDir, "openapi.mjs"));
+    moduleUrl.searchParams.set("t", String(Date.now()));
+    const module = await import(moduleUrl.href);
+    return module.buildServiceMediaOpenApiDocument("https://aivo.example.test");
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
 }
 
 test("service media OpenAPI contract documents every public job route without provider details", async () => {
@@ -64,6 +105,24 @@ test("service media OpenAPI contract documents every public job route without pr
   assert.match(route, /AIVO_OPENAPI_DOCS_ENABLED/);
   assert.match(route, /DOCS_DISABLED/);
   assert.doesNotMatch(spec, /FAL_KEY|OPENAI_API_KEY|HEYGEN_API_KEY|AIVO_INTERNAL_SERVICE_TOKEN|AIVO_INTERNAL_SERVICE_ACCOUNT_ID|Service API key|private service|provider_job/i);
+});
+
+test("generated service media OpenAPI operations document the required API key scopes", async () => {
+  const doc = await buildGeneratedOpenApiDocument();
+  const paths = doc.paths;
+  const create = paths["/api/v1/media/jobs"].post;
+  const status = paths["/api/v1/media/jobs/{id}"].get;
+  const cancel = paths["/api/v1/media/jobs/{id}/cancel"].post;
+  const events = paths["/api/v1/media/jobs/{id}/events"].get;
+
+  assert.match(create.description, /media\.jobs\.write/);
+  assert.match(create.description, /media\.poster\.write supports poster only/);
+  assert.match(create.description, /older keys may require rotation/i);
+  assert.match(status.description, /media\.jobs\.read/);
+  assert.match(events.description, /media\.jobs\.read/);
+  assert.match(cancel.description, /operation-specific write scope/);
+  assert.match(cancel.description, /media\.jobs\.write/);
+  assert.match(cancel.description, /media\.poster\.write supports poster only/);
 });
 
 test("Swagger UI is same-origin, opt-in, and never ships an embedded service token", async () => {

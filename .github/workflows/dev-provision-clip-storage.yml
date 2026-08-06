@@ -49,16 +49,12 @@ jobs:
 
           const required = [
             'DATABASE_URL',
-            'OBJECT_STORAGE_ENABLED',
             'OBJECT_STORAGE_ENDPOINT',
             'OBJECT_STORAGE_ACCESS_KEY',
             'OBJECT_STORAGE_SECRET_KEY',
           ];
           for (const name of required) {
             if (!process.env[name]) throw new Error(`MISSING:${name}`);
-          }
-          if (!/^(1|true|yes)$/i.test(process.env.OBJECT_STORAGE_ENABLED)) {
-            throw new Error('DISABLED:OBJECT_STORAGE_ENABLED');
           }
 
           const region = process.env.OBJECT_STORAGE_REGION || 'us-east-1';

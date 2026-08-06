@@ -119,7 +119,7 @@ test("light UI keeps restrained navigation and accessible motion fallbacks", () 
   assert.match(html, /:focus-visible/);
   assert.match(html, /class="nav-menu-toggle"/);
   assert.match(html, /class="mobile-nav-panel"/);
-  assert.match(html, /section\[id\]\s*\{\s*scroll-margin-top:\s*110px/);
+  assert.match(html, /section\[id\]\s*\{\s*scroll-margin-top:\s*160px/);
   assert.doesNotMatch(html, /class="journey-band"/);
   assert.match(html, /stageVisible/);
   assert.match(html, /visibilitychange/);

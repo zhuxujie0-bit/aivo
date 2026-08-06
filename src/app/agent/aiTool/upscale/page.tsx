@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { COMPACT_IMAGE_DOWNLOAD } from "@/lib/download-format";
 import { downloadGeneratedImage } from "@/lib/generated-media-download";
 
 const FONT = { fontFamily: "'Noto Sans SC', sans-serif" };
@@ -83,8 +84,7 @@ function UpscaleContent() {
       await downloadGeneratedImage({
         url: result,
         filename: isEnhance ? "enhanced" : "upscaled-4x",
-        format: "png",
-        quality: 100,
+        ...COMPACT_IMAGE_DOWNLOAD,
       });
     } catch (downloadError) {
       setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));

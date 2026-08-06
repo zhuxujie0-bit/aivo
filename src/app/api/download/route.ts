@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveUserId } from "@/lib/credit-guard";
 import { userHasPaidPlan } from "@/lib/credits";
+import { LOSSLESS_PNG_COMPRESSION_LEVEL } from "@/lib/download-format";
 import { DownloadSourceError, readDownloadSource } from "@/lib/download-source";
 import { watermarkImageBuffer } from "@/lib/watermark";
 
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
     const q = Math.min(100, Math.max(1, quality));
 
     if (format === "png") {
-      converted = await sharp(buffer).png({ compressionLevel: Math.round((100 - q) / 11) }).toBuffer();
+      converted = await sharp(buffer).png({ compressionLevel: LOSSLESS_PNG_COMPRESSION_LEVEL }).toBuffer();
       contentType = "image/png";
       ext = "png";
     } else if (format === "webp") {

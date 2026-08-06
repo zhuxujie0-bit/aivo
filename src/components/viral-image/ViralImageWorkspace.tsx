@@ -11,6 +11,7 @@ import {
   type ViralImageCount,
   type ViralImageRatio,
 } from "@/lib/viral-image-remake";
+import { COMPACT_IMAGE_DOWNLOAD } from "@/lib/download-format";
 import { downloadGeneratedImage } from "@/lib/generated-media-download";
 
 interface UploadMedia {
@@ -217,8 +218,7 @@ export default function ViralImageWorkspace() {
       await downloadGeneratedImage({
         url,
         filename: `aivo-viral-remake-${index + 1}`,
-        format: "png",
-        quality: 100,
+        ...COMPACT_IMAGE_DOWNLOAD,
       });
     } catch (downloadError) {
       setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));

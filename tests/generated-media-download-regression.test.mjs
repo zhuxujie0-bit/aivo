@@ -21,6 +21,50 @@ async function loadTypeScriptModule(path) {
   return import(moduleUrl);
 }
 
+test("compact generated-image downloads use efficient WebP output", async () => {
+  const { COMPACT_IMAGE_DOWNLOAD } = await loadTypeScriptModule("src/lib/download-format.ts");
+
+  assert.deepEqual(COMPACT_IMAGE_DOWNLOAD, { format: "webp", quality: 92 });
+});
+
+test("transparent flattened canvas exports retain lossless PNG while other canvas exports use WebP", async () => {
+  const { canvasImageExportOptions } = await loadTypeScriptModule("src/lib/download-format.ts");
+
+  assert.deepEqual(canvasImageExportOptions("transparent", "flatten"), { format: "png", quality: 100 });
+  assert.deepEqual(canvasImageExportOptions("white", "flatten"), { format: "webp", quality: 92 });
+  assert.deepEqual(canvasImageExportOptions("transparent", "items"), { format: "webp", quality: 92 });
+});
+
+test("generated-image download pages apply the compact policy without changing transparency exceptions", async () => {
+  const compactPages = [
+    "src/app/agent/aiTool/upscale/page.tsx",
+    "src/app/agent/aiTool/translate/page.tsx",
+    "src/app/agent/posterGeneration/page.tsx",
+    "src/components/viral-image/ViralImageWorkspace.tsx",
+  ];
+
+  for (const page of compactPages) {
+    const source = await read(page);
+    assert.match(source, /COMPACT_IMAGE_DOWNLOAD/);
+  }
+
+  const cutout = await read("src/app/agent/aiTool/cutout/page.tsx");
+  assert.match(cutout, /format:\s*"png",\s*quality:\s*100/);
+
+  for (const page of ["src/app/agent/aiTool/scene/page.tsx", "src/app/agent/aiTool/recolor/page.tsx"]) {
+    const source = await read(page);
+    assert.match(source, /format:\s*"jpg",\s*quality:\s*95/);
+  }
+});
+
+test("server image conversion uses the shared practical PNG compression level", async () => {
+  for (const route of ["src/app/api/download/route.ts", "src/app/api/export/route.ts"]) {
+    const source = await read(route);
+    assert.match(source, /LOSSLESS_PNG_COMPRESSION_LEVEL/);
+    assert.doesNotMatch(source, /compressionLevel:\s*Math\.round\(\(100 - q\) \/ 11\)/);
+  }
+});
+
 test("configured media storage URL stays inside its configured base", async () => {
   const { isAllowedConfiguredMediaUrl } = await loadTypeScriptModule("src/lib/url-allowlist.ts");
   const bases = ["https://assets.example.com/aivo/"];
@@ -83,14 +127,14 @@ test("main single-image download uses the high-definition downloader", async () 
   assert.match(source, /正在生成高清图/);
 });
 
-test("canvas export upgrades every image layer before exporting efficient WebP files", async () => {
+test("canvas export upgrades every image layer and selects a compact format safely", async () => {
   const source = await read("src/app/agent/inspiration/page.tsx");
 
   assert.match(source, /requestHighDefinitionImageUrl/);
   assert.match(source, /正在生成\s*\$\{imageLayerCount\}\s*张高清图/);
-  assert.match(source, /format:\s*"webp",\s*quality:\s*92/);
+  assert.match(source, /canvasImageExportOptions\(exportBg, mode\)/);
   assert.match(source, /canvas-hd\.zip/);
-  assert.match(source, /canvas-hd\.webp/);
+  assert.match(source, /canvas-hd\.\$\{exportFormat\}/);
 });
 
 test("asset project export upgrades images before producing an efficient WebP ZIP", async () => {

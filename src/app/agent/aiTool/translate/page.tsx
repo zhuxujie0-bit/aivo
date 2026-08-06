@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { COMPACT_IMAGE_DOWNLOAD } from "@/lib/download-format";
 import { downloadGeneratedImage } from "@/lib/generated-media-download";
 import { saveAiToolGeneration } from "@/lib/ai-tool-save";
 import {
@@ -135,8 +136,7 @@ function ProductImageTranslateInner() {
       await downloadGeneratedImage({
         url: result,
         filename: `product-image-${targetLang.toLowerCase()}-translated`,
-        format: "png",
-        quality: 100,
+        ...COMPACT_IMAGE_DOWNLOAD,
       });
     } catch (downloadError) {
       setError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));

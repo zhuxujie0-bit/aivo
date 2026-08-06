@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { LogoMark } from "@/components/Logo";
 import { useI18n, useTheme } from "@/components/uiPrefs";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { COMPACT_IMAGE_DOWNLOAD } from "@/lib/download-format";
 import { downloadGeneratedImage } from "@/lib/generated-media-download";
 
 // title/desc (zh) are also sent to the generation API as the prompt — do not
@@ -133,8 +134,7 @@ function PosterGenerationContent() {
       await downloadGeneratedImage({
         url,
         filename: `aivo-viral-image-${index + 1}`,
-        format: "png",
-        quality: 100,
+        ...COMPACT_IMAGE_DOWNLOAD,
       });
     } catch (downloadError) {
       setToolError(downloadError instanceof Error ? downloadError.message : t("下载失败，请稍后重试", "Download failed. Please try again."));

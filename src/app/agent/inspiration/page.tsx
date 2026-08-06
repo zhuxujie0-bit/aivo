@@ -49,6 +49,7 @@ import {
 } from "@/lib/workflow";
 import { type HistoryTurn, type HistoryImageRef, type AssetEntry, buildAssetManifest, flattenAssets, snippet } from "@/lib/chat-history";
 import { normalizeProductTranslateLanguage } from "@/lib/product-image-translate";
+import { canvasImageExportOptions } from "@/lib/download-format";
 import { downloadGeneratedImage, downloadGeneratedVideo, downloadHighDefinitionImage, requestHighDefinitionImageUrl } from "@/lib/generated-media-download";
 
 // 保存一条生成历史 → POST /api/generations（服务端写 PG，user 作用域）。
@@ -4584,6 +4585,7 @@ export default function InspirationPage() {
     const hasVideo = media.some((it) => it.kind === "video");
     // Video can't be flattened — backend rejects it too. Force zip defensively.
     const mode = hasVideo || exportMode === "zip" ? "items" : "flatten";
+    const { format: exportFormat, quality: exportQuality } = canvasImageExportOptions(exportBg, mode);
 
     // Bounding box in canvas units (same mapping as 合并图层) — used by flatten only.
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -4614,7 +4616,7 @@ export default function InspirationPage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           layers, outW: maxX - minX, outH: maxY - minY,
-          format: "png", quality: 100,
+          format: exportFormat, quality: exportQuality,
           mode,
           background: exportBg,
         }),
@@ -4624,7 +4626,7 @@ export default function InspirationPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = mode === "items" ? "canvas-hd.zip" : "canvas-hd.png";
+      a.download = mode === "items" ? "canvas-hd.zip" : `canvas-hd.${exportFormat}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -8148,7 +8150,7 @@ export default function InspirationPage() {
             {pendingDownload === "single" || pendingDownload === "canvas" ? (
               <div style={{ marginBottom: 24, borderRadius: 10, padding: "14px 14px 13px", background: "rgba(var(--et-accent-rgb),0.10)", border: "1px solid rgba(var(--et-accent-rgb),0.22)" }}>
                 <div style={{ color: tokens.text, fontSize: 13, fontWeight: 600, marginBottom: 5 }}>{pendingDownload === "canvas" ? "所有图片自动生成 4× 高清图" : "自动生成 4× 高清图"}</div>
-                <div style={{ color: tokens.textAlpha(0.5), fontSize: 11, lineHeight: 1.6 }}>AI 会先提升图片真实像素，再以 PNG 高清格式下载。</div>
+                <div style={{ color: tokens.textAlpha(0.5), fontSize: 11, lineHeight: 1.6 }}>AI 会先提升图片真实像素；透明画布保留 PNG，其余以高质量 WebP 下载。</div>
               </div>
             ) : (
               <>

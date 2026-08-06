@@ -89,6 +89,19 @@ test("AIVOYA catalog documents account-key billing without an internal service t
 
   assert.match(catalog, /Key 所属 AIVO 账号的有效算力余额/);
   assert.doesNotMatch(catalog, /AIVO_INTERNAL_SERVICE_TOKEN/);
+  assert.match(catalog, /AIVO_API_KEY_INVALID/);
+  assert.match(catalog, /AIVO_API_SCOPE_DENIED/);
+  assert.match(catalog, /AIVO_INSUFFICIENT_CREDITS/);
+  assert.doesNotMatch(catalog, /AIVO_SERVICE_AUTH_INVALID/);
+});
+
+test("obsolete AIVOYA provisioning plan is retired without internal-token setup steps", async () => {
+  const plan = await source("docs/superpowers/plans/2026-08-04-aivoya-swagger-dev-provision.md");
+
+  assert.match(plan, /DEPRECATED/i);
+  assert.doesNotMatch(plan, /AIVO_INTERNAL_SERVICE_TOKEN/);
+  assert.doesNotMatch(plan, /gh secret set/);
+  assert.doesNotMatch(plan, /service token/i);
 });
 
 test("AIVOYA-facing docs preserve the account-key integration contract", async (t) => {

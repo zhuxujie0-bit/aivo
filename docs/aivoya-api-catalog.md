@@ -226,7 +226,15 @@ POST /api/v1/media/jobs
 }
 ```
 
-建议的稳定错误码：`AIVO_SERVICE_AUTH_INVALID`、`VALIDATION_ERROR`、`INPUT_URL_NOT_ALLOWED`、`PROVIDER_NOT_CONFIGURED`、`PROVIDER_RATE_LIMITED`、`PROVIDER_REQUEST_FAILED`、`JOB_NOT_FOUND`、`JOB_NOT_CANCELLABLE`、`IDEMPOTENCY_CONFLICT`。
+稳定错误码如下：`AIVO_API_KEY_INVALID`（401，账号 Key 无效、过期或已撤销）、`AIVO_API_SCOPE_DENIED`（403，Key 缺少所需 scope）、`AIVO_INSUFFICIENT_CREDITS`（402，Key 所属账号算力不足）、`VALIDATION_ERROR`、`INPUT_URL_NOT_ALLOWED`、`PROVIDER_NOT_CONFIGURED`、`PROVIDER_RATE_LIMITED`、`PROVIDER_REQUEST_FAILED`、`JOB_NOT_FOUND`、`JOB_NOT_CANCELLABLE`、`IDEMPOTENCY_CONFLICT`。
+
+SSE 只发送 `progress` 事件。事件数据的固定外层字段为 `id`、`state`、`type`、`data`、`created_at`；`type` 目前可能为 `queued`、`started`、`succeeded`、`failed` 或 `cancelled`。例如：
+
+```text
+id: sme_01HXYZ
+event: progress
+data: {"id":"smj_01JPOSTER","state":"running","type":"started","data":{"operation":"poster"},"created_at":"2026-08-06T08:00:00.000Z"}
+```
 
 ## 5. AIVOYA 接入顺序
 

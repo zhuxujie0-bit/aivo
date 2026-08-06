@@ -125,6 +125,21 @@ test("generated service media OpenAPI operations document the required API key s
   assert.match(cancel.description, /media\.poster\.write supports poster only/);
 });
 
+test("generated service media OpenAPI SSE example matches the runtime progress event envelope", async () => {
+  const doc = await buildGeneratedOpenApiDocument();
+  const eventStream = doc.paths["/api/v1/media/jobs/{id}/events"].get.responses["200"].content["text/event-stream"];
+  const example = eventStream.schema.example;
+
+  assert.match(example, /^id: sme_/);
+  assert.match(example, /\nevent: progress\n/);
+  assert.match(example, /\"id\":\"smj_/);
+  assert.match(example, /\"state\":\"running\"/);
+  assert.match(example, /\"type\":\"started\"/);
+  assert.match(example, /\"data\":\{\"operation\":\"poster\"\}/);
+  assert.match(example, /\"created_at\":/);
+  assert.doesNotMatch(example, /job\.updated/);
+});
+
 test("Swagger UI is same-origin, opt-in, and never ships an embedded service token", async () => {
   const [page, client] = await Promise.all([
     source("src/app/api/v1/docs/page.tsx"),

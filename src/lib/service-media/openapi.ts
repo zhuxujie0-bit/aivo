@@ -268,7 +268,11 @@ export function buildServiceMediaOpenApiDocument(origin: string): OpenApiDocumen
               description: "Server-sent event stream",
               content: {
                 "text/event-stream": {
-                  schema: { type: "string", example: "id: sme_01HXYZ\\nevent: job.updated\\ndata: {\\\"state\\\":\\\"running\\\"}\\n\\n" },
+                  schema: {
+                    type: "string",
+                    example:
+                      "id: sme_01HXYZ\nevent: progress\ndata: {\"id\":\"smj_01HXYZ\",\"state\":\"running\",\"type\":\"started\",\"data\":{\"operation\":\"poster\"},\"created_at\":\"2026-08-06T08:00:00.000Z\"}\n\n",
+                  },
                 },
               },
             },

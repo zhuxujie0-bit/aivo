@@ -7,6 +7,7 @@ import {
 } from "@/lib/service-media/contracts";
 import { requireAccountMediaPrincipal, requireAccountMediaWriteScope } from "@/lib/service-media/auth";
 import { chargeServiceMediaJob } from "@/lib/service-media/billing";
+import { withServiceMediaJsonBody } from "@/lib/service-media/route-boundary";
 import { createOrReplayServiceMediaJob, type ServiceMediaJob } from "@/lib/service-media/store";
 import { scheduleServiceMediaJob } from "@/lib/service-media/runner";
 
@@ -42,27 +43,29 @@ function errorResponse(error: unknown): NextResponse {
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
-    const principal = await requireAccountMediaPrincipal(request.headers);
-    const idempotencyKey = parseIdempotencyKey(request.headers.get("Idempotency-Key"));
-    const command = parseCreateServiceMediaJob(await request.json());
-    requireAccountMediaWriteScope(principal, command.operation);
-    const { job, replayed } = await createOrReplayServiceMediaJob(principal, command, idempotencyKey);
-    let chargedJob = job;
-    if (replayed && job.creditState === "pending") {
-      chargedJob = await chargeServiceMediaJob(job);
-    }
-    if (replayed && job.creditState === "unbilled") {
-      chargedJob = await chargeServiceMediaJob(job);
-    }
-    if (!replayed) {
-      chargedJob = await chargeServiceMediaJob(job);
-      scheduleServiceMediaJob(chargedJob.id);
-    }
+    return await withServiceMediaJsonBody(request, async (body) => {
+      const principal = await requireAccountMediaPrincipal(request.headers);
+      const idempotencyKey = parseIdempotencyKey(request.headers.get("Idempotency-Key"));
+      const command = parseCreateServiceMediaJob(body);
+      requireAccountMediaWriteScope(principal, command.operation);
+      const { job, replayed } = await createOrReplayServiceMediaJob(principal, command, idempotencyKey);
+      let chargedJob = job;
+      if (replayed && job.creditState === "pending") {
+        chargedJob = await chargeServiceMediaJob(job);
+      }
+      if (replayed && job.creditState === "unbilled") {
+        chargedJob = await chargeServiceMediaJob(job);
+      }
+      if (!replayed) {
+        chargedJob = await chargeServiceMediaJob(job);
+        scheduleServiceMediaJob(chargedJob.id);
+      }
 
-    if (!replayed) {
-      return NextResponse.json(jobEnvelope(chargedJob), { status: 202 });
-    }
-    return NextResponse.json(jobEnvelope(chargedJob), { status: 200 });
+      if (!replayed) {
+        return NextResponse.json(jobEnvelope(chargedJob), { status: 202 });
+      }
+      return NextResponse.json(jobEnvelope(chargedJob), { status: 200 });
+    });
   } catch (error) {
     return errorResponse(error);
   }

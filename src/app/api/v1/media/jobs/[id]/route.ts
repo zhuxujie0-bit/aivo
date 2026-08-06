@@ -8,6 +8,7 @@ import {
 } from "@/lib/public-api/service-auth";
 import { publicJobResult, ServiceMediaError } from "@/lib/service-media/contracts";
 import { requireAccountMediaPrincipal } from "@/lib/service-media/auth";
+import { classifyMediaJobRoute } from "@/lib/service-media/route-boundary";
 import { findServiceMediaJob } from "@/lib/service-media/store";
 import { scheduleServiceMediaJob } from "@/lib/service-media/runner";
 
@@ -37,10 +38,16 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   const { id } = await context.params;
+  let routeKind;
+  try {
+    routeKind = classifyMediaJobRoute(id, request.headers.get("X-AIVO-Workspace"));
+  } catch (error) {
+    return errorResponse(error);
+  }
   // Existing public API clients do not send a workspace header. AIVOYA always
   // sends it with an account API key, so workspace media jobs cannot be
   // confused with a browser session or the older no-workspace poster API.
-  if (!request.headers.has("X-AIVO-Workspace")) {
+  if (routeKind === "legacy-public-poster") {
     try {
       const principal = await requirePublicApiPrincipal(request.headers);
       requirePublicApiScope(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE);

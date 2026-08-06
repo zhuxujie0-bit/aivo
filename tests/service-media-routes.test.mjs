@@ -25,6 +25,7 @@ test("service media account-key create charges before scheduling and replays as 
 
   assert.match(route, /await requireAccountMediaPrincipal\(request\.headers\)/);
   assert.match(route, /Idempotency-Key/);
+  assert.match(route, /withServiceMediaJsonBody\(request,/);
   assert.match(route, /requireAccountMediaWriteScope\(principal, command\.operation\)/);
   assert.match(route, /await createOrReplayServiceMediaJob\(principal, command, idempotencyKey\)/);
   assert.match(route, /await chargeServiceMediaJob\(job\)/);
@@ -76,11 +77,13 @@ test("service media legacy no-workspace poster status and cancel path stays publ
     source("src/app/api/v1/media/jobs/[id]/cancel/route.ts"),
   ]);
 
-  assert.match(status, /if \(!request\.headers\.has\("X-AIVO-Workspace"\)\)/);
+  assert.match(status, /classifyMediaJobRoute\(id, request\.headers\.get\("X-AIVO-Workspace"\)\)/);
+  assert.match(status, /routeKind === "legacy-public-poster"/);
   assert.match(status, /await requirePublicApiPrincipal\(request\.headers\)/);
   assert.match(status, /requirePublicApiScope\(principal, PUBLIC_MEDIA_JOBS_READ_SCOPE\)/);
   assert.match(status, /getPublicMediaJob\(principal, id\)/);
-  assert.match(cancel, /if \(!request\.headers\.has\("X-AIVO-Workspace"\)\)/);
+  assert.match(cancel, /classifyMediaJobRoute\(id, request\.headers\.get\("X-AIVO-Workspace"\)\)/);
+  assert.match(cancel, /routeKind === "legacy-public-poster"/);
   assert.match(cancel, /await requirePublicApiPrincipal\(request\.headers\)/);
   assert.match(cancel, /requirePublicApiScope\(principal, PUBLIC_MEDIA_POSTER_WRITE_SCOPE\)/);
   assert.match(cancel, /cancelPublicMediaJob\(principal, id\)/);

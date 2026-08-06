@@ -9,6 +9,7 @@ import {
 import { ServiceMediaError } from "@/lib/service-media/contracts";
 import { requireAccountMediaPrincipal, requireAccountMediaWriteScope } from "@/lib/service-media/auth";
 import { refundServiceMediaJobIfNeeded } from "@/lib/service-media/billing";
+import { classifyMediaJobRoute } from "@/lib/service-media/route-boundary";
 import { cancelServiceMediaJob, findServiceMediaJob } from "@/lib/service-media/store";
 
 export const runtime = "nodejs";
@@ -40,7 +41,13 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   const { id } = await context.params;
-  if (!request.headers.has("X-AIVO-Workspace")) {
+  let routeKind;
+  try {
+    routeKind = classifyMediaJobRoute(id, request.headers.get("X-AIVO-Workspace"));
+  } catch (error) {
+    return errorResponse(error);
+  }
+  if (routeKind === "legacy-public-poster") {
     try {
       const principal = await requirePublicApiPrincipal(request.headers);
       requirePublicApiScope(principal, PUBLIC_MEDIA_POSTER_WRITE_SCOPE);

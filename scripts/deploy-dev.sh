@@ -72,7 +72,7 @@ NODE
       sub(/:$/, "", path)
       next
     }
-    /server_name[^;]*dev\\.szyqai\\.com/ {
+    /server_name[^;]*dev[.]szyqai[.]com/ {
       print path
       exit
     }

@@ -1,6 +1,8 @@
 name: Inspect DEV Clip Upload
 
 on:
+  push:
+    branches: [codex/clip-vps-storage]
   workflow_dispatch:
     inputs:
       iterations:

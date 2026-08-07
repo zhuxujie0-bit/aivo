@@ -1,0 +1,89 @@
+name: Inspect DEV Clip Upload
+
+on:
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: "Number of 30-second observations"
+        required: false
+        default: "8"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-clip-upload-diagnostics
+  cancel-in-progress: true
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+
+    steps:
+      - name: Configure SSH
+        run: |
+          install -d -m 700 ~/.ssh
+          echo "${{ secrets.ECS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.ECS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Observe private clip upload storage and errors
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+          ITERATIONS: ${{ inputs.iterations }}
+        run: |
+          set -euo pipefail
+          count="${ITERATIONS:-8}"
+          case "$count" in
+            ''|*[!0-9]*) count=8 ;;
+          esac
+          count=$(( count < 1 ? 1 : count > 12 ? 12 : count ))
+
+          for iteration in $(seq 1 "$count"); do
+            echo "::group::Observation ${iteration}/${count}"
+            ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "${ECS_USER}@${ECS_HOST}" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          root=/opt/engintel-dev/clip-inputs
+
+          summarize_dir() {
+            local dir="$1"
+            local label="$2"
+            local summary
+            summary=$(find "$dir" -type f -printf '%s\n' 2>/dev/null | awk '
+              { files += 1; bytes += $1 }
+              END { printf "%d file(s), %d byte(s)", files, bytes }
+            ')
+            printf '%s: %s\n' "$label" "${summary:-0 file(s), 0 byte(s)}"
+          }
+
+          printf 'time: '; date -Is
+          summarize_dir "$root/incomplete" 'incomplete chunks'
+          summarize_dir "$root/ready" 'ready source files'
+          printf 'pm2: '; pm2 jlist 2>/dev/null | node -e '
+            let input=""; process.stdin.on("data", d => input += d).on("end", () => {
+              const app = JSON.parse(input).find((item) => item.name === "engintel-dev");
+              console.log(app ? `${app.pm2_env.status}, restarts=${app.pm2_env.restart_time}` : "not found");
+            });
+          '
+
+          echo 'recent relevant application errors:'
+          pm2 logs engintel-dev --lines 250 --nostream 2>&1 \
+            | grep -Ei 'clip|upload|unhandled|exception|error' \
+            | tail -n 30 \
+            | sed -E 's#(/[A-Za-z0-9._-]+){2,}#<path>#g' || true
+
+          echo 'recent relevant nginx errors:'
+          sudo tail -n 250 /var/log/nginx/error.log 2>/dev/null \
+            | grep -Ei 'clip/uploads|upstream|client intended|too large|timed out' \
+            | tail -n 30 || true
+          REMOTE
+            echo "::endgroup::"
+            if [ "$iteration" -lt "$count" ]; then sleep 30; fi
+          done
+
+      - name: Cleanup key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

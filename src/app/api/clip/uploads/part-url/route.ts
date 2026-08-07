@@ -10,6 +10,7 @@ import {
   ClipPrivateStorageConfigurationError,
   assertPrivateClipStorageConfigured,
   createPrivateUploadPartUrl,
+  isVpsClipStorageDriver,
 } from "@/lib/clip-private-storage";
 import { getPool } from "@/lib/pg";
 import {
@@ -56,6 +57,11 @@ export async function POST(req: NextRequest) {
 
     const partNumber = Number(body.partNumber);
     assertClipPartNumber(partNumber, upload.expectedBytes);
+    if (isVpsClipStorageDriver()) {
+      return NextResponse.json({
+        url: `/api/clip/uploads/part?uploadId=${encodeURIComponent(upload.id)}&partNumber=${partNumber}`,
+      });
+    }
     const signed = await createPrivateUploadPartUrl({
       objectKey: upload.objectKey,
       multipartUploadId: upload.multipartUploadId,

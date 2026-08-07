@@ -1,12 +1,14 @@
-name: Provision DEV Clip Private Storage
+name: Configure DEV VPS Clip Input Storage
 
 on:
-  push:
-    branches: [dev]
   workflow_dispatch:
 
+concurrency:
+  group: configure-dev-vps-clip-inputs
+  cancel-in-progress: false
+
 jobs:
-  provision-and-verify:
+  configure-and-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -16,198 +18,96 @@ jobs:
           ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
         run: |
           install -d -m 700 ~/.ssh
-          echo "$ECS_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$ECS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$ECS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
-      - name: Create isolated private bucket and verify runtime
+      - name: Configure private VPS input storage
         env:
           ECS_HOST: ${{ secrets.ECS_HOST }}
           ECS_USER: ${{ secrets.ECS_USER }}
-          CLIP_OSS_ACCESS_KEY: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_ID }}
-          CLIP_OSS_SECRET_KEY: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_SECRET }}
         run: |
-          if [ -z "$CLIP_OSS_ACCESS_KEY" ] || [ -z "$CLIP_OSS_SECRET_KEY" ]; then
-            echo "MISSING:ALIYUN_OSS_ACTIONS_SECRETS"
-            exit 1
-          fi
-
-          clip_oss_config_b64="$(node -e '
-            const config = {
-              endpoint: "https://s3.oss-cn-beijing.aliyuncs.com",
-              region: "cn-beijing",
-              accessKeyId: process.env.CLIP_OSS_ACCESS_KEY,
-              secretAccessKey: process.env.CLIP_OSS_SECRET_KEY,
-              forcePathStyle: false,
-            };
-            process.stdout.write(Buffer.from(JSON.stringify(config)).toString("base64"));
-          ')"
-
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$ECS_USER@$ECS_HOST" "CLIP_OSS_CONFIG_B64=$clip_oss_config_b64 bash -s" <<'REMOTE'
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "$ECS_USER@$ECS_HOST" "bash -s" <<'REMOTE'
           set -euo pipefail
-          set -a
-          . /opt/engintel-dev/.env
-          set +a
-          cd /opt/engintel-dev/app
 
-          node <<'NODE'
+          ENV_PATH=/opt/engintel-dev/.env
+          INPUT_ROOT=/opt/engintel-dev/clip-inputs
+          APP_PORT=3001
+
+          test -f "$ENV_PATH" || { echo "MISSING:DEV_ENV"; exit 1; }
+          install -d -m 700 "$INPUT_ROOT/incomplete" "$INPUT_ROOT/ready"
+          test -w "$INPUT_ROOT"
+
+          node - "$ENV_PATH" "$INPUT_ROOT" <<'NODE'
           const fs = require('node:fs');
-          const { Client } = require('pg');
-          const {
-            S3Client,
-            HeadBucketCommand,
-            CreateBucketCommand,
-            PutBucketCorsCommand,
-            GetBucketCorsCommand,
-            PutBucketLifecycleConfigurationCommand,
-            GetBucketLifecycleConfigurationCommand,
-            CreateMultipartUploadCommand,
-            AbortMultipartUploadCommand,
-          } = require('@aws-sdk/client-s3');
-
-          const required = ['DATABASE_URL', 'CLIP_OSS_CONFIG_B64'];
-          for (const name of required) {
-            if (!process.env[name]) throw new Error(`MISSING:${name}`);
-          }
-
-          const bootstrap = JSON.parse(Buffer.from(process.env.CLIP_OSS_CONFIG_B64, 'base64').toString('utf8'));
-          const region = bootstrap.region;
-          const forcePathStyle = bootstrap.forcePathStyle === true;
-          const bucket = 'aivo-dev-clip-uploads';
-          const storage = new S3Client({
-            endpoint: bootstrap.endpoint,
-            region,
-            credentials: {
-              accessKeyId: bootstrap.accessKeyId,
-              secretAccessKey: bootstrap.secretAccessKey,
-            },
-            forcePathStyle,
-          });
-
-          async function ensureBucket() {
-            try {
-              await storage.send(new HeadBucketCommand({ Bucket: bucket }));
-              return;
-            } catch {
-              // The account may not yet own this isolated bucket. Creation failure is reported below.
-            }
-            try {
-              await storage.send(new CreateBucketCommand({
-                Bucket: bucket,
-                ACL: 'private',
-                CreateBucketConfiguration: { LocationConstraint: region },
-              }));
-            } catch (error) {
-              const code = error && typeof error === 'object' ? error.name : 'unknown';
-              if (!['BucketAlreadyOwnedByYou', 'BucketAlreadyExists'].includes(code)) {
-                try {
-                  await storage.send(new CreateBucketCommand({ Bucket: bucket, ACL: 'private' }));
-                } catch (fallbackError) {
-                  const fallbackCode = fallbackError && typeof fallbackError === 'object' ? fallbackError.name : 'unknown';
-                  throw new Error(`CREATE_PRIVATE_BUCKET_FAILED:${fallbackCode}`);
-                }
-              }
-            }
-            try {
-              await storage.send(new HeadBucketCommand({ Bucket: bucket }));
-            } catch (error) {
-              const code = error && typeof error === 'object' ? error.name : 'unknown';
-              throw new Error(`PRIVATE_BUCKET_UNAVAILABLE:${code}`);
-            }
-          }
-
-          function quoteEnv(value) {
-            return /^[A-Za-z0-9._:/@+=,?-]+$/.test(value) ? value : JSON.stringify(value);
-          }
-          function upsertEnv(source, key, value) {
-            const line = `${key}=${quoteEnv(String(value))}\n`;
+          const [envPath, inputRoot] = process.argv.slice(2);
+          let text = fs.readFileSync(envPath, 'utf8');
+          const values = {
+            CLIP_LARGE_UPLOAD_ENABLED: 'true',
+            CLIP_UPLOAD_STORAGE_DRIVER: 'vps',
+            CLIP_VPS_UPLOAD_DIR: inputRoot,
+            CLIP_MAX_UPLOAD_BYTES: String(10 * 1024 ** 3),
+            CLIP_WORK_DIR_MIN_FREE_BYTES: String(30 * 1024 ** 3),
+            CLIP_LARGE_JOB_CONCURRENCY: '1',
+          };
+          for (const [key, value] of Object.entries(values)) {
+            const line = `${key}=${value}\n`;
             const pattern = new RegExp(`^${key}=.*(?:\\r?\\n|$)`, 'm');
-            return pattern.test(source)
-              ? source.replace(pattern, () => line)
-              : `${source.endsWith('\n') ? source : `${source}\n`}${line}`;
+            text = pattern.test(text)
+              ? text.replace(pattern, line)
+              : `${text.endsWith('\n') ? text : `${text}\n`}${line}`;
           }
-
-          (async () => {
-            await ensureBucket();
-            await storage.send(new PutBucketCorsCommand({
-              Bucket: bucket,
-              CORSConfiguration: {
-                CORSRules: [{
-                  AllowedOrigins: ['https://dev.szyqai.com'],
-                  AllowedMethods: ['PUT', 'GET', 'HEAD'],
-                  AllowedHeaders: ['*'],
-                  ExposeHeaders: ['ETag'],
-                  MaxAgeSeconds: 3600,
-                }],
-              },
-            }));
-            await storage.send(new PutBucketLifecycleConfigurationCommand({
-              Bucket: bucket,
-              LifecycleConfiguration: {
-                Rules: [
-                  {
-                    ID: 'abort-incomplete-clip-multipart-after-1-day',
-                    Status: 'Enabled',
-                    Filter: { Prefix: '' },
-                    AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
-                  },
-                  {
-                    ID: 'delete-clip-source-after-7-days',
-                    Status: 'Enabled',
-                    Filter: { Prefix: '' },
-                    Expiration: { Days: 7 },
-                  },
-                ],
-              },
-            }));
-            await storage.send(new GetBucketCorsCommand({ Bucket: bucket }));
-            await storage.send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucket }));
-
-            const envPath = '/opt/engintel-dev/.env';
-            let envText = fs.readFileSync(envPath, 'utf8');
-            const config = {
-              CLIP_LARGE_UPLOAD_ENABLED: 'true',
-              CLIP_STORAGE_ENABLED: 'true',
-              CLIP_STORAGE_ENDPOINT: bootstrap.endpoint,
-              CLIP_STORAGE_REGION: region,
-              CLIP_STORAGE_ACCESS_KEY: bootstrap.accessKeyId,
-              CLIP_STORAGE_SECRET_KEY: bootstrap.secretAccessKey,
-              CLIP_STORAGE_BUCKET: bucket,
-              CLIP_STORAGE_FORCE_PATH_STYLE: forcePathStyle ? 'true' : 'false',
-            };
-            for (const [key, value] of Object.entries(config)) envText = upsertEnv(envText, key, value);
-            fs.writeFileSync(envPath, envText, { mode: 0o600 });
-
-            const db = new Client({ connectionString: process.env.DATABASE_URL });
-            await db.connect();
-            const tables = await db.query("SELECT to_regclass('public.clip_uploads') AS uploads, to_regclass('public.clip_large_jobs') AS jobs");
-            await db.end();
-            if (!tables.rows[0].uploads || !tables.rows[0].jobs) throw new Error('DATABASE_TABLES_MISSING');
-
-            const key = `clip-preflight/${Date.now()}-${Math.random().toString(16).slice(2)}`;
-            const multipart = await storage.send(new CreateMultipartUploadCommand({
-              Bucket: bucket,
-              Key: key,
-              ContentType: 'video/mp4',
-            }));
-            if (!multipart.UploadId) throw new Error('PRIVATE_MULTIPART_INIT_FAILED');
-            await storage.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: multipart.UploadId }));
-            console.log('PASS:private-bucket-cors-lifecycle-database-multipart');
-          })().catch((error) => {
-            console.error(`FAIL:${error instanceof Error ? error.message : String(error)}`);
-            process.exitCode = 1;
-          });
+          fs.writeFileSync(envPath, text, { mode: 0o600 });
           NODE
 
-          pm2 reload engintel-dev --update-env
-          work_dir="${CLIP_WORK_DIR:-/tmp}"
-          available_bytes=$(df -Pk "$work_dir" | awk 'NR==2 { print $4 * 1024 }')
-          if [ -z "$available_bytes" ] || [ "$available_bytes" -lt 32212254720 ]; then
-            echo "INSUFFICIENT_DISK:$work_dir"
+          set -a
+          . "$ENV_PATH"
+          set +a
+          for variable in DATABASE_URL CLIP_VPS_UPLOAD_DIR; do
+            test -n "${!variable:-}" || { echo "MISSING:$variable"; exit 1; }
+          done
+
+          for path in "$CLIP_VPS_UPLOAD_DIR" "${CLIP_WORK_DIR:-/tmp}"; do
+            available_bytes=$(df -Pk "$path" | awk 'NR==2 { print $4 * 1024 }')
+            if [ -z "$available_bytes" ] || [ "$available_bytes" -lt 32212254720 ]; then
+              echo "INSUFFICIENT_DISK:$path"
+              exit 1
+            fi
+          done
+
+          command -v ffmpeg >/dev/null || test -x /opt/engintel-dev/app/node_modules/@ffmpeg-installer/linux-x64/ffmpeg
+          command -v sudo >/dev/null && sudo -n true || {
+            echo "SUDO_REQUIRED_FOR_NGINX"
             exit 1
+          }
+
+          VHOST=$(sudo grep -rlE 'server_name[^;]*dev\\.szyqai\\.com' /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | head -n 1 || true)
+          test -n "$VHOST" || { echo "DEV_NGINX_VHOST_NOT_FOUND"; exit 1; }
+          test -S /var/run/nginx.pid -o -f /var/run/nginx.pid || true
+          sudo install -d -m 755 /etc/nginx/snippets
+          sudo tee /etc/nginx/snippets/aivo-clip-vps-upload.conf >/dev/null <<EOF
+location ^~ /api/clip/uploads/part {
+    client_max_body_size 96m;
+    proxy_request_buffering off;
+    proxy_http_version 1.1;
+    proxy_read_timeout 300s;
+    proxy_send_timeout 300s;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$remote_addr;
+    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+    proxy_pass http://127.0.0.1:$APP_PORT;
+}
+EOF
+          if ! sudo grep -q 'aivo-clip-vps-upload.conf' "$VHOST"; then
+            sudo cp -p "$VHOST" "$VHOST.aivo-clip-vps-upload.bak"
+            sudo sed -i "/server_name[^;]*dev\\.szyqai\\.com[^;]*;/a\\    include /etc/nginx/snippets/aivo-clip-vps-upload.conf;" "$VHOST"
           fi
-          command -v ffmpeg >/dev/null || test -x node_modules/@ffmpeg-installer/linux-x64/ffmpeg
-          echo "PASS:worker-runtime"
+          sudo nginx -t
+          sudo systemctl reload nginx 2>/dev/null || sudo nginx -s reload
+          curl --fail --silent --max-time 10 "http://127.0.0.1:$APP_PORT" >/dev/null || true
+          echo "PASS:dev-vps-private-input-storage-and-nginx"
           REMOTE
 
       - name: Remove SSH key

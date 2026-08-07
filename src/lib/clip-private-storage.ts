@@ -20,6 +20,18 @@ import type {
   ClipUploadPart,
 } from "@/lib/clip-large-upload-contract";
 import type { ClipUploadRecord } from "@/lib/clip-large-upload-contract";
+import {
+  abortVpsMultipartUpload,
+  assertVpsClipStorageConfigured,
+  completeVpsMultipartUpload,
+  createVpsMultipartUpload,
+  deleteVpsClipObject,
+  downloadVpsClipObjectToTemp,
+  headVpsClipObject,
+  isVpsClipStorageMissing,
+  listVpsMultipartParts,
+  writeVpsMultipartPart,
+} from "@/lib/clip-vps-storage";
 import { cleanup, tempPath } from "@/lib/ffmpeg-core";
 
 const PRESIGNED_PART_TTL_SECONDS = 15 * 60;
@@ -43,6 +55,8 @@ export interface ClipStorageConfig {
   forcePathStyle: boolean;
 }
 
+export type ClipStorageDriver = "s3" | "vps";
+
 export class ClipPrivateStorageConfigurationError extends Error {
   constructor() {
     super("clip_private_storage_unavailable");
@@ -52,6 +66,16 @@ export class ClipPrivateStorageConfigurationError extends Error {
 
 function enabled(value: string | undefined): boolean {
   return /^(1|true|yes)$/i.test(value ?? "");
+}
+
+export function privateClipStorageDriver(): ClipStorageDriver {
+  return process.env.CLIP_UPLOAD_STORAGE_DRIVER?.trim().toLowerCase() === "vps"
+    ? "vps"
+    : "s3";
+}
+
+export function isVpsClipStorageDriver(): boolean {
+  return privateClipStorageDriver() === "vps";
 }
 
 function readConfig(): ClipStorageConfig {
@@ -118,6 +142,10 @@ function getClient(config: ClipStorageConfig): S3Client {
 }
 
 export function assertPrivateClipStorageConfigured(): void {
+  if (isVpsClipStorageDriver()) {
+    assertVpsClipStorageConfigured();
+    return;
+  }
   readConfig();
 }
 
@@ -137,6 +165,9 @@ export async function createPrivateMultipartUpload(input: {
   contentType: string;
   originalName: string;
 }): Promise<{ multipartUploadId: string }> {
+  if (isVpsClipStorageDriver()) {
+    return createVpsMultipartUpload(input);
+  }
   const config = readConfig();
   const response = await getClient(config).send(
     new CreateMultipartUploadCommand({
@@ -157,6 +188,9 @@ export async function createPrivateUploadPartUrl(input: {
   multipartUploadId: string;
   partNumber: number;
 }): Promise<{ url: string; expiresAt: string }> {
+  if (isVpsClipStorageDriver()) {
+    throw new Error("clip_vps_part_url_not_used");
+  }
   const config = readConfig();
   const url = await getSignedUrl(
     getClient(config),
@@ -174,10 +208,26 @@ export async function createPrivateUploadPartUrl(input: {
   };
 }
 
+export async function writePrivateMultipartPart(input: {
+  objectKey: string;
+  multipartUploadId: string;
+  expectedBytes: number;
+  partNumber: number;
+  body: AsyncIterable<Uint8Array>;
+}): Promise<{ bytes: number; etag: string }> {
+  if (!isVpsClipStorageDriver()) {
+    throw new Error("clip_private_server_part_upload_unsupported");
+  }
+  return writeVpsMultipartPart(input);
+}
+
 export async function listPrivateMultipartParts(input: {
   objectKey: string;
   multipartUploadId: string;
 }): Promise<ClipRemoteUploadPart[]> {
+  if (isVpsClipStorageDriver()) {
+    return listVpsMultipartParts(input);
+  }
   const config = readConfig();
   const s3 = getClient(config);
   const parts: ClipRemoteUploadPart[] = [];
@@ -215,6 +265,9 @@ export async function listPrivateMultipartParts(input: {
 export async function headPrivateClipObject(
   objectKey: string,
 ): Promise<{ bytes: number; contentType: string }> {
+  if (isVpsClipStorageDriver()) {
+    return headVpsClipObject({ objectKey });
+  }
   const config = readConfig();
   const head = await getClient(config).send(
     new HeadObjectCommand({
@@ -229,6 +282,7 @@ export async function headPrivateClipObject(
 }
 
 export function isPrivateClipObjectMissing(error: unknown): boolean {
+  if (isVpsClipStorageDriver()) return isVpsClipStorageMissing(error);
   if (!error || typeof error !== "object") return false;
   const record = error as { name?: unknown; $metadata?: { httpStatusCode?: unknown } };
   return (
@@ -239,6 +293,7 @@ export function isPrivateClipObjectMissing(error: unknown): boolean {
 }
 
 export function isPrivateClipMultipartMissing(error: unknown): boolean {
+  if (isVpsClipStorageDriver()) return isVpsClipStorageMissing(error);
   if (!error || typeof error !== "object") return false;
   const record = error as {
     name?: unknown;
@@ -255,6 +310,9 @@ export async function completePrivateMultipartUpload(input: {
   multipartUploadId: string;
   parts: ClipUploadPart[];
 }): Promise<{ bytes: number; contentType: string }> {
+  if (isVpsClipStorageDriver()) {
+    return completeVpsMultipartUpload(input);
+  }
   const config = readConfig();
   const s3 = getClient(config);
   await s3.send(
@@ -277,6 +335,10 @@ export async function abortPrivateMultipartUpload(input: {
   objectKey: string;
   multipartUploadId: string;
 }): Promise<void> {
+  if (isVpsClipStorageDriver()) {
+    await abortVpsMultipartUpload(input);
+    return;
+  }
   const config = readConfig();
   await getClient(config).send(
     new AbortMultipartUploadCommand({
@@ -288,6 +350,10 @@ export async function abortPrivateMultipartUpload(input: {
 }
 
 export async function deletePrivateClipObject(objectKey: string): Promise<void> {
+  if (isVpsClipStorageDriver()) {
+    await deleteVpsClipObject({ objectKey });
+    return;
+  }
   const config = readConfig();
   await getClient(config).send(
     new DeleteObjectCommand({
@@ -306,6 +372,39 @@ export async function downloadPrivateClipObjectToTemp(
     receivedBytes: number;
   }) => Promise<void>,
 ): Promise<string> {
+  if (isVpsClipStorageDriver()) {
+    const rawExtension = extname(upload.objectKey).slice(1).toLowerCase();
+    const extension = rawExtension && /^[a-z0-9]{2,5}$/.test(rawExtension)
+      ? rawExtension
+      : "mp4";
+    const destination = tempPath(extension);
+    let lastReportedPercent = -1;
+    try {
+      await downloadVpsClipObjectToTemp({
+        objectKey: upload.objectKey,
+        expectedBytes: upload.expectedBytes,
+        destination,
+        onProgress: async (receivedBytes) => {
+          const percent = Math.min(
+            100,
+            Math.floor((receivedBytes / upload.expectedBytes) * 100),
+          );
+          if (percent === lastReportedPercent) return;
+          lastReportedPercent = percent;
+          await onProgress({
+            progress: percent,
+            phase: "downloading",
+            message: `正在准备私有视频源 ${percent}%`,
+            receivedBytes,
+          });
+        },
+      });
+      return destination;
+    } catch (error) {
+      cleanup(destination);
+      throw error;
+    }
+  }
   const config = readConfig();
   const response = await getClient(config).send(
     new GetObjectCommand({

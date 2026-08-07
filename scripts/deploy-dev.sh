@@ -65,8 +65,22 @@ NODE
     echo "[deploy-dev] sudo access is required to configure Nginx upload streaming"
     exit 1
   }
-  VHOST=$(sudo grep -rlE 'server_name[^;]*dev\\.szyqai\\.com' /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | head -n 1 || true)
-  test -n "$VHOST" || { echo "[deploy-dev] dev Nginx vhost not found"; exit 1; }
+  VHOST=$(sudo nginx -T 2>&1 | awk '
+    /^# configuration file / {
+      path = $0
+      sub(/^# configuration file /, "", path)
+      sub(/:$/, "", path)
+      next
+    }
+    /server_name[^;]*dev\\.szyqai\\.com/ {
+      print path
+      exit
+    }
+  ')
+  if [ -z "$VHOST" ] || [ ! -f "$VHOST" ]; then
+    echo "[deploy-dev] dev Nginx vhost not found in active nginx -T configuration"
+    exit 1
+  fi
   sudo install -d -m 755 /etc/nginx/snippets
   sudo tee /etc/nginx/snippets/aivo-clip-vps-upload.conf >/dev/null <<EOF
 location ^~ /api/clip/uploads/part {

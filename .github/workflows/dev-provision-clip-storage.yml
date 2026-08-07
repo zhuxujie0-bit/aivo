@@ -84,8 +84,23 @@ jobs:
             exit 1
           }
 
-          VHOST=$(sudo grep -rlE 'server_name[^;]*dev\\.szyqai\\.com' /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | head -n 1 || true)
-          test -n "$VHOST" || { echo "DEV_NGINX_VHOST_NOT_FOUND"; exit 1; }
+          VHOST=$(sudo nginx -T 2>&1 | awk '
+            /^# configuration file / {
+              path = $0
+              sub(/^# configuration file /, "", path)
+              sub(/:$/, "", path)
+              next
+            }
+            /server_name[^;]*dev\\.szyqai\\.com/ {
+              print path
+              exit
+            }
+          ')
+          if [ -z "$VHOST" ] || [ ! -f "$VHOST" ]; then
+            echo "DEV_NGINX_VHOST_NOT_FOUND"
+            sudo nginx -T 2>&1 | awk '/^# configuration file / || /server_name/' | head -n 80
+            exit 1
+          fi
           test -S /var/run/nginx.pid -o -f /var/run/nginx.pid || true
           sudo install -d -m 755 /etc/nginx/snippets
           sudo tee /etc/nginx/snippets/aivo-clip-vps-upload.conf >/dev/null <<EOF

@@ -16,7 +16,9 @@ import {
 import {
   assertPrivateClipStorageConfigured,
   downloadPrivateClipObjectToTemp,
+  isVpsClipStorageDriver,
 } from "@/lib/clip-private-storage";
+import { cleanupExpiredVpsClipInputs } from "@/lib/clip-vps-storage";
 import { cleanup } from "@/lib/ffmpeg-core";
 import { markDone, markFailed } from "@/lib/generated-assets";
 import { refundForAsset } from "@/lib/generation-capture";
@@ -35,9 +37,11 @@ const WORKER_INTERVAL_MS = 15_000;
 const DEFAULT_LEASE_MS = 60 * 60 * 1_000;
 const DEFAULT_MIN_FREE_BYTES = 30 * 1024 ** 3;
 const CLIP_LARGE_JOB_CONCURRENCY = 1;
+const VPS_INPUT_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1_000;
 
 let started = false;
 let running = false;
+let lastVpsInputCleanupAt = 0;
 const workerId = randomUUID();
 
 function enabled(value: string | undefined): boolean {
@@ -65,9 +69,26 @@ async function assertWorkerDiskSpace(sourceBytes: number): Promise<void> {
     "CLIP_WORK_DIR_MIN_FREE_BYTES",
     DEFAULT_MIN_FREE_BYTES,
   );
-  const requiredBytes = Math.max(configuredMinimum, sourceBytes * 2);
+  // Keep room for the private source, ffmpeg intermediates, and output files.
+  const requiredBytes = Math.max(configuredMinimum, sourceBytes * 3);
   if (!Number.isFinite(availableBytes) || availableBytes < requiredBytes) {
     throw new Error("视频处理磁盘空间不足，请稍后重试");
+  }
+}
+
+async function cleanupVpsInputStorageIfDue(): Promise<void> {
+  if (!isVpsClipStorageDriver()) return;
+  const now = Date.now();
+  if (now - lastVpsInputCleanupAt < VPS_INPUT_CLEANUP_INTERVAL_MS) return;
+  lastVpsInputCleanupAt = now;
+
+  try {
+    await cleanupExpiredVpsClipInputs();
+  } catch (error) {
+    console.error(
+      "[clip-large-worker] VPS input cleanup failed",
+      sanitizeFailure(error),
+    );
   }
 }
 
@@ -217,6 +238,7 @@ export async function runClipLargeWorkerOnce(): Promise<void> {
   if (running) return;
   running = true;
   try {
+    await cleanupVpsInputStorageIfDue();
     const leaseMs = numericEnv("CLIP_LARGE_JOB_LEASE_MS", DEFAULT_LEASE_MS);
     for (let index = 0; index < CLIP_LARGE_JOB_CONCURRENCY; index += 1) {
       const job = await claimNextClipLargeJob(workerId, leaseMs);

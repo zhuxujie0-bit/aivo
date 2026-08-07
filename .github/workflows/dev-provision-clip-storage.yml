@@ -1,6 +1,8 @@
 name: Configure DEV VPS Clip Input Storage
 
 on:
+  push:
+    branches: [codex/clip-vps-storage]
   workflow_dispatch:
 
 concurrency:

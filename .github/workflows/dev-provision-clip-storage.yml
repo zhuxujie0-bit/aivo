@@ -89,19 +89,19 @@ jobs:
           test -S /var/run/nginx.pid -o -f /var/run/nginx.pid || true
           sudo install -d -m 755 /etc/nginx/snippets
           sudo tee /etc/nginx/snippets/aivo-clip-vps-upload.conf >/dev/null <<EOF
-location ^~ /api/clip/uploads/part {
-    client_max_body_size 96m;
-    proxy_request_buffering off;
-    proxy_http_version 1.1;
-    proxy_read_timeout 300s;
-    proxy_send_timeout 300s;
-    proxy_set_header Host \$host;
-    proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto \$scheme;
-    proxy_pass http://127.0.0.1:$APP_PORT;
-}
-EOF
+          location ^~ /api/clip/uploads/part {
+              client_max_body_size 96m;
+              proxy_request_buffering off;
+              proxy_http_version 1.1;
+              proxy_read_timeout 300s;
+              proxy_send_timeout 300s;
+              proxy_set_header Host \$host;
+              proxy_set_header X-Real-IP \$remote_addr;
+              proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+              proxy_set_header X-Forwarded-Proto \$scheme;
+              proxy_pass http://127.0.0.1:$APP_PORT;
+          }
+          EOF
           if ! sudo grep -q 'aivo-clip-vps-upload.conf' "$VHOST"; then
             sudo cp -p "$VHOST" "$VHOST.aivo-clip-vps-upload.bak"
             sudo sed -i "/server_name[^;]*dev\\.szyqai\\.com[^;]*;/a\\    include /etc/nginx/snippets/aivo-clip-vps-upload.conf;" "$VHOST"

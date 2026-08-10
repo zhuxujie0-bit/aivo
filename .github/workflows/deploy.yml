@@ -1,66 +1,13 @@
-name: Deploy to ECS
-
-# Builds the Next.js app on the GitHub-hosted runner, then deploys the build
-# artifacts to the Aliyun ECS over SSH and reloads the pm2 process.
-#
-# Required repository Secrets (Settings → Secrets and variables → Actions):
-#   ECS_HOST     — the server IP/host (e.g. 39.105.153.148)
-#   ECS_USER     — the SSH user (e.g. root)
-#   ECS_SSH_KEY  — the PRIVATE deploy key (contents of ~/engintel-ci-deploy-key)
-#   ECS_APP_DIR  — the app dir on the server (e.g. /opt/engintel/app)
-#
-# The server already holds /opt/engintel/.env (runtime secrets) and
-# /opt/engintel/start.sh (pm2 entry). This workflow never touches those.
+name: Diagnose ECS
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch: {}
 
-concurrency:
-  group: ecs-deploy
-  cancel-in-progress: false
-
 jobs:
-  build-and-deploy:
+  diagnose:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-
+    timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-        env:
-          NODE_OPTIONS: --max-old-space-size=3072
-          # Build-time public env. Safe to expose (NEXT_PUBLIC_*); kept in Secrets
-          # so the runner build matches the server runtime. Non-public secrets are
-          # NOT needed at build time for this app and live only in /opt/engintel/.env.
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-
-      - name: Prepare deploy bundle
-        # Ship only what `next start` needs at runtime: the build output,
-        # public assets, and the dependency manifests (deps are installed on
-        # the server with --omit=dev so native modules match the server arch).
-        run: |
-          rm -rf deploy-bundle
-          mkdir -p deploy-bundle
-          cp -r .next deploy-bundle/
-          cp -r public deploy-bundle/ 2>/dev/null || true
-          cp package.json package-lock.json deploy-bundle/
-          cp next.config.ts deploy-bundle/ 2>/dev/null || true
-
       - name: Configure SSH
         run: |
           install -d -m 700 ~/.ssh
@@ -68,30 +15,208 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "${{ secrets.ECS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
 
-      - name: Rsync build to ECS
-        run: |
-          rsync -az --delete \
-            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
-            deploy-bundle/ \
-            "${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }}:${{ secrets.ECS_APP_DIR }}/"
-
-      - name: Install prod deps + reload on ECS
+      - name: Read spokesperson diagnostics
         env:
-          ALIYUN_OSS_BUCKET: ${{ secrets.ALIYUN_OSS_BUCKET }}
-          ALIYUN_OSS_REGION: ${{ secrets.ALIYUN_OSS_REGION }}
-          ALIYUN_OSS_ACCESS_KEY_ID: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_ID }}
-          ALIYUN_OSS_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_SECRET }}
+          ECS_APP_DIR: ${{ secrets.ECS_APP_DIR }}
+          TARGET_PHONE: "18657436889"
         run: |
-          printf -v remote_cmd \
-            'ECS_APP_DIR=%q ALIYUN_OSS_BUCKET=%q ALIYUN_OSS_REGION=%q ALIYUN_OSS_ACCESS_KEY_ID=%q ALIYUN_OSS_ACCESS_KEY_SECRET=%q bash -s' \
-            "${{ secrets.ECS_APP_DIR }}" \
-            "${ALIYUN_OSS_BUCKET}" \
-            "${ALIYUN_OSS_REGION}" \
-            "${ALIYUN_OSS_ACCESS_KEY_ID}" \
-            "${ALIYUN_OSS_ACCESS_KEY_SECRET}"
+          printf -v remote_cmd 'ECS_APP_DIR=%q TARGET_PHONE=%q bash -s' \
+            "${ECS_APP_DIR}" \
+            "${TARGET_PHONE}"
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }}" \
-            "$remote_cmd" < scripts/deploy.sh
+            "$remote_cmd" <<'REMOTE'
+          set -euo pipefail
+          APP_DIR="${ECS_APP_DIR:-/opt/engintel/app}"
+          ENV_PATH="$(dirname "$APP_DIR")/.env"
+          PM2_NAME="engintel"
+          echo "::group::runtime"
+          echo "now=$(date -Is)"
+          echo "host=$(hostname)"
+          pm2 describe "$PM2_NAME" | grep -E "status|restarts|uptime" || true
+          echo "::endgroup::"
+
+          cd "$APP_DIR"
+          test -f "$ENV_PATH" || { echo "missing env"; exit 1; }
+          set -a
+          . "$ENV_PATH"
+          set +a
+
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const { Pool } = require("pg");
+          const phone = process.env.TARGET_PHONE;
+          const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+
+          function shortUrl(value) {
+            if (!value || typeof value !== "string") return null;
+            try {
+              const url = new URL(value);
+              return `${url.origin}${url.pathname}`.slice(0, 240);
+            } catch {
+              return value.slice(0, 240);
+            }
+          }
+
+          function summarizeJob(row) {
+            const inputs = row.inputs || {};
+            const outputs = row.outputs || {};
+            return {
+              id: row.id,
+              status: row.status,
+              stage: row.stage,
+              creditsSpent: Number(row.credits_spent || 0),
+              createdAt: row.created_at,
+              updatedAt: row.updated_at,
+              error: row.error,
+              clipUrl: shortUrl(inputs.clipUrl),
+              sampleAudioUrl: shortUrl(inputs.sampleAudioUrl),
+              audioUrl: shortUrl(outputs.audioUrl),
+              ttsDurationMs: outputs.ttsDurationMs,
+              falRequestId: outputs.falRequestId,
+              falModel: outputs.falModel,
+              renderAttemptId: outputs.renderAttemptId,
+              renderAssetId: outputs.renderAssetId,
+              resultUrl: shortUrl(outputs.resultUrl),
+            };
+          }
+
+          function summarizeAsset(row) {
+            const meta = row.meta || {};
+            const urls = Array.isArray(row.urls) ? row.urls : [];
+            return {
+              id: row.id,
+              provider: row.provider,
+              status: row.status,
+              requestId: row.request_id,
+              model: row.model,
+              cost: Number(row.cost || 0),
+              chargeReason: row.charge_reason,
+              context: row.context,
+              createdAt: row.created_at,
+              updatedAt: row.updated_at,
+              error: row.error,
+              urls: urls.map(shortUrl),
+              thumbnailUrl: shortUrl(row.thumbnail_url),
+              meta: {
+                backgroundStage: meta.backgroundStage,
+                renderAttemptId: meta.renderAttemptId,
+                spokespersonBackground: meta.spokespersonBackground,
+                lipsyncVideoUrl: shortUrl(meta.lipsyncVideoUrl),
+                chromaKeyUrl: shortUrl(meta.chromaKeyUrl),
+                composition: meta.composition ? {
+                  mode: meta.composition.mode,
+                  foregroundUrl: shortUrl(meta.composition.foregroundUrl),
+                  backgroundUrl: shortUrl(meta.composition.backgroundUrl),
+                } : undefined,
+              },
+            };
+          }
+
+          async function main() {
+            const userResult = await pool.query(
+              "SELECT id, phone, credits, created_at FROM users WHERE phone = $1 LIMIT 1",
+              [phone],
+            );
+            const user = userResult.rows[0] || null;
+            if (!user) {
+              console.log(JSON.stringify({ phone, user: null }, null, 2));
+              return;
+            }
+            const [jobs, assets, ledger, providers] = await Promise.all([
+              pool.query(
+                `SELECT id, status, stage, inputs, outputs, error, credits_spent, created_at, updated_at
+                   FROM spokesperson_jobs
+                  WHERE user_id = $1
+                  ORDER BY created_at DESC
+                  LIMIT 8`,
+                [user.id],
+              ),
+              pool.query(
+                `SELECT id, kind, provider, status, request_id, model, cost, charge_reason,
+                        prompt_preview, context, meta, urls, thumbnail_url, error, created_at, updated_at
+                   FROM generated_assets
+                  WHERE user_id = $1
+                    AND kind = 'video'
+                  ORDER BY created_at DESC
+                  LIMIT 12`,
+                [user.id],
+              ),
+              pool.query(
+                `SELECT delta, balance_after, reason, ref, created_at
+                   FROM credit_ledger
+                  WHERE user_id = $1
+                  ORDER BY created_at DESC
+                  LIMIT 25`,
+                [user.id],
+              ),
+              pool.query(
+                `SELECT id, label, use_case, provider, model, base_url, api_key_env, enabled, sort_order
+                   FROM media_provider_configs
+                  WHERE use_case IN ('digital-human-lipsync', 'digital-human-image', 'digital-human-voice')
+                  ORDER BY use_case, sort_order`,
+              ).catch((error) => ({ rows: [{ error: String(error) }] })),
+            ]);
+
+            const requestIds = [
+              ...jobs.rows.map((row) => row.outputs?.falRequestId).filter(Boolean),
+              ...assets.rows.map((row) => row.request_id).filter(Boolean),
+            ];
+            const assetIds = assets.rows.map((row) => row.id).filter(Boolean);
+            fs.writeFileSync(
+              "/tmp/aivo-spokesperson-patterns.txt",
+              [...new Set([...requestIds.map((id) => String(id).slice(0, 16)), ...requestIds, ...assetIds])].join("\n"),
+            );
+
+            console.log(JSON.stringify({
+              user: {
+                id: user.id,
+                phone: user.phone,
+                credits: Number(user.credits || 0),
+                createdAt: user.created_at,
+              },
+              ledger: ledger.rows.map((row) => ({
+                delta: Number(row.delta || 0),
+                balanceAfter: Number(row.balance_after || 0),
+                reason: row.reason,
+                ref: row.ref,
+                createdAt: row.created_at,
+              })),
+              jobs: jobs.rows.map(summarizeJob),
+              assets: assets.rows.map(summarizeAsset),
+              providers: providers.rows.map((row) => ({
+                id: row.id,
+                useCase: row.use_case,
+                provider: row.provider,
+                model: row.model,
+                baseURLHost: row.base_url ? (() => { try { return new URL(row.base_url).host; } catch { return row.base_url; } })() : null,
+                apiKeyEnv: row.api_key_env,
+                enabled: row.enabled,
+                sortOrder: row.sort_order,
+                error: row.error,
+              })),
+            }, null, 2));
+          }
+
+          main()
+            .catch((error) => {
+              console.error("diagnostic query failed:", error);
+              process.exitCode = 1;
+            })
+            .finally(() => pool.end());
+NODE
+
+          echo "::group::pm2 filtered logs"
+          pattern='generate-video|video-status|heygen submitted|lipsync fit|object-storage'
+          if [ -s /tmp/aivo-spokesperson-patterns.txt ]; then
+            ids=$(paste -sd'|' /tmp/aivo-spokesperson-patterns.txt)
+            pattern="${pattern}|${ids}"
+          fi
+          pm2 logs "$PM2_NAME" --nostream --lines 1200 2>/dev/null \
+            | grep -E "$pattern" \
+            | tail -n 240 || true
+          echo "::endgroup::"
+REMOTE
 
       - name: Cleanup key
         if: always()

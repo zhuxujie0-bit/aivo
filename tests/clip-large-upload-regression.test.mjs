@@ -56,13 +56,13 @@ test("all upload lifecycle routes authenticate before user-scoped access", async
   }
 });
 
-test("generic upload and Fal video limits remain unchanged", async () => {
+test("generic upload and Fal video limits allow large digital-human source clips", async () => {
   assert.match(
     await read("src/app/api/upload/route.ts"),
-    /MAX_UPLOAD_TOTAL_BYTES = 200 \* 1024 \* 1024/,
+    /MAX_UPLOAD_TOTAL_BYTES = 250 \* 1024 \* 1024/,
   );
   assert.match(
     await read("src/lib/fal-media.ts"),
-    /MAX_VIDEO_BYTES = 100 \* 1024 \* 1024/,
+    /MAX_VIDEO_BYTES = 200 \* 1024 \* 1024/,
   );
 });

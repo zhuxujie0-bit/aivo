@@ -15,7 +15,7 @@ fal.config({ credentials: process.env.FAL_KEY });
 
 export const maxDuration = 120;
 const MAX_UPLOAD_FILES = 12;
-const MAX_UPLOAD_TOTAL_BYTES = 200 * 1024 * 1024;
+const MAX_UPLOAD_TOTAL_BYTES = 250 * 1024 * 1024;
 const UPLOAD_RATE_WINDOW_MS = 10 * 60 * 1000;
 const UPLOAD_RATE_MAX_REQUESTS = 30;
 const uploadWindows = new Map<string, number[]>();

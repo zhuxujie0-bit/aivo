@@ -19,7 +19,7 @@ export type MediaKind = "image" | "audio" | "video";
 // headroom; audio/video are passed through to fal.storage untouched.
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024; // 25 MB
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // 25 MB
-export const MAX_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024; // 200 MB
 
 /**
  * Detect the high-level media kind from a MIME type.

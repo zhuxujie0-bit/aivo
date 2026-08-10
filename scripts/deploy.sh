@@ -105,7 +105,64 @@ EOF
   sudo systemctl reload nginx 2>/dev/null || sudo nginx -s reload
 }
 
+configure_public_oss_output_storage() {
+  test -f "$ENV_PATH" || { echo "[deploy] missing $ENV_PATH"; exit 1; }
+
+  node - "$ENV_PATH" <<'NODE'
+  const fs = require('node:fs');
+  const envPath = process.argv[2];
+  const keys = [
+    'ALIYUN_OSS_BUCKET',
+    'ALIYUN_OSS_REGION',
+    'ALIYUN_OSS_ACCESS_KEY_ID',
+    'ALIYUN_OSS_ACCESS_KEY_SECRET',
+    'ALIYUN_OSS_PUBLIC_BASE_URL',
+  ];
+  const incoming = {};
+  for (const key of keys) {
+    const value = (process.env[key] || '').trim();
+    if (value) incoming[key] = value;
+  }
+  const required = [
+    'ALIYUN_OSS_BUCKET',
+    'ALIYUN_OSS_REGION',
+    'ALIYUN_OSS_ACCESS_KEY_ID',
+    'ALIYUN_OSS_ACCESS_KEY_SECRET',
+  ];
+  const anyConfigured = required.some((key) => incoming[key]);
+  if (!anyConfigured) process.exit(0);
+  const missing = required.filter((key) => !incoming[key]);
+  if (missing.length) {
+    console.error(`[deploy] missing public OSS env: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+
+  const normalizedRegion = incoming.ALIYUN_OSS_REGION.startsWith('oss-')
+    ? incoming.ALIYUN_OSS_REGION
+    : `oss-${incoming.ALIYUN_OSS_REGION}`;
+  incoming.ALIYUN_OSS_REGION = normalizedRegion;
+  incoming.ALIYUN_OSS_PUBLIC_BASE_URL ||= `https://${incoming.ALIYUN_OSS_BUCKET}.${normalizedRegion}.aliyuncs.com`;
+
+  let text = fs.readFileSync(envPath, 'utf8');
+  function shellQuote(value) {
+    return "'" + String(value).replace(/'/g, "'\\''") + "'";
+  }
+  for (const [key, value] of Object.entries(incoming)) {
+    const line = `${key}=${shellQuote(value)}\n`;
+    const pattern = new RegExp(`^${key}=.*(?:\\r?\\n|$)`, 'm');
+    text = pattern.test(text)
+      ? text.replace(pattern, line)
+      : `${text.endsWith('\n') ? text : `${text}\n`}${line}`;
+  }
+  fs.writeFileSync(envPath, text);
+  fs.chmodSync(envPath, 0o600);
+NODE
+}
+
 cd "$APP_DIR"
+
+echo "[deploy] configuring public OSS output storage…"
+configure_public_oss_output_storage
 
 echo "[deploy] configuring private VPS clip input storage…"
 configure_vps_clip_inputs

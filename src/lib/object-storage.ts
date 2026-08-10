@@ -1,5 +1,5 @@
 // ──────────────────────────────────────────────────────────────────────────
-// Object storage re-hosting (Contabo Object Storage / any S3-compatible bucket)
+// Object storage re-hosting (Aliyun OSS / any S3-compatible bucket)
 //
 // Generated media is created on fal.ai (and HeyGen/Ark) and lives on THEIR CDNs,
 // which are external and can expire. To own the assets, we copy each finished
@@ -9,7 +9,7 @@
 // bulletproof):
 //   • Feature-flagged + config-guarded: a no-op unless fully configured. Until
 //     then every function returns its input unchanged, so merging is safe before
-//     the Contabo keys exist.
+//     the bucket keys exist.
 //   • Never throws. Any failure (download, upload, bad config) falls back to the
 //     original url — a storage hiccup must never fail a generation.
 //   • Deterministic object keys (derived from the asset id), so if the client
@@ -34,30 +34,74 @@ interface StorageConfig {
   forcePathStyle: boolean; // Contabo/MinIO need true; Aliyun OSS / AWS need false (virtual-hosted)
 }
 
+function envValue(...names: string[]): string | undefined {
+  for (const name of names) {
+    const value = process.env[name]?.trim();
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function enabled(value: string | undefined): boolean {
+  return /^(1|true|yes)$/i.test(value ?? "");
+}
+
+function disabled(value: string | undefined): boolean {
+  return /^(0|false|no)$/i.test(value ?? "");
+}
+
+function normalizeAliyunRegion(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  return raw.startsWith("oss-") ? raw : `oss-${raw}`;
+}
+
+function inferAliyunEndpoint(region: string | undefined): string {
+  return region ? `https://${region}.aliyuncs.com` : "";
+}
+
+function inferPublicBaseUrl(endpoint: string | undefined, bucket: string | undefined, aliyunRegion: string | undefined): string {
+  const configured = process.env.OBJECT_STORAGE_PUBLIC_BASE_URL?.trim()
+    || process.env.ALIYUN_OSS_PUBLIC_BASE_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  if (bucket && aliyunRegion) return `https://${bucket}.${aliyunRegion}.aliyuncs.com`;
+  return (endpoint && bucket ? `${endpoint.replace(/\/+$/, "")}/${bucket}` : "").replace(/\/+$/, "");
+}
+
+function isAliyunEndpoint(endpoint: string): boolean {
+  try {
+    return /\.aliyuncs\.com$/i.test(new URL(endpoint).hostname);
+  } catch {
+    return false;
+  }
+}
+
 function readConfig(): StorageConfig | null {
-  const enabled = /^(1|true|yes)$/i.test(process.env.OBJECT_STORAGE_ENABLED ?? "");
-  if (!enabled) return null;
-  const endpoint = process.env.OBJECT_STORAGE_ENDPOINT?.trim();
-  const accessKey = process.env.OBJECT_STORAGE_ACCESS_KEY?.trim();
-  const secretKey = process.env.OBJECT_STORAGE_SECRET_KEY?.trim();
-  const bucket = process.env.OBJECT_STORAGE_BUCKET?.trim();
-  // Public base url defaults to path-style endpoint/bucket if not given.
-  const publicBaseUrl = (
-    process.env.OBJECT_STORAGE_PUBLIC_BASE_URL?.trim() ||
-    (endpoint && bucket ? `${endpoint.replace(/\/+$/, "")}/${bucket}` : "")
-  ).replace(/\/+$/, "");
+  const accessKey = envValue("OBJECT_STORAGE_ACCESS_KEY", "ALIYUN_OSS_ACCESS_KEY_ID");
+  const secretKey = envValue("OBJECT_STORAGE_SECRET_KEY", "ALIYUN_OSS_ACCESS_KEY_SECRET");
+  const bucket = envValue("OBJECT_STORAGE_BUCKET", "ALIYUN_OSS_BUCKET");
+  const aliyunRegion = normalizeAliyunRegion(envValue("ALIYUN_OSS_REGION"));
+  const endpoint = envValue("OBJECT_STORAGE_ENDPOINT", "ALIYUN_OSS_ENDPOINT") || inferAliyunEndpoint(aliyunRegion);
+  const region = envValue("OBJECT_STORAGE_REGION") || aliyunRegion || "us-east-1";
+  const hasAliyunConfig = !!(process.env.ALIYUN_OSS_BUCKET && accessKey && secretKey);
+  if (disabled(process.env.OBJECT_STORAGE_ENABLED)) return null;
+  if (!enabled(process.env.OBJECT_STORAGE_ENABLED) && !hasAliyunConfig) return null;
+  const publicBaseUrl = inferPublicBaseUrl(endpoint, bucket, aliyunRegion);
   if (!endpoint || !accessKey || !secretKey || !bucket || !publicBaseUrl) return null;
+  const forcePathStyleOverride = process.env.OBJECT_STORAGE_FORCE_PATH_STYLE?.trim();
+  const aliyunEndpoint = isAliyunEndpoint(endpoint);
   return {
     endpoint,
-    region: process.env.OBJECT_STORAGE_REGION?.trim() || "us-east-1",
+    region,
     accessKey,
     secretKey,
     bucket,
     publicBaseUrl,
-    acl: process.env.OBJECT_STORAGE_ACL?.trim() || undefined,
+    acl: envValue("OBJECT_STORAGE_ACL", "ALIYUN_OSS_ACL"),
     // Default true (Contabo/MinIO). Set OBJECT_STORAGE_FORCE_PATH_STYLE=false for
     // Aliyun OSS / AWS S3, which reject path-style and need virtual-hosted addressing.
-    forcePathStyle: !/^(0|false|no)$/i.test(process.env.OBJECT_STORAGE_FORCE_PATH_STYLE ?? ""),
+    forcePathStyle: forcePathStyleOverride
+      ? !disabled(forcePathStyleOverride)
+      : !aliyunEndpoint,
   };
 }
 

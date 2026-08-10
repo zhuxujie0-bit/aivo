@@ -76,10 +76,22 @@ jobs:
             "${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }}:${{ secrets.ECS_APP_DIR }}/"
 
       - name: Install prod deps + reload on ECS
+        env:
+          ALIYUN_OSS_BUCKET: ${{ secrets.ALIYUN_OSS_BUCKET }}
+          ALIYUN_OSS_REGION: ${{ secrets.ALIYUN_OSS_REGION }}
+          ALIYUN_OSS_ACCESS_KEY_ID: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_ID }}
+          ALIYUN_OSS_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_SECRET }}
         run: |
+          printf -v remote_cmd \
+            'ECS_APP_DIR=%q ALIYUN_OSS_BUCKET=%q ALIYUN_OSS_REGION=%q ALIYUN_OSS_ACCESS_KEY_ID=%q ALIYUN_OSS_ACCESS_KEY_SECRET=%q bash -s' \
+            "${{ secrets.ECS_APP_DIR }}" \
+            "${ALIYUN_OSS_BUCKET}" \
+            "${ALIYUN_OSS_REGION}" \
+            "${ALIYUN_OSS_ACCESS_KEY_ID}" \
+            "${ALIYUN_OSS_ACCESS_KEY_SECRET}"
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${{ secrets.ECS_USER }}@${{ secrets.ECS_HOST }}" \
-            "ECS_APP_DIR='${{ secrets.ECS_APP_DIR }}' bash -s" < scripts/deploy.sh
+            "$remote_cmd" < scripts/deploy.sh
 
       - name: Cleanup key
         if: always()

@@ -40,8 +40,8 @@ const nextConfig: NextConfig = {
   experimental: {
     // 口播视频/大图上传可达数十 MB。存在 proxy 中间件（src/proxy.ts）时，Next 会先把请求体
     // 缓冲再交给路由，默认上限 10MB，超出被截断 → /api/upload 报 "Failed to parse body as
-    // FormData"。提到 100MB。（16.2.x 旧名 middlewareClientMaxBodySize 已废弃，统一用此键。）
-    proxyClientMaxBodySize: "100mb",
+    // FormData"。提到 250MB。（16.2.x 旧名 middlewareClientMaxBodySize 已废弃，统一用此键。）
+    proxyClientMaxBodySize: "250mb",
   } as NextConfig["experimental"],
 
   // 宸域GEO 迁到独立子域 geoveris.szyqai.com：

@@ -13,6 +13,21 @@ const ALLOWED_HOST_SUFFIXES = ["fal.media", "fal.ai", "fal.run"];
 // flatten compositor, which only ever handles images) stays as tight as before.
 const ALLOWED_MEDIA_HOST_SUFFIXES = [...ALLOWED_HOST_SUFFIXES, "volces.com", "heygen.ai"];
 
+function normalizeAliyunOssRegion(raw: string | undefined): string | undefined {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  return value.startsWith("oss-") ? value : `oss-${value}`;
+}
+
+function inferredAliyunOssPublicBaseUrl(): string | undefined {
+  const explicit = process.env.ALIYUN_OSS_PUBLIC_BASE_URL?.trim();
+  if (explicit) return explicit;
+  const bucket = process.env.ALIYUN_OSS_BUCKET?.trim();
+  const region = normalizeAliyunOssRegion(process.env.ALIYUN_OSS_REGION);
+  if (!bucket || !region) return undefined;
+  return `https://${bucket}.${region}.aliyuncs.com`;
+}
+
 function safePathname(url: URL): string | null {
   let decoded = url.pathname;
 
@@ -70,6 +85,7 @@ export function isAllowedConfiguredMediaUrl(
   raw: string,
   configuredBases = [
     process.env.OBJECT_STORAGE_PUBLIC_BASE_URL,
+    inferredAliyunOssPublicBaseUrl(),
     process.env.NEXT_PUBLIC_SUPABASE_URL,
   ].filter((value): value is string => !!value),
 ): boolean {

@@ -23,6 +23,7 @@ import {
   type GeneratedAsset,
 } from "@/lib/generated-assets";
 import { parseSpokespersonBackground } from "@/lib/spokesperson-background";
+import { fitForLipsync } from "@/lib/media-fit";
 import { safeErrorResponse } from "@/lib/client-error";
 import { resolveInput, resolveInputs } from "@/lib/media-proxy";
 import { sealVideoToken } from "@/lib/video-token";
@@ -39,7 +40,8 @@ import { buildVideoProviderCallbackUrl } from "@/lib/video-provider-callback";
 fal.config({ credentials: process.env.FAL_KEY });
 
 // We only submit to the queue here (returns a requestId; polling is via
-// /api/video-status). HeyGen handles duration matching asynchronously.
+// /api/video-status). The lipsync path may first auto-fit durations with ffmpeg
+// (trim + re-host), so allow extra headroom.
 export const maxDuration = 120;
 
 interface GenerateVideoBody {
@@ -50,6 +52,8 @@ interface GenerateVideoBody {
   model?: string; // 'auto' | explicit fal id | 'kling-elements'
   ratio?: string;
   duration?: number;
+  audioDurationMs?: number;
+  videoDurationMs?: number;
   background?: unknown;
   jobId?: string;
   renderAttemptId?: string;
@@ -122,7 +126,7 @@ export async function POST(req: NextRequest) {
     if (!session.ok || !session.userId) return inactiveSessionResponse(session);
     const userId = session.userId;
     const body = (await req.json()) as GenerateVideoBody;
-    const { prompt, images = [], model = "auto", ratio, duration = 5 } = body;
+    const { prompt, images = [], model = "auto", ratio, duration = 5, audioDurationMs, videoDurationMs } = body;
     // Client may send back proxied /api/m/… urls → unseal to REAL provider urls
     // BEFORE the SSRF allowlist check + provider submit below.
     const audioUrl = resolveInput(body.audioUrl) || undefined;
@@ -228,6 +232,7 @@ export async function POST(req: NextRequest) {
             kind: selected.kind,
             cost: 0,
             assetId: existingAssetId || undefined,
+            adjustment: null,
           });
         }
 
@@ -298,6 +303,7 @@ export async function POST(req: NextRequest) {
             kind: selected.kind,
             cost: 0,
             assetId: reservedAsset.id,
+            adjustment: null,
           });
         }
         return NextResponse.json(
@@ -355,13 +361,40 @@ export async function POST(req: NextRequest) {
         throw e;
       }
 
+      // HeyGen rejects lipsync when the submitted audio/video durations differ
+      // by more than 15%. Browser metadata can be rounded a little differently
+      // than the provider probe, so fit near-edge clips before submitting.
+      let lipVideoUrl = videoUrl as string;
+      let lipAudioUrl = audioUrl as string;
+      let fitAdjustment: "loop-video" | "trim-video" | null = null;
+      if (heygenKind === "lipsync") {
+        try {
+          const fit = await fitForLipsync({
+            videoUrl: lipVideoUrl,
+            audioUrl: lipAudioUrl,
+            audioDurationMs,
+            videoDurationMs,
+          });
+          lipVideoUrl = fit.videoUrl;
+          lipAudioUrl = fit.audioUrl;
+          fitAdjustment = fit.adjustment;
+          console.log(
+            "[generate-video] lipsync fit:",
+            `audio=${fit.audioSec?.toFixed(2) ?? "?"}s video=${fit.videoSec?.toFixed(2) ?? "?"}s`,
+            fit.adjustment ? `→ ${fit.adjustment} to ${fit.targetSec?.toFixed(2)}s` : "→ within safety tolerance / unread, no adjustment",
+          );
+        } catch (e) {
+          console.error("[generate-video] lipsync auto-fit failed, using originals:", String(e));
+        }
+      }
+
       let heygenId: string;
       try {
         heygenId =
           heygenKind === "lipsync"
             ? await submitLipsync({
-                videoUrl: videoUrl as string,
-                audioUrl: audioUrl as string,
+                videoUrl: lipVideoUrl,
+                audioUrl: lipAudioUrl,
                 enableDynamicDuration: true,
               })
             : await submitImageToVideo({
@@ -456,6 +489,7 @@ export async function POST(req: NextRequest) {
         kind: selected.kind,
         cost: charge.charged ? cost : 0,
         assetId: reservedAsset.id,
+        adjustment: fitAdjustment,
       });
     }
 

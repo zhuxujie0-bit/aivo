@@ -7,28 +7,44 @@ const generateVideoRoute = readFileSync("src/app/api/generate-video/route.ts", "
 const spokespersonPage = readFileSync("src/app/agent/spokesperson/page.tsx", "utf8");
 const clientError = readFileSync("src/lib/client-error.ts", "utf8");
 const heygenClient = readFileSync("src/lib/heygen.ts", "utf8");
+const mediaFit = readFileSync("src/lib/media-fit.ts", "utf8");
 
-test("lipsync lets HeyGen dynamically match the output duration without a local video transcode", () => {
+test("lipsync auto-fits near-edge duration mismatches before submitting to HeyGen", () => {
   assert.match(
     generateVideoRoute,
-    /enableDynamicDuration:\s*true/,
-    "the route must explicitly request HeyGen's supported dynamic-duration behavior",
+    /fitForLipsync/,
+    "the route must fit durations before the paid lipsync render is submitted",
   );
-  assert.doesNotMatch(
+  assert.match(
     generateVideoRoute,
-    /fitForLipsync|media-fit|video_extended_freeze|video_extended_loop|video_trimmed/,
-    "the submit request must not download, transcode, and re-host the user's source clip",
+    /submitLipsync\(\{[\s\S]*?videoUrl:\s*lipVideoUrl[\s\S]*?audioUrl:\s*lipAudioUrl/,
+    "HeyGen must receive the fitted media URLs, not always the original pair",
   );
-  assert.doesNotMatch(
+  assert.match(
     spokespersonPage,
-    /fitAction\?:|video_extended_freeze|video_extended_loop|video_trimmed/,
-    "the client must not report a local trim or frame extension that no longer occurs",
+    /audioDurationMs:\s*ttsDurationMs[\s\S]*videoDurationMs:\s*clipDurationMs/,
+    "the browser's measured durations should be passed as hints to avoid unnecessary probes",
   );
   assert.match(
-    heygenClient,
-    /enable_dynamic_duration:\s*args\.enableDynamicDuration\s*\?\?\s*true/,
-    "the HeyGen payload must preserve the dynamic-duration option all the way to the provider",
+    mediaFit,
+    /const FIT_SAFETY_TOLERANCE\s*=\s*0\.12/,
+    "the local fit must stay below HeyGen's hard 15% tolerance",
   );
+});
+
+test("lipsync fits the production 23.91s audio versus rounded 21s video case", () => {
+  const program = String.raw`
+    const mediaFit = await import("./src/lib/media-fit.ts");
+    const { planLipsyncDurationFit } = mediaFit.default ?? mediaFit;
+    console.log(JSON.stringify(planLipsyncDurationFit({ videoSec: 21, audioSec: 23.91 })));
+  `;
+  const plan = JSON.parse(execFileSync(
+    process.execPath,
+    ["--import", "tsx", "--input-type", "module", "-e", program],
+    { cwd: process.cwd(), encoding: "utf8" },
+  ));
+
+  assert.deepEqual(plan, { action: "loop-video", targetSec: 23.91 });
 });
 
 test("a provider speaker-detection rejection gives the creator a useful next step", () => {

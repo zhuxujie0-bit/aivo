@@ -30,7 +30,7 @@ interface Job {
   assetId?: string;
 }
 
-const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
 async function readVideoDuration(preview: string): Promise<number> {
@@ -146,7 +146,7 @@ export default function ViralVideoWorkspace() {
       return;
     }
     if (file.size > MAX_VIDEO_BYTES) {
-      setError("参考视频不能超过 100MB");
+      setError("参考视频不能超过 200MB");
       return;
     }
 

@@ -312,6 +312,7 @@ export default function SpokespersonPage() {
   const [speed, setSpeed] = useState(1.2); // 正常 preset (默认)
   const [ttsLang, setTtsLang] = useState<string>("中文"); // 配音语言 → sent as targetLang
   const [ttsAudioUrl, setTtsAudioUrl] = useState("");
+  const [ttsDurationMs, setTtsDurationMs] = useState<number | undefined>(undefined);
   const [ttsTranslatedText, setTtsTranslatedText] = useState(""); // spoken text when translated
   const [voicePreviewUrl, setVoicePreviewUrl] = useState("");
   const [voiceClonePending, setVoiceClonePending] = useState(false);
@@ -844,10 +845,11 @@ export default function SpokespersonPage() {
       const j = await postSpokespersonStageUntilReady<{ audioUrl: string; durationMs?: number; translatedText?: string; cost?: number }>("/api/tts", ttsBody);
       if (runId !== ttsGenerationRef.current) return;
       setTtsAudioUrl(j.audioUrl);
+      setTtsDurationMs(j.durationMs);
       // When dubbing in another language the backend returns the spoken
       // (translated) text — surface it so the user can see what was said.
       setTtsTranslatedText(j.translatedText || "");
-      persist({ outputs: { audioUrl: j.audioUrl, voiceId: useVoice, ttsLang }, status: "tts", stage: "tts" });
+      persist({ outputs: { audioUrl: j.audioUrl, voiceId: useVoice, ttsLang, ttsDurationMs: j.durationMs }, status: "tts", stage: "tts" });
     } catch (e) {
       if (runId === ttsGenerationRef.current) fail(e);
     } finally {
@@ -904,17 +906,22 @@ export default function SpokespersonPage() {
         kind: string;
         cost: number;
         assetId?: string;
+        adjustment?: "loop-video" | "trim-video" | null;
       }>(
         "/api/generate-video",
         {
           videoUrl: clip.url,
           audioUrl: ttsAudioUrl,
+          audioDurationMs: ttsDurationMs,
+          videoDurationMs: clipDurationMs,
           background: backgroundChoice,
           jobId: jobId,
           renderAttemptId,
         },
       );
       if (runId !== renderGenerationRef.current) return;
+      if (j.adjustment === "loop-video") setTrimNotice(t("配音比原片段长，已自动延长人物片段以完整保留配音。", "The voice is longer than the source clip, so the video was extended to keep the full voiceover."));
+      else if (j.adjustment === "trim-video") setTrimNotice(t("原片段比配音长，已自动裁剪片段末尾以匹配完整配音。", "The source clip is longer than the voice, so its tail was trimmed to match the full voiceover."));
       setResultAssetId(j.assetId || "");
       setRenderStatus("IN_QUEUE");
       setRenderStage("lipsync");
@@ -1111,6 +1118,7 @@ export default function SpokespersonPage() {
     setClipDurationMs(undefined);
     setClipThumb(undefined);
     setTtsAudioUrl("");
+    setTtsDurationMs(undefined);
     setTtsTranslatedText("");
     setTtsLang("中文");
     setVoicePreviewUrl("");

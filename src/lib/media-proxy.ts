@@ -16,12 +16,28 @@
 // ──────────────────────────────────────────────────────────────────────────
 import { seal, open, isSealConfigured } from "@/lib/seal";
 
+function normalizeAliyunOssRegion(raw: string | undefined): string | undefined {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  return value.startsWith("oss-") ? value : `oss-${value}`;
+}
+
+function inferredAliyunOssPublicBaseUrl(): string | undefined {
+  const explicit = process.env.ALIYUN_OSS_PUBLIC_BASE_URL?.trim();
+  if (explicit) return explicit;
+  const bucket = process.env.ALIYUN_OSS_BUCKET?.trim();
+  const region = normalizeAliyunOssRegion(process.env.ALIYUN_OSS_REGION);
+  if (!bucket || !region) return undefined;
+  return `https://${bucket}.${region}.aliyuncs.com`;
+}
+
 // Hosts that are "ours" and must NOT be proxied. Derived from env so a
 // rehosted-asset bucket or the Supabase host is served directly.
 function ownHosts(): Set<string> {
   const hosts = new Set<string>(["localhost", "127.0.0.1", "::1"]);
   for (const v of [
     process.env.OBJECT_STORAGE_PUBLIC_BASE_URL,
+    inferredAliyunOssPublicBaseUrl(),
     process.env.NEXT_PUBLIC_SUPABASE_URL,
     process.env.PUBLIC_BASE_URL,
     process.env.NEXT_PUBLIC_SITE_URL,

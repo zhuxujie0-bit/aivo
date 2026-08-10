@@ -2,6 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { findUserById } from "@/lib/supabase";
 import { inactiveSessionResponse, resolveActiveUserSession } from "@/lib/user-session";
 
+function isDevelopmentAuthBypassEnabled(): boolean {
+  return process.env.NODE_ENV === "development" && process.env.DEV_AUTH_BYPASS === "1";
+}
+
+function developmentAccountUser(userId: string) {
+  return {
+    phone: "本地测试账号",
+    credits: 999999,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    nickname: `本地测试账号 ${userId.slice(0, 8)}`,
+  };
+}
+
 // GET /api/account — current logged-in user for the account modal.
 // Contract: .team/contracts/sms-accounts.md · .team/contracts/signed-session.md
 // Auth: PROTECTED (registered in proxy.ts PROTECTED_PREFIXES — requires
@@ -22,6 +35,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "获取账户信息失败" }, { status: 500 });
   }
 
+  if (!user && isDevelopmentAuthBypassEnabled()) {
+    return NextResponse.json({ user: developmentAccountUser(session.userId) });
+  }
   if (!user) {
     // Stale uid or missing user row — treat as not-logged-in for this account.
     return NextResponse.json({ error: "未登录" }, { status: 401 });

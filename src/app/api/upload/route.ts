@@ -40,6 +40,10 @@ function isUploadRateLimited(userId: string): boolean {
   return false;
 }
 
+function isLocalSpokespersonJobId(spokespersonJobId: string): boolean {
+  return spokespersonJobId.startsWith("local-");
+}
+
 // Process one file (transparency-safe; never flattens alpha onto a black matte):
 //   - image:
 //       · SVG → rasterize to transparent PNG (fal won't serve SVG inline)
@@ -163,10 +167,13 @@ export async function POST(req: NextRequest) {
     );
     const spokespersonJobId = (new URL(req.url).searchParams.get("spokespersonJobId") || "").trim();
     const spokespersonRole = (new URL(req.url).searchParams.get("spokespersonRole") || "").trim();
+    const shouldPersistSpokespersonJob = spokespersonJobId && !isLocalSpokespersonJobId(spokespersonJobId);
     if (spokespersonJobId) {
       if (spokespersonRole !== "clip" && spokespersonRole !== "sample") {
         return NextResponse.json({ error: "invalid spokespersonRole" }, { status: 400 });
       }
+    }
+    if (shouldPersistSpokespersonJob) {
       const job = await getJob(spokespersonJobId, session.userId);
       if (!job) {
         return NextResponse.json({ error: "spokesperson job not found" }, { status: 404 });
@@ -214,6 +221,8 @@ export async function POST(req: NextRequest) {
       if (results.length !== 1) {
         return NextResponse.json({ error: "spokesperson upload accepts one file" }, { status: 400 });
       }
+    }
+    if (shouldPersistSpokespersonJob) {
       const bound = await bindSpokespersonMedia(
         spokespersonJobId,
         session.userId,

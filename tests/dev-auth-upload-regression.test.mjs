@@ -26,3 +26,25 @@ test("development password login accepts admin 123456 before optional server cre
     "the local password bypass must run before missing server credential configuration",
   );
 });
+
+test("development account endpoint returns a local test user without PostgreSQL", () => {
+  const source = fs.readFileSync("src/app/api/account/route.ts", "utf8");
+
+  assert.match(source, /isDevelopmentAuthBypassEnabled/);
+  assert.match(source, /DEV_AUTH_BYPASS === "1"/);
+  assert.match(source, /developmentAccountUser/);
+  assert.match(source, /本地测试账号/);
+  assert.match(source, /if \(!user && isDevelopmentAuthBypassEnabled\(\)\)/);
+  assert.match(source, /return NextResponse\.json\(\{ user: developmentAccountUser\(session\.userId\) \}\)/);
+});
+
+test("development user profile endpoint returns a local test profile without PostgreSQL", () => {
+  const source = fs.readFileSync("src/app/api/user/me/route.ts", "utf8");
+
+  assert.match(source, /isDevelopmentAuthBypassEnabled/);
+  assert.match(source, /DEV_AUTH_BYPASS === "1"/);
+  assert.match(source, /developmentProfileResponse/);
+  assert.match(source, /本地测试账号/);
+  assert.match(source, /if \(!user && isDevelopmentAuthBypassEnabled\(\)\)/);
+  assert.match(source, /return NextResponse\.json\(developmentProfileResponse\(session\.userId\)\)/);
+});

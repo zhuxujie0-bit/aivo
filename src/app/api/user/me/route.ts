@@ -16,6 +16,27 @@ function maskPhone(phone: string | null): string {
   return phone.slice(0, 3) + "****" + phone.slice(7);
 }
 
+function isDevelopmentAuthBypassEnabled(): boolean {
+  return process.env.NODE_ENV === "development" && process.env.DEV_AUTH_BYPASS === "1";
+}
+
+function developmentProfileResponse(userId: string) {
+  return {
+    id: userId,
+    phone: "本地测试账号",
+    nickname: `本地测试账号 ${userId.slice(0, 8)}`,
+    avatarUrl: "",
+    bio: "",
+    credits: 999999,
+    creditSource: "personal",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    cashPendingFen: 0,
+    cashAvailableFen: 0,
+    cashTotalFen: 0,
+    payoutProfile: null,
+  };
+}
+
 // Single source of truth for the public profile shape returned by GET and PUT.
 async function profileResponse(user: UserRecord) {
   const [cash, payoutProfile, effectiveCredits] = await Promise.all([
@@ -49,6 +70,9 @@ export async function GET(req: NextRequest) {
   if (!session.ok || !session.userId) return inactiveSessionResponse(session);
 
   const user = await findUserById(session.userId);
+  if (!user && isDevelopmentAuthBypassEnabled()) {
+    return NextResponse.json(developmentProfileResponse(session.userId));
+  }
   if (!user) {
     return NextResponse.json({ error: "用户不存在" }, { status: 404 });
   }

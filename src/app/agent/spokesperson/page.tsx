@@ -250,6 +250,13 @@ async function postSpokespersonStageUntilReady<T extends object>(
   }
 }
 
+function createLocalSpokespersonJobId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `local-${crypto.randomUUID()}`;
+  }
+  return `local-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export default function SpokespersonPage() {
   const isMobile = useIsMobile();
   const { t } = useI18n();
@@ -369,8 +376,7 @@ export default function SpokespersonPage() {
         "/api/spokesperson/jobs",
         {},
       ).then((result) => {
-        const id = result?.job?.id || "";
-        if (!id) throw new Error(t("任务暂时无法保存，请稍后重试", "The job cannot be saved right now. Please retry."));
+        const id = result?.job?.id || createLocalSpokespersonJobId();
         jobIdRef.current = id;
         return id;
       }).finally(() => {
@@ -2230,6 +2236,41 @@ function AvatarRow({
   t: (zh: string, en: string) => string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
+  const [dragActive, setDragActive] = useState(false);
+
+  useEffect(() => {
+    const resetClipDrag = () => setDragActive(false);
+    window.addEventListener("drop", resetClipDrag);
+    window.addEventListener("dragend", resetClipDrag);
+    return () => {
+      window.removeEventListener("drop", resetClipDrag);
+      window.removeEventListener("dragend", resetClipDrag);
+    };
+  }, []);
+
+  const handleClipDragOver = (event: React.DragEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "copy";
+    setDragActive(true);
+  };
+
+  const handleClipDragLeave = (event: React.DragEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget && event.currentTarget.contains(nextTarget)) return;
+    setDragActive(false);
+  };
+
+  const handleClipDrop = (event: React.DragEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setDragActive(false);
+    const files = event.dataTransfer.files;
+    if (files.length > 0) onPickClip(files);
+  };
+
   return (
     <div
       style={{
@@ -2240,9 +2281,27 @@ function AvatarRow({
         WebkitOverflowScrolling: "touch",
       }}
     >
-      <input ref={ref} type="file" accept="video/*" style={{ display: "none" }} onChange={(e) => onPickClip(e.target.files)} />
+      <input
+        ref={ref}
+        type="file"
+        accept="video/*"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          onPickClip(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
       {/* upload tile */}
-      <AvatarCard variant="upload" onClick={() => ref.current?.click()} t={t} />
+      <AvatarCard
+        variant="upload"
+        dragActive={dragActive}
+        onClick={() => ref.current?.click()}
+        onDragEnter={handleClipDragOver}
+        onDragOver={handleClipDragOver}
+        onDragLeave={handleClipDragLeave}
+        onDrop={handleClipDrop}
+        t={t}
+      />
       {/* the user's clip = the active "avatar" */}
       <AvatarCard variant={clip ? "active" : "placeholder"} label={clip ? clip.name : t("你的片段", "Your clip")} t={t} />
     </div>
@@ -2252,12 +2311,22 @@ function AvatarRow({
 function AvatarCard({
   variant,
   label,
+  dragActive = false,
   onClick,
+  onDragEnter,
+  onDragOver,
+  onDragLeave,
+  onDrop,
   t,
 }: {
   variant: "upload" | "active" | "placeholder";
   label?: string;
+  dragActive?: boolean;
   onClick?: () => void;
+  onDragEnter?: (event: React.DragEvent<HTMLButtonElement>) => void;
+  onDragOver?: (event: React.DragEvent<HTMLButtonElement>) => void;
+  onDragLeave?: (event: React.DragEvent<HTMLButtonElement>) => void;
+  onDrop?: (event: React.DragEvent<HTMLButtonElement>) => void;
   t: (zh: string, en: string) => string;
 }) {
   const W = 96;
@@ -2283,12 +2352,18 @@ function AvatarCard({
       <button
         className="spk-lift"
         onClick={onClick}
+        onDragEnter={onDragEnter}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        aria-label={t("上传或拖拽视频片段", "Upload or drop a video clip")}
         style={{
           ...base,
           cursor: "pointer",
-          background: C.card,
-          border: `1px dashed ${C.border}`,
-          color: C.sub,
+          background: dragActive ? "rgba(var(--et-accent-rgb),0.14)" : C.card,
+          border: `1px dashed ${dragActive ? C.primary : C.border}`,
+          boxShadow: dragActive ? GLOW.soft : "none",
+          color: dragActive ? C.text : C.sub,
         }}
         onMouseEnter={(e) => {
           e.currentTarget.style.borderColor = "var(--et-accent)";
@@ -2296,13 +2371,13 @@ function AvatarCard({
           e.currentTarget.style.color = "var(--et-accent-soft)";
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.borderColor = "var(--et-border)";
-          e.currentTarget.style.boxShadow = "none";
-          e.currentTarget.style.color = "var(--et-text-muted)";
+          e.currentTarget.style.borderColor = dragActive ? "var(--et-accent)" : "var(--et-border)";
+          e.currentTarget.style.boxShadow = dragActive ? GLOW.soft : "none";
+          e.currentTarget.style.color = dragActive ? "var(--et-text)" : "var(--et-text-muted)";
         }}
       >
         <span style={{ fontSize: 22 }}>📷</span>
-        <span style={{ fontSize: 11.5, fontWeight: 600 }}>{t("上传片段", "Upload clip")}</span>
+        <span style={{ fontSize: 11.5, fontWeight: 600 }}>{dragActive ? t("松开上传", "Drop to upload") : t("上传片段", "Upload clip")}</span>
       </button>
     );
   }

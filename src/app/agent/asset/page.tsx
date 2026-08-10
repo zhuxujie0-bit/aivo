@@ -188,6 +188,7 @@ export default function AssetPage() {
   const [projectExportErrors, setProjectExportErrors] = useState<Record<string, string>>({});
   const [downloadingGenerationId, setDownloadingGenerationId] = useState<string | null>(null);
   const [generationDownloadErrors, setGenerationDownloadErrors] = useState<Record<string, string>>({});
+  const [activeVideoPreviewId, setActiveVideoPreviewId] = useState<string | null>(null);
   // Layered load: paint the cached (per-browser) list instantly, then sync the
   // authoritative per-account list down from the server and overwrite.
   const refresh = useCallback(() => {
@@ -477,7 +478,7 @@ export default function AssetPage() {
       >
         <div style={{ position: "relative", height: 178, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
           {isVideo && cover ? (
-            <video src={cover} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <video src={cover} muted playsInline preload="none" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           ) : cover ? (
             <img src={cover} alt={project.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           ) : (
@@ -561,7 +562,7 @@ export default function AssetPage() {
       >
         <div style={{ position: "relative", height: 178, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
           {isVideo && mediaUrl ? (
-            <video src={mediaUrl} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <video src={mediaUrl} muted playsInline preload="none" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           ) : mediaUrl ? (
             <img src={mediaUrl} alt={generation.prompt_preview} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           ) : null}
@@ -594,6 +595,8 @@ export default function AssetPage() {
   const renderGenerationCard = (g: Generation) => {
     const isVideo = g.media_type === "video";
     const mediaUrl = isVideo ? g.video_url : g.images[0];
+    const isPreviewingVideo = isVideo && activeVideoPreviewId === g.id;
+    const posterUrl = isVideo && g.thumbnail_url && g.thumbnail_url !== mediaUrl ? g.thumbnail_url : "";
     const created = Date.parse(g.created_at);
     const downloadError = generationDownloadErrors[g.id];
     const downloading = downloadingGenerationId === g.id;
@@ -610,11 +613,48 @@ export default function AssetPage() {
           flexDirection: "column",
         }}
       >
-        <div style={{ height: 178, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+        <div style={{ height: 178, background: "var(--et-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative" }}>
           {isVideo && mediaUrl ? (
-            <video src={mediaUrl} muted playsInline controls style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            isPreviewingVideo ? (
+              <video
+                src={mediaUrl}
+                muted
+                playsInline
+                controls
+                preload="none"
+                poster={posterUrl || undefined}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : (
+              <button
+                type="button"
+                aria-label={t("预览视频", "Preview video")}
+                onClick={() => setActiveVideoPreviewId(g.id)}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  border: "none",
+                  padding: 0,
+                  margin: 0,
+                  background: "var(--et-surface-2)",
+                  color: "#fff",
+                  cursor: "pointer",
+                  position: "relative",
+                  overflow: "hidden",
+                }}
+              >
+                {posterUrl ? (
+                  <img src={posterUrl} alt={g.prompt_preview} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                ) : (
+                  <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--et-text-subtle)", fontSize: 34 }}>▻</span>
+                )}
+                <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
+                  <span style={{ width: 42, height: 42, borderRadius: "50%", display: "grid", placeItems: "center", background: "rgba(0,0,0,0.58)", color: "#fff", fontSize: 18, paddingLeft: 2 }}>▶</span>
+                </span>
+              </button>
+            )
           ) : mediaUrl ? (
-            <img src={mediaUrl} alt={g.prompt_preview} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <img src={mediaUrl} alt={g.prompt_preview} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           ) : (
             <span style={{ color: "var(--et-text-subtle)", fontSize: 12 }}>{t("暂无预览", "No preview")}</span>
           )}

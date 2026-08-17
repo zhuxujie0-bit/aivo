@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { cancelFalQueueRequest, enqueueFalQueueRequest } from "@/lib/fal-queue";
+import { selectVideoModel } from "@/lib/fal-media";
 import { IMAGE_COST } from "@/lib/credit-costs";
 import { InsufficientCreditsError } from "@/lib/credits";
 import {
@@ -12,6 +13,7 @@ import { resolveMediaProviderForUseCase } from "@/lib/media-provider-config";
 import {
   PublicApiError,
   type CreatePosterJobCommand,
+  type CreateVideoJobCommand,
   type PublicMediaJobView,
 } from "@/lib/public-api/contracts";
 import {
@@ -42,6 +44,42 @@ function publicMediaChargeRef(jobId: string): string {
   return `pm:${digest}`;
 }
 
+type PublicVideoJobRecord = PublicMediaJobRecord & {
+  operation: CreateVideoJobCommand["operation"];
+  request: CreateVideoJobCommand;
+};
+
+type PublicPosterJobRecord = PublicMediaJobRecord & {
+  operation: "poster";
+  request: CreatePosterJobCommand;
+};
+
+function isVideoJob(job: PublicMediaJobRecord): job is PublicVideoJobRecord {
+  return job.operation !== "poster";
+}
+
+function isPosterJob(job: PublicMediaJobRecord): job is PublicPosterJobRecord {
+  return job.operation === "poster";
+}
+
+function videoSelection(job: PublicVideoJobRecord) {
+  return selectVideoModel({
+    prompt: job.request.request.prompt,
+    images: job.request.request.imageUrls,
+    model: job.request.request.model ?? "auto",
+    ratio: job.request.request.aspectRatio,
+    duration: job.request.request.duration,
+  });
+}
+
+function publicMediaCost(job: PublicMediaJobRecord): number {
+  return isVideoJob(job) ? videoSelection(job).cost : IMAGE_COST;
+}
+
+function publicMediaChargeReason(job: PublicMediaJobRecord): string {
+  return `public-media:${job.operation}`;
+}
+
 async function refundTerminalPublicMediaJob(
   job: PublicMediaJobRecord,
 ): Promise<void> {
@@ -61,7 +99,7 @@ async function refundTerminalPublicMediaJob(
     ? await refundCreditsToSource(
         job.creditUserId,
         job.creditAmount,
-        "refund:public-media:poster",
+        `refund:public-media:${job.operation}`,
         `refund:${job.creditRef}`,
         job.creditRef,
         job.creditSource,
@@ -70,7 +108,7 @@ async function refundTerminalPublicMediaJob(
     : await refundEffectiveCredits(
         job.creditUserId,
         job.creditAmount,
-        "refund:public-media:poster",
+        `refund:public-media:${job.operation}`,
         `refund:${job.creditRef}`,
         job.creditRef,
       );
@@ -119,7 +157,7 @@ function posterInput(command: CreatePosterJobCommand): Record<string, unknown> {
 }
 
 async function submitRemotePoster(
-  job: PublicMediaJobRecord,
+  job: PublicPosterJobRecord,
   claimId: string,
 ): Promise<PublicMediaJobRecord> {
   if (job.providerRequestId || job.state !== "queued") return job;
@@ -283,9 +321,177 @@ async function submitRemotePoster(
   return (await findPublicMediaJob(job.clientId, job.id))!;
 }
 
+async function submitRemoteVideo(
+  job: PublicVideoJobRecord,
+  claimId: string,
+): Promise<PublicMediaJobRecord> {
+  if (job.providerRequestId || job.state !== "queued") return job;
+  const apiKey = process.env.FAL_KEY?.trim();
+  if (!apiKey) {
+    throw new PublicApiError(
+      "AIVO_CONFIGURATION_MISSING",
+      503,
+      "Video provider is not configured",
+    );
+  }
+  const selected = videoSelection(job);
+  let providerCredentialToken: string;
+  try {
+    providerCredentialToken = seal(apiKey);
+  } catch {
+    throw new PublicApiError(
+      "AIVO_CONFIGURATION_MISSING",
+      503,
+      "Provider credential encryption is not configured",
+    );
+  }
+  const callbackUrl = buildPublicMediaProviderCallbackUrl({
+    clientId: job.clientId,
+    jobId: job.id,
+    claimId,
+  });
+  if (!callbackUrl) {
+    throw new PublicApiError(
+      "AIVO_CONFIGURATION_MISSING",
+      503,
+      "Public provider callback is not configured",
+    );
+  }
+  const markedSubmitting = await withLockedPublicMediaJob(
+    job.clientId,
+    job.id,
+    (db) =>
+      setPublicMediaJobSubmitting(
+        db,
+        job.id,
+        claimId,
+        "fal",
+        "fal-video-default",
+        selected.model,
+        providerCredentialToken,
+        true,
+      ),
+  );
+  if (!markedSubmitting) {
+    return (await findPublicMediaJob(job.clientId, job.id)) ?? job;
+  }
+  const submittingJob =
+    (await findPublicMediaJob(job.clientId, job.id)) ?? job;
+
+  let submittedRequestId: string | null = null;
+  let providerCancellationConfirmed = false;
+  try {
+    const submitted = await enqueueFalQueueRequest(
+      selected.model,
+      selected.buildInput(),
+      apiKey,
+      callbackUrl,
+    );
+    submittedRequestId = submitted.requestId;
+    const saved = await withLockedPublicMediaJob(
+      job.clientId,
+      job.id,
+      (db) =>
+        setPublicMediaJobProvider(
+          db,
+          job.id,
+          claimId,
+          submitted.requestId,
+        ),
+    );
+    if (!saved) {
+      const current = await findPublicMediaJob(job.clientId, job.id);
+      if (current?.providerRequestId === submitted.requestId) return current;
+      try {
+        await cancelFalQueueRequest(selected.model, submitted.requestId, apiKey);
+      } catch (error) {
+        console.error("[public-media-api] video submission awaiting callback", {
+          id: job.id,
+          requestId: submitted.requestId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return current ?? submittingJob;
+      }
+      providerCancellationConfirmed = true;
+      throw new Error("Provider request was cancelled after losing its job claim");
+    }
+  } catch (error) {
+    if (!submittedRequestId) {
+      const current = await findPublicMediaJob(job.clientId, job.id).catch(
+        () => null,
+      );
+      console.error("[public-media-api] video submission outcome awaiting callback", {
+        id: job.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return current ?? submittingJob;
+    }
+    if (!providerCancellationConfirmed) {
+      const current = await findPublicMediaJob(job.clientId, job.id).catch(
+        () => null,
+      );
+      if (current?.providerRequestId === submittedRequestId) return current;
+      try {
+        await cancelFalQueueRequest(selected.model, submittedRequestId, apiKey);
+      } catch (cancelError) {
+        console.error("[public-media-api] video submission awaiting callback", {
+          id: job.id,
+          requestId: submittedRequestId,
+          error:
+            cancelError instanceof Error
+              ? cancelError.message
+              : String(cancelError),
+        });
+        return current ?? submittingJob;
+      }
+    }
+    await withLockedPublicMediaJob(job.clientId, job.id, async (db, locked) => {
+      if (
+        (locked.state === "queued" || locked.state === "running") &&
+        locked.submissionClaimId === claimId &&
+        !locked.providerRequestId
+      ) {
+        await setPublicMediaJobFailed(
+          db,
+          locked.id,
+          "AIVO_PROVIDER_SUBMISSION_FAILED",
+          "Video provider submission failed",
+        );
+      }
+    });
+    console.error("[public-media-api] video submission failed", {
+      id: job.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return (await findPublicMediaJob(job.clientId, job.id))!;
+}
+
 export async function submitPosterJob(
   principal: PublicApiPrincipal,
   command: CreatePosterJobCommand,
+  idempotencyKey: string,
+): Promise<{ job: PublicMediaJobView; replayed: boolean }> {
+  if (principal.principalType !== "user" || !principal.principalId) {
+    throw new PublicApiError(
+      "AIVO_API_SCOPE_DENIED",
+      403,
+      "Paid media generation requires a user-owned AIVO API key",
+    );
+  }
+
+  const { job, created } = await createOrGetPublicMediaJob(
+    principal.clientId,
+    command,
+    idempotencyKey,
+  );
+  const settled = await resumeQueuedPublicMediaJob(principal, job);
+  return { job: publicView(settled), replayed: !created };
+}
+
+export async function submitVideoJob(
+  principal: PublicApiPrincipal,
+  command: CreateVideoJobCommand,
   idempotencyKey: string,
 ): Promise<{ job: PublicMediaJobView; replayed: boolean }> {
   if (principal.principalType !== "user" || !principal.principalId) {
@@ -337,12 +543,13 @@ export async function resumeQueuedPublicMediaJob(
         organizationId: job.creditOrganizationId,
       }
     : await getEffectiveCreditBalance(userId);
+  const cost = publicMediaCost(job);
   let billedJob = await setPublicMediaJobBilling(
     principal.clientId,
     job.id,
     {
       userId,
-      amount: IMAGE_COST,
+      amount: cost,
       ref: chargeRef,
       source: billingSource.source,
       organizationId: billingSource.organizationId,
@@ -352,8 +559,8 @@ export async function resumeQueuedPublicMediaJob(
     if (billedJob.creditState !== "charged") {
       await chargeCreditsFromSource(
         userId,
-        IMAGE_COST,
-        "public-media:poster",
+        cost,
+        publicMediaChargeReason(job),
         chargeRef,
         billedJob.creditSource!,
         billedJob.creditOrganizationId,
@@ -376,7 +583,11 @@ export async function resumeQueuedPublicMediaJob(
   }
 
   try {
-    const settled = await submitRemotePoster(billedJob, claimId);
+    const settled = isVideoJob(billedJob)
+      ? await submitRemoteVideo(billedJob, claimId)
+      : isPosterJob(billedJob)
+        ? await submitRemotePoster(billedJob, claimId)
+        : billedJob;
     await refundTerminalPublicMediaJob(settled);
     return settled;
   } catch (error) {

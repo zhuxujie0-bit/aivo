@@ -13,11 +13,15 @@ import {
   withLockedPublicMediaJob,
   type PublicMediaJobRecord,
 } from "@/lib/public-api/media-job-store";
+import type { CreateVideoJobCommand } from "@/lib/public-api/contracts";
 import { open } from "@/lib/seal";
 
-type FalImageOutput = {
+type FalMediaOutput = {
   images?: Array<{ url?: string; content_type?: string }>;
   image?: { url?: string; content_type?: string };
+  video?: { url?: string; content_type?: string } | string;
+  videos?: Array<{ url?: string; content_type?: string } | string>;
+  video_url?: string;
 };
 
 const MAX_PROVIDER_RUN_MS = 30 * 60 * 1000;
@@ -38,18 +42,54 @@ function isAllowedOutputUrl(url: string): boolean {
 }
 
 function normalizeOutput(
-  data: FalImageOutput | undefined,
+  data: FalMediaOutput | undefined,
   model: string,
-): { outputUrls: string[]; mimeType?: string; model: string } {
-  const images = data?.images ?? (data?.image ? [data.image] : []);
-  const outputUrls = images
-    .map((image) => image.url?.trim() ?? "")
+  job: PublicMediaJobRecord,
+): {
+  outputUrls: string[];
+  mimeType?: string;
+  model: string;
+  generationParameters?: Record<string, string | number>;
+} {
+  const outputs =
+    job.operation === "poster"
+      ? data?.images ?? (data?.image ? [data.image] : [])
+      : [
+          ...(data?.videos ?? []),
+          ...(data?.video ? [data.video] : []),
+          ...(data?.video_url ? [data.video_url] : []),
+        ];
+  const outputUrls = outputs
+    .map((output) =>
+      typeof output === "string" ? output.trim() : output.url?.trim() ?? "",
+    )
     .filter((url) => isAllowedOutputUrl(url));
   if (!outputUrls.length) {
     throw new Error("Provider returned no allowed output URLs");
   }
-  const mimeType = images.find((image) => image.content_type)?.content_type;
-  return { outputUrls, ...(mimeType ? { mimeType } : {}), model };
+  const mimeType = outputs.find(
+    (output): output is { url?: string; content_type?: string } =>
+      typeof output !== "string" && !!output.content_type,
+  )?.content_type;
+  const generationParameters =
+    job.operation === "poster"
+      ? undefined
+      : (() => {
+          const request = job.request as CreateVideoJobCommand;
+          return {
+            operation: request.operation,
+            aspectRatio: request.request.aspectRatio,
+            duration: request.request.duration,
+          };
+        })();
+  return {
+    outputUrls,
+    ...(mimeType || job.operation !== "poster"
+      ? { mimeType: mimeType ?? "video/mp4" }
+      : {}),
+    model,
+    ...(generationParameters ? { generationParameters } : {}),
+  };
 }
 
 export async function refreshPublicMediaJob(
@@ -112,14 +152,14 @@ export async function refreshPublicMediaJob(
         }
       });
     } else if (status.status === "COMPLETED") {
-      const output = await getFalQueueResult<FalImageOutput>(
+      const output = await getFalQueueResult<FalMediaOutput>(
         existing.providerModel,
         existing.providerRequestId,
         credentials,
       );
       let result: ReturnType<typeof normalizeOutput>;
       try {
-        result = normalizeOutput(output.data, existing.providerModel);
+        result = normalizeOutput(output.data, existing.providerModel, existing);
       } catch (error) {
         await withLockedPublicMediaJob(clientId, id, async (db, locked) => {
           if (locked.state === "queued" || locked.state === "running") {

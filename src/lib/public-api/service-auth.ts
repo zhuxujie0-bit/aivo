@@ -3,6 +3,7 @@ import { getPool } from "@/lib/pg";
 import { PublicApiError } from "@/lib/public-api/contracts";
 
 export const PUBLIC_MEDIA_POSTER_WRITE_SCOPE = "media.poster.write";
+export const PUBLIC_MEDIA_VIDEO_WRITE_SCOPE = "media.video.write";
 export const PUBLIC_MEDIA_JOBS_READ_SCOPE = "media.jobs.read";
 
 export interface PublicApiPrincipal {
@@ -93,6 +94,18 @@ export function requirePublicApiScope(principal: PublicApiPrincipal, scope: stri
       "AIVO API key does not have the required scope",
     );
   }
+}
+
+export function requireAnyPublicApiScope(
+  principal: PublicApiPrincipal,
+  scopes: readonly string[],
+): void {
+  if (scopes.some((scope) => principal.scopes.includes(scope))) return;
+  throw new PublicApiError(
+    "AIVO_API_SCOPE_DENIED",
+    403,
+    "AIVO API key does not have a media write scope",
+  );
 }
 
 export function hashPublicApiKey(rawKey: string): string {

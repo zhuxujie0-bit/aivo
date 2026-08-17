@@ -51,6 +51,48 @@ Supported aspect ratios are `1:1`, `4:5`, `16:9`, and `9:16`.
 Each accepted poster job currently charges 20 AIVO credits. A failed provider
 job is refunded automatically when its terminal status is retrieved.
 
+## Submit a video job
+
+`POST /api/v1/media/video-jobs` uses the same account-owned API key and job
+polling endpoint as posters. New keys include both `media.video.write` and
+`media.jobs.read`; rotate a pre-video API key once to receive the video scope.
+
+```bash
+curl --request POST \
+  "$AIVO_API_BASE_URL/api/v1/media/video-jobs" \
+  --header "Authorization: Bearer $AIVO_API_KEY" \
+  --header "Content-Type: application/json" \
+  --header "Idempotency-Key: video-$(date +%s)" \
+  --data '{
+    "operation": "image-to-video",
+    "request": {
+      "prompt": "镜头缓慢推进，产品保持完整，柔和棚拍光线",
+      "imageUrls": ["https://approved-media-host.example/product.webp"],
+      "aspectRatio": "9:16",
+      "duration": 6,
+      "model": "auto",
+      "metadata": { "source": "aivoya" }
+    }
+  }'
+```
+
+Supported operations are:
+
+- `image-to-video`: exactly one reference image; routes to AIVO's image-to-video model.
+- `marketing-video`: zero or more reference images; routes prompt-only or reference-image marketing video generation.
+- `storyboard`: at least two reference images; uses the first and final frame as the video boundary.
+
+`aspectRatio` is `16:9` or `9:16`; `duration` is `4`, `6`, or `8` seconds.
+`model` may be omitted (or set to `auto`). `kling-elements` is also available
+when two or more reference images are supplied.
+
+The accepted job returns `202` with the normal job view. Video jobs deduct the
+configured model cost from the API key owner's AIVO balance: currently `40`
+credits for prompt/image video and `50` credits for storyboard/Kling paths.
+Provider failures and confirmed pre-start cancellations are refunded
+automatically. Results return `result.outputUrls`, `result.mimeType`, and safe
+`result.generationParameters`; they never expose provider request IDs or keys.
+
 ## Poll a job
 
 ```bash
@@ -121,7 +163,8 @@ the calling website has stopped polling.
 - `AIVO_API_KEY_INVALID`: missing, malformed, expired, or revoked key.
 - `AIVO_API_SCOPE_DENIED`: key does not have the required operation scope.
 - `AIVO_INSUFFICIENT_CREDITS`: the key owner's AIVO account has fewer than 20
-  available credits (`HTTP 402`).
+  available credits (`HTTP 402`). The required number depends on the requested
+  poster or video operation.
 - `AIVO_IDEMPOTENCY_KEY_REQUIRED`: missing `Idempotency-Key` header.
 - `AIVO_IDEMPOTENCY_CONFLICT`: the same `Idempotency-Key` was reused with a
   different request body.

@@ -3,8 +3,19 @@ import { isSafePublicHttpsUrl } from "@/lib/url-guard";
 export const MAX_PROMPT_LENGTH = 4000;
 export const MAX_REFERENCE_IMAGE_URLS = 8;
 export const POSTER_ASPECT_RATIOS = ["1:1", "4:5", "16:9", "9:16"] as const;
+export const VIDEO_ASPECT_RATIOS = ["16:9", "9:16"] as const;
+export const VIDEO_DURATIONS = [4, 6, 8] as const;
+export const PUBLIC_VIDEO_OPERATIONS = [
+  "image-to-video",
+  "marketing-video",
+  "storyboard",
+] as const;
 
 export type PosterAspectRatio = (typeof POSTER_ASPECT_RATIOS)[number];
+export type VideoAspectRatio = (typeof VIDEO_ASPECT_RATIOS)[number];
+export type VideoDuration = (typeof VIDEO_DURATIONS)[number];
+export type PublicVideoOperation = (typeof PUBLIC_VIDEO_OPERATIONS)[number];
+export type PublicMediaOperation = "poster" | PublicVideoOperation;
 
 export type PublicApiErrorCode =
   | "AIVO_API_KEY_INVALID"
@@ -41,14 +52,33 @@ export interface CreatePosterJobCommand {
   };
 }
 
+export interface CreateVideoJobCommand {
+  operation: PublicVideoOperation;
+  request: {
+    prompt: string;
+    imageUrls: string[];
+    aspectRatio: VideoAspectRatio;
+    duration: VideoDuration;
+    model?: "auto" | "kling-elements";
+    metadata?: Record<string, unknown>;
+  };
+}
+
+export type PublicMediaJobCommand = CreatePosterJobCommand | CreateVideoJobCommand;
+
 export interface PublicMediaJobView {
   id: string;
-  operation: "poster";
+  operation: PublicMediaOperation;
   state: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   createdAt: string;
   updatedAt: string;
   statusUrl: string;
-  result?: { outputUrls: string[]; mimeType?: string; model?: string };
+  result?: {
+    outputUrls: string[];
+    mimeType?: string;
+    model?: string;
+    generationParameters?: Record<string, string | number>;
+  };
   error?: { code: string; message: string };
 }
 
@@ -128,6 +158,74 @@ export function parseCreatePosterJobCommand(input: unknown): CreatePosterJobComm
       imageUrls,
       aspectRatio: aspectRatio as PosterAspectRatio,
       ...(language ? { language } : {}),
+      ...(input.request.metadata ? { metadata: input.request.metadata } : {}),
+    },
+  };
+}
+
+export function parseCreateVideoJobCommand(input: unknown): CreateVideoJobCommand {
+  if (!isRecord(input)) throw invalid("body must be a JSON object");
+  if (!PUBLIC_VIDEO_OPERATIONS.includes(input.operation as PublicVideoOperation)) {
+    throw invalid(`operation must be one of ${PUBLIC_VIDEO_OPERATIONS.join(", ")}`);
+  }
+  if (!isRecord(input.request)) throw invalid("request must be a JSON object");
+
+  const operation = input.operation as PublicVideoOperation;
+  const prompt = stringField(input.request.prompt, "request.prompt", {
+    maxLength: MAX_PROMPT_LENGTH,
+  });
+  const aspectRatio = input.request.aspectRatio;
+  if (!VIDEO_ASPECT_RATIOS.includes(aspectRatio as VideoAspectRatio)) {
+    throw invalid(`request.aspectRatio must be one of ${VIDEO_ASPECT_RATIOS.join(", ")}`);
+  }
+  const duration = input.request.duration;
+  if (!VIDEO_DURATIONS.includes(duration as VideoDuration)) {
+    throw invalid(`request.duration must be one of ${VIDEO_DURATIONS.join(", ")}`);
+  }
+
+  const rawImageUrls = input.request.imageUrls ?? [];
+  if (!Array.isArray(rawImageUrls) || rawImageUrls.length > MAX_REFERENCE_IMAGE_URLS) {
+    throw invalid(`request.imageUrls must contain at most ${MAX_REFERENCE_IMAGE_URLS} URLs`);
+  }
+  const imageUrls = rawImageUrls.map((value, index) => {
+    const url = stringField(value, `request.imageUrls[${index}]`, { maxLength: 2048 });
+    if (!url || !isAllowedReferenceImageUrl(url)) {
+      throw invalid(
+        `request.imageUrls[${index}] must match the configured AIVO media host allowlist`,
+      );
+    }
+    return url;
+  });
+  if (operation === "image-to-video" && imageUrls.length !== 1) {
+    throw invalid("image-to-video requires exactly one request.imageUrls entry");
+  }
+  if (operation === "storyboard" && imageUrls.length < 2) {
+    throw invalid("storyboard requires at least two request.imageUrls entries");
+  }
+
+  const rawModel = stringField(input.request.model, "request.model", {
+    required: false,
+    maxLength: 64,
+  });
+  const model = rawModel ?? "auto";
+  if (model !== "auto" && model !== "kling-elements") {
+    throw invalid('request.model must be "auto" or "kling-elements"');
+  }
+  if (model === "kling-elements" && imageUrls.length < 2) {
+    throw invalid("kling-elements requires at least two request.imageUrls entries");
+  }
+  if (input.request.metadata !== undefined && !isRecord(input.request.metadata)) {
+    throw invalid("request.metadata must be a JSON object");
+  }
+
+  return {
+    operation,
+    request: {
+      prompt: prompt!,
+      imageUrls,
+      aspectRatio: aspectRatio as VideoAspectRatio,
+      duration: duration as VideoDuration,
+      ...(rawModel ? { model: model as "auto" | "kling-elements" } : {}),
       ...(input.request.metadata ? { metadata: input.request.metadata } : {}),
     },
   };

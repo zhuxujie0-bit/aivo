@@ -5,11 +5,13 @@ import {
   publicApiKeyPrefix,
   PUBLIC_MEDIA_JOBS_READ_SCOPE,
   PUBLIC_MEDIA_POSTER_WRITE_SCOPE,
+  PUBLIC_MEDIA_VIDEO_WRITE_SCOPE,
 } from "@/lib/public-api/service-auth";
 
 const KEY_PREFIX = "aivo_live_";
 const DEFAULT_SCOPES = [
   PUBLIC_MEDIA_POSTER_WRITE_SCOPE,
+  PUBLIC_MEDIA_VIDEO_WRITE_SCOPE,
   PUBLIC_MEDIA_JOBS_READ_SCOPE,
 ] as const;
 

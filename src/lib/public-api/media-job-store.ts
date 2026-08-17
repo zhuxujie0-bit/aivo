@@ -2,7 +2,8 @@ import type { Pool, PoolClient } from "pg";
 import { isDeepStrictEqual } from "node:util";
 import { getPool } from "@/lib/pg";
 import type {
-  CreatePosterJobCommand,
+  PublicMediaJobCommand,
+  PublicMediaOperation,
   PublicMediaJobView,
 } from "@/lib/public-api/contracts";
 import { PublicApiError } from "@/lib/public-api/contracts";
@@ -12,9 +13,9 @@ type Queryable = Pool | PoolClient;
 export type PublicMediaJobRecord = {
   id: string;
   clientId: string;
-  operation: "poster";
+  operation: PublicMediaOperation;
   state: PublicMediaJobView["state"];
-  request: CreatePosterJobCommand;
+  request: PublicMediaJobCommand;
   provider: string | null;
   providerConfigId: string | null;
   providerModel: string | null;
@@ -40,9 +41,9 @@ export type PublicMediaJobRecord = {
 type DbRow = {
   id: string;
   client_id: string;
-  operation: "poster";
+  operation: PublicMediaOperation;
   state: PublicMediaJobView["state"];
-  request_snapshot: CreatePosterJobCommand;
+  request_snapshot: PublicMediaJobCommand;
   provider: string | null;
   provider_config_id: string | null;
   provider_model: string | null;
@@ -119,15 +120,15 @@ const SELECT_COLUMNS = `
   created_at, updated_at`;
 
 function requestSnapshotsEqual(
-  left: CreatePosterJobCommand,
-  right: CreatePosterJobCommand,
+  left: PublicMediaJobCommand,
+  right: PublicMediaJobCommand,
 ): boolean {
   return isDeepStrictEqual(left, right);
 }
 
 export async function createOrGetPublicMediaJob(
   clientId: string,
-  command: CreatePosterJobCommand,
+  command: PublicMediaJobCommand,
   idempotencyKey: string,
 ): Promise<{ job: PublicMediaJobRecord; created: boolean }> {
   const pool = getPool();

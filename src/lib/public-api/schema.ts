@@ -91,6 +91,28 @@ export const PUBLIC_MEDIA_SCHEMA_SQL = `
   ALTER TABLE public_media_jobs ADD COLUMN IF NOT EXISTS provider_credential_token TEXT;
   ALTER TABLE public_media_jobs ADD COLUMN IF NOT EXISTS provider_callback_expected BOOLEAN NOT NULL DEFAULT false;
 
+  -- This is intentionally idempotent because production starts the API worker
+  -- before any external migration runner. It expands the existing poster-only
+  -- check without changing or deleting historical jobs.
+  DO $$
+  DECLARE operation_constraint TEXT;
+  BEGIN
+    SELECT conname INTO operation_constraint
+      FROM pg_constraint
+     WHERE conrelid = 'public_media_jobs'::regclass
+       AND contype = 'c'
+       AND pg_get_constraintdef(oid) ILIKE '%operation%'
+     LIMIT 1;
+    IF operation_constraint IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE public_media_jobs DROP CONSTRAINT %I', operation_constraint);
+    END IF;
+    ALTER TABLE public_media_jobs
+      ADD CONSTRAINT ck_public_media_jobs_operation
+      CHECK (operation IN ('poster', 'image-to-video', 'marketing-video', 'storyboard'));
+  EXCEPTION WHEN duplicate_object THEN
+    NULL;
+  END $$;
+
   CREATE INDEX IF NOT EXISTS idx_public_media_jobs_pending
     ON public_media_jobs(state, updated_at)
     WHERE state IN ('queued', 'running');
